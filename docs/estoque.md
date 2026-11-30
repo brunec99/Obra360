@@ -9,7 +9,8 @@ mostra a posição, as movimentações e as análises.
 abertas e exercitadas no navegador com dados simulados (ver "QA no navegador"). **A migração
 `0061_stock.sql` foi aplicada no `takt-hub` em 30/11/2026** (transação única; conferido: quatro tabelas
 vazias, RLS ligada sem política, grant de `service_role`, leitura REST com a chave de serviço respondendo 200). **O módulo foi liberado em 30/11/2026 a 20 engenheiros** (a mesma lista que recebeu o Diário de Obra),
-com e-mail de apresentação; os almoxarifes ainda não têm o módulo e entram conforme cada obra indicar. Nada foi testado com leitor, celular ou banco reais. A integração com o Sienge desta etapa
+com e-mail de apresentação, e aos dois almoxarifes já cadastrados (Essenza e Blentt), que não receberam
+e-mail; os almoxarifes das outras obras entram conforme cada obra indicar. Nada foi testado com leitor, celular ou banco reais. A integração com o Sienge desta etapa
 é só a leitura do cadastro de insumos; ver "Sienge".
 
 Este documento serve à continuidade entre os modelos de IA que trabalham no repositório: comportamento
