@@ -111,11 +111,10 @@ homens-dia de cada obra conferido igual dentro da transação. NVS e SPT não t�
   `~/Applications/Obra360-backups/` (fora do repositório), arquivos com data `2026-11-30`.
 - `planning_meta.version` foi incrementada para as telas abertas recarregarem o cadastro.
 
-**Publicação (30/11/2026): não publicado.** Commit `7d20117` na `main`, CI e Imagem verdes. O roteiro do
-`PUBLICAR.md` parou no item 5: `npm audit` acusa dois alertas altos (`zod` < 4.6.6 e `source-map-js` <=
-1.2.1). A correção do `zod` (4.6.7) passa no item 4; a do `source-map-js` (1.3.0) foi publicada em
-29/11/2026 e não cumpre os 7 dias. Produção segue em `af8f68fd4b41`. Enquanto isso o código antigo
-convive com os dados novos: os nomes mudaram e o cadastro cresceu, sem quebra.
+**Publicação (30/11/2026): publicado no commit `9e9bf3c`**, junto com o módulo de Estoque. Antes disso o
+roteiro do `PUBLICAR.md` tinha parado no item 5 (`npm audit` com alertas altos em `zod` e `source-map-js`);
+a correção foi `zod` 4.6.7 e `source-map-js` fixado em 1.2.4 por `overrides` no `package.json`, porque a
+1.3.0 ainda não tinha 7 dias. Falta o uso real logado.
 
 ## Ajustes pedidos pelo Jorge (24/11/2026)
 
