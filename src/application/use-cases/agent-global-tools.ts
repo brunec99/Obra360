@@ -2,7 +2,7 @@ import type { Activity, PlanningData, Restriction, User } from '../../domain/ent
 import { nameKey, type AgentBriefing } from '../../domain/agent-briefing';
 import type { TerminalityData } from '../../domain/terminality';
 import type { SafetyData } from '../../domain/safety';
-import type { StockData } from '../../domain/stock';
+import type { StockRead } from '../../domain/stock';
 import {
   closedMeasurements,
   delayDays,
@@ -88,9 +88,9 @@ export interface AgentDataLoader {
   terminality(workId: string): Promise<TerminalityData | null>;
   safety(workId: string): Promise<SafetyData | null>;
   lob(workId: string): Promise<LobData | null>;
-  /** Estoque da obra (aba 2.5, 30/11/2026); null = indisponível (migração 0061 não aplicada) ou módulo não liberado à
+  /** Estoque da obra (aba 2.5, 30/11/2026); null = indisponível (migração 0061 ou 0062 não aplicada) ou módulo não liberado à
    * pessoa. Opcional: sem ele (carregadores de teste e do smoke), `consultar_estoque` responde que não está disponível. */
-  stock?: (workId: string) => Promise<StockData | null>;
+  stock?: (workId: string) => Promise<StockRead | null>;
   /** As `limit` alterações mais recentes da Linha de Balanço (25/11/2026), da mais nova para a mais antiga; null =
    * histórico indisponível. Opcional: sem ele (carregadores de teste e do smoke), `consultar_lob` não traz o histórico. */
   lobHistory?: (workId: string, limit: number) => Promise<LobHistoryItem[] | null>;
@@ -933,7 +933,7 @@ async function dispatch(name: string, args: Record<string, unknown>, ctx: Global
         ctx,
       );
     case STOCK_TOOL_SPEC.name:
-      return runModuleTool<StockData>(
+      return runModuleTool<StockRead>(
         {
           tool: name,
           label: 'Estoque',

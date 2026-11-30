@@ -100,14 +100,14 @@ export const WORK_TABS = [
     label: 'Diário de Obra',
     hint: 'Clima · Atividades · Envio ao Sienge',
   },
-  // 30/11/2026: o almoxarifado da obra, com entradas e saídas bipadas. Liberado por pessoa.
+  // 30/11/2026: o almoxarifado da obra, com a posição lida do Sienge. Liberado por pessoa.
   {
     section: 'estoque',
     group: 'controles',
     number: '2.5',
     short: 'Estoque',
     label: 'Estoque',
-    hint: 'Almoxarifado · Entradas e saídas · Análises',
+    hint: 'Almoxarifado · Saldo do Sienge · Análises',
   },
   // Liberadas por pessoa desde 12/11/2026 (antes, abertas a todos para consulta); TST e admin gravam.
   {

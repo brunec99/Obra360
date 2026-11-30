@@ -369,6 +369,13 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
     effect: 'O módulo 2.5 (Estoque) responde "indisponível"; o resto segue normal.',
     critical: false,
   },
+  {
+    migration: '0062_stock_sienge_resource',
+    label: 'Estoque: ligação do cadastro de insumos com o insumo do Sienge (posição lida do Sienge)',
+    probe: { kind: 'column', table: 'stock_items', column: 'sienge_resource_id' },
+    effect: 'O módulo 2.5 (Estoque) responde "indisponível"; o resto segue normal.',
+    critical: false,
+  },
 ];
 
 export type MigrationStatus = { migration: string; label: string; effect: string; critical: boolean; applied: boolean; detail?: string };

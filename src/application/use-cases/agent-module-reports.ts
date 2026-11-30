@@ -43,12 +43,16 @@ import {
   stockAnalysis,
   stockDay,
   stockKey,
-  stockLedger,
+  stockLedgerOf,
   stockPosition,
+  stockSiengeMessage,
   stockSummary,
+  STOCK_MOVEMENT_WINDOW_DAYS,
   type StockData,
   type StockItem,
+  type StockMovement,
   type StockPositionRow,
+  type StockSiengeState,
   type StockSummary,
 } from '../../domain/stock';
 import type { AgentToolSpec } from './agent-tools';
@@ -1048,15 +1052,21 @@ export function safetyReport(entries: ModuleReportEntry<SafetyData>[], input: Re
 
 // ─── Estoque (aba 2.5) ──────────────────────────────────────────────────────────
 
-/** Relatório do estoque para a Claudia (30/11/2026). Só leitura: a Claudia consulta, não movimenta (bipar e
- * ajustar é na aba 2.5). Todas as contas vêm de `domain/stock.ts` (`stockPosition`, `stockSummary`,
- * `stockAnalysis`), as mesmas da tela, para os números baterem. O valor é sempre saldo × custo médio ponderado;
- * insumo que nunca teve preço fica fora do valor e é contado à parte ("sem preço"). */
+/** Relatório do estoque para a Claudia (30/11/2026). Só leitura: a Claudia consulta, não movimenta. A posição
+ * vem SEMPRE do Sienge (saldo e custo médio do centro de custo da obra; movimentos dos últimos
+ * `STOCK_MOVEMENT_WINDOW_DAYS` dias), pela mesma leitura da tela. Todas as contas vêm de `domain/stock.ts`
+ * (`stockLedgerOf`, `stockPosition`, `stockSummary`, `stockAnalysis`), para os números baterem com a aba. O
+ * valor é saldo × custo médio do Sienge; insumo sem custo médio fica fora do valor e é contado à parte ("sem
+ * preço"). Obra que o Sienge não deixou ler sai com o motivo, sem saldo nenhum. */
+
+/** O que o relatório recebe: os dados e, quando vêm da leitura do servidor, a situação da ligação com o Sienge. */
+export type StockReportData = StockData & { sienge?: StockSiengeState };
 
 export const STOCK_FOCUSES = ['posicao', 'alertas', 'movimentacoes', 'analises'] as const;
 export type StockFocus = (typeof STOCK_FOCUSES)[number];
 export const STOCK_DEFAULT_DAYS = 30;
-const STOCK_MAX_DAYS = 365;
+/** Os movimentos lidos do Sienge cobrem só esta janela. */
+const STOCK_MAX_DAYS = STOCK_MOVEMENT_WINDOW_DAYS;
 /** Linhas listadas uma a uma em cada foco; o resto vira "e mais N". */
 const STOCK_MAX_ROWS = 60;
 const STOCK_MAX_MOVEMENTS = 40;
@@ -1067,7 +1077,7 @@ const STOCK_MAX_ALERTS_PER_WORK = 10;
 export const STOCK_TOOL_SPEC: AgentToolSpec = {
   name: 'consultar_estoque',
   description:
-    'Consulta o estoque (aba 2.5, o almoxarifado) de uma obra: use quando a pessoa perguntar quanto há de um insumo, o que está acabando, zerado ou com contagem a conferir, o que entrou e saiu, quem retirou material, quanto vale o estoque, curva ABC, cobertura em dias ou material parado. Traz sempre o resumo (insumos com saldo, abaixo do mínimo, zerados, a conferir, valor em estoque e quantos estão sem preço) e, conforme o "foco": posicao (insumo, saldo e unidade, mínimo, situação, custo médio e valor), alertas (abaixo do mínimo, zerados e com saldo negativo), movimentacoes (as últimas entradas, saídas e ajustes: tipo, quantidade, insumo, quem retirou e quando) ou analises (quanto entrou e saiu no período, curva ABC, cobertura curta, parados e quem mais retirou). O valor é saldo × custo médio ponderado e ignora insumo sem preço (contado à parte). Com "todas" as obras, traz o resumo de cada obra (e os alertas, no foco alertas); o detalhe é de uma obra por vez. Só leitura: você não registra entrada, saída nem ajuste; isso é feito bipando na aba 2.5.',
+    'Consulta o estoque (aba 2.5, o almoxarifado) de uma obra. A posição vem sempre do Sienge (saldo e custo médio do centro de custo da obra, lidos no máximo a cada 15 minutos; o relatório diz quando foi lido) e os movimentos são os dos últimos 90 dias. Use quando a pessoa perguntar quanto há de um insumo, o que está acabando ou zerado, o que entrou e saiu, quanto vale o estoque, curva ABC, cobertura em dias ou material parado. Traz sempre o resumo (insumos com saldo, abaixo do mínimo, zerados, valor em estoque e quantos estão sem preço) e, conforme o "foco": posicao (insumo, saldo e unidade, mínimo, situação, custo médio e valor), alertas (abaixo do mínimo, zerados e com saldo negativo), movimentacoes (as últimas entradas e saídas do Sienge: data, tipo de movimento, quantidade, insumo, documento, fornecedor e valor) ou analises (quanto entrou e saiu no período, curva ABC, cobertura curta, parados e saídas por tipo de movimento). O valor é saldo × custo médio do Sienge e ignora insumo sem preço (contado à parte). O mínimo de cada insumo é cadastrado no Obra 360, por obra. Se o Sienge não pôde ser lido (obra sem empreendimento ligado, recurso de estoque não liberado para o usuário de API, outra falha), o relatório traz o motivo e nenhum saldo: repasse o motivo e não estime números. Com "todas" as obras, traz o resumo de cada obra (e os alertas, no foco alertas); o detalhe é de uma obra por vez. Só leitura: você não registra entrada, saída nem ajuste; isso é lançado no Sienge (a bipagem do Obra 360 está desligada até a saída ser gravada no Sienge).',
   input_schema: {
     type: 'object',
     properties: {
@@ -1076,7 +1086,7 @@ export const STOCK_TOOL_SPEC: AgentToolSpec = {
         type: 'string',
         enum: [...STOCK_FOCUSES],
         description:
-          'O que detalhar depois do resumo. posicao (padrão): saldo de cada insumo. alertas: só o que pede atenção. movimentacoes: últimas entradas, saídas e ajustes. analises: valores do período, ABC, cobertura, parados e retiradas por empreiteiro.',
+          'O que detalhar depois do resumo. posicao (padrão): saldo de cada insumo. alertas: só o que pede atenção. movimentacoes: últimas entradas e saídas do Sienge. analises: valores do período, ABC, cobertura, parados e saídas por tipo de movimento.',
       },
       busca: {
         type: 'string',
@@ -1087,7 +1097,7 @@ export const STOCK_TOOL_SPEC: AgentToolSpec = {
         type: 'integer',
         minimum: 1,
         maximum: STOCK_MAX_DAYS,
-        description: `Período, em dias corridos até hoje, das movimentações e das análises (padrão ${STOCK_DEFAULT_DAYS}).`,
+        description: `Período, em dias corridos até hoje, das movimentações e das análises (padrão ${STOCK_DEFAULT_DAYS}; no máximo ${STOCK_MAX_DAYS}, a janela lida do Sienge).`,
       },
     },
     additionalProperties: false,
@@ -1101,6 +1111,13 @@ const quantity = (value: number, unit: string) => `${formatStockQuantity(value)}
 function stockMoment(iso: string) {
   const local = new Date(Date.parse(iso) - 3 * 3_600_000).toISOString();
   return `${dm(local.slice(0, 10))} ${local.slice(11, 16)}`;
+}
+/** O Sienge informa só a data do movimento: sem hora. */
+const movementMoment = (move: StockMovement) => (move.source === 'sienge' ? dm(stockDay(move.movedAt)) : stockMoment(move.movedAt));
+/** A obra que o Sienge não deixou ler: o motivo, sem saldo. Nulo quando há leitura (ou são dados sem a ligação). */
+function stockUnread(sienge: StockSiengeState | undefined): string | null {
+  if (!sienge || sienge.status === 'ok') return null;
+  return `Sem leitura do Sienge, portanto sem saldo a informar (o Obra 360 não guarda saldo próprio). Motivo: ${stockSiengeMessage(sienge)}`;
 }
 
 function parseStockFocus(value: unknown, warnings: string[]): StockFocus {
@@ -1124,7 +1141,7 @@ function parseStockDays(value: unknown, warnings: string[]) {
 }
 
 function stockSummaryLine(summary: StockSummary) {
-  if (!summary.registered) return 'Resumo: nenhum insumo movimentado nesta obra ainda.';
+  if (!summary.registered) return 'Resumo: nenhum insumo em estoque nesta obra (nada no Sienge e nenhum mínimo cadastrado).';
   const unpriced = summary.unpriced
     ? `; ${count(summary.unpriced, 'insumo com saldo está sem preço e fica', 'insumos com saldo estão sem preço e ficam')} fora do valor`
     : '';
@@ -1134,7 +1151,7 @@ function stockSummaryLine(summary: StockSummary) {
     `${summary.low} abaixo do mínimo`,
     `${count(summary.zero, 'zerado', 'zerados')}`,
     `${summary.negative} a conferir (saldo negativo)`,
-    `valor em estoque ${money(summary.totalValue)} (custo médio${unpriced})`,
+    `valor em estoque ${money(summary.totalValue)} (saldo × custo médio${unpriced})`,
     `hoje: ${count(summary.todayIn, 'entrada', 'entradas')} e ${count(summary.todayOut, 'saída', 'saídas')}.`,
   ].join(' · ');
 }
@@ -1154,15 +1171,23 @@ function stockAlertLine(row: StockPositionRow) {
 const more = (hidden: number, one: string, many: string, hint = '') => (hidden > 0 ? [`(e mais ${count(hidden, one, many)}${hint}.)`] : []);
 
 /** O relatório de uma obra: resumo e o foco pedido. `input`: `foco`, `busca` e `dias` (a obra já foi resolvida). */
-export function stockReport(data: StockData, input: Record<string, unknown>, today: string): string {
+export function stockReport(data: StockReportData, input: Record<string, unknown>, today: string): string {
+  const unread = stockUnread(data.sienge);
+  if (unread) return [`Estoque (aba 2.5) · hoje ${dmy(today)}`, unread].join('\n');
   const warnings: string[] = [];
   const focus = parseStockFocus(input.foco, warnings);
   const days = parseStockDays(input.dias, warnings);
   const search = text(input.busca);
-  const ledger = stockLedger(data.movements);
+  const ledger = stockLedgerOf(data);
   const position = stockPosition(data, ledger);
   const summary = stockSummary(position, data.movements, today);
-  const lines = [`Estoque (aba 2.5) · hoje ${dmy(today)}`, stockSummaryLine(summary)];
+  const read = data.sienge?.status === 'ok' ? data.sienge : null;
+  const lines = [
+    `Estoque (aba 2.5) · hoje ${dmy(today)}${read ? ` · posição lida do Sienge em ${stockMoment(read.readAt)} (centro de custo ${read.costCenterId})` : ''}`,
+    stockSummaryLine(summary),
+  ];
+  if (read?.movementsError)
+    lines.push(`Aviso: os movimentos não foram lidos (${read.movementsError}); entradas, saídas, cobertura e parados ficam sem dado.`);
   if (warnings.length) lines.push(`Avisos: ${warnings.join(' ')}`);
   if (!summary.registered && !data.movements.length) return lines.join('\n');
 
@@ -1223,7 +1248,7 @@ export function stockReport(data: StockData, input: Record<string, unknown>, tod
     if (!moves.length) lines.push(`Nenhuma movimentação${searched} de ${period}.`);
     else {
       lines.push(
-        `Movimentações${searched} de ${period}: ${moves.length}, a mais recente primeiro. Colunas: quando | tipo | quantidade | insumo | detalhes (quem retirou, nota fiscal, observação, valor pelo custo médio)`,
+        `Movimentações${searched} de ${period}: ${moves.length}, a mais recente primeiro. Colunas: quando | tipo | quantidade | insumo | detalhes (tipo de movimento, documento e fornecedor, detalhe do insumo, valor)`,
       );
       for (const move of moves.slice(0, STOCK_MAX_MOVEMENTS)) {
         const item = items.get(move.itemId);
@@ -1233,13 +1258,19 @@ export function stockReport(data: StockData, input: Record<string, unknown>, tod
         const amount =
           move.kind === 'adjust' ? `${move.quantity > 0 ? '+' : ''}${quantity(move.quantity, unit)}` : quantity(move.quantity, unit);
         const details = [
-          move.kind === 'out' ? `retirou: ${move.contractor ? clip(move.contractor, NOTE_CHARS) : 'não informado'}` : '',
+          move.source === 'sienge'
+            ? move.typeLabel
+              ? `tipo: ${clip(move.typeLabel, NOTE_CHARS)}`
+              : ''
+            : move.kind === 'out'
+              ? `retirou: ${move.contractor ? clip(move.contractor, NOTE_CHARS) : 'não informado'}`
+              : '',
           move.document ? `nota/fornecedor: ${clip(move.document, NOTE_CHARS)}` : '',
           move.note ? `obs.: ${clip(move.note, NOTE_CHARS)}` : '',
           value === null || value === undefined ? 'sem preço' : money(value),
         ].filter(Boolean);
         lines.push(
-          `- ${stockMoment(move.movedAt)} | ${kind} | ${amount} | ${item ? clip(item.name, DESCRIPTION_CHARS) : 'insumo fora do cadastro'} | ${details.join(' · ')}`,
+          `- ${movementMoment(move)} | ${kind} | ${amount} | ${item ? clip(item.name, DESCRIPTION_CHARS) : 'insumo fora do cadastro'} | ${details.join(' · ')}`,
         );
       }
       lines.push(...more(moves.length - STOCK_MAX_MOVEMENTS, 'movimentação', 'movimentações', '; reduza "dias" ou use "busca"'));
@@ -1248,7 +1279,7 @@ export function stockReport(data: StockData, input: Record<string, unknown>, tod
     const analysis = stockAnalysis(data, { from, to: today }, today);
     if (tokens.length) lines.push('Aviso: "busca" não recorta as análises; elas são da obra inteira.');
     lines.push(
-      `Análises de ${period}. Valores pelo custo médio; movimentação e insumo sem preço não entram.`,
+      `Análises de ${period}. Valor em estoque = saldo × custo médio; entradas e saídas pelo valor de cada movimento; movimentação e insumo sem preço não entram.`,
       `- Entrou no período: ${money(analysis.inValue)} · saiu: ${money(analysis.outValue)}.`,
     );
     const abc = analysis.abc.filter(group => group.items.length);
@@ -1292,7 +1323,7 @@ export function stockReport(data: StockData, input: Record<string, unknown>, tod
       );
       for (const flag of idle.slice(0, STOCK_MAX_LIST))
         lines.push(
-          `  - ${clip(flag.item.name, BRIEF_CHARS)} | ${flag.days} dias | ${flag.value === undefined ? 'sem preço' : money(flag.value)}`,
+          `  - ${clip(flag.item.name, BRIEF_CHARS)} | ${flag.atLeast ? 'mais de ' : ''}${flag.days} dias | ${flag.value === undefined ? 'sem preço' : money(flag.value)}`,
         );
       lines.push(...more(idle.length - STOCK_MAX_LIST, 'insumo', 'insumos').map(line => `  ${line}`));
     } else lines.push(`- Parados: nenhum insumo com saldo sem saída há mais de ${STOCK_IDLE_DAYS} dias.`);
@@ -1305,23 +1336,35 @@ export function stockReport(data: StockData, input: Record<string, unknown>, tod
           .join('; ')}${unpriced.length > STOCK_MAX_LIST ? `; e mais ${unpriced.length - STOCK_MAX_LIST}` : ''}.`,
       );
     if (analysis.takers.length) {
-      lines.push('- Quem mais retirou no período (valor pelo custo médio):');
+      const byType = analysis.takersByType;
+      lines.push(
+        byType ? '- Saídas do período por tipo de movimento do Sienge:' : '- Quem mais retirou no período (valor pelo custo médio):',
+      );
       for (const taker of analysis.takers.slice(0, STOCK_MAX_LIST))
         lines.push(
-          `  - ${taker.contractor ? clip(taker.contractor, BRIEF_CHARS) : 'Sem empreiteiro informado'} | ${money(taker.value)} | ${count(taker.movements, 'saída', 'saídas')}`,
+          `  - ${taker.contractor ? clip(taker.contractor, BRIEF_CHARS) : byType ? 'Sem tipo informado' : 'Sem empreiteiro informado'} | ${money(taker.value)} | ${count(taker.movements, 'saída', 'saídas')}`,
         );
-      lines.push(...more(analysis.takers.length - STOCK_MAX_LIST, 'empreiteiro', 'empreiteiros').map(line => `  ${line}`));
+      lines.push(
+        ...more(analysis.takers.length - STOCK_MAX_LIST, byType ? 'tipo' : 'empreiteiro', byType ? 'tipos' : 'empreiteiros').map(
+          line => `  ${line}`,
+        ),
+      );
     } else lines.push('- Retiradas: nenhuma saída no período.');
   }
   return lines.join('\n');
 }
 
 /** Para a despachante: uma obra = `stockReport`; "todas" = o resumo de cada obra (e os alertas, no foco alertas). */
-export function stockModuleReport(entries: ModuleReportEntry<StockData>[], input: Record<string, unknown>, today: string): string {
+export function stockModuleReport(entries: ModuleReportEntry<StockReportData>[], input: Record<string, unknown>, today: string): string {
   if (entries.length === 1) return stockReport(entries[0].data, input, today);
   const focus = parseStockFocus(input.foco, []);
   const lines = [`Estoque (aba 2.5) · ${count(entries.length, 'obra', 'obras')} · hoje ${dmy(today)}`];
   for (const entry of entries) {
+    const unread = stockUnread(entry.data.sienge);
+    if (unread) {
+      lines.push(`${entry.workName}. ${unread}`);
+      continue;
+    }
     const position = stockPosition(entry.data);
     lines.push(`${entry.workName}. ${stockSummaryLine(stockSummary(position, entry.data.movements, today))}`);
     if (focus !== 'alertas') continue;

@@ -8,10 +8,12 @@ import type {
   StockLocal,
   StockPortfolioResponse,
   StockResponse,
+  StockSiengeState,
 } from '@/domain/stock';
 import { applyStockMutation } from '@/application/use-cases/stock-commands';
 
-/** Aba 2.5, Estoque: acesso da tela às rotas /api/estoque. Mesmo desenho de `histograma/api.ts`. */
+/** Aba 2.5, Estoque: acesso da tela às rotas /api/estoque. Mesmo desenho de `histograma/api.ts`. A posição
+ * vem do Sienge: `sienge` diz como foi a leitura e, fora do `ok`, `data` traz só o cadastro e os mínimos. */
 
 export interface StockView extends StockData {
   canEdit: boolean;
@@ -19,6 +21,7 @@ export interface StockView extends StockData {
   contractors: string[];
   locals: StockLocal[];
   siengeLinked: boolean;
+  sienge: StockSiengeState;
 }
 export type StockState =
   { status: 'loading' } | { status: 'error'; message: string } | { status: 'unavailable' } | { status: 'ready'; data: StockView };

@@ -4,13 +4,14 @@ import { ScanLine } from 'lucide-react';
 import {
   STOCK_LIMITS,
   STOCK_NO_CATEGORY,
+  STOCK_MOVEMENT_WINDOW_DAYS,
+  STOCK_SCAN_ENABLED,
   STOCK_STATUS_LABEL,
   cleanStockCode,
   formatStockMoney,
   formatStockQuantity,
   roundQuantity,
   stockKey,
-  stockLedger,
   stockPosition,
   stockSummary,
   type StockPositionRow,
@@ -24,16 +25,18 @@ import {
   KIND_LABEL,
   KIND_TONE,
   StockStatusBadge,
-  formatStockWhen,
   movementDetail,
   movementQuantity,
+  movementWhen,
   parseStockNumber,
   useStockRun,
   type StockViewProps,
 } from './stock-ui';
 
 /** Visão Posição da aba 2.5 (modelo aprovado): os quatro cartões, a tabela de saldos com os filtros e as
- * últimas movimentações. Por linha, quem movimenta ajusta a contagem e define o mínimo da obra. */
+ * últimas movimentações. O saldo de cada linha é o do Sienge (`stockPosition` chega à razão por
+ * `stockLedgerOf`); por linha, quem tem o módulo define o mínimo da obra. "Ajustar contagem" (e o
+ * `AdjustForm` abaixo) só aparece com `STOCK_SCAN_ENABLED`: hoje o acerto de contagem é lançado no Sienge. */
 
 const STATUSES: StockStatus[] = ['ok', 'low', 'zero', 'negative'];
 type Dialog = { kind: 'adjust' | 'minimum'; itemId: string };
@@ -178,7 +181,7 @@ export function PositionView({
   const [status, setStatus] = useState<StockStatus | ''>('');
   const [dialog, setDialog] = useState<Dialog | null>(null);
 
-  const rows = useMemo(() => stockPosition(data, stockLedger(data.movements)), [data]);
+  const rows = useMemo(() => stockPosition(data), [data]);
   const summary = stockSummary(rows, data.movements, today);
   const categoryOf = (row: StockPositionRow) => row.item.category || STOCK_NO_CATEGORY;
   const categories = [...new Set(rows.map(categoryOf))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
@@ -209,7 +212,7 @@ export function PositionView({
         <StatCard
           label="Insumos com saldo"
           value={summary.withBalance}
-          hint={`de ${plural(summary.registered, 'cadastrado', 'cadastrados')} nesta obra`}
+          hint={`de ${plural(summary.registered, 'insumo', 'insumos')} desta obra · saldo do Sienge`}
         />
         <StatCard
           label="Abaixo do mínimo"
@@ -234,9 +237,11 @@ export function PositionView({
         <div className="mb-6">
           <Callout tone="warning" role="status">
             {summary.negative === 1
-              ? '1 insumo está com saldo negativo: saiu mais do que entrou no sistema.'
-              : `${summary.negative} insumos estão com saldo negativo: saiu mais do que entrou no sistema.`}{' '}
-            Confira a prateleira e use “Ajustar contagem” na linha de cada um.
+              ? '1 insumo está com saldo negativo no Sienge: saiu mais do que entrou.'
+              : `${summary.negative} insumos estão com saldo negativo no Sienge: saiu mais do que entrou.`}{' '}
+            {STOCK_SCAN_ENABLED
+              ? 'Confira a prateleira e use “Ajustar contagem” na linha de cada um.'
+              : 'Confira a prateleira e acerte a contagem no Sienge.'}
           </Callout>
         </div>
       )}
@@ -280,10 +285,10 @@ export function PositionView({
         {rows.length === 0 ? (
           <div className="flex flex-wrap items-center gap-3 p-5">
             <Empty>
-              Nenhum insumo no estoque desta obra ainda. Para começar, bipe a primeira entrada: leia o código de barras do material que
-              chegou, informe a quantidade e registre. O insumo passa a aparecer aqui com o saldo.
+              O Sienge não tem nenhum insumo com saldo no centro de custo desta obra. O insumo aparece aqui quando a nota fiscal de compra
+              dá entrada no estoque do Sienge; insumo com mínimo definido em “Insumos e etiquetas” aparece mesmo zerado.
             </Empty>
-            {data.canEdit && (
+            {STOCK_SCAN_ENABLED && data.canEdit && (
               <button type="button" className="button-secondary" onClick={onScan}>
                 <ScanLine size={15} aria-hidden />
                 Bipar a primeira entrada
@@ -329,20 +334,24 @@ export function PositionView({
                     </td>
                     <td className="whitespace-nowrap">
                       {row.lastMovement
-                        ? `${KIND_LABEL[row.lastMovement.kind]} de ${movementQuantity(row.lastMovement)} · ${formatStockWhen(row.lastMovement.movedAt, today)}`
-                        : 'Sem movimentação'}
+                        ? `${KIND_LABEL[row.lastMovement.kind]} de ${movementQuantity(row.lastMovement)} · ${movementWhen(row.lastMovement, today)}`
+                        : data.movementsSince
+                          ? `Nenhuma em ${STOCK_MOVEMENT_WINDOW_DAYS} dias`
+                          : 'Sem movimentação'}
                     </td>
                     {data.canEdit && (
                       <td>
                         <div className="flex gap-1.5">
-                          <button
-                            type="button"
-                            className="button-ghost whitespace-nowrap px-2.5 py-1 text-xs"
-                            aria-label={`Ajustar contagem de ${row.item.name}`}
-                            onClick={() => setDialog({ kind: 'adjust', itemId: row.item.id })}
-                          >
-                            Ajustar contagem
-                          </button>
+                          {STOCK_SCAN_ENABLED && (
+                            <button
+                              type="button"
+                              className="button-ghost whitespace-nowrap px-2.5 py-1 text-xs"
+                              aria-label={`Ajustar contagem de ${row.item.name}`}
+                              onClick={() => setDialog({ kind: 'adjust', itemId: row.item.id })}
+                            >
+                              Ajustar contagem
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="button-ghost px-2.5 py-1 text-xs"
@@ -388,7 +397,7 @@ export function PositionView({
                   </span>
                   <span className="min-w-0 flex-[1_1_220px] text-slate-800">{item?.name ?? 'Insumo fora do cadastro'}</span>
                   <span className="min-w-0 flex-[1_1_220px] text-slate-500">{movementDetail(move, data.locals)}</span>
-                  <span className="whitespace-nowrap tabular-nums text-slate-500">{formatStockWhen(move.movedAt, today)}</span>
+                  <span className="whitespace-nowrap tabular-nums text-slate-500">{movementWhen(move, today)}</span>
                 </li>
               );
             })}

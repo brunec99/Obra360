@@ -113,9 +113,25 @@ export function formatStockWhen(iso: string, today: string): string {
 }
 export const stockTime = (iso: string) => TIME.format(new Date(iso));
 
-/** O detalhe de uma movimentação numa frase: quem retirou e onde, na saída; nota e preço, na entrada;
- * a observação, sempre que houver. */
+/** Quando foi a movimentação. O Sienge informa só a data: movimento de lá sai sem hora ("hoje", "27/11"). */
+export function movementWhen(move: StockMovement, today: string): string {
+  if (move.source !== 'sienge') return formatStockWhen(move.movedAt, today);
+  const day = stockDay(move.movedAt);
+  const distance = daysBetween(day, today);
+  if (distance === 0) return 'hoje';
+  if (distance === 1) return 'ontem';
+  return day.slice(0, 4) === today.slice(0, 4) ? `${day.slice(8, 10)}/${day.slice(5, 7)}` : formatDate(day);
+}
+
+/** "às 14:05" quando foi hoje; "ontem 14:05" ou "27/11 14:05" quando não. Para "Lido do Sienge …". */
+export const stockReadWhen = (iso: string, today: string) =>
+  stockDay(iso) === today ? `às ${stockTime(iso)}` : `em ${formatStockWhen(iso, today)}`;
+
+/** O detalhe de uma movimentação numa frase. Do Sienge: o tipo de movimento, o documento com o fornecedor
+ * e o detalhe do insumo. Bipada: quem retirou e onde, na saída; nota e preço, na entrada; a observação,
+ * sempre que houver. */
 export function movementDetail(move: StockMovement, locals: readonly StockLocal[]): string {
+  if (move.source === 'sienge') return [move.typeLabel, move.document, move.note].filter(Boolean).join(' · ') || 'Sem detalhe no Sienge';
   const parts: string[] = [];
   if (move.kind === 'out') {
     parts.push(move.contractor ? `Retirou: ${move.contractor}` : 'Sem empreiteiro');

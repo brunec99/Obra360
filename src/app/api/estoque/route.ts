@@ -2,20 +2,26 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { requireModuleAccess } from '@/infrastructure/auth/supabase-server';
 import { canManageStock, canWriteStock } from '@/application/use-cases/stock-commands';
 import type { StockResponse } from '@/domain/stock';
-import { loadStock, loadStockLocals, StockUnavailableError } from '@/infrastructure/repositories/supabase/stock-repository';
+import { loadStockLocals, StockUnavailableError } from '@/infrastructure/repositories/supabase/stock-repository';
 import { loadRegisteredCompanies } from '@/infrastructure/repositories/supabase/headcount-repository';
-import { loadSiengeBuildingId } from '@/infrastructure/repositories/supabase/daily-report-repository';
+import { readStock } from '@/infrastructure/integrations/sienge/stock-read';
 import { logRouteError } from '@/infrastructure/log';
 
 export const runtime = 'nodejs';
+// A primeira leitura dos movimentos de uma obra no Sienge pode ser dezenas de páginas, uma de cada vez.
+export const maxDuration = 300;
 const headers = { 'Cache-Control': 'no-store' };
 const responseError = (error: string, status: number) => NextResponse.json({ error }, { status, headers });
 
-/** O estoque de uma obra, inteiro (movimentações, mínimos e os insumos que ela cita): a tela calcula saldo,
- * custo médio e análises no navegador. Lê quem tem o módulo e a obra liberados. `canEdit` e `canManage`
- * dizem o que quem pediu pode fazer (a tela só esconde botões, quem barra é o POST). Junto vão as listas
- * dos campos da saída: empreiteiros do cadastro da obra e Locais da obra. Sem a migração 0061 responde
- * "indisponível": só a aba 2.5 fica fora. */
+/** O estoque de uma obra. A POSIÇÃO VEM SEMPRE DO SIENGE (`readStock`): saldo e custo médio do centro de
+ * custo da obra e os movimentos dos últimos 90 dias, no formato que a tela já usava; a tela faz as contas
+ * (`stockLedgerOf`) no navegador. `sienge` diz como foi a leitura: `ok` (com o horário da leitura e o da
+ * próxima), `unlinked`, `unconfigured`, `denied` (403 do Sienge) ou `error`. Fora do `ok` a resposta
+ * continua 200, só com o cadastro e os mínimos da obra: a tela mostra o motivo, nunca um saldo próprio.
+ *
+ * Lê quem tem o módulo e a obra liberados. `canEdit` e `canManage` dizem o que quem pediu pode fazer (a
+ * tela só esconde botões, quem barra é o POST). Empreiteiros e Locais da obra seguem junto para a bipagem,
+ * hoje desligada. Sem a migração 0061 ou a 0062 responde "indisponível": só a aba 2.5 fica fora. */
 export async function GET(request: NextRequest) {
   const gate = await requireModuleAccess('estoque');
   if (gate.error) return gate.error;
@@ -25,12 +31,10 @@ export async function GET(request: NextRequest) {
   if (!profile) return responseError('Perfil não provisionado. Contate o gestor.', 403);
   if (!profile.workIds.includes(workId)) return responseError('Você não tem acesso a esta obra.', 403);
   try {
-    const [data, contractors, locals, buildingId] = await Promise.all([
-      loadStock(workId),
+    const [read, contractors, locals] = await Promise.all([
+      readStock(workId, { actorId: profile.id }),
       loadRegisteredCompanies(workId),
       loadStockLocals(workId),
-      // A ligação com o Sienge só liga o botão de importar: uma falha aqui não derruba a aba.
-      loadSiengeBuildingId(workId).catch(() => null),
     ]);
     const body: StockResponse = {
       available: true,
@@ -38,8 +42,8 @@ export async function GET(request: NextRequest) {
       canManage: canManageStock(profile),
       contractors,
       locals,
-      siengeLinked: buildingId !== null,
-      ...data,
+      siengeLinked: read.sienge.status !== 'unlinked',
+      ...read,
     };
     return NextResponse.json(body, { headers });
   } catch (error) {

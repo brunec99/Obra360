@@ -85,7 +85,7 @@ Ao abrir uma obra, a barra lateral mostra o nome dela, o **Dashboard da obra** n
   - **2.2 Histograma de mão de obra** — o efetivo diário da obra.
   - **2.3 Controle de produtividade** — a produção do dia por serviço e equipe e a produção por homem-dia.
   - **2.4 Diário de Obra** (desde 24/11/2026) — o diário do dia (clima, atividades, mão de obra, equipamentos, ocorrências e fotos), enviado ao Sienge por botão; tem modo de campo para o celular.
-  - **2.5 Estoque** (desde 30/11/2026) — almoxarifado: saldo, bipagem e análises.
+  - **2.5 Estoque** (desde 30/11/2026) — almoxarifado: saldo do Sienge, análises.
 - **3 · SST** (segurança do trabalho):
   - **3.1 Vistoria de segurança** (o módulo "Segurança do trabalho") — a vistoria dos técnicos de segurança (TST): apontamentos de risco com foto, finalizados com a foto da correção, PDF e modo de campo. Só TST e admin lançam e finalizam; os demais que têm o módulo consultam.
   - **3.2 Checklist de equipamentos** — inspeções diária, semanal e mensal dos equipamentos; o operador preenche pelo link ou QR do equipamento, sem login.

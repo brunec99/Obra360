@@ -1,27 +1,37 @@
-/** Aba 2.5, Estoque (30/11/2026): o almoxarifado da obra. O almoxarife bipa os insumos na chegada e na
- * saída (câmera do celular ou leitor de código de barras, que digita como um teclado) e a aba mostra a
- * posição, as movimentações e as análises (valor, curva ABC, cobertura). Vive fora do snapshot do
- * planejamento (migração 0061), com API própria em /api/estoque.
+/** Aba 2.5, Estoque: o almoxarifado da obra. Vive fora do snapshot do planejamento (migrações 0061 e
+ * 0062), com API própria em /api/estoque.
  *
- * Desenho, espelhado no estoque do Sienge para um dia conversar com ele:
- * - o cadastro de insumos é um só para a empresa (`stock_items`); o saldo é por obra;
- * - o saldo não é guardado: sai da soma das movimentações, que nunca são alteradas nem apagadas (o que
- *   corrige é um ajuste de contagem);
- * - o valor segue o custo médio ponderado: a entrada com preço recalcula a média, a saída sai pelo custo
- *   médio do momento. Insumo que nunca teve preço fica fora do valor e aparece como "sem preço".
+ * Correção de rumo de 30/11/2026 (decisão do dono do produto): A POSIÇÃO DO ESTOQUE VEM SEMPRE DO SIENGE.
+ * O Obra 360 não guarda saldo próprio. O servidor lê o estoque do centro de custo da obra no Sienge e o
+ * entrega no formato que a tela já usava (`StockData`):
+ * - `balances`: saldo e custo médio de cada insumo, como o Sienge informa (as linhas de detalhe e marca do
+ *   mesmo insumo somadas);
+ * - `movements`: os movimentos dos últimos `STOCK_MOVEMENT_WINDOW_DAYS` dias, cada um com o valor que o
+ *   Sienge informa.
+ * O que continua sendo do Obra 360, por cima do Sienge: o cadastro único de insumos da empresa
+ * (`stock_items`, ligado ao insumo do Sienge por `siengeResourceId`), os códigos de barras e o mínimo por
+ * obra.
+ *
+ * Toda conta passa por `stockLedgerOf`, o ponto único que escolhe a razão: com `balances`, a razão do
+ * Sienge (`siengeStockLedger`: saldo e custo médio vêm prontos, nada é somado); sem `balances`, a razão
+ * própria (`stockLedger`: soma das movimentações bipadas com custo médio ponderado), que hoje só serve aos
+ * testes e à bipagem desligada (`STOCK_SCAN_ENABLED`).
  * Tudo aqui é puro: as contas rodam no navegador, no servidor e nos testes. */
 
 export type StockId = string;
 export type StockMovementKind = 'in' | 'out' | 'adjust';
 
-/** Insumo do cadastro único da empresa. `siengeCode` é o código do insumo no Sienge ("02.049.001"),
- * a chave que liga o mesmo material entre as obras; vazio para insumo criado na bipagem. */
+/** Insumo do cadastro único da empresa. `siengeCode` é o código do insumo no orçamento do Sienge
+ * ("02.049.001"), a chave da importação do cadastro; `siengeResourceId` é o código numérico do mesmo
+ * insumo (`resourceId`), a chave que liga a linha do estoque do Sienge ao cadastro (migração 0062). Os dois
+ * ficam nulos no insumo criado à mão. */
 export interface StockItem {
   id: StockId;
   name: string;
   unit: string;
   category: string;
   siengeCode: string | null;
+  siengeResourceId: number | null;
   active: boolean;
   createdBy: string;
   createdAt: string;
@@ -48,7 +58,13 @@ export interface StockMinimum {
 /** Uma movimentação. `quantity` é sempre positiva em entrada e saída; no ajuste é a diferença com sinal
  * (contado − saldo), e pode ser zero quando o ajuste só define o preço. `unitPrice`: preço informado na
  * entrada (ou no ajuste); nulo na saída, que sai pelo custo médio. `batchId` junta o que foi registrado
- * de uma vez. */
+ * de uma vez.
+ *
+ * Movimento lido do Sienge (`source: 'sienge'`): só entrada ou saída; `value` é o valor que o Sienge
+ * informa (a tela não o recalcula) e `unitPrice` é esse valor ÷ quantidade; `typeLabel` é o tipo de
+ * movimento de lá ("COMPRA", "CONSUMO"); `document` junta documento, número e fornecedor; `note`, o detalhe
+ * e a marca. O Sienge informa só a data: `movedAt` é o meio-dia de Brasília desse dia e a tela mostra só o
+ * dia. `contractor`, `localId` e `createdBy` ficam vazios (o Sienge não os informa nesta consulta). */
 export interface StockMovement {
   id: StockId;
   workId: string;
@@ -68,23 +84,91 @@ export interface StockMovement {
   movedAt: string;
   createdBy: string;
   createdAt: string;
+  /** Ausente: movimentação bipada no Obra 360 (razão própria). */
+  source?: 'sienge';
+  /** Valor do movimento informado pelo Sienge; nulo quando ele não informa. Só com `source: 'sienge'`. */
+  value?: number | null;
+  /** Tipo de movimento do Sienge. Só com `source: 'sienge'`. */
+  typeLabel?: string;
 }
 
-/** O estoque de uma obra: os insumos que ela já movimentou ou para os quais tem mínimo, com seus códigos. */
+/** Saldo de um insumo no estoque do Sienge (centro de custo da obra), já somadas as linhas de detalhe e
+ * marca. `averagePrice` nulo: o Sienge não informou custo médio (ou informou zero). */
+export interface StockSiengeBalance {
+  itemId: StockId;
+  quantity: number;
+  averagePrice: number | null;
+}
+
+/** O estoque de uma obra: os insumos com saldo no Sienge, com movimento na janela lida ou com mínimo na
+ * obra, e seus códigos de barras. */
 export interface StockData {
   items: StockItem[];
   codes: StockCode[];
   minimums: StockMinimum[];
   movements: StockMovement[];
+  /** Saldos lidos do Sienge. Presente (mesmo vazio) = a posição é a do Sienge e nada é somado; ausente =
+   * não houve leitura do Sienge (a tela mostra o motivo, não um saldo) ou são dados da razão própria. */
+  balances?: StockSiengeBalance[];
+  /** Primeiro dia (AAAA-MM-DD) coberto por `movements` quando eles vêm do Sienge: a janela lida. */
+  movementsSince?: string;
 }
+
+/** Janela dos movimentos lidos do Sienge, em dias corridos até hoje: é o maior período das Análises. */
+export const STOCK_MOVEMENT_WINDOW_DAYS = 90;
+
+/** Bipagem (entrada e saída) e ajuste de contagem: DESLIGADOS enquanto a saída não for gravada no Sienge.
+ * É o único ponto de troca: a rota de comandos recusa `register_batch` e `adjust_item` e a tela esconde
+ * "Bipar entrada ou saída" e "Ajustar contagem". O código da bipagem (scan-view, scan-model,
+ * camera-scanner e os dois comandos) fica no lugar, porque será religado na próxima etapa: a saída bipada
+ * vira movimento de consumo no Sienge, com a apropriação escolhida à mão, e a "entrada" bipada vira
+ * conferência do recebimento (no Sienge a entrada nasce da nota fiscal). Religar aqui, sem essa gravação,
+ * só voltaria a criar movimentação que a posição não lê. */
+export const STOCK_SCAN_ENABLED = false as boolean;
+export const STOCK_SCAN_OFF_MESSAGE =
+  'A bipagem volta quando a saída estiver ligada ao Sienge. Por enquanto a posição do estoque é só a do Sienge: entradas, saídas e acertos de contagem são lançados lá.';
+
+/** A ligação do estoque da obra com o Sienge, em cada resposta de leitura. Fora do `ok` a tela não mostra
+ * saldo: mostra o motivo e "Tentar de novo".
+ * - `ok`: lido. `costCenterId` é o centro de custo (o mesmo código do empreendimento ligado à obra);
+ *   `readAt` é quando a posição foi lida e `nextReadAt` quando o Sienge pode ser lido de novo (a leitura
+ *   vale 15 minutos na memória do servidor); `movementsReadAt` é quando os movimentos foram lidos (nulo
+ *   quando a consulta não os pediu, como no Dashboard geral, ou quando só eles falharam: aí
+ *   `movementsError` traz o motivo e a posição vale mesmo assim);
+ * - `unlinked`: a obra não tem empreendimento do Sienge ligado;
+ * - `unconfigured`: faltam as variáveis do Sienge no servidor;
+ * - `denied`: o Sienge respondeu 403 (recurso de estoque não liberado para o usuário de API);
+ * - `error`: outra falha, com a mensagem. */
+export type StockSiengeState =
+  | { status: 'ok'; costCenterId: number; readAt: string; nextReadAt: string; movementsReadAt: string | null; movementsError?: string }
+  | { status: 'unlinked' }
+  | { status: 'unconfigured' }
+  | { status: 'denied' }
+  | { status: 'error'; message: string };
+
+export const STOCK_SIENGE_MESSAGES = {
+  unlinked:
+    'Esta obra ainda não está ligada a um empreendimento do Sienge. Faça a ligação em Configurações da obra: o estoque é lido do centro de custo de mesmo código.',
+  unconfigured: 'O servidor do Obra 360 está sem as variáveis de acesso ao Sienge. Avise o administrador do sistema.',
+  denied: 'O Sienge recusou a leitura do estoque: falta liberar os recursos de estoque para o usuário de API.',
+} as const;
+/** O motivo, em frase pronta, de uma ligação fora do `ok`; vazio no `ok`. */
+export const stockSiengeMessage = (state: StockSiengeState): string =>
+  state.status === 'ok' ? '' : state.status === 'error' ? state.message : STOCK_SIENGE_MESSAGES[state.status];
+
+/** O estoque de uma obra como o servidor o lê: os dados e a situação da ligação com o Sienge. */
+export type StockRead = StockData & { sienge: StockSiengeState };
 
 export interface StockLocal {
   id: string;
   name: string;
 }
 
-/** Resposta de GET /api/estoque?workId=. `canEdit`: bipa e ajusta; `canManage` (admin): edita o cadastro,
- * desliga código e importa do Sienge. `siengeLinked`: a obra tem empreendimento do Sienge ligado. */
+/** Resposta de GET /api/estoque?workId=. `canEdit`: define o mínimo, cria insumo e liga código (e bipa,
+ * quando a bipagem estiver ligada); `canManage` (admin): edita o cadastro, desliga código e importa do
+ * Sienge. `siengeLinked`: a obra tem empreendimento do Sienge ligado. `sienge`: a situação da leitura; fora
+ * do `ok` vêm só o cadastro e os mínimos da obra (sem `balances` nem movimentos). `available: false`: falta
+ * aplicar a migração 0061 ou a 0062. */
 export type StockResponse =
   | ({
       available: true;
@@ -93,7 +177,7 @@ export type StockResponse =
       contractors: string[];
       locals: StockLocal[];
       siengeLinked: boolean;
-    } & StockData)
+    } & StockRead)
   | { available: false };
 
 /** Resposta de GET /api/estoque/insumos?workId=&q= (busca por nome ou código do Sienge, até 30) e de
@@ -103,9 +187,18 @@ export interface StockCatalogResponse {
   codes: StockCode[];
 }
 
-/** Resposta de GET /api/estoque/geral: o estoque de cada obra liberada à pessoa, para o Dashboard geral. */
-export type StockPortfolioResponse =
-  { available: true; works: { workId: string; code: string; name: string; data: StockData }[] } | { available: false };
+/** Uma obra do Dashboard geral: os dados e a situação da leitura do Sienge. Obra fora do `ok` vem sem
+ * saldo e aparece com o motivo, sem derrubar as outras. */
+export interface StockPortfolioWork {
+  workId: string;
+  code: string;
+  name: string;
+  data: StockData;
+  sienge: StockSiengeState;
+}
+/** Resposta de GET /api/estoque/geral: o estoque de cada obra liberada à pessoa, para o Dashboard geral.
+ * Aqui os movimentos não são lidos (o quadro só usa a posição), para poupar a cota do Sienge. */
+export type StockPortfolioResponse = { available: true; works: StockPortfolioWork[] } | { available: false };
 
 export const STOCK_LIMITS = {
   name: 120,
@@ -241,9 +334,47 @@ export function stockLedger(movements: readonly StockMovement[]): StockLedger {
   return { byItem, valueOf };
 }
 
+/** A razão quando a posição vem do Sienge: saldo e custo médio são os de `balances`, sem somar nada; o
+ * valor de cada movimento é o que o Sienge informa (`value`). Dos movimentos lidos saem só a última
+ * movimentação, a última saída e a primeira entrada de cada insumo (dentro da janela lida). */
+export function siengeStockLedger(balances: readonly StockSiengeBalance[], movements: readonly StockMovement[]): StockLedger {
+  const byItem = new Map<StockId, StockBalance>();
+  const valueOf = new Map<StockId, number | null>();
+  const stateOf = (itemId: StockId) => {
+    let state = byItem.get(itemId);
+    if (!state) {
+      state = { balance: 0, averagePrice: null, lastMovement: null, lastOutAt: null, firstInAt: null };
+      byItem.set(itemId, state);
+    }
+    return state;
+  };
+  for (const row of balances) {
+    const state = stateOf(row.itemId);
+    // Sem arredondar: o saldo é o número do Sienge (até quatro casas), para o valor bater com o de lá.
+    state.balance = row.quantity;
+    state.averagePrice = row.averagePrice;
+  }
+  for (const move of [...movements].sort(byMoment)) {
+    const state = stateOf(move.itemId);
+    valueOf.set(move.id, move.value === null || move.value === undefined ? null : roundMoney(move.value));
+    if (move.kind === 'in') state.firstInAt ??= move.movedAt;
+    else if (move.kind === 'out') state.lastOutAt = move.movedAt;
+    state.lastMovement = move;
+  }
+  return { byItem, valueOf };
+}
+
+/** O PONTO ÚNICO que escolhe a razão. Com `balances` (posição lida do Sienge), saldo, custo médio e valor
+ * são os do Sienge; sem eles, a razão própria. Posição, resumo, análises, matriz das obras, telas e
+ * relatórios da Claudia chegam à razão por aqui, para o valor em estoque mostrado ser exatamente
+ * saldo × custo médio do Sienge. */
+export function stockLedgerOf(data: Pick<StockData, 'movements' | 'balances'>): StockLedger {
+  return data.balances ? siengeStockLedger(data.balances, data.movements) : stockLedger(data.movements);
+}
+
 // ----- Posição -----
 
-/** `negative`: saiu mais do que entrou no sistema; pede conferência de contagem. */
+/** `negative`: saldo negativo (saiu mais do que entrou); pede conferência de contagem. */
 export type StockStatus = 'ok' | 'low' | 'zero' | 'negative';
 export const STOCK_STATUS_LABEL: Record<StockStatus, string> = {
   ok: 'Em dia',
@@ -273,7 +404,7 @@ export function stockStatus(balance: number, minQuantity: number | null): StockS
 }
 
 /** Uma linha por insumo da obra, em ordem alfabética. Insumo inativo só aparece se ainda tem saldo. */
-export function stockPosition(data: StockData, ledger: StockLedger = stockLedger(data.movements)): StockPositionRow[] {
+export function stockPosition(data: StockData, ledger: StockLedger = stockLedgerOf(data)): StockPositionRow[] {
   const minimum = new Map(data.minimums.map(m => [m.itemId, m.minQuantity]));
   const rows: StockPositionRow[] = [];
   for (const item of data.items) {
@@ -344,16 +475,22 @@ export interface StockAnalysis {
   /** Insumos com saída no período, do menor prazo para o maior. `days` nulo com saldo zerado ou negativo. */
   coverage: { item: StockItem; balance: number; dailyUse: number; days: number | null; status: 'zero' | 'short' | 'ok' }[];
   abc: { klass: AbcClass; items: StockItem[]; value: number; share: number }[];
-  /** Valor retirado por empreiteiro no período; '' é a saída sem empreiteiro. */
+  /** Valor das saídas do período, por empreiteiro (razão própria; '' é a saída sem empreiteiro) ou, com a
+   * posição do Sienge, por tipo de movimento (`byType`), porque o Sienge não informa quem retirou. */
   takers: { contractor: string; value: number; movements: number }[];
-  flags: { item: StockItem; kind: 'idle' | 'unpriced' | 'negative'; days?: number; value?: number }[];
+  /** `true`: `takers` está agrupado pelo tipo de movimento do Sienge, e não por empreiteiro. */
+  takersByType: boolean;
+  /** `idle` com `atLeast`: o insumo não teve movimento em toda a janela lida do Sienge; `days` é o tamanho
+   * dela e o tempo parado real é maior. */
+  flags: { item: StockItem; kind: 'idle' | 'unpriced' | 'negative'; days?: number; value?: number; atLeast?: boolean }[];
 }
 
 /** As análises da aba, no período `from`–`to` (datas civis, inclusive). Posição, valor, ABC e parados são
  * de hoje; entradas, saídas, cobertura e retiradas são do período. */
 export function stockAnalysis(data: StockData, period: { from: string; to: string }, today: string): StockAnalysis {
-  const ledger = stockLedger(data.movements);
+  const ledger = stockLedgerOf(data);
   const rows = stockPosition(data, ledger);
+  const fromSienge = data.balances !== undefined;
   const inPeriod = data.movements.filter(m => {
     const day = stockDay(m.movedAt);
     return day >= period.from && day <= period.to;
@@ -412,8 +549,9 @@ export function stockAnalysis(data: StockData, period: { from: string; to: strin
   const takers = new Map<string, { value: number; movements: number }>();
   for (const move of inPeriod) {
     if (move.kind !== 'out') continue;
-    const current = takers.get(move.contractor) ?? { value: 0, movements: 0 };
-    takers.set(move.contractor, { value: roundMoney(current.value + valued(move)), movements: current.movements + 1 });
+    const key = fromSienge ? (move.typeLabel ?? '') : move.contractor;
+    const current = takers.get(key) ?? { value: 0, movements: 0 };
+    takers.set(key, { value: roundMoney(current.value + valued(move)), movements: current.movements + 1 });
   }
 
   const flags: StockAnalysis['flags'] = [];
@@ -424,11 +562,13 @@ export function stockAnalysis(data: StockData, period: { from: string; to: strin
     if (row.balance <= 0) continue;
     if (row.averagePrice === null) flags.push({ item: row.item, kind: 'unpriced' });
     const since = row.lastOutAt ?? row.firstInAt ?? row.lastMovement?.movedAt;
-    const days = since ? daysBetween(stockDay(since), today) : 0;
+    // Com saldo no Sienge e nenhum movimento na janela lida, o insumo está parado há pelo menos a janela.
+    const beyond = !since && fromSienge && data.movementsSince ? data.movementsSince : null;
+    const days = since ? daysBetween(stockDay(since), today) : beyond ? daysBetween(beyond, today) : 0;
     if (days > STOCK_IDLE_DAYS) {
       idleCount += 1;
       idleValue += row.value ?? 0;
-      flags.push({ item: row.item, kind: 'idle', days, value: row.value ?? undefined });
+      flags.push({ item: row.item, kind: 'idle', days, value: row.value ?? undefined, ...(beyond ? { atLeast: true } : {}) });
     }
   }
 
@@ -443,6 +583,7 @@ export function stockAnalysis(data: StockData, period: { from: string; to: strin
     coverage,
     abc,
     takers: [...takers].map(([contractor, v]) => ({ contractor, ...v })).sort((a, b) => b.value - a.value),
+    takersByType: fromSienge,
     flags,
   };
 }
@@ -450,14 +591,21 @@ export function stockAnalysis(data: StockData, period: { from: string; to: strin
 // ----- Todas as obras (Dashboard geral) -----
 
 export interface StockMatrix {
-  works: { workId: string; code: string; name: string; summary: StockSummary }[];
-  /** Uma linha por insumo com movimento em alguma obra; `cells` na ordem de `works`, nulo onde a obra
-   * não usa o insumo. */
+  /** `failure`: o motivo de a obra estar sem leitura do Sienge (frase pronta); nulo quando foi lida. Obra
+   * com falha fica com o resumo zerado e sem células: não entra em total nem em alerta. */
+  works: { workId: string; code: string; name: string; summary: StockSummary; failure: string | null }[];
+  /** Uma linha por insumo de alguma obra lida; `cells` na ordem de `works`, nulo onde a obra não tem o
+   * insumo (ou está sem leitura). */
   rows: { item: StockItem; cells: ({ balance: number; status: StockStatus } | null)[]; total: number; alert: boolean }[];
 }
 
-export function stockMatrix(works: readonly { workId: string; code: string; name: string; data: StockData }[], today: string): StockMatrix {
-  const positions = works.map(work => stockPosition(work.data));
+export function stockMatrix(
+  works: readonly { workId: string; code: string; name: string; data: StockData; sienge?: StockSiengeState }[],
+  today: string,
+): StockMatrix {
+  const failures = works.map(work => (work.sienge && work.sienge.status !== 'ok' ? stockSiengeMessage(work.sienge) : null));
+  // Obra sem leitura não tem posição: os mínimos dela não podem virar "zerado".
+  const positions = works.map((work, index) => (failures[index] === null ? stockPosition(work.data) : []));
   const items = new Map<StockId, StockItem>();
   for (const rows of positions) for (const row of rows) items.set(row.item.id, row.item);
   const lookups = positions.map(rows => new Map(rows.map(r => [r.item.id, r])));
@@ -481,6 +629,7 @@ export function stockMatrix(works: readonly { workId: string; code: string; name
       code: work.code,
       name: work.name,
       summary: stockSummary(positions[index], work.data.movements, today),
+      failure: failures[index],
     })),
     rows,
   };

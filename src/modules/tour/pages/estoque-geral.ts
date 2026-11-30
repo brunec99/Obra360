@@ -3,17 +3,18 @@ import type { TourStep } from '../tours';
 /** Tour da aba "Estoque" do Dashboard geral (30/11/2026, modelo aprovado "Estoque"), em /dashboard/estoque: o
  * estoque das obras liberadas para a pessoa, lado a lado. Aparece para quem tem o módulo Estoque. Os alvos foram
  * combinados com quem escreveu a tela: os cartões por obra (`stock-portfolio-cards`) e a matriz insumo × obra
- * (`stock-portfolio-table`). A aba só lê: nenhum passo descreve edição. Passo cujo alvo não está na tela (aviso
+ * (`stock-portfolio-table`). A aba só lê: nenhum passo descreve edição. A posição de cada obra vem do Sienge; a obra
+ * que não pôde ser lida aparece com o motivo no cartão. Passo cujo alvo não está na tela (aviso
  * de módulo indisponível, nenhuma obra com estoque) é pulado sozinho. */
 export const steps: TourStep[] = [
   {
     title: 'Estoque de todas as obras',
-    body: 'O estoque das obras liberadas para você, lado a lado. Aparece para quem tem o módulo Estoque. Aqui nada se edita: para bipar, ajustar a contagem ou definir o mínimo, abra a aba 2.5 da obra.',
+    body: 'O estoque das obras liberadas para você, lado a lado, com o saldo lido do Sienge. Aparece para quem tem o módulo Estoque. Aqui nada se edita: o mínimo de cada insumo é definido na aba 2.5 da obra, e entradas e saídas são lançadas no Sienge.',
   },
   {
     target: 'stock-portfolio-cards',
     title: 'Uma obra por cartão',
-    body: 'Cada cartão resume o almoxarifado de uma obra, com os alertas dela: insumos abaixo do mínimo, zerados e com contagem a conferir. Serve para ver de relance qual obra precisa de atenção.',
+    body: 'Cada cartão resume o almoxarifado de uma obra: insumos abaixo do mínimo, zerados, valor em estoque (saldo × custo médio do Sienge) e a hora da leitura. A obra que o Sienge não deixou ler aparece como "Sem leitura do Sienge", com o motivo.',
   },
   {
     target: 'stock-portfolio-table',

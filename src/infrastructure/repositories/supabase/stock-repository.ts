@@ -2,22 +2,25 @@ import {
   stockKey,
   type StockCatalogResponse,
   type StockCode,
-  type StockData,
   type StockItem,
   type StockLocal,
   type StockMinimum,
   type StockMovement,
 } from '../../../domain/stock';
 import type { StockLookup, StockMutation, StockNeeds } from '../../../application/use-cases/stock-commands';
+import { planSiengeStockSync, siengeStockNames, type SiengeStockRef } from '../../../application/use-cases/stock-sienge';
 import { getServiceClient } from './client';
 
-/** Leitura e gravação da aba 2.5, Estoque (migração 0061). Mesmo desenho do histograma
+/** Leitura e gravação da aba 2.5, Estoque (migrações 0061 e 0062). Mesmo desenho do histograma
  * (`headcount-repository.ts`): fora do snapshot do planejamento, cada comando grava só as linhas que mudou.
  *
- * Duas diferenças para os outros módulos:
- * - o cadastro de insumos (`stock_items`, `stock_item_codes`) é da empresa, sem obra; o que é da obra são
- *   as movimentações e os mínimos. `loadStock` traz só os insumos que a obra cita;
- * - movimentação só entra: não há `update` nem `delete` em `stock_movements` neste arquivo. */
+ * Desde a correção de rumo de 30/11/2026 a POSIÇÃO vem do Sienge (`stock-read.ts`); aqui fica o que é do
+ * Obra 360 por cima dela:
+ * - o cadastro de insumos (`stock_items`, `stock_item_codes`), que é da empresa, sem obra, ligado ao insumo
+ *   do Sienge por `sienge_resource_id`;
+ * - o mínimo por obra (`stock_minimums`).
+ * `stock_movements` NÃO é mais lida: a tabela fica como está, e a única escrita que resta nela é a dos
+ * comandos da bipagem, hoje desligados (`STOCK_SCAN_ENABLED`). */
 
 const ITEMS = 'stock_items';
 const CODES = 'stock_item_codes';
@@ -29,10 +32,10 @@ const INSERT_CHUNK = 500;
 const IN_CHUNK = 100;
 const UPDATE_CONCURRENCY = 50;
 
-/** Migração 0061 não aplicada: a aba responde "indisponível" em vez de erro. */
+/** Migração 0061 ou 0062 não aplicada: a aba responde "indisponível" em vez de erro. */
 export class StockUnavailableError extends Error {
   constructor() {
-    super('Aplique a migração 0061_stock.sql no Supabase para usar o estoque.');
+    super('Estoque indisponível: aplique a migração 0062_stock_sienge_resource.sql (e a 0061_stock.sql, se ainda faltar) no Supabase.');
     this.name = 'StockUnavailableError';
   }
 }
@@ -45,10 +48,12 @@ export class StockConflictError extends Error {
 }
 
 const missingTable = (code?: string) => code === '42P01' || code === 'PGRST205';
+/** Coluna que não existe: `sienge_resource_id` antes da 0062 (42703 na leitura, PGRST204 na gravação). */
+const missingColumn = (code?: string) => code === '42703' || code === 'PGRST204';
 type DbError = { code?: string; message: string } | null;
 function check(error: DbError, action: string) {
   if (!error) return;
-  if (missingTable(error.code)) throw new StockUnavailableError();
+  if (missingTable(error.code) || missingColumn(error.code)) throw new StockUnavailableError();
   // 23505: nome (`name_key`), código do Sienge ou código de barras repetido; 23503: insumo, obra ou local
   // que não existe mais.
   if (error.code === '23505' || error.code === '23503') throw new StockConflictError();
@@ -71,12 +76,13 @@ type ItemRow = {
   unit: string;
   category: string;
   sienge_code: string | null;
+  sienge_resource_id: number | null;
   active: boolean;
   created_by: string;
   created_at: string;
   updated_at: string;
 };
-const ITEM_COLUMNS = 'id,name,name_key,unit,category,sienge_code,active,created_by,created_at,updated_at';
+const ITEM_COLUMNS = 'id,name,name_key,unit,category,sienge_code,sienge_resource_id,active,created_by,created_at,updated_at';
 type CodeRow = { code: string; item_id: string; created_by: string; created_at: string };
 const CODE_COLUMNS = 'code,item_id,created_by,created_at';
 type MinimumRow = { work_id: string; item_id: string; min_quantity: number | string; updated_by: string; updated_at: string };
@@ -97,8 +103,6 @@ type MovementRow = {
   created_by: string;
   created_at: string;
 };
-const MOVEMENT_COLUMNS =
-  'id,work_id,item_id,kind,quantity,unit_price,batch_id,contractor,local_id,document,note,moved_at,created_by,created_at';
 
 export const stockItemFromRow = (r: ItemRow): StockItem => ({
   id: r.id,
@@ -106,6 +110,7 @@ export const stockItemFromRow = (r: ItemRow): StockItem => ({
   unit: r.unit,
   category: r.category,
   siengeCode: r.sienge_code,
+  siengeResourceId: r.sienge_resource_id === null || r.sienge_resource_id === undefined ? null : Number(r.sienge_resource_id),
   active: r.active,
   createdBy: r.created_by,
   createdAt: toIso(r.created_at),
@@ -119,6 +124,7 @@ export const stockItemToRow = (i: StockItem): ItemRow => ({
   unit: i.unit,
   category: i.category,
   sienge_code: i.siengeCode,
+  sienge_resource_id: i.siengeResourceId,
   active: i.active,
   created_by: i.createdBy,
   created_at: i.createdAt,
@@ -185,10 +191,16 @@ export const stockMovementToRow = (m: StockMovement): MovementRow => ({
 
 const chunks = <T>(list: readonly T[], size: number): T[][] =>
   Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
-const unique = (list: readonly string[]) => [...new Set(list.filter(Boolean))];
+const unique = <T extends string | number>(list: readonly T[]) => [...new Set(list.filter(Boolean))];
 
 /** Linhas de uma tabela do cadastro cuja `column` está em `values`, em lotes. */
-async function selectIn<Row>(table: string, columns: string, column: string, values: readonly string[], action: string): Promise<Row[]> {
+async function selectIn<Row>(
+  table: string,
+  columns: string,
+  column: string,
+  values: readonly (string | number)[],
+  action: string,
+): Promise<Row[]> {
   const db = getServiceClient();
   const results = await Promise.all(chunks(unique(values), IN_CHUNK).map(part => db.from(table).select(columns).in(column, part)));
   const rows: Row[] = [];
@@ -204,34 +216,94 @@ const itemsById = async (ids: readonly string[]) =>
 const codesOfItems = async (itemIds: readonly string[]) =>
   (await selectIn<CodeRow>(CODES, CODE_COLUMNS, 'item_id', itemIds, 'ler os códigos dos insumos')).map(stockCodeFromRow);
 
-/** O estoque de uma obra: todas as movimentações (da mais antiga para a mais nova), os mínimos, e do
- * cadastro só os insumos que a obra cita, com os códigos deles. As movimentações vêm de 1000 em 1000:
- * conta na primeira página e pede as outras em paralelo, como o histograma. */
-export async function loadStock(workId: string): Promise<StockData> {
+export interface StockRegistry {
+  items: StockItem[];
+  codes: StockCode[];
+  minimums: StockMinimum[];
+}
+
+/** O que é do Obra 360 no estoque de uma obra: os mínimos e, do cadastro, os insumos que têm mínimo na
+ * obra, com os códigos de barras deles. É tudo o que os comandos do cadastro precisam e o que a tela
+ * recebe quando o Sienge não pôde ser lido.
+ *
+ * A primeira consulta sonda `sienge_resource_id`: sem a 0061 (tabela) ou a 0062 (coluna) sai
+ * `StockUnavailableError` mesmo numa obra sem mínimo nenhum. `stock_movements` não é lida. */
+export async function loadStockRegistry(workId: string): Promise<StockRegistry> {
   const db = getServiceClient();
-  const page = (from: number) =>
-    db
-      .from(MOVEMENTS)
-      .select(MOVEMENT_COLUMNS, from === 0 ? { count: 'exact' } : undefined)
-      .eq('work_id', workId)
-      .order('moved_at')
-      .order('id')
-      .range(from, from + PAGE - 1);
-  const [first, minimumRead] = await Promise.all([page(0), db.from(MINIMUMS).select(MINIMUM_COLUMNS).eq('work_id', workId).limit(10_000)]);
-  check(first.error, 'ler as movimentações do estoque');
+  const [probe, minimumRead] = await Promise.all([
+    db.from(ITEMS).select('id,sienge_resource_id').limit(1),
+    db.from(MINIMUMS).select(MINIMUM_COLUMNS).eq('work_id', workId).limit(10_000),
+  ]);
+  check(probe.error, 'ler o cadastro de insumos');
   check(minimumRead.error, 'ler os estoques mínimos');
-  const rows = [...((first.data ?? []) as MovementRow[])];
-  const total = first.count ?? rows.length;
-  const rest = await Promise.all(Array.from({ length: Math.max(0, Math.ceil(total / PAGE) - 1) }, (_, i) => page((i + 1) * PAGE)));
-  for (const result of rest) {
-    check(result.error, 'ler as movimentações do estoque');
-    rows.push(...((result.data ?? []) as MovementRow[]));
-  }
-  const movements = rows.map(stockMovementFromRow);
   const minimums = ((minimumRead.data ?? []) as MinimumRow[]).map(stockMinimumFromRow);
-  const itemIds = unique([...movements.map(m => m.itemId), ...minimums.map(m => m.itemId)]);
+  const itemIds = unique(minimums.map(m => m.itemId));
   const [items, codes] = await Promise.all([itemsById(itemIds), codesOfItems(itemIds)]);
-  return { items, codes, minimums, movements };
+  return { items, codes, minimums };
+}
+
+/** Junta ao registro da obra os insumos que o Sienge citou (já lidos por `syncSiengeStockItems`), buscando
+ * só os códigos de barras dos que ainda não estavam nele. */
+export async function addStockRegistryItems(registry: StockRegistry, extra: readonly StockItem[]): Promise<StockRegistry> {
+  const have = new Set(registry.items.map(item => item.id));
+  const added = extra.filter(item => !have.has(item.id));
+  if (!added.length) return registry;
+  return {
+    items: [...registry.items, ...added],
+    codes: [...registry.codes, ...(await codesOfItems(added.map(item => item.id)))],
+    minimums: registry.minimums,
+  };
+}
+
+/** Liga os insumos que o Sienge citou (nos saldos e nos movimentos) ao cadastro da empresa e devolve o
+ * insumo de cada `resourceId`. O que ainda não existe é criado (`planSiengeStockSync` decide como: adota o
+ * insumo de mesmo nome ainda sem id, ou cria um novo). Os novos entram por upsert na chave
+ * `sienge_resource_id` ignorando o que já existe, e a adoção só grava onde o id ainda é nulo: duas leituras
+ * ao mesmo tempo não duplicam nem trocam o dono de um id. No fim o cadastro é relido pelos ids, então o
+ * mapa devolvido é o que o banco tem de fato; um insumo que não coube (nome e nome com o código já
+ * ocupados) simplesmente não aparece nele. */
+export async function syncSiengeStockItems(
+  refs: readonly SiengeStockRef[],
+  ctx: { actorId: string; now: string; newId: () => string },
+): Promise<Map<number, StockItem>> {
+  const byResource = new Map<number, SiengeStockRef>();
+  for (const ref of refs) if (!byResource.has(ref.resourceId)) byResource.set(ref.resourceId, ref);
+  const ids = [...byResource.keys()];
+  const read = async () =>
+    (await selectIn<ItemRow>(ITEMS, ITEM_COLUMNS, 'sienge_resource_id', ids, 'ler o cadastro de insumos')).map(stockItemFromRow);
+  const toMap = (items: readonly StockItem[]) =>
+    new Map(items.flatMap(item => (item.siengeResourceId === null ? [] : [[item.siengeResourceId, item] as const])));
+
+  const linked = toMap(await read());
+  const missing = [...byResource.values()].filter(ref => !linked.has(ref.resourceId));
+  if (!missing.length) return linked;
+
+  const twins = await selectIn<ItemRow>(
+    ITEMS,
+    ITEM_COLUMNS,
+    'name_key',
+    missing.flatMap(ref => siengeStockNames(ref).map(stockKey)),
+    'ler o cadastro de insumos',
+  );
+  const plan = planSiengeStockSync(missing, [...linked.values(), ...twins.map(stockItemFromRow)], ctx);
+  const db = getServiceClient();
+  for (const part of chunks(plan.insert, INSERT_CHUNK)) {
+    const { error } = await db.from(ITEMS).upsert(part.map(stockItemToRow), { onConflict: 'sienge_resource_id', ignoreDuplicates: true });
+    check(error, 'cadastrar os insumos do Sienge');
+  }
+  for (const part of chunks(plan.adopt, UPDATE_CONCURRENCY)) {
+    const results = await Promise.all(
+      part.map(adopt =>
+        db
+          .from(ITEMS)
+          .update({ sienge_resource_id: adopt.siengeResourceId, updated_at: ctx.now })
+          .eq('id', adopt.itemId)
+          .is('sienge_resource_id', null),
+      ),
+    );
+    for (const result of results) check(result.error, 'ligar os insumos ao Sienge');
+  }
+  return toMap(await read());
 }
 
 /** As linhas do cadastro (de qualquer obra) que um comando cita: os insumos pelos ids e pelos nomes, os
@@ -266,10 +338,12 @@ export async function applyStockMutationToDb(mutation: StockMutation): Promise<v
   }
   // Nunca upsert: o insumo tem de existir, e quem cria é só o `insert` acima.
   for (const item of mutation.items.update) {
-    const { id, created_by, created_at, sienge_code, ...changes } = stockItemToRow(item);
+    // As duas chaves do Sienge não são do formulário: quem as grava é a importação e a leitura da posição.
+    const { id, created_by, created_at, sienge_code, sienge_resource_id, ...changes } = stockItemToRow(item);
     void created_by;
     void created_at;
     void sienge_code;
+    void sienge_resource_id;
     const { data, error } = await db.from(ITEMS).update(changes).eq('id', id).select('id');
     check(error, 'atualizar o insumo');
     if (!data?.length) throw new StockConflictError();
@@ -405,8 +479,9 @@ export async function loadStockCatalog(): Promise<StockLookup> {
 /** Grava o que a importação do Sienge planejou (`planSiengeStockImport`), em lotes. Os novos entram por
  * upsert na chave `sienge_code` ignorando o que já existe: rodar a importação duas vezes ao mesmo tempo, ou
  * de novo depois de uma falha no meio, não duplica nada nem troca o id de um insumo. Os que mudaram no
- * Sienge recebem só nome, unidade e categoria (`active` e quem criou ficam como estão). Código de barras
- * que ganhou dono no meio tempo é ignorado. */
+ * Sienge recebem nome, unidade, categoria e as duas chaves do Sienge (o código do orçamento e o
+ * `sienge_resource_id`, que liga o insumo à linha do estoque; `active` e quem criou ficam como estão).
+ * Código de barras que ganhou dono no meio tempo é ignorado. */
 export async function saveSiengeStockImport(plan: { insert: StockItem[]; update: StockItem[]; codes: StockCode[] }): Promise<void> {
   const db = getServiceClient();
   for (const part of chunks(plan.insert, INSERT_CHUNK)) {
@@ -416,8 +491,8 @@ export async function saveSiengeStockImport(plan: { insert: StockItem[]; update:
   for (const part of chunks(plan.update, UPDATE_CONCURRENCY)) {
     const results = await Promise.all(
       part.map(item => {
-        const { name, name_key, unit, category, updated_at } = stockItemToRow(item);
-        return db.from(ITEMS).update({ name, name_key, unit, category, updated_at }).eq('id', item.id);
+        const { name, name_key, unit, category, sienge_code, sienge_resource_id, updated_at } = stockItemToRow(item);
+        return db.from(ITEMS).update({ name, name_key, unit, category, sienge_code, sienge_resource_id, updated_at }).eq('id', item.id);
       }),
     );
     for (const result of results) check(result.error, 'atualizar os insumos do Sienge');

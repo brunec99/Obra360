@@ -499,4 +499,8 @@ test('STOCK_TOOL_SPEC: consultar_estoque com obra, foco, busca e dias; só leitu
   assert.match(STOCK_TOOL_SPEC.description, /custo médio/);
   assert.match(STOCK_TOOL_SPEC.description, /ignora insumo sem preço/);
   assert.match(STOCK_TOOL_SPEC.description, /Só leitura/);
+  // Correção de rumo de 30/11/2026: a posição vem sempre do Sienge, e sem leitura não há número a informar.
+  assert.match(STOCK_TOOL_SPEC.description, /A posição vem sempre do Sienge/);
+  assert.match(STOCK_TOOL_SPEC.description, /repasse o motivo e não estime números/);
+  assert.match(schema.properties.dias.description, /no máximo 90/);
 });

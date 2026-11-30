@@ -49,7 +49,11 @@ export function StockLabels({ workId, only }: { workId: string; only?: string })
       </p>
     );
   if (state.status === 'unavailable')
-    return <p className="p-8 text-sm text-slate-600">O estoque ainda não foi ativado no banco: aplique a migração 0061.</p>;
+    return (
+      <p className="p-8 text-sm text-slate-600">
+        O estoque está indisponível: aplique a migração 0062 no banco (e a 0061, se ainda faltar).
+      </p>
+    );
 
   const items = state.data.items
     .filter(item => item.active && (!only || item.id === only))

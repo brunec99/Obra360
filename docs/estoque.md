@@ -1,243 +1,277 @@
 # Estoque (aba 2.5)
 
-Decidido com o usuário em 30/11/2026, a partir do modelo de UX aprovado no mesmo dia
-([modelo com as seis telas](https://claude.ai/artifact/8ozLaccrxgWCxF7hztesuJ)). É o almoxarifado da obra: o
-almoxarife bipa os insumos na chegada e na saída (câmera do celular ou leitor de código de barras) e a aba
-mostra a posição, as movimentações e as análises.
-
-**Situação (30/11/2026):** código escrito e enviado ao `main` no mesmo dia e **publicado em produção em 30/11/2026, no commit `9e9bf3c`** (antes disso a publicação parou no `npm audit` do `PUBLICAR.md`, por alertas altos em `zod` e `source-map-js`; corrigidos no mesmo dia com `zod` 4.6.7 e `source-map-js` fixado em 1.2.4 por `overrides` no `package.json`, porque a 1.3.0 ainda não tinha 7 dias. A entrada `overrides` pode sair depois de 06/12/2026). As telas foram
-abertas e exercitadas no navegador com dados simulados (ver "QA no navegador"). **A migração
-`0061_stock.sql` foi aplicada no `takt-hub` em 30/11/2026** (transação única; conferido: quatro tabelas
-vazias, RLS ligada sem política, grant de `service_role`, leitura REST com a chave de serviço respondendo 200). **O módulo foi liberado em 30/11/2026 a 20 engenheiros** (a mesma lista que recebeu o Diário de Obra),
-com e-mail de apresentação, e aos dois almoxarifes já cadastrados (Essenza e Blentt), que não receberam
-e-mail; os almoxarifes das outras obras entram conforme cada obra indicar. Nada foi testado com leitor, celular ou banco reais. A integração com o Sienge desta etapa
-é só a leitura do cadastro de insumos; ver "Sienge".
+É o almoxarifado da obra. **A posição do estoque vem sempre do Sienge**: saldo e custo médio de cada insumo
+são os do centro de custo da obra, e o Obra 360 não guarda saldo próprio. Por cima do Sienge, o Obra 360
+guarda o cadastro único de insumos, os códigos de barras, as etiquetas com QR e o mínimo por obra, e calcula
+as análises.
 
 Este documento serve à continuidade entre os modelos de IA que trabalham no repositório: comportamento
 entregue, decisões, validações e pendências.
 
+## Situação (30/11/2026)
+
+O módulo teve duas versões no mesmo dia.
+
+1. **Primeira versão (publicada).** Estoque próprio: o almoxarife bipava entrada e saída e o saldo era a soma
+   das movimentações (`stock_movements`). Publicada em produção em 30/11/2026, no commit `9e9bf3c`, com a
+   migração `0061_stock.sql` aplicada no `takt-hub` e o módulo liberado a 20 engenheiros (com e-mail de
+   apresentação) e aos dois almoxarifes já cadastrados (Essenza e Blentt). O modelo de UX dessa versão está
+   em [modelo com as seis telas](https://claude.ai/artifact/8ozLaccrxgWCxF7hztesuJ).
+2. **Correção de rumo (este documento).** O dono do produto testou e decidiu: a posição tem de vir **sempre
+   do Sienge**, nada de saldo próprio. A fonte foi trocada em Posição, Movimentações, Análises, no quadro do
+   Dashboard geral e nos relatórios da Claudia, e a bipagem foi desligada até a saída ser gravada no Sienge.
+
+O que vale para a correção de rumo:
+
+- **Código escrito, sem commit, sem publicação.** Produção continua na primeira versão.
+- **Migração `0062_stock_sienge_resource.sql` criada e NÃO aplicada** em banco nenhum. Sem ela, o código novo
+  responde "indisponível: aplique a migração 0062" em todo o módulo. Ou seja: **aplicar a 0062 antes de
+  publicar** (ou no mesmo passo).
+- **A leitura real do Sienge ainda NÃO foi exercitada.** Em 30/11/2026 o Sienge responde
+  `403 {"message":"Permission denied"}` em `stock-inventories` e em `inventory-movements` para o usuário de
+  API do Obra 360; a liberação foi pedida ao administrador do Sienge. O código foi escrito pelos campos da
+  especificação OpenAPI `stock-inventories-v1`, com testes sobre amostras montadas a partir dela. Nenhuma
+  resposta real foi vista: nomes de campo, o valor de `inputOutput` e o sinal das quantidades podem pedir
+  ajuste quando a leitura for liberada.
+- Enquanto o 403 durar, publicar este código faz a aba mostrar o aviso de recusa em todas as obras, no lugar
+  do saldo próprio que a primeira versão mostra.
+
+A entrada `overrides` de `source-map-js` no `package.json` (posta na publicação da primeira versão, por causa
+do `npm audit`) pode sair depois de 06/12/2026.
+
 ## O que a tela faz
 
-`/obras/{obraId}/estoque`, grupo **2 · Controles de obra** do menu, item **2.5 · Estoque**. Uma página só,
-com cinco visões: três no alternador (Posição, Movimentações, Análises) e duas abertas pelos botões do
-cabeçalho ("Bipar entrada ou saída" e "Insumos e etiquetas"). A visão aberta fica no endereço (`?ver=`).
+`/obras/{obraId}/estoque`, grupo **2 · Controles de obra** do menu, item **2.5 · Estoque**. Uma página só. A
+visão aberta fica no endereço (`?ver=`).
 
-- **Posição** (abre primeiro): cartões (insumos com saldo, abaixo do mínimo, zerados, movimentações de hoje)
-  e a tabela por insumo, com categoria, unidade, saldo, mínimo, situação e última movimentação. Filtros por
-  busca (nome ou código de barras), categoria e situação. Na linha, os botões "Ajustar contagem" e
-  "Mínimo".
-- **Movimentações:** a lista de entradas, saídas e ajustes, com filtro de período, tipo e busca, de 100 em
-  100 ("Ver mais") e "Baixar CSV" do que está filtrado.
+- **Linha da leitura** (ao lado do alternador): "Lido do Sienge às HH:MM · centro de custo N · nova leitura a
+  partir das HH:MM" e o botão "Atualizar".
+- **Posição** (abre primeiro): cartões (insumos com saldo, abaixo do mínimo, zerados, movimentações de hoje) e
+  a tabela por insumo, com categoria, unidade, saldo, mínimo, situação e última movimentação. Filtros por
+  busca (nome ou código de barras), categoria e situação. Na linha, o botão "Mínimo".
+- **Movimentações:** entradas e saídas do Sienge nos últimos 90 dias, com filtro de período, tipo e busca, de
+  100 em 100 ("Ver mais") e "Baixar CSV". O Sienge informa só a data (sem hora) e não informa quem
+  registrou.
 - **Análises:** itens em estoque, valor em estoque, entradas e saídas do período por semana, valor por
-  categoria, cobertura em dias, curva ABC, quem mais retirou, parados e sem preço.
-- **Bipar:** registrar um lote de entrada ou de saída.
-- **Insumos e etiquetas:** os insumos da obra, os códigos de cada um ("Códigos"), "Trazer insumo do cadastro
-  da empresa" (definindo o mínimo), "Buscar insumos do Sienge" e a folha de etiquetas com QR
-  (`/imprimir/estoque/{obraId}`, ou `?insumo=` para uma só). Abrir a folha liga os códigos `O360-` que
-  faltam.
+  categoria, cobertura em dias, curva ABC, saídas por tipo de movimento, parados e sem preço.
+- **Insumos e etiquetas** (botão do cabeçalho): os insumos da obra, os códigos de cada um ("Códigos"),
+  "Trazer insumo do cadastro da empresa" (definindo o mínimo), "Buscar insumos do Sienge" e a folha de
+  etiquetas com QR (`/imprimir/estoque/{obraId}`, ou `?insumo=` para uma só).
 
 No **Dashboard geral** há a aba **Estoque** (`/dashboard/estoque`), para quem tem o módulo: um cartão por
-obra com os alertas e a matriz insumo × obra. Só leitura.
+obra com os alertas, o valor e a hora da leitura, e a matriz insumo × obra. Só leitura.
 
-### Bipar
+### Quando o Sienge não é lido
 
-O almoxarife escolhe **Entrada** ou **Saída** e lê os códigos:
+A resposta de `GET /api/estoque` traz a situação da ligação em `sienge`. Fora do `ok`, Posição,
+Movimentações e Análises dão lugar ao motivo e ao botão "Tentar de novo"; **a tela nunca mostra saldo
+próprio**. "Insumos e etiquetas" continua aberta.
 
-- **Leitor de código de barras USB ou Bluetooth:** digita como um teclado e aperta Enter. O campo "Código
-  ou nome do insumo" recebe o foco ao abrir e de volta depois de cada leitura, de cada botão da tela e do
-  Enter nos campos de quantidade e preço; tecla digitada fora de um campo também vai para ele. No celular o
-  foco automático não abre o teclado virtual.
-- **Câmera do celular:** botão "Ligar câmera", só onde o navegador tem `BarcodeDetector` (Chrome no
-  Android). Onde não tem (iPhone, Safari, Firefox), no lugar do botão sai a linha "Neste aparelho a leitura
-  pela câmera não funciona. Use o leitor de mão ou digite…". O mesmo código só conta de novo depois de
-  1,5 s fora da imagem, inclusive ao voltar do quadro de código novo.
-- **Cada bipada soma 1** na linha do insumo; a quantidade pode ser digitada com vírgula ("2,5", até três
-  casas decimais), e há os botões −, + e "Tirar".
-- **Trocar Entrada/Saída** mantém as linhas e pede confirmação quando há preço, nota, empreiteiro ou local
-  a perder. **Sair com lote não registrado** pede confirmação.
-- **Vários insumos num lote, um "Registrar".** Até 200 insumos por lote. O mesmo insumo em duas linhas
-  vira uma movimentação só.
-- **Entrada:** preço unitário por insumo (opcional) e nota fiscal ou fornecedor (opcional, um por lote).
-- **Saída:** quem retirou (empreiteiro do cadastro da obra) e local de aplicação (Locais da obra), os dois
-  opcionais. A saída não leva preço.
+| `sienge.status` | Quando | O que a tela diz |
+| --- | --- | --- |
+| `ok` | Lido. Traz `costCenterId`, `readAt`, `nextReadAt`, `movementsReadAt` e, se só os movimentos falharam, `movementsError`. | A linha "Lido do Sienge às…". |
+| `unlinked` | A obra não tem empreendimento do Sienge ligado. | Orienta a ligar em Configurações da obra (com o link). |
+| `unconfigured` | Faltam `SIENGE_SUBDOMAIN`, `SIENGE_API_USER` ou `SIENGE_API_PASSWORD` no servidor. | Pede para avisar o administrador do sistema. |
+| `denied` | O Sienge respondeu 403. | "O Sienge recusou a leitura do estoque: falta liberar os recursos de estoque para o usuário de API." |
+| `error` | Outra falha (rede, 429, 404 do centro de custo, insumo que não coube no cadastro). | A mensagem da falha. |
 
-**Código ainda sem cadastro:** a tela oferece ligar o código a um insumo existente (busca por nome ou
-código do Sienge, até 30 resultados) ou cadastrar um insumo novo na hora (nome, unidade, categoria
-opcional), já com o código ligado.
-
-**Insumo sem código de barras** (areia, brita, material a granel): busca pelo nome, ou etiqueta com QR
-impressa pelo sistema. O código da etiqueta tem o prefixo `O360-` e é bipado como qualquer outro.
+No Dashboard geral, a obra fora do `ok` aparece com o cartão tracejado, "Sem leitura do Sienge" e o motivo, e
+"sem leitura" na coluna dela; as outras obras aparecem normalmente.
 
 ## Regras
 
 | Regra | Como ficou |
 | --- | --- |
-| Cadastro de insumos | Um só para a empresa (`stock_items`, sem obra). Nome único, comparado sem acento, caixa nem espaço sobrando. |
-| Saldo | Por obra. Não é guardado: é a soma das movimentações. |
-| Movimentações | Só entram. Nunca são alteradas nem apagadas, nem por administrador. Corrige-se com ajuste de contagem. |
-| Data da movimentação | O instante da gravação. Não há lançamento retroativo nesta etapa. |
-| Saída maior que o saldo | Aceita. O saldo fica negativo e o insumo aparece como "Conferir contagem". |
-| Estoque mínimo | Por insumo e por obra, opcional. Em branco tira o mínimo (a tela não aceita zero). |
-| Ajuste de contagem | Informa-se o contado (zero ou mais); o sistema grava a diferença com sinal. Com preço, redefine o custo médio. Contagem igual ao saldo e sem preço é recusada. |
+| Fonte do saldo | Sempre o Sienge: `GET /stock-inventories/{costCenterId}/items`. O centro de custo tem o mesmo código do empreendimento ligado à obra (`work_settings.sienge_building_id`). |
+| Detalhe e marca | O Sienge guarda o estoque por insumo + detalhe + marca. As linhas do mesmo insumo somam; o custo médio é ponderado pela quantidade, de modo que saldo × custo médio do insumo é a soma do valor das linhas. |
+| Valor em estoque | Saldo × custo médio do Sienge. Custo médio nulo ou zero vira "sem preço" e fica fora do valor. Saldo negativo vale zero. |
+| Movimentos | `GET /inventory-movements?costCenterId=&startDate=&endDate=`, últimos 90 dias (`STOCK_MOVEMENT_WINDOW_DAYS`). O valor de cada um é o `movementValue` do Sienge; a quantidade é a da unidade básica. |
+| Memória da leitura | Posição: 15 minutos por centro de custo. Movimentos: 60 minutos. Pedidos simultâneos viram uma leitura só. Erro não fica guardado. |
+| Depois de um 403 | O Sienge não é chamado de novo por 1 minuto, em nenhuma obra (a recusa é do usuário de API, e cada tentativa é uma chamada paga). |
+| Dashboard geral | Lê só a posição de cada obra, sem os movimentos. |
+| Insumo zerado | O Sienge não devolve insumo zerado. Aparece como "Zerado" o insumo com mínimo na obra, ou com movimento nos 90 dias, e sem linha de saldo. |
+| Cadastro de insumos | Um só para a empresa (`stock_items`). O insumo do Sienge que ainda não existe é criado na leitura (nome, unidade, `sienge_resource_id`). |
+| Estoque mínimo | Do Obra 360, por insumo e por obra, opcional. |
 | Códigos | Um insumo tem vários códigos; um código tem um dono só. Trocar de dono exige o administrador desligar. |
-| Insumo inativo | Não pode ser bipado; continua na posição enquanto tem saldo. Insumo não é apagado. |
-| Empreiteiro da saída | Precisa estar no cadastro de empreiteiros da obra (Configurações da obra). |
-| Local da saída | Um dos Locais da obra (`lob_locals`). Excluir o local só desliga a movimentação dele. |
-| Exclusão da obra | Leva as movimentações e os mínimos; o cadastro de insumos fica. |
+| Bipagem e ajuste de contagem | Desligados (`STOCK_SCAN_ENABLED = false`). A rota recusa com 409 e a tela esconde os botões. |
 
-**Situações da posição:** Em dia; Abaixo do mínimo (tem saldo, menor que o mínimo); Zerado; Conferir
-contagem (saldo negativo).
-
-**Limites:** nome 120 caracteres, unidade 12, categoria 40, código 64, textos livres 200; quantidade maior
-que zero e até 1.000.000; preço maior que zero.
-
-### Valor: custo médio ponderado
-
-Como no Sienge. Em cada obra, cada insumo tem um custo médio, e o valor em estoque é saldo × custo médio.
-
-- **Entrada com preço** recalcula a média: (saldo × média + quantidade × preço) ÷ saldo novo. Com saldo
-  zerado ou negativo, a média passa a ser o preço da entrada.
-- **Entrada sem preço** entra pela média que houver e não a muda.
-- **Saída** sai pelo custo médio do momento e não muda a média.
-- **Ajuste** de quantidade não muda a média; ajuste com preço redefine a média.
-- **Insumo que nunca teve preço** fica fora do valor, da curva ABC e do valor por categoria, e aparece como
-  "sem preço".
-- Saldo negativo vale zero no valor, não um valor negativo.
+**Situações da posição:** Em dia; Abaixo do mínimo; Zerado; Conferir contagem (saldo negativo no Sienge).
 
 ### Análises
 
 Posição, valor, valor por categoria, curva ABC, parados e sem preço são **de hoje**; entradas, saídas,
-cobertura e retiradas são **do período** escolhido.
+cobertura e saídas por tipo são **do período** (7, 30 ou 90 dias).
 
-- **Entradas e saídas por semana:** valor por semana (segunda a domingo), só das movimentações com preço;
-  ajustes não entram.
-- **Cobertura em dias:** saldo ÷ consumo médio diário (saídas do período ÷ dias do período). Menos de 7
-  dias é cobertura curta. Só entram insumos com saída no período.
+- **Cobertura em dias:** saldo ÷ consumo médio diário (saídas do período ÷ dias do período). Menos de 7 dias
+  é cobertura curta.
 - **Curva ABC:** por valor em estoque. A = os primeiros 80% do valor; B = os 15% seguintes; C = o resto.
-- **Quem mais retirou:** valor retirado por empreiteiro no período; a saída sem empreiteiro fica numa linha
-  à parte.
-- **Parados:** com saldo e sem saída há mais de 60 dias (para quem nunca saiu, desde a primeira entrada).
-- **Sem preço** e **Conferir contagem**: as duas listas de coisas a resolver.
+- **Saídas por tipo de movimento:** o Sienge não informa quem retirou, então o quadro "quem mais retirou"
+  agrupa pelo tipo de movimento (`movementTypeDescription`).
+- **Parados:** com saldo e sem saída há mais de 60 dias. Insumo com saldo e **nenhum** movimento na janela
+  lida aparece como "sem movimento há mais de N dias" (N = tamanho da janela). Limite conhecido: insumo que
+  recebeu entrada dentro da janela e cuja última saída é anterior a ela não é contado como parado.
 
 ## Quem faz o quê
 
 | Quem | O quê |
 | --- | --- |
-| Tem o módulo e não é do papel consulta | Bipa entrada e saída, ajusta a contagem, define o mínimo, cria insumo e liga código. |
+| Tem o módulo e não é do papel consulta | Vê tudo, define o mínimo, liga código, imprime etiqueta, traz insumo do cadastro. |
 | Papel consulta (com o módulo) | Só visualiza. |
 | Administrador | Além do acima: edita e inativa insumo, desliga código e usa "Buscar insumos do Sienge". |
+| Ninguém, pelo Obra 360 | Mudar o saldo. Entrada, saída e acerto de contagem são lançados no Sienge. |
 
-O cadastro é da empresa: editar um insumo ou desligar um código vale para todas as obras, por isso fica com
-o administrador. Não existe papel "almoxarife": é quem tem o módulo e a obra.
+## Contrato
 
-## Liberação, menu e telemetria
+Tipos em `src/domain/stock.ts`:
 
-- **Liberado por pessoa desde o nascimento** (`src/application/module-access.ts`): `estoque` em
-  `RESTRICTED_SECTIONS`, `/api/estoque` nas APIs restritas e coluna "Estoque" em Configurações → Usuários →
-  Módulos, entre Diário de Obra e Checklist de equipamentos. Sem o módulo, a aba não aparece, o endereço
-  leva ao Dashboard da obra e as APIs respondem 403. A folha de etiquetas (`/imprimir/estoque/{obraId}`)
-  segue a mesma liberação, pela regra das folhas de impressão. Nenhuma migração de liberação: o módulo
-  nasce sem ninguém marcado.
-- **Menu** (`src/modules/layout/work-nav.tsx`): item 2.5 do grupo Controles de obra.
-- **Acessos** (`src/domain/access-usage.ts`): a tela `estoque` (2.5) entra no catálogo; a aba Estoque do
-  Dashboard geral conta como "Dashboard geral".
-- **Tour:** `src/modules/tour/pages/estoque.ts` (alvos `stock-views`, `stock-cards`, `stock-filters`,
-  `stock-scan`; o passo da posição aponta para `stock-filters`) e `estoque-geral.ts` (alvos `stock-portfolio-cards`, `stock-portfolio-table`); chaves
-  `estoque` e `estoqueGeral` em `tours.ts`.
-- **Claudia:** manual em `src/modules/agente/manual/estoque.ts`, com nove seções (visão geral, bipar,
-  código sem cadastro e etiquetas, posição/mínimo/ajuste, valor e custo médio, análises, quem faz o quê,
-  Sienge, Dashboard geral); tela "Aba 2.5 · Estoque" no índice (teto do índice de 17.500 para 19.000
-  caracteres). A ferramenta `consultar_estoque` lê posição, alertas e valor de uma obra; a Claudia não
-  registra movimentação. O chip de contexto da janela (`claudia-topics.ts`) ganhou "Estoque" e, de
-  passagem, "Diário de Obra", que faltava ali.
-
-## Sienge
-
-### Como o estoque funciona no Sienge
-
-- O saldo é por **centro de custo + insumo**.
-- A **entrada** nasce da **nota fiscal de compra**.
-- A **saída** é um movimento de **consumo**, apropriado ao orçamento.
-- O **valor** é pelo **custo médio**.
-
-O módulo foi desenhado no mesmo formato (cadastro único, saldo por obra, custo médio ponderado) para que a
-ligação futura não exija tradução.
-
-### O que esta etapa faz
-
-Só **puxa o cadastro de insumos**: botão **"Buscar insumos do Sienge"** (`POST /api/estoque/sienge`), só
-para administrador, em obra com o empreendimento do Sienge ligado (a mesma ligação da visão Custos e do
-Diário de Obra), com no máximo **uma leitura por hora** por obra. O **código do insumo no Sienge**
-(`stock_items.sienge_code`, único) é a chave: ler de novo atualiza o que já veio, sem duplicar, e é ele que
-identifica o mesmo insumo entre as obras. Insumo criado na bipagem fica sem código do Sienge.
-
-### O que a API do Sienge não permite hoje
-
-A leitura da posição e o envio das saídas são **etapa futura**. O usuário de API do Obra 360 recebe **403**
-nos recursos de estoque do Sienge (`stock-inventories` e `inventory-movements`). Para avançar, o
-administrador do Sienge precisa:
-
-1. liberar esses dois recursos para o usuário de API;
-2. definir o **tipo de movimento** que as saídas do Obra 360 usam;
-3. definir a **regra de apropriação** (em qual item do orçamento cada consumo cai).
-
-Enquanto isso, o que se bipa fica só no Obra 360: a entrada bipada não substitui o lançamento da nota
-fiscal no Sienge, e o saldo e o valor daqui podem diferir dos de lá.
+- `StockItem.siengeResourceId: number | null`: o `resourceId` do Sienge.
+- `StockMovement` ganhou `source?: 'sienge'`, `value?: number | null` (valor informado pelo Sienge) e
+  `typeLabel?: string`.
+- `StockSiengeBalance { itemId, quantity, averagePrice }`.
+- `StockData` ganhou `balances?: StockSiengeBalance[]` (presente = a posição é a do Sienge) e
+  `movementsSince?: string`.
+- `StockSiengeState`: a união `ok | unlinked | unconfigured | denied | error` da tabela acima;
+  `stockSiengeMessage(state)` dá a frase.
+- `StockRead = StockData & { sienge: StockSiengeState }`: o que o servidor lê. `StockResponse` (de
+  `GET /api/estoque`) é `StockRead` mais `canEdit`, `canManage`, `contractors`, `locals`, `siengeLinked`.
+- `StockPortfolioWork { workId, code, name, data, sienge }`: cada obra de `GET /api/estoque/geral`.
+- `StockAnalysis` ganhou `takersByType` e `flags[].atLeast`; `StockMatrix.works[].failure` traz o motivo da
+  obra sem leitura.
+- `stockLedgerOf(data)`: **o ponto único que escolhe a razão**. Com `balances`, `siengeStockLedger` (saldo e
+  custo médio prontos, valor do movimento = o do Sienge); sem `balances`, `stockLedger` (a razão própria,
+  que hoje só serve aos testes e à bipagem desligada). `stockPosition`, `stockAnalysis`, `stockMatrix`, as
+  telas e os relatórios da Claudia chegam à razão por aqui.
+- `STOCK_SCAN_ENABLED` e `STOCK_SCAN_OFF_MESSAGE`: o único ponto de troca da bipagem.
 
 ## Banco
 
-Migração **`0061_stock.sql` (aplicada no `takt-hub` em 30/11/2026)**. Fora do snapshot e do `commit_planning`, como o
-histograma (0045) e o Diário de Obra (0059): a falta das tabelas derruba só este módulo. Pode ser rodada de
-novo.
+| Migração | Situação | O que faz |
+| --- | --- | --- |
+| `0061_stock.sql` | **aplicada no `takt-hub` em 30/11/2026** | Cria `stock_items`, `stock_item_codes`, `stock_minimums` e `stock_movements`. |
+| `0062_stock_sienge_resource.sql` | **criada em 30/11/2026, NÃO aplicada** | Acrescenta `stock_items.sienge_resource_id integer`, única e nula. Pode ser rodada de novo. |
 
-| Tabela | O que guarda |
-| --- | --- |
-| `stock_items` | Cadastro de insumos da empresa: nome, `name_key` (único), unidade, categoria, `sienge_code` (único, opcional), `active`. |
-| `stock_item_codes` | Códigos de barras e de etiqueta; o código é a chave e aponta para um insumo. |
-| `stock_minimums` | Estoque mínimo por obra e insumo. |
-| `stock_movements` | Entradas, saídas e ajustes: quantidade, preço, lote, empreiteiro, local, documento, observação, instante. |
+| Tabela | O que guarda | Uso |
+| --- | --- | --- |
+| `stock_items` | Cadastro de insumos da empresa: nome, `name_key` (único), unidade, categoria, `sienge_code` (único, opcional), `sienge_resource_id` (único, opcional), `active`. | Lida e gravada. |
+| `stock_item_codes` | Códigos de barras e de etiqueta; o código é a chave e aponta para um insumo. | Lida e gravada. |
+| `stock_minimums` | Estoque mínimo por obra e insumo. | Lida e gravada. |
+| `stock_movements` | Entradas, saídas e ajustes bipados na primeira versão. | **Sem uso pela leitura.** Não foi apagada nem há migração para removê-la; só receberia linha de novo se a bipagem fosse religada como era. |
 
-RLS ligada sem política (o navegador não lê nada) e `grant` explícito para `service_role`, como as demais
-tabelas do `takt-hub`.
+RLS ligada sem política e `grant` explícito para `service_role`, como as demais tabelas do `takt-hub`. A 0062
+está em `MIGRATION_CHECKS` (`migrations.ts`), em `supabase/bootstrap/conferencia.sql` e no
+`obra360-schema.sql` (regerado com `npm run bootstrap:sql`).
+
+### Como o insumo do Sienge entra no cadastro
+
+A leitura da posição liga cada `resourceId` citado (nos saldos e nos movimentos) a um insumo do cadastro
+(`planSiengeStockSync`, em `stock-sienge.ts`; gravação em `syncSiengeStockItems`):
+
+1. já existe insumo com esse `sienge_resource_id`: é ele, e nome, unidade e categoria do cadastro não mudam;
+2. existe insumo com o **mesmo nome** e ainda sem id do Sienge (importado do orçamento antes da 0062, ou
+   criado à mão): esse insumo é adotado;
+3. o nome já é de outro insumo do Sienge: o que chega entra com " (Sienge id)" no fim, como a importação do
+   cadastro faz com nome repetido (`name_key` é único);
+4. se até esse nome tem dono, o insumo não entra e a leitura vira `error` (não se mostra um valor em estoque
+   incompleto).
+
+Os novos entram por upsert na chave `sienge_resource_id` ignorando o que já existe, e a adoção só grava onde
+o id ainda é nulo. A importação "Buscar insumos do Sienge" (`planSiengeStockImport`) passou a gravar o mesmo
+id; se a leitura da posição já criou o insumo, é ele que recebe o código do orçamento.
 
 ## Código
 
-- **Contrato e contas (puro):** `src/domain/stock.ts` (tipos, razão com custo médio, posição, análises,
-  matriz das obras) e `src/application/use-cases/stock-commands.ts` (validação e plano de cada comando).
-- **Rotas:** `/api/estoque` (leitura da obra), `/api/estoque/insumos` (busca no cadastro e dono de um
-  código), `/api/estoque/commands` (gravação), `/api/estoque/sienge` (importação do cadastro) e
-  `/api/estoque/geral` (Dashboard geral).
-- **Telas:** `src/modules/estoque/` (aba e bipagem) e `src/modules/dashboard/estoque/` (Dashboard geral).
+- **Domínio (puro):** `src/domain/stock.ts`.
+- **Adaptador (puro):** `src/application/use-cases/stock-sienge.ts` (`planSiengeStockSync`,
+  `composeSiengeStock`: o Sienge no formato que a tela já usava).
+- **Sienge:** `src/infrastructure/integrations/sienge/stock-inventory.ts` (as duas consultas, a normalização
+  e o `StockInventoryReader`, com as janelas de memória e a memória do 403) e `stock-read.ts` (`readStock`,
+  o caminho único das rotas e da Claudia; `stockSiengeFailure`). `stock-resources.ts` continua sendo a
+  importação do cadastro.
+- **Banco:** `stock-repository.ts` (`loadStockRegistry`, `addStockRegistryItems`, `syncSiengeStockItems`).
+- **Rotas:** `/api/estoque` (leitura), `/api/estoque/geral` (Dashboard geral), `/api/estoque/commands`
+  (cadastro e mínimo; recusa `register_batch` e `adjust_item`), `/api/estoque/insumos` e
+  `/api/estoque/sienge` (importação do cadastro).
+- **Telas:** `src/modules/estoque/` e `src/modules/dashboard/estoque/`.
+- **Claudia:** `stockReport` e `stockModuleReport` em `agent-module-reports.ts` (a obra sem leitura sai com
+  o motivo, sem número), `STOCK_TOOL_SPEC`, o manual em `src/modules/agente/manual/estoque.ts` (nove seções
+  reescritas) e o texto do sistema em `infrastructure/agent/chat.ts`.
+- **Tour:** `src/modules/tour/pages/estoque.ts` (alvos `stock-views`, `stock-source`, `stock-cards`,
+  `stock-filters`, `stock-items`) e `estoque-geral.ts`.
+
+### Bipagem desligada
+
+`STOCK_SCAN_ENABLED` (em `src/domain/stock.ts`) é o único ponto de troca. Com ele em `false`:
+
+- `POST /api/estoque/commands` responde 409 a `register_batch` e `adjust_item`, com "A bipagem volta quando a
+  saída estiver ligada ao Sienge…";
+- a tela não mostra "Bipar entrada ou saída" nem "Ajustar contagem", e `?ver=bipar` cai na Posição.
+
+O código da bipagem ficou no lugar (`scan-view.tsx`, `scan-model.ts`, `camera-scanner.tsx`, os dois comandos
+em `stock-commands.ts` e os testes deles). **Não basta virar a constante:** religar como está voltaria a
+gravar em `stock_movements`, que a posição não lê. A próxima etapa troca o "Registrar" por uma gravação no
+Sienge (decisão do usuário): a saída bipada vira movimento de consumo, com a apropriação escolhida à mão; a
+"entrada" bipada vira conferência do recebimento, porque no Sienge a entrada nasce da nota fiscal.
 
 ## Decisões
 
-1. **Cadastro único da empresa, saldo por obra.** É como o Sienge funciona e é o que permite a matriz
-   insumo × obra.
-2. **Saldo calculado, movimentação imutável.** O histórico fica inteiro e a correção é sempre um ajuste
-   assinado.
-3. **Saída acima do saldo é aceita.** O material saiu de verdade; travar o almoxarife só esconderia o
-   problema. O aviso "Conferir contagem" pede a contagem.
-4. **Preço opcional.** O almoxarife nem sempre tem a nota em mãos; o insumo sem preço fica visível como tal
-   em vez de entrar com valor inventado.
-5. **Custo médio ponderado,** igual ao Sienge.
-6. **Câmera pelo leitor nativo do navegador,** sem biblioteca nova. O custo é o iPhone ficar sem câmera
-   nesta etapa (ver pendências).
-7. **Sienge em etapas:** agora só o cadastro; posição e saídas dependem de liberação no Sienge.
-8. **Criar insumo e ligar código são de quem movimenta; editar, inativar e desligar código são do
-   administrador,** porque o cadastro vale para todas as obras.
+1. **Posição sempre do Sienge, sem saldo próprio** (dono do produto, 30/11/2026).
+2. **Adaptador, não tela nova:** o Sienge entra no formato `StockData`; as telas mudaram pouco.
+3. **Sem leitura, sem número:** fora do `ok` não se mostra saldo, nem na Claudia, nem no Dashboard geral.
+4. **Cadastro continua no Obra 360,** porque código de barras e mínimo são dados daqui.
+5. **Bipagem desligada, código mantido.**
+
+Decisões tomadas na implementação, **a conferir com o usuário**:
+
+1. **Movimentos com memória de 60 minutos** (a posição, 15): os movimentos de 90 dias podem ser dezenas de
+   páginas pagas. Efeito: a "última movimentação" pode estar até 1 hora atrás do saldo.
+2. **Um minuto sem chamar o Sienge depois de um 403:** "Tentar de novo" dentro desse minuto devolve a mesma
+   recusa sem gastar chamada.
+3. **Dashboard geral sem movimentos,** para poupar cota.
+4. **"Quem mais retirou" virou "Saídas por tipo de movimento".**
+5. **Parado além da janela:** "sem movimento há mais de N dias".
+6. **Insumo novo do Sienge é criado numa leitura (`GET`)**, com quem abriu a tela como autor, inclusive
+   quando é do papel consulta.
+7. **Nome repetido ganha " (Sienge id)"**; se nem assim couber, a leitura inteira vira `error`.
+8. **Posição lida e movimentos não** (`movementsError`): a posição aparece e a tela avisa.
+9. **Sem a 0062, o módulo inteiro fica indisponível,** inclusive o cadastro (pedido na tarefa).
+10. **A coluna "Quem registrou" e a hora saíram** das Movimentações: o Sienge não as informa.
+11. **A Claudia aceita "dias" até 90** (eram 365).
+12. **A tabela da Posição não ganhou colunas de custo médio e valor** (o valor continua nas Análises), para
+    não mudar o modelo aprovado sem mostrar antes.
 
 ## Validações
 
-Feitas em 30/11/2026, no registro do módulo (liberação, menu, telemetria, tour e manual):
+Feitas em 30/11/2026 para a correção de rumo:
 
-- `tests/module-access.test.ts`: bloco do Estoque (seção restrita, redirecionamento, folha de etiquetas,
-  as cinco rotas e a ordem na grade de usuários).
-- `tests/access-usage.test.ts`: a tela 2.5 e a aba do Dashboard geral no catálogo de acessos.
-- `tests/agent-manual.test.ts`: forma das nove seções, cobertura da tela, busca pelas palavras-chave e
-  tamanho do índice.
-- `tests/tour-targets.test.ts`: confere que os alvos do tour existem nas telas.
+- **Testes de domínio e de adaptador** (`node:test`): `tests/stock.test.ts` (razão do Sienge, ponto único,
+  posição, análise, situações da ligação, matriz com obra sem leitura), `tests/stock-inventory.test.ts`
+  (normalização das duas respostas pela especificação, janelas de 15 e 60 minutos, pedidos simultâneos, 403
+  com memória de 1 minuto, movimentos recusados com a posição valendo, `stockSiengeFailure`, cadastro do
+  insumo novo, adaptador), `tests/stock-sienge.test.ts` (importação gravando o id) e
+  `tests/stock-report.test.ts` (relatórios da Claudia com leitura, sem leitura e em várias obras).
+- **Sequência do `ci.yml`:** `verify:portal-kit` OK (26 arquivos); `typecheck` sem erro; `lint` com 0 erros e
+  34 avisos (os mesmos 34 de antes); `format:check` OK; `npm test` com 1.981 testes, todos passando;
+  `validate:migrations` OK (com a 0062, num PostgreSQL isolado); `build` OK; `test:e2e` com `CI=1`, 10 de 10.
+- **Rotas reais no `next dev`** com Supabase falso e sem as variáveis do Sienge: `GET /api/estoque` devolveu
+  `sienge: { status: "unlinked" }`; `POST /api/estoque/commands` devolveu 409 com a mensagem da bipagem para
+  `register_batch` e `adjust_item`, e seguiu até as regras para `set_minimum`.
+- **Telas no navegador** (Playwright, `/api/estoque*` simuladas com dados montados pelo adaptador real), em
+  1440×900 e em 390×844: Posição, Movimentações, Análises e Insumos com leitura `ok`; os quatro avisos
+  (`denied`, `unlinked`, `unconfigured`, `error`) com "Tentar de novo" relendo e o cadastro aberto;
+  movimentos recusados com a posição valendo; papel consulta; `?ver=bipar` caindo na Posição; tour (com o
+  botão "Próximo" dentro da tela em todos os passos); Dashboard geral com duas obras lidas e duas sem
+  leitura. Sem rolagem lateral e console sem erro nem aviso.
 
-### QA no navegador (30/11/2026)
+**Não validado:**
+
+- **a leitura real do Sienge** (403 nos dois recursos): formato das respostas, paginação, tempo e custo em
+  chamadas da leitura de 90 dias de movimentos;
+- a gravação real no banco (`syncSiengeStockItems`, `loadStockRegistry`): a 0062 não foi aplicada e o banco
+  das validações era falso;
+- a Claudia respondendo de fato com o relatório novo;
+- uso logado em produção, por administrador e por não administrador.
+
+### QA no navegador da primeira versão (30/11/2026, antes da correção de rumo)
 
 Telas abertas com `next dev`, Supabase falso e `/api/estoque/*` respondidas por um servidor em memória que
 usa as regras reais (`parseStockCommand`, `planStockCommand`, `stockApplied`), em 1440×900 e em 390×844 com
@@ -265,18 +299,22 @@ Fica registrado, sem correção: o cartão do tour (`tour-overlay.tsx`, de todo 
 contando com cerca de 220 px de altura; passo com texto longo e alvo alto pode ficar com o botão fora da
 tela em qualquer aba.
 
-**Não validado:** nenhuma gravação real (a migração não foi aplicada); leitor de código de barras e
-celular reais; a leitura do cadastro no Sienge de ponta a ponta; uso logado por um não-administrador.
-
 ## Pendências
 
-1. ~~Aplicar a migração `0061_stock.sql`~~: aplicada em 30/11/2026.
-2. ~~Publicar~~: publicado em 30/11/2026 (`9e9bf3c`); falta o teste logado em produção e **liberar o módulo** às pessoas (Configurações → Usuários →
-   Módulos).
-3. **Teste real** com leitor de código de barras e com o celular na obra.
-4. **Câmera no iPhone:** exigiria uma biblioteca nova de leitura de código, sujeita à regra do `npm audit`
-   do `PUBLICAR.md`.
-5. **Etapa 2 do Sienge:** leitura da posição e envio das saídas, depois da liberação dos recursos e da
-   definição do tipo de movimento e da regra de apropriação.
-6. Fora desta etapa: transferência entre obras como movimentação própria (hoje é uma saída numa obra e uma
-   entrada na outra), lançamento com data retroativa e aviso por e-mail de insumo abaixo do mínimo.
+1. **Aplicar a `0062_stock_sienge_resource.sql`** e só então publicar (ver `PUBLICAR.md`).
+2. **Liberação no Sienge** dos recursos de estoque para o usuário de API (pedida ao administrador do Sienge).
+3. **Conferir a leitura real** assim que o 403 cair: campos, `inputOutput`, sinais, paginação e quantas
+   chamadas uma obra custa; ajustar as janelas de memória se preciso.
+4. Depois da 0062, rodar **"Buscar insumos do Sienge"** uma vez por obra: grava o `sienge_resource_id` nos
+   insumos já importados e evita cadastro em dobro por nome diferente.
+5. **Avisar os usuários** (o módulo foi apresentado por e-mail com a bipagem) e conferir se a apresentação e
+   o modelo de UX publicados precisam de nova versão.
+6. **Gravar a saída no Sienge** (`POST /stock-movements`) e religar a bipagem: depende da liberação, do tipo
+   de movimento e da apropriação.
+7. **Folha de etiquetas:** ela imprime (e liga o código `O360-` de) todos os insumos ativos da obra; com a
+   posição do Sienge isso pode ser centenas de insumos. Avaliar imprimir só os escolhidos.
+8. **Criar insumo à mão** só existe na tela de bipar (desligada); o comando `create_item` continua na rota.
+9. **Réplicas:** as janelas de memória são do processo; com mais de uma réplica cada uma leria o Sienge.
+10. Teste real com leitor e celular, e a câmera no iPhone, ficam para a volta da bipagem.
+11. O cartão do tour (`tour-overlay.tsx`, de todo o sistema) conta com cerca de 220 px de altura: passo com
+    texto longo e alvo alto pode ficar com o botão fora da tela em qualquer aba.

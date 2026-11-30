@@ -67,7 +67,7 @@ export const SCREEN_LABEL: Readonly<Record<string, string>> = {
   produtividade: 'Aba 2.3 · Controle de produtividade',
   // 24/11/2026: o diário do dia, enviado ao Sienge por botão.
   diario: 'Aba 2.4 · Diário de Obra',
-  // 30/11/2026: o almoxarifado da obra, com entradas e saídas bipadas.
+  // 30/11/2026: o almoxarifado da obra, com a posição lida do Sienge.
   estoque: 'Aba 2.5 · Estoque',
   seguranca: 'Aba 3.1 · Segurança do trabalho (Vistoria de segurança)',
   checklist: 'Aba 3.2 · Checklist de equipamentos',

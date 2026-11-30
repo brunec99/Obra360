@@ -9,12 +9,12 @@ import {
   stockCommandNeeds,
   type StockMutation,
 } from '@/application/use-cases/stock-commands';
-import { STOCK_READ_ONLY_MESSAGE, type StockCommand } from '@/domain/stock';
+import { STOCK_READ_ONLY_MESSAGE, STOCK_SCAN_ENABLED, STOCK_SCAN_OFF_MESSAGE, type StockCommand } from '@/domain/stock';
 import {
   applyStockMutationToDb,
-  loadStock,
   loadStockLocals,
   loadStockLookup,
+  loadStockRegistry,
   StockConflictError,
   StockUnavailableError,
 } from '@/infrastructure/repositories/supabase/stock-repository';
@@ -26,11 +26,16 @@ export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'no-store' };
 const responseError = (error: string, status: number) => NextResponse.json({ error }, { status, headers });
 
-/** Um comando da aba 2.5 por requisição. `?workId=` é a obra aberta na tela. Carrega o estoque da obra e
- * as linhas do cadastro que o comando cita (`stockCommandNeeds`), aplica as regras (`planStockCommand`),
- * grava e devolve só o que mudou (`stockApplied`): a tela aplica a mesma mutação no que já tem, sem reler
- * a obra a cada bipagem. Quem é do papel consulta não grava; o que é só de admin (alterar o cadastro,
- * desligar código) quem recusa é o plano. */
+/** Um comando da aba 2.5 por requisição. `?workId=` é a obra aberta na tela. Carrega o que é do Obra 360
+ * no estoque da obra (cadastro citado e mínimos) e as linhas do cadastro que o comando cita
+ * (`stockCommandNeeds`), aplica as regras (`planStockCommand`), grava e devolve só o que mudou
+ * (`stockApplied`): a tela aplica a mesma mutação no que já tem, sem reler o Sienge. Quem é do papel
+ * consulta não grava; o que é só de admin (alterar o cadastro, desligar código) quem recusa é o plano.
+ *
+ * Bipagem e ajuste de contagem (`register_batch`, `adjust_item`) estão DESLIGADOS enquanto a saída não
+ * for gravada no Sienge (`STOCK_SCAN_ENABLED`, em `domain/stock.ts`): a posição vem só do Sienge, e uma
+ * movimentação gravada aqui não apareceria em lugar nenhum. Seguem valendo: criar e editar insumo, ligar
+ * e desligar código de barras e o mínimo por obra. */
 export async function POST(request: NextRequest) {
   const gate = await requireModuleAccess('estoque');
   if (gate.error) return gate.error;
@@ -47,12 +52,14 @@ export async function POST(request: NextRequest) {
   }
   if (!workId) return responseError('Obra não informada.', 400);
   if (!profile.workIds.includes(workId)) return responseError('Você não tem acesso a esta obra.', 403);
+  if (!STOCK_SCAN_ENABLED && (command.type === 'register_batch' || command.type === 'adjust_item'))
+    return responseError(STOCK_SCAN_OFF_MESSAGE, 409);
 
   try {
     // Empreiteiros e locais só interessam ao lote (quem retirou e onde aplicou).
     const batch = command.type === 'register_batch';
-    const [current, lookup, contractors, locals] = await Promise.all([
-      loadStock(workId),
+    const [registry, lookup, contractors, locals] = await Promise.all([
+      loadStockRegistry(workId),
       loadStockLookup(stockCommandNeeds(command)),
       batch ? loadRegisteredCompanies(workId) : [],
       batch ? loadStockLocals(workId) : [],
@@ -60,7 +67,8 @@ export async function POST(request: NextRequest) {
     let mutation: StockMutation;
     try {
       mutation = planStockCommand(
-        current,
+        // Sem movimentações próprias: os comandos que restam só olham o cadastro e os mínimos.
+        { ...registry, movements: [] },
         lookup,
         command,
         { ...commandContext(profile.id), canManage: canManageStock(profile), contractors, localIds: locals.map(local => local.id) },

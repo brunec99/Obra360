@@ -10,7 +10,7 @@ import {
   STOCK_READ_ONLY_MESSAGE,
   STOCK_UNITS,
   stockKey,
-  stockLedger,
+  stockLedgerOf,
   type StockCode,
   type StockItem,
 } from '@/domain/stock';
@@ -38,7 +38,13 @@ import {
   type ScanKind,
 } from './scan-model';
 
-/** Tela de bipar da aba 2.5, Estoque (30/11/2026). Uma tela só para o celular (câmera) e para o computador
+/** DESLIGADA desde a correção de rumo de 30/11/2026 (`STOCK_SCAN_ENABLED`, em `domain/stock.ts`): a
+ * posição do estoque vem só do Sienge, e a casca da aba não abre esta tela. O código fica no lugar para ser
+ * religado na próxima etapa, quando "Registrar" passar a gravar no Sienge: a saída bipada vira movimento de
+ * consumo, com a apropriação escolhida à mão, e a entrada bipada vira conferência do recebimento (no Sienge
+ * a entrada nasce da nota fiscal).
+ *
+ * Tela de bipar da aba 2.5, Estoque (30/11/2026). Uma tela só para o celular (câmera) e para o computador
  * com leitor de mão: o leitor é um teclado, digita o código no campo "Código ou nome do insumo" e aperta
  * Enter. Cada leitura soma 1 na linha do insumo; o lote só vai para o servidor no "Registrar".
  *
@@ -99,7 +105,7 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
     for (const item of data.items) map.set(item.id, item);
     return map;
   }, [data.items, extra.items]);
-  const ledger = useMemo(() => stockLedger(data.movements), [data.movements]);
+  const ledger = useMemo(() => stockLedgerOf(data), [data]);
   const balanceOf = (itemId: string) => ledger.byItem.get(itemId)?.balance ?? 0;
   const categories = useMemo(
     () => [...new Set(data.items.map(item => item.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')),

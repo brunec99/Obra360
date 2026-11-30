@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import {
   addStockDays,
   cleanStockCode,
+  siengeStockLedger,
+  STOCK_SIENGE_MESSAGES,
+  stockLedgerOf,
+  stockSiengeMessage,
   daysBetween,
   STOCK_NO_CATEGORY,
   stockAnalysis,
@@ -19,6 +23,7 @@ import {
   type StockItem,
   type StockMinimum,
   type StockMovement,
+  type StockSiengeBalance,
 } from '../src/domain/stock';
 
 /** Aba 2.5, Estoque (30/11/2026): as contas do domínio — custo médio ponderado, posição, análises e a
@@ -35,6 +40,7 @@ const item = (id: string, name: string, over: Partial<StockItem> = {}): StockIte
   unit: 'un',
   category: '',
   siengeCode: null,
+  siengeResourceId: null,
   active: true,
   createdBy: 'u-1',
   createdAt: at('2026-08-01'),
@@ -439,5 +445,161 @@ test('matriz do Dashboard geral: insumo × obra, total só do saldo positivo e a
       ['ATM', 2, 300, 1, 1],
       ['BLT', 2, 160, 0, 0],
     ],
+  );
+});
+
+// ─── Posição lida do Sienge (correção de rumo de 30/11/2026) ────────────────────
+
+/** Um movimento como o adaptador do Sienge entrega: com o valor de lá, o tipo de movimento e sem autor. */
+const siengeMove = (
+  itemId: string,
+  kind: 'in' | 'out',
+  quantity: number,
+  day: string,
+  value: number | null,
+  typeLabel = '',
+): StockMovement =>
+  move(itemId, kind, quantity, day, value !== null && quantity ? value / quantity : null, {
+    source: 'sienge',
+    value,
+    typeLabel,
+    createdBy: '',
+  });
+const balance = (itemId: string, quantity: number, averagePrice: number | null): StockSiengeBalance => ({ itemId, quantity, averagePrice });
+const siengeData = (
+  items: StockItem[],
+  balances: StockSiengeBalance[],
+  movements: StockMovement[] = [],
+  minimums: StockMinimum[] = [],
+): StockData => ({ items, codes: [], minimums, movements, balances, movementsSince: '2026-09-02' });
+
+test('razão do Sienge: saldo e custo médio vêm prontos, nada é somado; o valor do movimento é o que o Sienge informa', () => {
+  // As movimentações somariam 10 − 4 = 6 a R$ 30; o Sienge diz 250,5 a R$ 0,44. Vale o Sienge.
+  const moves = [siengeMove('cim', 'in', 10, '2026-11-02', 300, 'COMPRA'), siengeMove('cim', 'out', 4, '2026-11-20', 123.456, 'CONSUMO')];
+  const ledger = siengeStockLedger([balance('cim', 250.5, 0.44)], moves);
+  const state = ledger.byItem.get('cim')!;
+  assert.deepEqual([state.balance, state.averagePrice], [250.5, 0.44]);
+  assert.deepEqual([state.firstInAt, state.lastOutAt, state.lastMovement?.id], [at('2026-11-02'), at('2026-11-20'), moves[1].id]);
+  assert.deepEqual([ledger.valueOf.get(moves[0].id), ledger.valueOf.get(moves[1].id)], [300, 123.46]);
+  // Movimento sem valor no Sienge fica sem valor: não é calculado pelo custo médio.
+  const noValue = siengeMove('cim', 'out', 2, '2026-11-21', null);
+  assert.equal(siengeStockLedger([balance('cim', 1, 9)], [noValue]).valueOf.get(noValue.id), null);
+  // Insumo que só tem movimento na janela (zerou no Sienge, que não o devolve mais): saldo zero.
+  const gone = siengeStockLedger([], [siengeMove('are', 'out', 3, '2026-11-10', 30)]).byItem.get('are')!;
+  assert.deepEqual([gone.balance, gone.averagePrice, gone.lastOutAt], [0, null, at('2026-11-10')]);
+});
+
+test('ponto único: com saldos do Sienge a razão é a do Sienge; sem eles, a própria', () => {
+  const moves = [move('cim', 'in', 10, '2026-11-02', 30)];
+  assert.equal(stockLedgerOf({ movements: moves }).byItem.get('cim')!.balance, 10, 'sem `balances`: soma das movimentações');
+  assert.equal(stockLedgerOf({ movements: moves, balances: [balance('cim', 77, 2)] }).byItem.get('cim')!.balance, 77);
+  // Lista vazia é uma leitura do Sienge sem estoque, não "sem leitura": nada é somado.
+  assert.equal(stockLedgerOf({ movements: moves, balances: [] }).byItem.get('cim')!.balance, 0);
+});
+
+test('posição do Sienge: o valor é exatamente saldo × custo médio de lá; o mínimo é o do Obra 360', () => {
+  const cim = item('cim', 'Cimento CP II', { unit: 'kg' });
+  const are = item('are', 'Areia média', { unit: 'm3' });
+  const luv = item('luv', 'Luva de vaqueta', { unit: 'par' });
+  const tub = item('tub', 'Tubo PVC 100', { unit: 'barra' });
+  const stock = siengeData(
+    [cim, are, luv, tub],
+    [balance('cim', 3000.2348, 0.44), balance('are', 12, null), balance('luv', 4, 15)],
+    // As movimentações não mexem no saldo: aqui dariam 500 de cimento.
+    [siengeMove('cim', 'in', 500, '2026-11-28', 220, 'COMPRA')],
+    [minimum('luv', 10), minimum('tub', 5)],
+  );
+  const rows = stockPosition(stock);
+  assert.deepEqual(
+    rows.map(row => [row.item.id, row.balance, row.averagePrice, row.value, row.status]),
+    [
+      ['are', 12, null, null, 'ok'],
+      ['cim', 3000.2348, 0.44, 1320.1, 'ok'],
+      ['luv', 4, 15, 60, 'low'],
+      // Com mínimo e sem linha no Sienge (que não devolve insumo zerado): aparece zerado.
+      ['tub', 0, null, null, 'zero'],
+    ],
+  );
+  const summary = stockSummary(rows, stock.movements, TODAY);
+  assert.deepEqual(
+    [summary.registered, summary.withBalance, summary.low, summary.zero, summary.totalValue, summary.unpriced],
+    [4, 3, 1, 1, 1380.1, 1],
+  );
+});
+
+test('análise com o Sienge: valor dos movimentos de lá, saídas por tipo de movimento e parado além da janela lida', () => {
+  const cim = item('cim', 'Cimento CP II');
+  const are = item('are', 'Areia média');
+  const pre = item('pre', 'Prego 18x27');
+  const stock = siengeData(
+    [cim, are, pre],
+    [balance('cim', 100, 30), balance('are', 8, 90), balance('pre', 50, 2)],
+    [
+      siengeMove('cim', 'in', 40, '2026-11-10', 1200, 'COMPRA'),
+      siengeMove('cim', 'out', 30, '2026-11-12', 900, 'CONSUMO'),
+      siengeMove('cim', 'out', 5, '2026-11-20', 150, 'TRANSFERÊNCIA'),
+      siengeMove('pre', 'out', 10, '2026-11-25', 20, 'CONSUMO'),
+    ],
+  );
+  const analysis = stockAnalysis(stock, { from: '2026-11-01', to: TODAY }, TODAY);
+  assert.deepEqual([analysis.inValue, analysis.outValue, analysis.summary.totalValue], [1200, 1070, 3820]);
+  assert.equal(analysis.takersByType, true);
+  assert.deepEqual(analysis.takers, [
+    { contractor: 'CONSUMO', value: 920, movements: 2 },
+    { contractor: 'TRANSFERÊNCIA', value: 150, movements: 1 },
+  ]);
+  // Cobertura pelo saldo do Sienge: 100 ÷ (35 ÷ 30 dias).
+  assert.deepEqual(
+    analysis.coverage.map(c => [c.item.id, c.balance, c.days]),
+    [
+      ['cim', 100, 85],
+      ['pre', 50, 150],
+    ],
+  );
+  // A areia tem saldo e nenhum movimento desde 02/09 (início da janela): parada há mais de 89 dias.
+  assert.deepEqual(analysis.flags, [{ item: are, kind: 'idle', days: 89, value: 720, atLeast: true }]);
+  assert.deepEqual([analysis.idleCount, analysis.idleValue], [1, 720]);
+  // Razão própria (sem `balances`): agrupa por empreiteiro, como antes.
+  assert.equal(
+    stockAnalysis(data([cim], [move('cim', 'in', 1, '2026-11-02', 1)]), { from: '2026-11-01', to: TODAY }, TODAY).takersByType,
+    false,
+  );
+});
+
+test('ligação com o Sienge: cada situação fora do ok tem a sua frase', () => {
+  assert.equal(stockSiengeMessage({ status: 'ok', costCenterId: 32, readAt: at(TODAY), nextReadAt: at(TODAY), movementsReadAt: null }), '');
+  assert.equal(stockSiengeMessage({ status: 'denied' }), STOCK_SIENGE_MESSAGES.denied);
+  assert.match(
+    STOCK_SIENGE_MESSAGES.denied,
+    /^O Sienge recusou a leitura do estoque: falta liberar os recursos de estoque para o usuário de API/,
+  );
+  assert.match(stockSiengeMessage({ status: 'unlinked' }), /Configurações da obra/);
+  assert.match(stockSiengeMessage({ status: 'unconfigured' }), /variáveis/);
+  assert.equal(stockSiengeMessage({ status: 'error', message: 'Limite de consultas atingido.' }), 'Limite de consultas atingido.');
+});
+
+test('matriz do Dashboard geral: a obra sem leitura do Sienge aparece com o motivo e não entra em total nem em alerta', () => {
+  const cim = item('cim', 'Cimento CP II');
+  const ok = { status: 'ok' as const, costCenterId: 32, readAt: at(TODAY), nextReadAt: at(TODAY), movementsReadAt: null };
+  const matrix = stockMatrix(
+    [
+      { workId: 'w1', code: 'ATM', name: 'Atmos', data: siengeData([cim], [balance('cim', 10, 30)]), sienge: ok },
+      // Só o cadastro e o mínimo vieram: sem leitura, o mínimo não pode virar "zerado".
+      { workId: 'w2', code: 'BLT', name: 'Blentt', data: data([cim], [], [minimum('cim', 8)]), sienge: { status: 'denied' } },
+      { workId: 'w3', code: 'TAU', name: 'Tauá', data: data([], []), sienge: { status: 'unlinked' } },
+    ],
+    TODAY,
+  );
+  assert.deepEqual(
+    matrix.works.map(work => [work.code, work.failure, work.summary.registered, work.summary.zero, work.summary.totalValue]),
+    [
+      ['ATM', null, 1, 0, 300],
+      ['BLT', STOCK_SIENGE_MESSAGES.denied, 0, 0, 0],
+      ['TAU', STOCK_SIENGE_MESSAGES.unlinked, 0, 0, 0],
+    ],
+  );
+  assert.deepEqual(
+    matrix.rows.map(row => [row.item.id, row.cells, row.total, row.alert]),
+    [['cim', [{ balance: 10, status: 'ok' }, null, null], 10, false]],
   );
 });

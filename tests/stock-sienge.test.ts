@@ -25,6 +25,7 @@ const item = (id: string, name: string, over: Partial<StockItem> = {}): StockIte
   unit: 'un',
   category: '',
   siengeCode: null,
+  siengeResourceId: null,
   active: true,
   createdBy: 'u-0',
   createdAt: EARLIER,
@@ -32,8 +33,15 @@ const item = (id: string, name: string, over: Partial<StockItem> = {}): StockIte
   ...over,
 });
 const code = (value: string, itemId: string): StockCode => ({ code: value, itemId, createdBy: 'u-0', createdAt: EARLIER });
-const resource = (siengeCode: string, name: string, unit = 'un', barcode: string | null = null): SiengeStockResource => ({
+const resource = (
+  siengeCode: string,
+  name: string,
+  unit = 'un',
+  barcode: string | null = null,
+  resourceId: number | null = null,
+): SiengeStockResource => ({
   siengeCode,
+  resourceId,
   name,
   unit,
   barcode,
@@ -71,10 +79,10 @@ test('resposta do Sienge: só material com código e descrição; texto limpo e 
     'texto solto',
   ]);
   assert.deepEqual(resources, [
-    { siengeCode: 'M1354', name: 'Cimento Portland CP-II', unit: 'kg', barcode: '7613033174728' },
-    { siengeCode: 'M2', name: 'Prego 18x27', unit: 'un', barcode: null },
-    { siengeCode: '2001', name: 'x'.repeat(STOCK_LIMITS.name), unit: 'unidade de m', barcode: null },
-    { siengeCode: 'M3', name: 'Tinta', unit: 'l', barcode: null },
+    { siengeCode: 'M1354', resourceId: 1001, name: 'Cimento Portland CP-II', unit: 'kg', barcode: '7613033174728' },
+    { siengeCode: 'M2', resourceId: 1008, name: 'Prego 18x27', unit: 'un', barcode: null },
+    { siengeCode: '2001', resourceId: 1009, name: 'x'.repeat(STOCK_LIMITS.name), unit: 'unidade de m', barcode: null },
+    { siengeCode: 'M3', resourceId: 1010, name: 'Tinta', unit: 'l', barcode: null },
   ]);
   assert.ok(resources.every(r => r.unit.length <= STOCK_LIMITS.unit && r.name.length <= STOCK_LIMITS.name));
   assert.deepEqual(normalizeStockResources([]), []);
@@ -189,6 +197,53 @@ test('importação: renomear no Sienge libera o nome antigo; código de barras r
     plan.codes.map(c => [c.code, c.itemId]),
     [['789', 'i-a']],
   );
+});
+
+test('importação: grava o id do insumo no Sienge, que liga o cadastro à linha do estoque (migração 0062)', () => {
+  // Importado antes da 0062: tem o código do orçamento e ainda não tem o id.
+  const cimento = item('i-cim', 'Cimento CP-II', { unit: 'kg', siengeCode: 'M1' });
+  const plan = planSiengeStockImport(
+    [resource('M1', 'Cimento CP-II', 'kg', null, 1001), resource('M2', 'Areia média', 'm3', null, 1002)],
+    { items: [cimento], codes: [] },
+    context(),
+  );
+  assert.deepEqual(plan.update, [{ ...cimento, siengeResourceId: 1001, updatedAt: NOW }], 'só o id mudou, e já conta como atualizado');
+  assert.deepEqual(
+    plan.insert.map(i => [i.id, i.siengeCode, i.siengeResourceId]),
+    [['novo-1', 'M2', 1002]],
+  );
+  // De novo, com tudo gravado: nada a fazer.
+  const again = planSiengeStockImport(
+    [resource('M1', 'Cimento CP-II', 'kg', null, 1001)],
+    { items: [{ ...cimento, siengeResourceId: 1001 }], codes: [] },
+    context(),
+  );
+  assert.deepEqual([again.insert, again.update], [[], []]);
+});
+
+test('importação: o insumo que a leitura da posição criou pelo id recebe o código do orçamento, sem nascer um segundo', () => {
+  const daPosicao = item('i-pos', 'CIMENTO PORTLAND', { unit: 'kg', siengeResourceId: 1001 });
+  const plan = planSiengeStockImport(
+    [resource('M1', 'Cimento Portland CP-II', 'kg', '789001', 1001)],
+    { items: [daPosicao], codes: [] },
+    context(),
+  );
+  assert.deepEqual(plan.insert, []);
+  assert.deepEqual(plan.update, [{ ...daPosicao, name: 'Cimento Portland CP-II', siengeCode: 'M1', updatedAt: NOW }]);
+  assert.deepEqual(
+    plan.codes.map(c => [c.code, c.itemId]),
+    [['789001', 'i-pos']],
+  );
+});
+
+test('importação: id que já é de outro insumo com outro código fica onde está (ele é único no cadastro)', () => {
+  const dono = item('i-dono', 'Cimento a granel', { siengeCode: 'M9', siengeResourceId: 1001 });
+  const plan = planSiengeStockImport([resource('M1', 'Cimento CP-II', 'kg', null, 1001)], { items: [dono], codes: [] }, context());
+  assert.deepEqual(
+    plan.insert.map(i => [i.siengeCode, i.siengeResourceId]),
+    [['M1', null]],
+  );
+  assert.deepEqual(plan.update, []);
 });
 
 test('janela de 60 minutos: dentro dela o Sienge não é lido de novo e a resposta diz quando pode', async () => {

@@ -929,6 +929,7 @@ test('consultar_estoque: relatório da obra, indisponível sem leitor ou sem mó
         unit: 'saco',
         category: '',
         siengeCode: null,
+        siengeResourceId: null,
         active: true,
         createdBy: 'u1',
         createdAt: at,
@@ -955,6 +956,7 @@ test('consultar_estoque: relatório da obra, indisponível sem leitor ou sem mó
         createdAt: at,
       },
     ],
+    sienge: { status: 'ok' as const, costCenterId: 32, readAt: at, nextReadAt: at, movementsReadAt: at },
   };
   const spec = GLOBAL_TOOL_SPECS.find(s => s.name === 'consultar_estoque')!;
   assert.ok(spec.description.includes('custo médio'));

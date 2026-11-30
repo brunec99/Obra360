@@ -1,13 +1,23 @@
 'use client';
 import { useMemo, useState } from 'react';
-import { STOCK_IDLE_DAYS, addStockDays, formatStockMoney, formatStockQuantity, stockAnalysis, type StockAnalysis } from '@/domain/stock';
+import {
+  STOCK_IDLE_DAYS,
+  STOCK_MOVEMENT_WINDOW_DAYS,
+  addStockDays,
+  formatStockMoney,
+  formatStockQuantity,
+  stockAnalysis,
+  type StockAnalysis,
+} from '@/domain/stock';
 import { Callout, Empty, StatCard } from '@/modules/planejamento/ui';
 import { AbcBoard, Board, ValueBars, WeeksChart, WeeksLegend, weeksInThousands } from './analysis-charts';
 import { BADGE_TONE, Segmented, type StockViewProps } from './stock-ui';
 
 /** Visão Análises da aba 2.5 (modelo aprovado): quanto há, quanto vale e para onde está indo. Tudo vem de
- * `stockAnalysis` do domínio: posição, valor, curva ABC e parados são de hoje; entradas, saídas, cobertura
- * e retiradas são do período escolhido. */
+ * `stockAnalysis` do domínio: posição, valor, curva ABC e parados são de hoje (saldo × custo médio do
+ * Sienge); entradas, saídas e cobertura são do período escolhido, dentro dos `STOCK_MOVEMENT_WINDOW_DAYS`
+ * dias de movimentos lidos. O Sienge não informa quem retirou: o quadro das saídas agrupa pelo tipo de
+ * movimento (`takersByType`). */
 
 type Period = '7' | '30' | '90';
 const PERIODS: { id: Period; label: string }[] = [
@@ -20,8 +30,8 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 
 function flagText(flag: StockAnalysis['flags'][number]): string {
   if (flag.kind === 'unpriced') return 'sem preço: fica fora do valor em estoque';
-  if (flag.kind === 'negative') return 'saiu mais do que entrou no sistema: conferir contagem';
-  const idle = `sem saída há ${flag.days} dias`;
+  if (flag.kind === 'negative') return 'saldo negativo: conferir contagem';
+  const idle = flag.atLeast ? `sem movimento há mais de ${flag.days} dias` : `sem saída há ${flag.days} dias`;
   return flag.value ? `${idle} · ${formatStockMoney(flag.value)} parados` : idle;
 }
 
@@ -81,12 +91,12 @@ export function AnalysisView({ data, today }: StockViewProps) {
     [data, period, today],
   );
 
-  if (data.movements.length === 0)
+  if (data.movements.length === 0 && !data.balances?.length)
     return (
       <div className="panel p-5">
         <Empty>
-          Ainda não há movimentação nesta obra. As análises aparecem depois da primeira entrada bipada; o valor em estoque aparece quando as
-          entradas levam o preço unitário.
+          O Sienge não tem saldo nem movimento de estoque no centro de custo desta obra nos últimos {STOCK_MOVEMENT_WINDOW_DAYS} dias. As
+          análises aparecem quando houver.
         </Empty>
       </div>
     );
@@ -109,9 +119,8 @@ export function AnalysisView({ data, today }: StockViewProps) {
       {noPrice && (
         <div className="mb-5">
           <Callout tone="info" role="status">
-            Nenhuma entrada desta obra levou preço até agora, por isso os valores em R$ estão zerados. O valor aparece quando a entrada é
-            registrada com o preço unitário, ou quando um ajuste de contagem informa o preço. A cobertura, que é por quantidade, já
-            funciona.
+            O Sienge não informou custo médio nem valor de movimento para os insumos desta obra, por isso os valores em R$ estão zerados. A
+            cobertura, que é por quantidade, funciona mesmo assim.
           </Callout>
         </div>
       )}
@@ -127,8 +136,8 @@ export function AnalysisView({ data, today }: StockViewProps) {
           value={formatStockMoney(summary.totalValue)}
           hint={
             summary.unpriced
-              ? `saldo × custo médio · ${plural(summary.unpriced, 'insumo ficou', 'insumos ficaram')} de fora, sem preço`
-              : 'saldo × custo médio de cada insumo'
+              ? `saldo × custo médio do Sienge · ${plural(summary.unpriced, 'insumo ficou', 'insumos ficaram')} de fora, sem preço`
+              : 'saldo × custo médio do Sienge'
           }
         />
         <StatCard
@@ -152,7 +161,7 @@ export function AnalysisView({ data, today }: StockViewProps) {
               value: row.value,
               note: plural(row.items, 'insumo', 'insumos'),
             }))}
-            empty="Nenhum insumo com saldo e preço: o valor aparece quando as entradas levam preço."
+            empty="Nenhum insumo com saldo e custo médio no Sienge."
           />
         </Board>
 
@@ -185,10 +194,14 @@ export function AnalysisView({ data, today }: StockViewProps) {
           <AbcBoard abc={analysis.abc} />
         </Board>
 
-        <Board id="stock-takers" title="Quem mais retirou no período" hint="Valor das saídas por empreiteiro">
+        <Board
+          id="stock-takers"
+          title={analysis.takersByType ? 'Saídas do período por tipo de movimento' : 'Quem mais retirou no período'}
+          hint={analysis.takersByType ? 'Valor das saídas, pelo tipo de movimento do Sienge' : 'Valor das saídas por empreiteiro'}
+        >
           <ValueBars
             rows={analysis.takers.map(row => ({
-              label: row.contractor || 'Sem empreiteiro',
+              label: row.contractor || (analysis.takersByType ? 'Sem tipo informado' : 'Sem empreiteiro'),
               value: row.value,
               note: plural(row.movements, 'saída', 'saídas'),
             }))}

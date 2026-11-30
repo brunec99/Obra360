@@ -1,0 +1,339 @@
+import { cleanStockText, STOCK_LIMITS, STOCK_MOVEMENT_WINDOW_DAYS, addStockDays, stockDay } from '../../../domain/stock';
+import { siengeRequest, SiengeError } from './client';
+import { enviarConsumo, novoContador, type ContadorSienge } from './consumo';
+
+/** Estoque do Sienge para a aba 2.5 (30/11/2026, correção de rumo: a posição vem SEMPRE do Sienge).
+ *
+ * Duas consultas REST, as duas só de leitura, 200 linhas por página:
+ * - `GET /stock-inventories/{costCenterId}/items`: o saldo (`quantity`) e o custo médio (`averagePrice`) de
+ *   cada combinação insumo + detalhe + marca do centro de custo. Insumo zerado não vem;
+ * - `GET /inventory-movements?costCenterId=&startDate=&endDate=`: os movimentos do período, com o valor de
+ *   cada um.
+ * O centro de custo da obra tem o mesmo código do empreendimento já ligado a ela (`sienge_building_id`).
+ *
+ * Em 30/11/2026 o Sienge responde 403 nos dois recursos para o usuário de API do Obra 360 (liberação
+ * pedida ao administrador do Sienge): este arquivo foi escrito pelos campos da especificação
+ * (`stock-inventories-v1`), com testes sobre amostras montadas a partir dela, e a leitura real ainda não
+ * foi exercitada.
+ *
+ * O que tem rede é `fetchSiengeInventory` e `fetchSiengeInventoryMovements`; o resto (`normalize…`,
+ * `StockInventoryReader`) é puro ou recebe as leituras por parâmetro, e tem teste. */
+
+const PAGE = 200;
+/** Trava contra uma rota que ignore o `offset`: 250 páginas são 50 mil linhas. */
+const MAX_PAGES = 250;
+
+/** O saldo de um insumo no centro de custo, já somadas as linhas de detalhe e marca. */
+export interface SiengeInventoryResource {
+  /** Código numérico do insumo no Sienge: a chave que liga ao cadastro (`stock_items.sienge_resource_id`). */
+  resourceId: number;
+  name: string;
+  /** Unidade básica do insumo, a do controle de estoque. */
+  unit: string;
+  quantity: number;
+  /** Custo médio ponderado pela quantidade das linhas; nulo quando o Sienge não informa custo. */
+  averagePrice: number | null;
+}
+
+/** Um movimento de estoque do Sienge. */
+export interface SiengeInventoryMovement {
+  /** Identificador único e imutável do movimento no Sienge. */
+  id: number;
+  resourceId: number;
+  name: string;
+  unit: string;
+  kind: 'in' | 'out';
+  /** Data do movimento (AAAA-MM-DD); o Sienge não informa a hora. */
+  date: string;
+  /** Quantidade na unidade básica do insumo, sempre positiva. */
+  quantity: number;
+  /** Valor do movimento, sempre positivo; nulo quando o Sienge não informa. */
+  value: number | null;
+  /** Tipo de movimento ("COMPRA", "CONSUMO"). */
+  typeLabel: string;
+  /** Documento e número ("NF 1234", com a série quando houver). */
+  document: string;
+  supplier: string;
+  /** Detalhe e marca do insumo, quando houver. */
+  detail: string;
+}
+
+const asText = (value: unknown) => (typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '');
+const asNumber = (value: unknown): number | null => {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : Number.NaN;
+  return Number.isFinite(n) ? n : null;
+};
+const asId = (value: unknown): number | null => {
+  const n = asNumber(value);
+  return n !== null && Number.isInteger(n) && n > 0 ? n : null;
+};
+/** O Sienge informa quantidade com até quatro casas; o arredondamento só tira o ruído da soma. */
+const round4 = (value: number) => Math.round(value * 10_000) / 10_000;
+const itemName = (value: unknown) => cleanStockText(asText(value)).slice(0, STOCK_LIMITS.name).trim();
+const itemUnit = (value: unknown) => cleanStockText(asText(value)).slice(0, STOCK_LIMITS.unit).trim() || 'un';
+
+/** Soma as linhas de `GET /stock-inventories/{id}/items` por insumo. Cada linha é uma combinação
+ * insumo + detalhe + marca; o Obra 360 trabalha por insumo, então a quantidade soma e o custo médio é
+ * ponderado pela quantidade (Σ quantidade × custo ÷ Σ quantidade): assim saldo × custo médio do insumo é
+ * exatamente a soma do valor das linhas do Sienge. Linha sem `resourceId` ou sem quantidade é ignorada. O
+ * nome e a unidade são os da primeira linha do insumo. Puro. */
+export function normalizeInventoryItems(raw: readonly unknown[]): SiengeInventoryResource[] {
+  const byResource = new Map<number, { name: string; unit: string; quantity: number; value: number }>();
+  for (const entry of raw) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    const row = entry as Record<string, unknown>;
+    const resourceId = asId(row.resourceId);
+    const quantity = asNumber(row.quantity);
+    if (resourceId === null || quantity === null) continue;
+    const price = asNumber(row.averagePrice) ?? 0;
+    const current = byResource.get(resourceId) ?? {
+      name: itemName(row.resourceDescription),
+      unit: itemUnit(row.unitOfMeasure),
+      quantity: 0,
+      value: 0,
+    };
+    if (!current.name) current.name = itemName(row.resourceDescription);
+    current.quantity += quantity;
+    current.value += quantity * Math.max(price, 0);
+    byResource.set(resourceId, current);
+  }
+  return [...byResource].map(([resourceId, row]) => {
+    const quantity = round4(row.quantity);
+    return {
+      resourceId,
+      name: row.name,
+      unit: row.unit,
+      quantity,
+      averagePrice: quantity > 0 && row.value > 0 ? row.value / quantity : null,
+    };
+  });
+}
+
+/** `inputOutput` da especificação: o exemplo é "INPUT"; aceita também a grafia em português, por garantia. */
+function movementKind(value: unknown): 'in' | 'out' | null {
+  const text = asText(value).trim().toUpperCase();
+  if (/^(INPUT|IN|ENTRADA|E)$/.test(text)) return 'in';
+  if (/^(OUTPUT|OUT|SAIDA|SAÍDA|S)$/.test(text)) return 'out';
+  return null;
+}
+
+/** Os movimentos de `GET /inventory-movements` no formato da aba. Fica de fora a linha sem id, sem insumo,
+ * sem data válida, sem quantidade ou sem sentido (entrada/saída) reconhecido. Sai em ordem de data e de id
+ * (a ordem em que o Sienge os criou). Puro. */
+export function normalizeInventoryMovements(raw: readonly unknown[]): SiengeInventoryMovement[] {
+  const seen = new Set<number>();
+  const out: SiengeInventoryMovement[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    const row = entry as Record<string, unknown>;
+    const id = asId(row.id);
+    const resourceId = asId(row.resourceId);
+    const kind = movementKind(row.inputOutput);
+    const date = asText(row.movementDate).slice(0, 10);
+    const quantity = asNumber(row.movementQuantity);
+    if (id === null || resourceId === null || kind === null || seen.has(id)) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) continue;
+    if (quantity === null || quantity === 0) continue;
+    seen.add(id);
+    const value = asNumber(row.movementValue);
+    const series = cleanStockText(asText(row.series));
+    const document = [cleanStockText(asText(row.documentId)), cleanStockText(asText(row.movementNumber)), series ? `série ${series}` : '']
+      .filter(Boolean)
+      .join(' ');
+    out.push({
+      id,
+      resourceId,
+      name: itemName(row.resourceDescription),
+      unit: itemUnit(row.baseUnitOfMeasureSymbol || row.unitOfMeasureSymbol),
+      kind,
+      date,
+      quantity: round4(Math.abs(quantity)),
+      value: value === null ? null : Math.abs(value),
+      typeLabel: cleanStockText(asText(row.movementTypeDescription)).slice(0, STOCK_LIMITS.text),
+      document: document.slice(0, STOCK_LIMITS.text),
+      supplier: cleanStockText(asText(row.supplierName)).slice(0, STOCK_LIMITS.text),
+      detail: [cleanStockText(asText(row.detailDescription)), cleanStockText(asText(row.trademarkDescription))]
+        .filter(Boolean)
+        .join(' · ')
+        .slice(0, STOCK_LIMITS.text),
+    });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+}
+
+/** Percorre as páginas de uma rota REST do Sienge (`results` + `resultSetMetadata.count`). */
+async function collect(contador: ContadorSienge, path: string, query: Record<string, string | number> = {}): Promise<unknown[]> {
+  const all: unknown[] = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const { body } = await siengeRequest(contador, path, { query: { ...query, limit: PAGE, offset: page * PAGE } });
+    const read = body as { results?: unknown; resultSetMetadata?: { count?: unknown } } | null;
+    const results = Array.isArray(read?.results) ? read.results : [];
+    all.push(...results);
+    const count = Number(read?.resultSetMetadata?.count);
+    if (results.length < PAGE || (Number.isFinite(count) && all.length >= count)) break;
+  }
+  return all;
+}
+
+/** A posição do estoque de um centro de custo. Conta o consumo na origem `estoque`. */
+export async function fetchSiengeInventory(costCenterId: number): Promise<SiengeInventoryResource[]> {
+  const contador = novoContador('estoque');
+  try {
+    return normalizeInventoryItems(await collect(contador, `/stock-inventories/${costCenterId}/items`));
+  } finally {
+    await enviarConsumo(contador);
+  }
+}
+
+/** Os movimentos de um centro de custo entre duas datas (AAAA-MM-DD, inclusive). */
+export async function fetchSiengeInventoryMovements(
+  costCenterId: number,
+  startDate: string,
+  endDate: string,
+): Promise<SiengeInventoryMovement[]> {
+  const contador = novoContador('estoque');
+  try {
+    return normalizeInventoryMovements(await collect(contador, '/inventory-movements', { costCenterId, startDate, endDate }));
+  } finally {
+    await enviarConsumo(contador);
+  }
+}
+
+/** A cota da empresa no Sienge está apertada: a posição de um centro de custo vale 15 minutos na memória do
+ * servidor e os movimentos (que podem ser dezenas de páginas), 60 minutos. */
+export const STOCK_POSITION_MIN_INTERVAL_MS = 15 * 60 * 1000;
+export const STOCK_MOVEMENTS_MIN_INTERVAL_MS = 60 * 60 * 1000;
+/** Depois de um 403, o Sienge não é chamado de novo por um minuto: a recusa é do usuário de API (vale para
+ * todas as obras), e cada tentativa é uma chamada paga. Sem isso, o Dashboard geral gastaria uma chamada
+ * por obra a cada visita enquanto a liberação não vem. */
+export const STOCK_DENIED_MEMO_MS = 60 * 1000;
+
+/** Última leitura de cada chave, com pedidos simultâneos juntados numa leitura só (molde do `BudgetCache`).
+ * Erro não fica guardado. */
+class TimedReads<T> {
+  private readonly last = new Map<number, { at: number; value: T }>();
+  private readonly pending = new Map<number, Promise<{ at: number; value: T }>>();
+
+  constructor(
+    private readonly read: (key: number) => Promise<T>,
+    private readonly now: () => number,
+    private readonly minIntervalMs: number,
+  ) {}
+
+  async get(key: number): Promise<{ at: number; value: T }> {
+    const cached = this.last.get(key);
+    if (cached && this.now() - cached.at < this.minIntervalMs) return cached;
+    let reading = this.pending.get(key);
+    if (!reading) {
+      reading = this.read(key).then(
+        value => {
+          const entry = { at: this.now(), value };
+          this.last.set(key, entry);
+          this.pending.delete(key);
+          return entry;
+        },
+        cause => {
+          this.pending.delete(key);
+          throw cause;
+        },
+      );
+      this.pending.set(key, reading);
+    }
+    return reading;
+  }
+}
+
+export interface SiengeInventoryRead {
+  costCenterId: number;
+  resources: SiengeInventoryResource[];
+  /** Quando a posição foi lida e quando o Sienge pode ser lido de novo (ISO). */
+  readAt: string;
+  nextReadAt: string;
+  /** Nulo quando a consulta não pediu os movimentos ou quando só eles falharam (`movementsError`). */
+  movements: SiengeInventoryMovement[] | null;
+  /** Primeiro dia coberto pelos movimentos (AAAA-MM-DD). */
+  movementsSince: string | null;
+  movementsReadAt: string | null;
+  /** A posição foi lida, mas os movimentos não (por exemplo, só um dos dois recursos foi liberado). */
+  movementsError: SiengeError | null;
+}
+
+export interface StockInventoryReaderDeps {
+  readPosition: (costCenterId: number) => Promise<SiengeInventoryResource[]>;
+  readMovements: (costCenterId: number, startDate: string, endDate: string) => Promise<SiengeInventoryMovement[]>;
+  now: () => number;
+}
+
+/** A leitura do estoque de um centro de custo, com as duas janelas de memória e a memória curta da recusa.
+ * A posição é lida primeiro; os movimentos só são pedidos se ela veio (uma recusa custa uma chamada, não
+ * duas). Falha na posição é lançada (`SiengeError`); falha só nos movimentos volta em `movementsError`,
+ * com a posição. */
+// shortcut: janela na memória de um processo (o container de produção é um só); evoluir para Redis ou
+// banco se o Obra 360 passar a rodar com mais de uma réplica, senão cada uma lê o Sienge por conta própria.
+export class StockInventoryReader {
+  private readonly deps: StockInventoryReaderDeps;
+  private readonly positions: TimedReads<SiengeInventoryResource[]>;
+  private readonly movements: TimedReads<{ since: string; movements: SiengeInventoryMovement[] }>;
+  private denied: { until: number; error: SiengeError } | null = null;
+
+  constructor(deps: Partial<StockInventoryReaderDeps> = {}) {
+    this.deps = { readPosition: fetchSiengeInventory, readMovements: fetchSiengeInventoryMovements, now: Date.now, ...deps };
+    this.positions = new TimedReads(key => this.guarded(() => this.deps.readPosition(key)), this.deps.now, STOCK_POSITION_MIN_INTERVAL_MS);
+    this.movements = new TimedReads(
+      async key => {
+        // A janela é contada em dias de Brasília, o mesmo fuso de `stockDay`.
+        const today = stockDay(new Date(this.deps.now()).toISOString());
+        const since = addStockDays(today, -(STOCK_MOVEMENT_WINDOW_DAYS - 1));
+        return { since, movements: await this.guarded(() => this.deps.readMovements(key, since, today)) };
+      },
+      this.deps.now,
+      STOCK_MOVEMENTS_MIN_INTERVAL_MS,
+    );
+  }
+
+  /** Não chama o Sienge dentro do minuto seguinte a um 403, e guarda o 403 que chegar. */
+  private async guarded<T>(read: () => Promise<T>): Promise<T> {
+    if (this.denied && this.deps.now() < this.denied.until) throw this.denied.error;
+    try {
+      return await read();
+    } catch (cause) {
+      if (cause instanceof SiengeError && cause.upstream === 403)
+        this.denied = { until: this.deps.now() + STOCK_DENIED_MEMO_MS, error: cause };
+      throw cause;
+    }
+  }
+
+  async read(costCenterId: number, options: { movements: boolean }): Promise<SiengeInventoryRead> {
+    const position = await this.positions.get(costCenterId);
+    const read: SiengeInventoryRead = {
+      costCenterId,
+      resources: position.value,
+      readAt: new Date(position.at).toISOString(),
+      nextReadAt: new Date(position.at + STOCK_POSITION_MIN_INTERVAL_MS).toISOString(),
+      movements: null,
+      movementsSince: null,
+      movementsReadAt: null,
+      movementsError: null,
+    };
+    if (!options.movements) return read;
+    try {
+      const moves = await this.movements.get(costCenterId);
+      read.movements = moves.value.movements;
+      read.movementsSince = moves.value.since;
+      read.movementsReadAt = new Date(moves.at).toISOString();
+    } catch (cause) {
+      if (!(cause instanceof SiengeError)) throw cause;
+      read.movementsError = cause;
+    }
+    return read;
+  }
+}
+
+/** O leitor do processo: as rotas /api/estoque, /api/estoque/geral e os relatórios da Claudia dividem a
+ * mesma memória. Fica em `globalThis` porque cada rota do Next pode carregar a sua cópia deste módulo. */
+const READER_KEY = Symbol.for('obra360.stockInventoryReader');
+export function stockInventoryReader(): StockInventoryReader {
+  const holder = globalThis as { [READER_KEY]?: StockInventoryReader };
+  holder[READER_KEY] ??= new StockInventoryReader();
+  return holder[READER_KEY];
+}

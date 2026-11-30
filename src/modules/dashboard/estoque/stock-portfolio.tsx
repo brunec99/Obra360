@@ -10,7 +10,7 @@ import {
   stockKey,
   stockMatrix,
   type StockMatrix,
-  type StockPortfolioResponse,
+  type StockPortfolioWork,
   type StockStatus,
 } from '@/domain/stock';
 import { brasiliaClock } from '@/domain/weekly-summary';
@@ -22,10 +22,14 @@ import { DashboardTabs, type DashboardExtraTab } from '../dashboard-tabs';
 /** Aba "Estoque" do Dashboard geral (30/11/2026, modelo aprovado "Dashboard geral — estoque por obra"). De cima
  * para baixo, como no modelo: cabeçalho, as abas, um cartão por obra (abaixo do mínimo, zerados e valor em
  * estoque, com link para a aba 2.5 da obra) e a matriz insumo × obra com busca, categoria e "só com alerta".
- * Toda conta vem de `stockMatrix` (domain/stock.ts); aqui só se filtra e desenha. Nada se edita: bipar e ajustar
- * é na aba 2.5 de cada obra. No celular, os cartões empilham e a tabela rola de lado. */
+ * Toda conta vem de `stockMatrix` (domain/stock.ts); aqui só se filtra e desenha. Nada se edita.
+ *
+ * A posição de cada obra vem do Sienge. A obra que não pôde ser lida (sem empreendimento ligado, estoque não
+ * liberado para o usuário de API, outra falha) aparece com o motivo no cartão e "sem leitura" na coluna, sem
+ * derrubar as outras e sem entrar em total nem em alerta. No celular, os cartões empilham e a tabela rola de lado. */
 
-type PortfolioWorks = Extract<StockPortfolioResponse, { available: true }>['works'];
+type PortfolioWorks = StockPortfolioWork[];
+const TIME = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
 type State =
   { status: 'loading' } | { status: 'error'; message: string } | { status: 'unavailable' } | { status: 'ready'; works: PortfolioWorks };
 
@@ -75,7 +79,7 @@ export function StockPortfolio({ tabs }: { tabs: readonly DashboardExtraTab[] })
           <div className="min-w-0">
             <p className="eyebrow">Dashboard geral · Todas as obras</p>
             <h1 className="page-title">Estoque por obra</h1>
-            <p className="mt-1 text-sm text-slate-500">O saldo de cada insumo em cada almoxarifado, lado a lado</p>
+            <p className="mt-1 text-sm text-slate-500">O saldo de cada insumo em cada almoxarifado, lido do Sienge, lado a lado</p>
           </div>
         </div>
       </header>
@@ -95,7 +99,7 @@ export function StockPortfolio({ tabs }: { tabs: readonly DashboardExtraTab[] })
       )}
       {state.status === 'unavailable' && (
         <Notice title="O estoque ainda não está disponível.">
-          Falta aplicar a migração 0061 no banco. Depois dela, esta aba mostra o saldo de cada obra.
+          Falta aplicar a migração 0062 no banco (e a 0061, se ainda faltar). Depois dela, esta aba mostra o saldo de cada obra.
         </Notice>
       )}
       {state.status === 'ready' && <Ready works={state.works} />}
@@ -130,24 +134,31 @@ function Ready({ works }: { works: PortfolioWorks }) {
 
   if (!works.length)
     return <Notice title="Nenhuma obra liberada para você.">Peça a um administrador para liberar as obras em Configurações.</Notice>;
+  const readAt = new Map(works.map(work => [work.workId, work.sienge.status === 'ok' ? work.sienge.readAt : null]));
   if (!matrix.rows.length)
     return (
       <>
-        <Cards matrix={matrix} />
-        <Notice title="Nenhuma obra com movimento de estoque.">
-          Quando o almoxarife bipar a primeira entrada na aba 2.5 de uma obra, o saldo aparece aqui.
-        </Notice>
+        <Cards matrix={matrix} readAt={readAt} />
+        {matrix.works.every(work => work.failure) ? (
+          <Notice title="Nenhuma obra pôde ser lida do Sienge.">
+            O motivo de cada uma está no cartão acima. A posição do estoque vem sempre do Sienge: sem a leitura, não há saldo a mostrar.
+          </Notice>
+        ) : (
+          <Notice title="Nenhuma obra com insumo em estoque no Sienge.">
+            Quando o estoque de uma obra tiver saldo no Sienge, ele aparece aqui.
+          </Notice>
+        )}
       </>
     );
   return (
     <>
-      <Cards matrix={matrix} />
+      <Cards matrix={matrix} readAt={readAt} />
       <Table matrix={matrix} codes={codes} />
     </>
   );
 }
 
-function Cards({ matrix }: { matrix: StockMatrix }) {
+function Cards({ matrix, readAt }: { matrix: StockMatrix; readAt: Map<string, string | null> }) {
   return (
     <section
       data-tour="stock-portfolio-cards"
@@ -156,6 +167,21 @@ function Cards({ matrix }: { matrix: StockMatrix }) {
     >
       {matrix.works.map(work => {
         const s = work.summary;
+        const read = readAt.get(work.workId);
+        if (work.failure)
+          return (
+            <Link
+              key={work.workId}
+              href={workPath(work.workId, 'estoque')}
+              title={`Abrir o estoque de ${work.name}`}
+              className="panel flex min-w-0 flex-col gap-1.5 border-dashed px-4 py-3.5 transition-colors hover:border-brand-400"
+            >
+              <span className="text-xs font-bold tracking-wider text-primary-ink">{work.code || '—'}</span>
+              <span className="truncate text-[15px] font-semibold text-slate-900">{work.name}</span>
+              <span className="text-[13px] font-semibold text-amber-800">Sem leitura do Sienge</span>
+              <span className="text-xs text-slate-600">{work.failure}</span>
+            </Link>
+          );
         return (
           <Link
             key={work.workId}
@@ -174,6 +200,7 @@ function Cards({ matrix }: { matrix: StockMatrix }) {
               <b className="font-semibold tabular-nums text-slate-900">{formatStockMoney(s.totalValue)}</b> em estoque
               {s.unpriced > 0 && <small className="block text-xs text-slate-500">{s.unpriced} sem preço, fora do valor</small>}
             </span>
+            {read && <span className="text-xs text-slate-500">Lido do Sienge às {TIME.format(new Date(read))}</span>}
           </Link>
         );
       })}
@@ -272,7 +299,11 @@ function Table({ matrix, codes }: { matrix: StockMatrix; codes: Map<string, Set<
                   const work = matrix.works[index];
                   return (
                     <td key={work.workId} className="px-2 py-1.5 text-right">
-                      {cell ? (
+                      {work.failure ? (
+                        <span className="inline-block min-w-14 px-2 py-1 text-xs text-slate-400" title={`${work.name}: ${work.failure}`}>
+                          sem leitura
+                        </span>
+                      ) : cell ? (
                         <span
                           className={`inline-block min-w-14 rounded-md px-2 py-1 tabular-nums ${CELL_TONE[cell.status]}`}
                           title={cell.status === 'ok' ? undefined : `${work.name}: ${STOCK_STATUS_LABEL[cell.status].toLowerCase()}`}
@@ -281,7 +312,7 @@ function Table({ matrix, codes }: { matrix: StockMatrix; codes: Map<string, Set<
                           {cell.status !== 'ok' && <span className="sr-only"> ({STOCK_STATUS_LABEL[cell.status].toLowerCase()})</span>}
                         </span>
                       ) : (
-                        <span className="inline-block min-w-14 px-2 py-1 text-slate-400" title={`${work.name} não usa este insumo`}>
+                        <span className="inline-block min-w-14 px-2 py-1 text-slate-400" title={`${work.name} não tem este insumo`}>
                           —
                         </span>
                       )}
@@ -302,12 +333,13 @@ function Table({ matrix, codes }: { matrix: StockMatrix; codes: Map<string, Set<
           <span className={`inline-block rounded-md px-2 py-px ${CELL_TONE.zero}`}>0</span> zerado
         </span>
         <span>
-          <span className={`inline-block rounded-md px-2 py-px ${CELL_TONE.negative}`}>-4</span> saiu mais do que entrou: conferir contagem
+          <span className={`inline-block rounded-md px-2 py-px ${CELL_TONE.negative}`}>-4</span> saldo negativo: conferir contagem
         </span>
         <span>
-          <span className="text-slate-400">—</span> a obra não usa este insumo
+          <span className="text-slate-400">—</span> a obra não tem este insumo em estoque
         </span>
-        <span>Total: soma dos saldos positivos das obras</span>
+        <span>Total: soma dos saldos positivos das obras lidas</span>
+        <span>Saldos do Sienge; mínimo cadastrado no Obra 360</span>
       </div>
     </section>
   );

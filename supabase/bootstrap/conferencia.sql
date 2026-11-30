@@ -89,7 +89,8 @@ colunas(ordem, tabela, coluna, migracao) as (
     (311, 'work_settings', 'latitude', '0029'),
     (312, 'profiles', 'tst', '0040'),
     (313, 'lob_locals', 'sienge_site_id', '0059'),
-    (314, 'profiles', 'sienge_user_code', '0059')
+    (314, 'profiles', 'sienge_user_code', '0059'),
+    (315, 'stock_items', 'sienge_resource_id', '0062')
 ),
 funcoes(ordem, assinatura, servidor_apenas) as (
   values

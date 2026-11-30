@@ -5,8 +5,9 @@ import {
   formatStockMoney,
   formatStockQuantity,
   stockDay,
+  STOCK_MOVEMENT_WINDOW_DAYS,
   stockKey,
-  stockLedger,
+  stockLedgerOf,
   type StockItem,
   type StockLedger,
   type StockLocal,
@@ -19,16 +20,18 @@ import {
   FIELD_LABEL,
   KIND_LABEL,
   KIND_TONE,
-  formatStockWhen,
   movementDetail,
   movementQuantity,
+  movementWhen,
   stockTime,
   type StockViewProps,
 } from './stock-ui';
 
-/** Visão Movimentações da aba 2.5: o extrato do almoxarifado, do mais novo para o mais antigo, com filtro
- * de período, tipo e busca, de 100 em 100, e a planilha (.csv) do que está filtrado. O valor de cada
- * linha é o do razão do domínio (`stockLedger().valueOf`): a tela não refaz o custo médio. */
+/** Visão Movimentações da aba 2.5: os movimentos de estoque do Sienge nos últimos
+ * `STOCK_MOVEMENT_WINDOW_DAYS` dias, do mais novo para o mais antigo, com filtro de período, tipo e busca,
+ * de 100 em 100, e a planilha (.csv) do que está filtrado. O valor de cada linha é o da razão do domínio
+ * (`stockLedgerOf().valueOf`), que para o Sienge é o valor que ele informa: a tela não refaz conta. O
+ * Sienge informa só a data do movimento (sem hora) e não informa quem registrou. */
 
 const PAGE = 100;
 const KINDS: StockMovementKind[] = ['in', 'out', 'adjust'];
@@ -48,6 +51,7 @@ function movementsCsv(
     'Data',
     'Hora',
     'Tipo',
+    'Tipo de movimento',
     'Insumo',
     'Categoria',
     'Unidade',
@@ -64,8 +68,9 @@ function movementsCsv(
     const item = itemOf.get(move.itemId);
     return [
       formatDate(stockDay(move.movedAt)),
-      stockTime(move.movedAt),
+      move.source === 'sienge' ? '' : stockTime(move.movedAt),
       KIND_LABEL[move.kind],
+      move.typeLabel ?? '',
       item?.name ?? '',
       item?.category ?? '',
       item?.unit ?? '',
@@ -76,7 +81,7 @@ function movementsCsv(
       (move.localId && locals.find(local => local.id === move.localId)?.name) || '',
       move.document,
       move.note,
-      userName(move.createdBy),
+      move.source === 'sienge' ? 'Sienge' : userName(move.createdBy),
     ]
       .map(csvCell)
       .join(';');
@@ -100,7 +105,10 @@ export function MovementsView({ data, today, userName }: StockViewProps) {
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(PAGE);
 
-  const ledger = useMemo(() => stockLedger(data.movements), [data.movements]);
+  const ledger = useMemo(() => stockLedgerOf(data), [data]);
+  // Com a posição do Sienge não existe ajuste (o acerto de lá é uma entrada ou uma saída) nem autor.
+  const fromSienge = data.balances !== undefined;
+  const kinds = fromSienge ? KINDS.filter(id => id !== 'adjust') : KINDS;
   const sorted = useMemo(
     () => [...data.movements].sort((a, b) => b.movedAt.localeCompare(a.movedAt) || b.createdAt.localeCompare(a.createdAt)),
     [data.movements],
@@ -115,7 +123,7 @@ export function MovementsView({ data, today, userName }: StockViewProps) {
     if (to && day > to) return false;
     if (!query) return true;
     const item = itemOf.get(move.itemId);
-    return [item?.name ?? '', move.contractor, move.document, move.note].some(text => stockKey(text).includes(query));
+    return [item?.name ?? '', move.contractor, move.document, move.note, move.typeLabel ?? ''].some(text => stockKey(text).includes(query));
   });
   const shown = filtered.slice(0, limit);
   const filtering = !!(from || to || kind || query);
@@ -132,7 +140,14 @@ export function MovementsView({ data, today, userName }: StockViewProps) {
       <div className="flex flex-wrap items-end gap-3 border-b border-slate-100 px-5 py-4">
         <label className="flex-[0_1_150px]">
           <span className={FIELD_LABEL}>De</span>
-          <input type="date" className="field" value={from} max={to || today} onChange={event => change(setFrom)(event.target.value)} />
+          <input
+            type="date"
+            className="field"
+            value={from}
+            min={data.movementsSince}
+            max={to || today}
+            onChange={event => change(setFrom)(event.target.value)}
+          />
         </label>
         <label className="flex-[0_1_150px]">
           <span className={FIELD_LABEL}>Até</span>
@@ -140,7 +155,7 @@ export function MovementsView({ data, today, userName }: StockViewProps) {
             type="date"
             className="field"
             value={to}
-            min={from || undefined}
+            min={from || data.movementsSince}
             max={today}
             onChange={event => change(setTo)(event.target.value)}
           />
@@ -149,7 +164,7 @@ export function MovementsView({ data, today, userName }: StockViewProps) {
           <span className={FIELD_LABEL}>Tipo</span>
           <select className="field" value={kind} onChange={event => change(setKind)(event.target.value as StockMovementKind | '')}>
             <option value="">Todos</option>
-            {KINDS.map(id => (
+            {kinds.map(id => (
               <option key={id} value={id}>
                 {KIND_LABEL[id]}
               </option>
@@ -161,7 +176,7 @@ export function MovementsView({ data, today, userName }: StockViewProps) {
           <input
             type="search"
             className="field"
-            placeholder="Insumo, empreiteiro, nota ou observação"
+            placeholder="Insumo, tipo de movimento, documento ou fornecedor"
             value={search}
             onChange={event => change(setSearch)(event.target.value)}
           />
@@ -179,7 +194,11 @@ export function MovementsView({ data, today, userName }: StockViewProps) {
 
       {data.movements.length === 0 ? (
         <div className="p-5">
-          <Empty>Nenhuma movimentação ainda. As entradas e saídas bipadas e os ajustes de contagem aparecem aqui, com data e autor.</Empty>
+          <Empty>
+            {data.sienge.status === 'ok' && data.sienge.movementsError
+              ? 'Os movimentos de estoque não puderam ser lidos do Sienge.'
+              : `O Sienge não tem movimento de estoque nesta obra nos últimos ${STOCK_MOVEMENT_WINDOW_DAYS} dias.`}
+          </Empty>
         </div>
       ) : filtered.length === 0 ? (
         <div className="p-5">
@@ -200,7 +219,7 @@ export function MovementsView({ data, today, userName }: StockViewProps) {
                   Valor
                 </th>
                 <th scope="col">Quando</th>
-                <th scope="col">Quem registrou</th>
+                {!fromSienge && <th scope="col">Quem registrou</th>}
               </tr>
             </thead>
             <tbody>
@@ -218,10 +237,10 @@ export function MovementsView({ data, today, userName }: StockViewProps) {
                     <td className="font-semibold text-slate-800">{item?.name ?? 'Insumo fora do cadastro'}</td>
                     <td>{movementDetail(move, data.locals)}</td>
                     <td className="whitespace-nowrap text-right tabular-nums">
-                      {value === null ? <span title="Insumo sem preço nesta obra">Sem preço</span> : formatStockMoney(value)}
+                      {value === null ? <span title="Movimento sem valor informado">Sem preço</span> : formatStockMoney(value)}
                     </td>
-                    <td className="whitespace-nowrap tabular-nums">{formatStockWhen(move.movedAt, today)}</td>
-                    <td>{userName(move.createdBy)}</td>
+                    <td className="whitespace-nowrap tabular-nums">{movementWhen(move, today)}</td>
+                    {!fromSienge && <td>{userName(move.createdBy)}</td>}
                   </tr>
                 );
               })}
@@ -236,6 +255,7 @@ export function MovementsView({ data, today, userName }: StockViewProps) {
             Mostrando {formatStockQuantity(shown.length)} de {formatStockQuantity(filtered.length)}{' '}
             {filtered.length === 1 ? 'movimentação' : 'movimentações'}
             {filtering ? ' com os filtros' : ''}
+            {fromSienge ? ` · Sienge, últimos ${STOCK_MOVEMENT_WINDOW_DAYS} dias` : ''}
           </p>
           {filtered.length > shown.length && (
             <button type="button" className="button-ghost" onClick={() => setLimit(current => current + PAGE)}>

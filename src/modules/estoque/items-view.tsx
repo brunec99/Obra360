@@ -51,7 +51,7 @@ function CatalogSearch({ workId, present, execute }: { workId: string; present: 
       </h2>
       <p className="mb-3 text-sm text-slate-500">
         O cadastro é um só para todas as obras. Busque o insumo, informe o estoque mínimo desta obra e ele passa a aparecer na Posição,
-        mesmo antes da primeira entrada.
+        mesmo sem saldo no Sienge.
       </p>
       <form onSubmit={search} className="flex flex-wrap items-end gap-2">
         <label className="min-w-0 flex-[1_1_260px]">
@@ -186,7 +186,8 @@ export function ItemsView({ workId, data, execute, today }: StockViewProps) {
               Insumos e etiquetas
             </h2>
             <p className="text-sm text-slate-500">
-              Os insumos que esta obra movimenta, os códigos de barras ligados a cada um e as etiquetas com QR para o que não tem código.
+              Os insumos desta obra (os que o Sienge traz no estoque e os que têm mínimo aqui), os códigos de barras ligados a cada um e as
+              etiquetas com QR para o que não tem código.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -228,7 +229,8 @@ export function ItemsView({ workId, data, execute, today }: StockViewProps) {
         {items.length === 0 ? (
           <div className="p-5">
             <Empty>
-              Esta obra ainda não tem insumos. Eles entram sozinhos na primeira entrada bipada, ou pela busca no cadastro da empresa, acima.
+              Esta obra ainda não tem insumos. Eles entram sozinhos quando o Sienge informa saldo ou movimento de estoque, ou pela busca no
+              cadastro da empresa, acima.
             </Empty>
           </div>
         ) : shown.length === 0 ? (

@@ -325,7 +325,15 @@ export function planStockCommand(
       const fields = checkItemFields(command.name, command.unit, command.category ?? '');
       const twin = lookup.items.find(item => stockKey(item.name) === stockKey(fields.name));
       if (twin) fail(`Já existe o insumo "${twin.name}" no cadastro. Busque pelo nome e ligue o código a ele.`);
-      const item: StockItem = { id: ctx.newId(), ...fields, siengeCode: null, active: true, ...stamp, updatedAt: ctx.now };
+      const item: StockItem = {
+        id: ctx.newId(),
+        ...fields,
+        siengeCode: null,
+        siengeResourceId: null,
+        active: true,
+        ...stamp,
+        updatedAt: ctx.now,
+      };
       mutation.items.insert.push(item);
       if (command.code !== undefined) {
         const code = checkCode(command.code);
@@ -412,5 +420,8 @@ export function applyStockMutation(data: StockData, applied: StockApplied): Stoc
     codes: [...codes.values()],
     minimums: [...minimums.values()],
     movements: [...data.movements, ...applied.movements],
+    // A posição lida do Sienge não muda com um comando do cadastro: segue junto.
+    ...(data.balances ? { balances: data.balances } : {}),
+    ...(data.movementsSince ? { movementsSince: data.movementsSince } : {}),
   };
 }
