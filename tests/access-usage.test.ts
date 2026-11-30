@@ -37,6 +37,10 @@ test('o endereço diz a tela e a obra; impressão e rotas desconhecidas não con
   // 24/11/2026: Diário de Obra (2.4), com modo de campo.
   assert.deepEqual(screenOfPath('/obras/w-1/diario'), { screen: 'diario', workId: 'w-1', field: false });
   assert.deepEqual(screenOfPath('/campo/diario', 'w-2'), { screen: 'diario', workId: 'w-2', field: true });
+  // 30/11/2026: Estoque (2.5), sem modo de campo; a aba Estoque do Dashboard geral conta como Dashboard geral.
+  assert.deepEqual(screenOfPath('/obras/w-1/estoque'), { screen: 'estoque', workId: 'w-1', field: false });
+  assert.equal(screenOfPath('/campo/estoque', 'w-2'), null);
+  assert.deepEqual(screenOfPath('/dashboard/estoque'), { screen: 'dashboard-geral', workId: null, field: false });
   assert.deepEqual(screenOfPath('/campo/seguranca', 'x y'), { screen: 'seguranca', workId: null, field: true });
   for (const path of [
     '/',

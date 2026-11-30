@@ -362,6 +362,13 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
     effect: 'O módulo 2.4 (Diário de Obra) responde "indisponível"; o resto segue normal.',
     critical: false,
   },
+  {
+    migration: '0061_stock',
+    label: 'Estoque: cadastro de insumos da empresa, códigos de barras, mínimos e movimentações por obra',
+    probe: { kind: 'table', table: 'stock_movements' },
+    effect: 'O módulo 2.5 (Estoque) responde "indisponível"; o resto segue normal.',
+    critical: false,
+  },
 ];
 
 export type MigrationStatus = { migration: string; label: string; effect: string; critical: boolean; applied: boolean; detail?: string };

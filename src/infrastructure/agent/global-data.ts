@@ -15,6 +15,7 @@ import { loadTerminality, TerminalityUnavailableError } from '../repositories/su
 import { loadSafety, SafetyUnavailableError } from '../repositories/supabase/safety-repository';
 import { loadLob, LobUnavailableError } from '../repositories/supabase/lob-repository';
 import { listLobHistory } from '../repositories/supabase/lob-history-repository';
+import { loadStock, StockUnavailableError } from '../repositories/supabase/stock-repository';
 import { readDashboardExtras } from '../repositories/supabase/dashboard-extras';
 import { readPortfolioSources } from '../repositories/supabase/portfolio-sources';
 import { createRestrictionLoader } from './restrictions';
@@ -162,6 +163,12 @@ export function createAgentDataLoader(access: LoaderAccess): AgentDataLoader {
       if (!developer && !modules.includes('longo-prazo')) return null;
       return listLobHistory(workId, limit);
     },
+    // Estoque (aba 2.5, 30/11/2026): só para quem tem o módulo liberado, como a rota /api/estoque.
+    stock: memo(async (workId: string) => {
+      guard(workId);
+      if (!hasSectionAccess('estoque', { developer, modules })) return null;
+      return orUnavailable(() => loadStock(workId), StockUnavailableError);
+    }),
     workSettings: async (workId: string) => {
       guard(workId);
       return settings(workId);

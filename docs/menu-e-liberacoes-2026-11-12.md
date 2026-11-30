@@ -25,6 +25,7 @@
 | aba 7, histograma | 2.2 | `histograma` |
 | aba 8, produtividade | 2.3 | `produtividade` |
 | (não existia; criado em 24/11/2026) Diário de Obra | 2.4 | `diario` |
+| (não existia; criado em 30/11/2026) Estoque | 2.5 | `estoque` |
 | aba 6, segurança do trabalho | 3.1 | `seguranca` |
 | aba 9, checklist de equipamentos | 3.2 | `checklist` |
 
@@ -52,3 +53,7 @@
 ## Atualização de 24/11/2026: item 2.4, Diário de Obra
 
 O grupo **2 · Controles de obra** ganhou o item **2.4 · Diário de Obra** (`/obras/{obraId}/diario`, com modo de campo em `/campo/diario`), liberado por pessoa desde o nascimento: `diario` em `RESTRICTED_SECTIONS`, `/api/diario` nas APIs restritas e coluna "Diário de Obra" em Configurações → Usuários → Módulos, entre Produtividade e Checklist de equipamentos. Nenhuma migração de liberação: o módulo nasce sem ninguém marcado, fora os administradores. Publicado em 24/11/2026 (`5d1a24c`), com a migração do módulo (`0059_daily_report.sql`) aplicada e o módulo liberado para 20 engenheiros.sql`) foi **aplicada** em 24/11/2026. Ver [Diário de Obra](diario-de-obra.md).
+
+## Atualização de 30/11/2026: item 2.5, Estoque
+
+O grupo **2 · Controles de obra** ganhou o item **2.5 · Estoque** (`/obras/{obraId}/estoque`, sem modo de campo), liberado por pessoa desde o nascimento: `estoque` em `RESTRICTED_SECTIONS`, `/api/estoque` nas APIs restritas e coluna "Estoque" em Configurações → Usuários → Módulos, entre Diário de Obra e Checklist de equipamentos. A folha de etiquetas (`/imprimir/estoque/{obraId}`) segue a mesma liberação, e a aba "Estoque" do Dashboard geral (`/dashboard/estoque`) aparece para quem tem o módulo. Nenhuma migração de liberação: o módulo nasce sem ninguém marcado, fora os administradores. **Código não publicado e migração do módulo (`0061_stock.sql`) criada, não aplicada**, em 30/11/2026. Ver [Estoque](estoque.md).

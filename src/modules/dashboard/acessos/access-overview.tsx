@@ -44,7 +44,7 @@ import {
   type AccessRoleKey,
 } from '@/domain/access-usage';
 import { DASHBOARD_STYLE } from '../styles';
-import { DashboardTabs } from '../dashboard-tabs';
+import { DashboardTabs, type DashboardExtraTab } from '../dashboard-tabs';
 import { ACCESS_STYLE } from './access-styles';
 import { accessCsv, accessCsvFileName } from './access-csv';
 import { accessPath, type AccessParams } from './params';
@@ -158,7 +158,7 @@ function downloadCsv(payload: AccessPayload, filters: AccessFilters) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
 }
 
-export function AccessOverview({ initial }: { initial: AccessParams }) {
+export function AccessOverview({ initial, tabs = ['acessos'] }: { initial: AccessParams; tabs?: readonly DashboardExtraTab[] }) {
   const [params, setParams] = useState<AccessParams>(initial);
   const [sort, setSort] = useState<PeopleSort>(DEFAULT_SORT);
   const [openId, setOpenId] = useState<string>();
@@ -180,7 +180,7 @@ export function AccessOverview({ initial }: { initial: AccessParams }) {
   const ready = state.status === 'ready' ? state.payload : undefined;
 
   return (
-    <Shell onDownload={ready ? () => downloadCsv(ready, filters) : undefined}>
+    <Shell tabs={tabs} onDownload={ready ? () => downloadCsv(ready, filters) : undefined}>
       {shown && <Filters payload={shown.payload} filters={filters} params={params} period={period} today={today} update={update} />}
       {state.status === 'error' ? (
         <div className="panel p-6">
@@ -211,7 +211,7 @@ export function AccessOverview({ initial }: { initial: AccessParams }) {
   );
 }
 
-function Shell({ onDownload, children }: { onDownload?: () => void; children: ReactNode }) {
+function Shell({ tabs, onDownload, children }: { tabs: readonly DashboardExtraTab[]; onDownload?: () => void; children: ReactNode }) {
   return (
     <div className="dsh">
       <style>{DASHBOARD_STYLE}</style>
@@ -242,7 +242,7 @@ function Shell({ onDownload, children }: { onDownload?: () => void; children: Re
           Baixar planilha (.csv)
         </button>
       </header>
-      <DashboardTabs active="acessos" />
+      <DashboardTabs active="acessos" tabs={tabs} />
       {children}
     </div>
   );

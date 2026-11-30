@@ -81,7 +81,8 @@ test('toda tela do sistema tem ao menos uma seção do manual, e o índice lista
   // 16000 para 16500 em 23/11/2026: a seção da tratativa do TST e do "não se aplica" no checklist de equipamentos.
   // 16500 para 17000 em 24/11/2026: a tela do Diário de Obra (2.4), com cinco seções.
   // 17000 para 17500 em 25/11/2026: as seções do pacote (mover e editar) e do histórico da Linha de Balanço.
-  assert.ok(index.length <= 17500, `índice grande demais: ${index.length} caracteres`);
+  // 17500 para 19000 em 30/11/2026: a tela do Estoque (2.5), com nove seções.
+  assert.ok(index.length <= 19000, `índice grande demais: ${index.length} caracteres`);
 });
 
 test('busca pelo id exato e pelo id dentro da frase devolve só aquela seção', () => {

@@ -419,3 +419,30 @@ test('Diário de Obra (24/11/2026): liberado por pessoa, com tela, APIs e modo d
   // Na grade de usuários, a coluna fica entre Produtividade e Checklist de equipamentos.
   assert.deepEqual(normalizeModules(['checklist', 'diario', 'produtividade']), ['produtividade', 'diario', 'checklist']);
 });
+
+test('Estoque (30/11/2026): liberado por pessoa, com tela, APIs e folha de etiquetas', () => {
+  const nobody = { developer: false, modules: [] };
+  const estoque = { developer: false, modules: ['estoque'] };
+  assert.ok((RESTRICTED_SECTIONS as readonly string[]).includes('estoque'));
+  assert.equal(grantableSection('estoque'), true);
+  assert.equal(hasSectionAccess('estoque', nobody), false);
+  assert.equal(hasSectionAccess('estoque', estoque), true);
+  assert.equal(hasSectionAccess('estoque', { developer: true, modules: [] }), true);
+  assert.equal(restrictedPageRedirect('/obras/obra-1/estoque'), '/obras/obra-1/dashboard');
+  assert.equal(restrictedSectionOf('/obras/obra-1/estoque'), 'estoque');
+  // A folha de etiquetas com QR segue a liberação da aba.
+  assert.equal(restrictedSectionOf('/imprimir/estoque/obra-1'), 'estoque');
+  assert.equal(restrictedPageRedirect('/imprimir/estoque/obra-1'), '/obras/obra-1/dashboard');
+  // `/api/estoque/geral` (aba Estoque do Dashboard geral) também é do módulo.
+  for (const path of ['/api/estoque', '/api/estoque/commands', '/api/estoque/insumos', '/api/estoque/sienge', '/api/estoque/geral']) {
+    assert.equal(isRestrictedApi(path), true, path);
+    assert.deepEqual(sectionsForApi(path), ['estoque'], path);
+    assert.equal(hasApiAccess(path, estoque), true, path);
+    assert.equal(hasApiAccess(path, nobody), false, path);
+    // Ter o diário, vizinho no menu, não abre o estoque.
+    assert.equal(hasApiAccess(path, { developer: false, modules: ['diario'] }), false, path);
+  }
+  assert.equal(isRestrictedApi('/api/estoquex'), false);
+  // Na grade de usuários, a coluna fica entre Diário de Obra e Checklist de equipamentos.
+  assert.deepEqual(normalizeModules(['checklist', 'estoque', 'diario']), ['diario', 'estoque', 'checklist']);
+});

@@ -17,7 +17,7 @@ import { usePortfolio } from './use-portfolio-data';
 import { PORTFOLIO_STYLE } from './portfolio-styles';
 import { SafetyColumns, SafetyConsequencePie, SafetyKpis, SafetyTypePie, SafetyWorksTable } from './safety-charts';
 import { WeeklySummaryButton } from '../weekly/send-button';
-import { DashboardTabs } from '../dashboard-tabs';
+import { DashboardTabs, type DashboardExtraTab } from '../dashboard-tabs';
 import {
   CardOwnersList,
   ChecklistRows,
@@ -66,7 +66,8 @@ import {
  * seguem o recorte de empreiteiro, e o subtítulo de cada um diz isso. O botão do resumo semanal por e-mail fica ao
  * lado de "Gerar PDF" (ele mesmo se esconde para quem não é admin).
  * Abas (15/11/2026, modelo "Aba Acessos no Dashboard geral"): para admin, "Obras" (esta tela) e "Acessos" logo
- * abaixo do cabeçalho, também enquanto carrega e no erro; `tabs` vem da página, que sabe o papel. */
+ * abaixo do cabeçalho, também enquanto carrega e no erro; `tabs` vem da página, que sabe o papel. Desde 30/11/2026
+ * `tabs` é a lista das abas que a pessoa vê ("Estoque" para quem tem o módulo); vazia, a barra não aparece. */
 
 const HELP = (
   <>
@@ -107,7 +108,7 @@ const HELP = (
   </>
 );
 
-export function PortfolioOverview({ initial, tabs = false }: { initial: PortfolioParams; tabs?: boolean }) {
+export function PortfolioOverview({ initial, tabs = [] }: { initial: PortfolioParams; tabs?: readonly DashboardExtraTab[] }) {
   const [params, setParams] = useState<PortfolioParams>(initial);
   const [sort, setSort] = useState<ComparisonSort>(DEFAULT_SORT);
   const state = usePortfolio({
@@ -123,7 +124,7 @@ export function PortfolioOverview({ initial, tabs = false }: { initial: Portfoli
     window.history.replaceState(null, '', portfolioPath(next));
   };
 
-  const tabBar = tabs ? <DashboardTabs active="obras" /> : null;
+  const tabBar = tabs.length ? <DashboardTabs active="obras" tabs={tabs} /> : null;
   if (state.status === 'loading')
     return (
       <>

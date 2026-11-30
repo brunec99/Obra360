@@ -16,8 +16,9 @@ const SISTEMA = 'obra360';
 const RECEPTOR_PADRAO = 'https://srkbewdqjdpndhqnpspm.supabase.co/functions/v1/api-consumo-receber';
 const TIMEOUT_MS = 10_000;
 
-/** `diario` (24/11/2026): as chamadas do Diário de Obra, leituras de apoio e gravações. */
-export type OrigemSienge = 'orcamento' | 'empreendimentos' | 'diario';
+/** `diario` (24/11/2026): as chamadas do Diário de Obra, leituras de apoio e gravações.
+ * `estoque` (30/11/2026): a leitura dos insumos do orçamento para o cadastro do Estoque (aba 2.5). */
+export type OrigemSienge = 'orcamento' | 'empreendimentos' | 'diario' | 'estoque';
 
 export interface ContadorSienge {
   readonly origem: OrigemSienge;

@@ -100,6 +100,8 @@ export const SCREEN_NAMES: Readonly<Record<string, string>> = {
   seguranca: 'Segurança do trabalho',
   histograma: 'Histograma',
   produtividade: 'Produtividade',
+  diario: 'Diário de Obra',
+  estoque: 'Estoque',
   checklist: 'Checklist de equipamentos',
   federacao: 'Modelo federado',
   ifc: 'Arquivos IFC',
@@ -118,6 +120,8 @@ const WORK_SECTIONS = new Set([
   'seguranca',
   'histograma',
   'produtividade',
+  'diario',
+  'estoque',
   'checklist',
   'federacao',
   'ifc',
@@ -153,8 +157,8 @@ export function screenFromPath(pathname: string | null | undefined): string | un
   const section = /^\/obras\/[^/?#]+\/([^/?#]+)/.exec(path)?.[1];
   if (section !== undefined) return WORK_SECTIONS.has(section) ? section : undefined;
   if (/^\/obras\/?$/.test(path)) return 'obras';
-  // As duas abas do Dashboard geral (Obras e, desde 15/11/2026, Acessos) são a mesma tela do manual.
-  if (/^\/dashboard(?:\/acessos)?\/?$/.test(path)) return 'dashboard-geral';
+  // As abas do Dashboard geral (Obras, Acessos desde 15/11/2026 e Estoque desde 30/11/2026) são a mesma tela do manual.
+  if (/^\/dashboard(?:\/(?:acessos|estoque))?\/?$/.test(path)) return 'dashboard-geral';
   if (/^\/configuracoes(?:\/|$)/.test(path)) return 'configuracoes-gerais';
   return undefined;
 }

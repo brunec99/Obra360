@@ -42,6 +42,7 @@ export const ACCESS_SCREENS: readonly AccessScreen[] = [
   { key: 'histograma', number: '2.2', label: 'Histograma', group: 'ctrl' },
   { key: 'produtividade', number: '2.3', label: 'Produtividade', group: 'ctrl' },
   { key: 'diario', number: '2.4', label: 'Diário de Obra', group: 'ctrl' },
+  { key: 'estoque', number: '2.5', label: 'Estoque', group: 'ctrl' },
   { key: 'seguranca', number: '3.1', label: 'Vistoria de segurança', group: 'sst' },
   { key: 'checklist', number: '3.2', label: 'Checklist de equipamentos', group: 'sst' },
   { key: 'federacao', label: 'Modelo federado', group: 'adm' },

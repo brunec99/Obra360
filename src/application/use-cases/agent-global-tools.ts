@@ -2,6 +2,7 @@ import type { Activity, PlanningData, Restriction, User } from '../../domain/ent
 import { nameKey, type AgentBriefing } from '../../domain/agent-briefing';
 import type { TerminalityData } from '../../domain/terminality';
 import type { SafetyData } from '../../domain/safety';
+import type { StockData } from '../../domain/stock';
 import {
   closedMeasurements,
   delayDays,
@@ -32,7 +33,15 @@ import { weekNumberFrom } from '../../domain/week-numbering';
 import { bucketKey, bucketLabel, isBucketKey, type PeriodGrouping, type PeriodSelection } from '../../modules/dashboard/period';
 import { boardStatusLabels, formatTimestamp, releaseLabels, statusLabels, wagonLabel } from '../../shared/format';
 import { AGENT_TOOL_SPECS, runAgentTool, runAgentToolAsync, type AgentToolSpec, type ToolContext, type ToolOutcome } from './agent-tools';
-import { SAFETY_TOOL_SPEC, safetyReport, TERMINALITY_TOOL_SPEC, terminalityReport, type ModuleReportEntry } from './agent-module-reports';
+import {
+  SAFETY_TOOL_SPEC,
+  safetyReport,
+  STOCK_TOOL_SPEC,
+  stockModuleReport,
+  TERMINALITY_TOOL_SPEC,
+  terminalityReport,
+  type ModuleReportEntry,
+} from './agent-module-reports';
 import type { LobHistoryItem } from './lob-history';
 import { selectWorkPlanning, type Planning } from './get-planning';
 
@@ -79,6 +88,9 @@ export interface AgentDataLoader {
   terminality(workId: string): Promise<TerminalityData | null>;
   safety(workId: string): Promise<SafetyData | null>;
   lob(workId: string): Promise<LobData | null>;
+  /** Estoque da obra (aba 2.5, 30/11/2026); null = indisponível (migração 0061 não aplicada) ou módulo não liberado à
+   * pessoa. Opcional: sem ele (carregadores de teste e do smoke), `consultar_estoque` responde que não está disponível. */
+  stock?: (workId: string) => Promise<StockData | null>;
   /** As `limit` alterações mais recentes da Linha de Balanço (25/11/2026), da mais nova para a mais antiga; null =
    * histórico indisponível. Opcional: sem ele (carregadores de teste e do smoke), `consultar_lob` não traz o histórico. */
   lobHistory?: (workId: string, limit: number) => Promise<LobHistoryItem[] | null>;
@@ -337,6 +349,7 @@ export const GLOBAL_TOOL_SPECS: AgentToolSpec[] = [
   CONFIG_SPEC,
   TERMINALITY_TOOL_SPEC,
   SAFETY_TOOL_SPEC,
+  STOCK_TOOL_SPEC,
 ];
 
 // ─── Ferramentas antigas, por obra ──────────────────────────────────────────────
@@ -820,7 +833,7 @@ async function settingsTool(args: Record<string, unknown>, ctx: GlobalToolContex
   return { result: lines.join('\n'), consulted: `Configurações · ${work.name}`, workIds: [work.id] };
 }
 
-// ─── Terminalidade e segurança do trabalho ──────────────────────────────────────
+// ─── Terminalidade, segurança do trabalho e estoque ─────────────────────────────
 
 interface ModuleTool<T> {
   tool: string;
@@ -915,6 +928,18 @@ async function dispatch(name: string, args: Record<string, unknown>, ctx: Global
           what: 'a segurança do trabalho',
           load: id => ctx.loader.safety(id),
           report: safetyReport,
+        },
+        args,
+        ctx,
+      );
+    case STOCK_TOOL_SPEC.name:
+      return runModuleTool<StockData>(
+        {
+          tool: name,
+          label: 'Estoque',
+          what: 'o estoque',
+          load: async id => (await ctx.loader.stock?.(id)) ?? null,
+          report: stockModuleReport,
         },
         args,
         ctx,

@@ -16,6 +16,7 @@ import { sections as histograma } from './histograma';
 import { sections as checklist } from './checklist';
 import { sections as produtividade } from './produtividade';
 import { sections as diario } from './diario';
+import { sections as estoque } from './estoque';
 import { sections as apoioBim } from './apoio-bim';
 import { sections as agente } from './agente';
 
@@ -42,6 +43,7 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
   ...histograma,
   ...produtividade,
   ...diario,
+  ...estoque,
   ...checklist,
   ...apoioBim,
   ...agente,
@@ -65,6 +67,8 @@ export const SCREEN_LABEL: Readonly<Record<string, string>> = {
   produtividade: 'Aba 2.3 · Controle de produtividade',
   // 24/11/2026: o diário do dia, enviado ao Sienge por botão.
   diario: 'Aba 2.4 · Diário de Obra',
+  // 30/11/2026: o almoxarifado da obra, com entradas e saídas bipadas.
+  estoque: 'Aba 2.5 · Estoque',
   seguranca: 'Aba 3.1 · Segurança do trabalho (Vistoria de segurança)',
   checklist: 'Aba 3.2 · Checklist de equipamentos',
   federacao: 'Apoio · Modelo federado',
@@ -212,6 +216,7 @@ const SCREEN_NAMES: Readonly<Record<string, readonly string[]>> = {
   produtividade: ['controle de produtividade', 'produtividade', 'aba 2.3', 'controle da producao'],
   // Só o nome inteiro: "diario" sozinho casaria com "efetivo diario" e "checklist diario".
   diario: ['diario de obra', 'aba 2.4'],
+  estoque: ['estoque', 'almoxarifado', 'aba 2.5'],
   checklist: ['checklist de equipamentos', 'checklist', 'aba 3.2', 'inspecao de equipamento'],
   federacao: ['modelo federado', 'federacao', 'federado'],
   ifc: ['arquivos ifc', 'ifc'],

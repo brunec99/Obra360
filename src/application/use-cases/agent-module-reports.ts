@@ -31,6 +31,26 @@ import {
   probabilityRank,
   typeName as safetyTypeName,
 } from '../../modules/seguranca/safety-view';
+import {
+  STOCK_IDLE_DAYS,
+  STOCK_NO_CATEGORY,
+  STOCK_SHORT_COVERAGE_DAYS,
+  STOCK_STATUS_LABEL,
+  addStockDays,
+  formatStockMoney,
+  formatStockQuantity,
+  roundQuantity,
+  stockAnalysis,
+  stockDay,
+  stockKey,
+  stockLedger,
+  stockPosition,
+  stockSummary,
+  type StockData,
+  type StockItem,
+  type StockPositionRow,
+  type StockSummary,
+} from '../../domain/stock';
 import type { AgentToolSpec } from './agent-tools';
 
 /** Relatórios de terminalidade (aba 2.1) e de segurança do trabalho (aba 6) para a Claudia geral (08/11/2026).
@@ -1024,4 +1044,295 @@ export function safetyReport(entries: ModuleReportEntry<SafetyData>[], input: Re
     input,
     today,
   );
+}
+
+// ─── Estoque (aba 2.5) ──────────────────────────────────────────────────────────
+
+/** Relatório do estoque para a Claudia (30/11/2026). Só leitura: a Claudia consulta, não movimenta (bipar e
+ * ajustar é na aba 2.5). Todas as contas vêm de `domain/stock.ts` (`stockPosition`, `stockSummary`,
+ * `stockAnalysis`), as mesmas da tela, para os números baterem. O valor é sempre saldo × custo médio ponderado;
+ * insumo que nunca teve preço fica fora do valor e é contado à parte ("sem preço"). */
+
+export const STOCK_FOCUSES = ['posicao', 'alertas', 'movimentacoes', 'analises'] as const;
+export type StockFocus = (typeof STOCK_FOCUSES)[number];
+export const STOCK_DEFAULT_DAYS = 30;
+const STOCK_MAX_DAYS = 365;
+/** Linhas listadas uma a uma em cada foco; o resto vira "e mais N". */
+const STOCK_MAX_ROWS = 60;
+const STOCK_MAX_MOVEMENTS = 40;
+const STOCK_MAX_LIST = 15;
+/** Alertas listados por obra quando a consulta é de todas as obras. */
+const STOCK_MAX_ALERTS_PER_WORK = 10;
+
+export const STOCK_TOOL_SPEC: AgentToolSpec = {
+  name: 'consultar_estoque',
+  description:
+    'Consulta o estoque (aba 2.5, o almoxarifado) de uma obra: use quando a pessoa perguntar quanto há de um insumo, o que está acabando, zerado ou com contagem a conferir, o que entrou e saiu, quem retirou material, quanto vale o estoque, curva ABC, cobertura em dias ou material parado. Traz sempre o resumo (insumos com saldo, abaixo do mínimo, zerados, a conferir, valor em estoque e quantos estão sem preço) e, conforme o "foco": posicao (insumo, saldo e unidade, mínimo, situação, custo médio e valor), alertas (abaixo do mínimo, zerados e com saldo negativo), movimentacoes (as últimas entradas, saídas e ajustes: tipo, quantidade, insumo, quem retirou e quando) ou analises (quanto entrou e saiu no período, curva ABC, cobertura curta, parados e quem mais retirou). O valor é saldo × custo médio ponderado e ignora insumo sem preço (contado à parte). Com "todas" as obras, traz o resumo de cada obra (e os alertas, no foco alertas); o detalhe é de uma obra por vez. Só leitura: você não registra entrada, saída nem ajuste; isso é feito bipando na aba 2.5.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      obra: OBRA_INPUT,
+      foco: {
+        type: 'string',
+        enum: [...STOCK_FOCUSES],
+        description:
+          'O que detalhar depois do resumo. posicao (padrão): saldo de cada insumo. alertas: só o que pede atenção. movimentacoes: últimas entradas, saídas e ajustes. analises: valores do período, ABC, cobertura, parados e retiradas por empreiteiro.',
+      },
+      busca: {
+        type: 'string',
+        description:
+          'Nome do insumo (ou parte dele, sem acento nem caixa), código do Sienge ou código de barras. Vale para posicao, alertas e movimentacoes.',
+      },
+      dias: {
+        type: 'integer',
+        minimum: 1,
+        maximum: STOCK_MAX_DAYS,
+        description: `Período, em dias corridos até hoje, das movimentações e das análises (padrão ${STOCK_DEFAULT_DAYS}).`,
+      },
+    },
+    additionalProperties: false,
+  },
+};
+
+/** Os valores em real saem com espaço comum (o `Intl` usa espaço inseparável). */
+const money = (value: number) => formatStockMoney(value).replace(/[\u00a0\u202f]/g, ' ');
+const quantity = (value: number, unit: string) => `${formatStockQuantity(value)} ${unit}`.trim();
+/** "28/11 14:05", no horário de Brasília. */
+function stockMoment(iso: string) {
+  const local = new Date(Date.parse(iso) - 3 * 3_600_000).toISOString();
+  return `${dm(local.slice(0, 10))} ${local.slice(11, 16)}`;
+}
+
+function parseStockFocus(value: unknown, warnings: string[]): StockFocus {
+  const key = nameKey(text(value));
+  if (!key) return 'posicao';
+  if (/^(posi|saldo)/.test(key)) return 'posicao';
+  if (/^(alert|falta|minim)/.test(key)) return 'alertas';
+  if (/^(moviment|entrada|saida|retirad)/.test(key)) return 'movimentacoes';
+  if (/^(analis|abc|cobertura|valor)/.test(key)) return 'analises';
+  warnings.push(`foco "${text(value)}" não reconhecido; usei posicao.`);
+  return 'posicao';
+}
+function parseStockDays(value: unknown, warnings: string[]) {
+  if (value === undefined || value === null || value === '') return STOCK_DEFAULT_DAYS;
+  const n = typeof value === 'number' ? value : Number(text(value));
+  if (!Number.isFinite(n) || n < 1) {
+    warnings.push(`"dias" (${text(value) || String(value)}) inválido; usei ${STOCK_DEFAULT_DAYS}.`);
+    return STOCK_DEFAULT_DAYS;
+  }
+  return Math.min(STOCK_MAX_DAYS, Math.floor(n));
+}
+
+function stockSummaryLine(summary: StockSummary) {
+  if (!summary.registered) return 'Resumo: nenhum insumo movimentado nesta obra ainda.';
+  const unpriced = summary.unpriced
+    ? `; ${count(summary.unpriced, 'insumo com saldo está sem preço e fica', 'insumos com saldo estão sem preço e ficam')} fora do valor`
+    : '';
+  return [
+    `Resumo: ${count(summary.registered, 'insumo', 'insumos')} na obra`,
+    `${summary.withBalance} com saldo`,
+    `${summary.low} abaixo do mínimo`,
+    `${count(summary.zero, 'zerado', 'zerados')}`,
+    `${summary.negative} a conferir (saldo negativo)`,
+    `valor em estoque ${money(summary.totalValue)} (custo médio${unpriced})`,
+    `hoje: ${count(summary.todayIn, 'entrada', 'entradas')} e ${count(summary.todayOut, 'saída', 'saídas')}.`,
+  ].join(' · ');
+}
+
+const ALERT_ORDER = { negative: 0, zero: 1, low: 2, ok: 3 } as const;
+function stockAlerts(rows: readonly StockPositionRow[]) {
+  return rows.filter(row => row.status !== 'ok').sort((a, b) => ALERT_ORDER[a.status] - ALERT_ORDER[b.status]);
+}
+function stockAlertLine(row: StockPositionRow) {
+  const minimum = row.minQuantity === null ? 'sem mínimo' : `mínimo ${formatStockQuantity(row.minQuantity)}`;
+  const missing =
+    row.status === 'low' && row.minQuantity !== null
+      ? ` | faltam ${quantity(roundQuantity(row.minQuantity - row.balance), row.item.unit)}`
+      : '';
+  return `- ${clip(row.item.name, DESCRIPTION_CHARS)} | ${STOCK_STATUS_LABEL[row.status]} | saldo ${quantity(row.balance, row.item.unit)} | ${minimum}${missing}`;
+}
+const more = (hidden: number, one: string, many: string, hint = '') => (hidden > 0 ? [`(e mais ${count(hidden, one, many)}${hint}.)`] : []);
+
+/** O relatório de uma obra: resumo e o foco pedido. `input`: `foco`, `busca` e `dias` (a obra já foi resolvida). */
+export function stockReport(data: StockData, input: Record<string, unknown>, today: string): string {
+  const warnings: string[] = [];
+  const focus = parseStockFocus(input.foco, warnings);
+  const days = parseStockDays(input.dias, warnings);
+  const search = text(input.busca);
+  const ledger = stockLedger(data.movements);
+  const position = stockPosition(data, ledger);
+  const summary = stockSummary(position, data.movements, today);
+  const lines = [`Estoque (aba 2.5) · hoje ${dmy(today)}`, stockSummaryLine(summary)];
+  if (warnings.length) lines.push(`Avisos: ${warnings.join(' ')}`);
+  if (!summary.registered && !data.movements.length) return lines.join('\n');
+
+  // Busca: todas as palavras no nome, ou um trecho do código do Sienge ou de um código de barras.
+  const tokens = stockKey(search).split(' ').filter(Boolean);
+  const codesOf = new Map<string, string[]>();
+  for (const code of data.codes) codesOf.set(code.itemId, [...(codesOf.get(code.itemId) ?? []), stockKey(code.code)]);
+  const matches = (item: StockItem) => {
+    if (!tokens.length) return true;
+    const name = stockKey(item.name);
+    if (tokens.every(token => name.includes(token))) return true;
+    const needle = tokens.join('');
+    return [stockKey(item.siengeCode ?? ''), ...(codesOf.get(item.id) ?? [])].some(code => !!code && code.includes(needle));
+  };
+  const searched = tokens.length ? ` com "${search}"` : '';
+  const from = addStockDays(today, -(days - 1));
+  const period = `${dmy(from)} a ${dmy(today)} (${count(days, 'dia', 'dias')})`;
+
+  if (focus === 'posicao') {
+    const rows = position.filter(row => matches(row.item));
+    if (!rows.length) lines.push(`Nenhum insumo${searched} no estoque desta obra.`);
+    else {
+      lines.push(
+        `Posição${searched} (${count(rows.length, 'insumo', 'insumos')}, em ordem alfabética). Colunas: insumo | saldo | mínimo | situação | custo médio | valor`,
+      );
+      for (const row of rows.slice(0, STOCK_MAX_ROWS))
+        lines.push(
+          [
+            `- ${clip(row.item.name, DESCRIPTION_CHARS)}`,
+            quantity(row.balance, row.item.unit),
+            row.minQuantity === null ? 'sem mínimo' : `mínimo ${formatStockQuantity(row.minQuantity)}`,
+            STOCK_STATUS_LABEL[row.status],
+            row.averagePrice === null ? 'sem preço' : `custo médio ${money(row.averagePrice)}`,
+            row.value === null ? 'sem valor' : money(row.value),
+          ].join(' | '),
+        );
+      lines.push(...more(rows.length - STOCK_MAX_ROWS, 'insumo', 'insumos', '; use "busca" para achar um insumo'));
+    }
+  } else if (focus === 'alertas') {
+    const rows = stockAlerts(position).filter(row => matches(row.item));
+    if (!rows.length) lines.push(`Nenhum insumo${searched} em alerta: nada abaixo do mínimo, zerado ou com saldo negativo.`);
+    else {
+      lines.push(
+        `Alertas${searched} (${rows.length}): a conferir primeiro, depois zerados e abaixo do mínimo. Colunas: insumo | situação | saldo | mínimo`,
+      );
+      for (const row of rows.slice(0, STOCK_MAX_ROWS)) lines.push(stockAlertLine(row));
+      lines.push(...more(rows.length - STOCK_MAX_ROWS, 'insumo', 'insumos'));
+    }
+  } else if (focus === 'movimentacoes') {
+    const items = new Map(data.items.map(item => [item.id, item]));
+    const moves = data.movements
+      .filter(move => {
+        const day = stockDay(move.movedAt);
+        const item = items.get(move.itemId);
+        return day >= from && day <= today && (item ? matches(item) : !tokens.length);
+      })
+      .sort((a, b) => b.movedAt.localeCompare(a.movedAt) || b.createdAt.localeCompare(a.createdAt));
+    if (!moves.length) lines.push(`Nenhuma movimentação${searched} de ${period}.`);
+    else {
+      lines.push(
+        `Movimentações${searched} de ${period}: ${moves.length}, a mais recente primeiro. Colunas: quando | tipo | quantidade | insumo | detalhes (quem retirou, nota fiscal, observação, valor pelo custo médio)`,
+      );
+      for (const move of moves.slice(0, STOCK_MAX_MOVEMENTS)) {
+        const item = items.get(move.itemId);
+        const unit = item?.unit ?? '';
+        const value = ledger.valueOf.get(move.id);
+        const kind = move.kind === 'in' ? 'Entrada' : move.kind === 'out' ? 'Saída' : 'Ajuste de contagem';
+        const amount =
+          move.kind === 'adjust' ? `${move.quantity > 0 ? '+' : ''}${quantity(move.quantity, unit)}` : quantity(move.quantity, unit);
+        const details = [
+          move.kind === 'out' ? `retirou: ${move.contractor ? clip(move.contractor, NOTE_CHARS) : 'não informado'}` : '',
+          move.document ? `nota/fornecedor: ${clip(move.document, NOTE_CHARS)}` : '',
+          move.note ? `obs.: ${clip(move.note, NOTE_CHARS)}` : '',
+          value === null || value === undefined ? 'sem preço' : money(value),
+        ].filter(Boolean);
+        lines.push(
+          `- ${stockMoment(move.movedAt)} | ${kind} | ${amount} | ${item ? clip(item.name, DESCRIPTION_CHARS) : 'insumo fora do cadastro'} | ${details.join(' · ')}`,
+        );
+      }
+      lines.push(...more(moves.length - STOCK_MAX_MOVEMENTS, 'movimentação', 'movimentações', '; reduza "dias" ou use "busca"'));
+    }
+  } else {
+    const analysis = stockAnalysis(data, { from, to: today }, today);
+    if (tokens.length) lines.push('Aviso: "busca" não recorta as análises; elas são da obra inteira.');
+    lines.push(
+      `Análises de ${period}. Valores pelo custo médio; movimentação e insumo sem preço não entram.`,
+      `- Entrou no período: ${money(analysis.inValue)} · saiu: ${money(analysis.outValue)}.`,
+    );
+    const abc = analysis.abc.filter(group => group.items.length);
+    if (abc.length) {
+      lines.push('- Curva ABC do valor em estoque hoje:');
+      for (const group of abc) {
+        const names = group.items.slice(0, STOCK_MAX_LIST).map(item => clip(item.name, BRIEF_CHARS));
+        const rest = group.items.length - names.length;
+        lines.push(
+          `  - Classe ${group.klass}: ${count(group.items.length, 'insumo', 'insumos')}, ${money(group.value)} (${Math.round(group.share * 100)}% do valor): ${names.join('; ')}${rest > 0 ? `; e mais ${rest}` : ''}`,
+        );
+      }
+    } else lines.push('- Curva ABC: nenhum insumo com valor em estoque.');
+    if (analysis.byCategory.length)
+      lines.push(
+        `- Valor por categoria: ${analysis.byCategory
+          .slice(0, STOCK_MAX_LIST)
+          .map(c => `${c.category || STOCK_NO_CATEGORY} ${money(c.value)} (${count(c.items, 'insumo', 'insumos')})`)
+          .join('; ')}.`,
+      );
+    const short = analysis.coverage.filter(c => c.status !== 'ok');
+    if (short.length) {
+      lines.push(
+        `- Cobertura curta (acaba em menos de ${STOCK_SHORT_COVERAGE_DAYS} dias no ritmo de saída do período, ou já zerou): ${short.length}`,
+      );
+      for (const c of short.slice(0, STOCK_MAX_LIST))
+        lines.push(
+          `  - ${clip(c.item.name, BRIEF_CHARS)} | saldo ${quantity(c.balance, c.item.unit)} | sai ${quantity(c.dailyUse, c.item.unit)} por dia | ${c.days === null ? 'sem saldo' : `dá para ${count(c.days, 'dia', 'dias')}`}`,
+        );
+      lines.push(...more(short.length - STOCK_MAX_LIST, 'insumo', 'insumos').map(line => `  ${line}`));
+    } else
+      lines.push(
+        analysis.coverage.length
+          ? `- Cobertura: nenhum insumo com saída no período acaba em menos de ${STOCK_SHORT_COVERAGE_DAYS} dias.`
+          : '- Cobertura: nenhuma saída no período para medir o ritmo.',
+      );
+    const idle = analysis.flags.filter(flag => flag.kind === 'idle').sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
+    if (idle.length) {
+      lines.push(
+        `- Parados (com saldo e sem saída há mais de ${STOCK_IDLE_DAYS} dias): ${count(analysis.idleCount, 'insumo', 'insumos')}, ${money(analysis.idleValue)}`,
+      );
+      for (const flag of idle.slice(0, STOCK_MAX_LIST))
+        lines.push(
+          `  - ${clip(flag.item.name, BRIEF_CHARS)} | ${flag.days} dias | ${flag.value === undefined ? 'sem preço' : money(flag.value)}`,
+        );
+      lines.push(...more(idle.length - STOCK_MAX_LIST, 'insumo', 'insumos').map(line => `  ${line}`));
+    } else lines.push(`- Parados: nenhum insumo com saldo sem saída há mais de ${STOCK_IDLE_DAYS} dias.`);
+    const unpriced = analysis.flags.filter(flag => flag.kind === 'unpriced');
+    if (unpriced.length)
+      lines.push(
+        `- Sem preço (com saldo, fora do valor): ${unpriced
+          .slice(0, STOCK_MAX_LIST)
+          .map(flag => clip(flag.item.name, BRIEF_CHARS))
+          .join('; ')}${unpriced.length > STOCK_MAX_LIST ? `; e mais ${unpriced.length - STOCK_MAX_LIST}` : ''}.`,
+      );
+    if (analysis.takers.length) {
+      lines.push('- Quem mais retirou no período (valor pelo custo médio):');
+      for (const taker of analysis.takers.slice(0, STOCK_MAX_LIST))
+        lines.push(
+          `  - ${taker.contractor ? clip(taker.contractor, BRIEF_CHARS) : 'Sem empreiteiro informado'} | ${money(taker.value)} | ${count(taker.movements, 'saída', 'saídas')}`,
+        );
+      lines.push(...more(analysis.takers.length - STOCK_MAX_LIST, 'empreiteiro', 'empreiteiros').map(line => `  ${line}`));
+    } else lines.push('- Retiradas: nenhuma saída no período.');
+  }
+  return lines.join('\n');
+}
+
+/** Para a despachante: uma obra = `stockReport`; "todas" = o resumo de cada obra (e os alertas, no foco alertas). */
+export function stockModuleReport(entries: ModuleReportEntry<StockData>[], input: Record<string, unknown>, today: string): string {
+  if (entries.length === 1) return stockReport(entries[0].data, input, today);
+  const focus = parseStockFocus(input.foco, []);
+  const lines = [`Estoque (aba 2.5) · ${count(entries.length, 'obra', 'obras')} · hoje ${dmy(today)}`];
+  for (const entry of entries) {
+    const position = stockPosition(entry.data);
+    lines.push(`${entry.workName}. ${stockSummaryLine(stockSummary(position, entry.data.movements, today))}`);
+    if (focus !== 'alertas') continue;
+    const alerts = stockAlerts(position);
+    for (const row of alerts.slice(0, STOCK_MAX_ALERTS_PER_WORK)) lines.push(`  ${stockAlertLine(row)}`);
+    lines.push(...more(alerts.length - STOCK_MAX_ALERTS_PER_WORK, 'insumo', 'insumos').map(line => `  ${line}`));
+  }
+  lines.push(
+    focus === 'alertas'
+      ? 'Para a lista completa de uma obra, consulte a obra sozinha.'
+      : 'Com todas as obras sai só o resumo de cada uma (e os alertas, com foco "alertas"); para posição, movimentações ou análises, consulte uma obra por vez.',
+  );
+  return lines.join('\n');
 }

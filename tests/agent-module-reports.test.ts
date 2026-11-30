@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   SAFETY_TOOL_SPEC,
+  STOCK_TOOL_SPEC,
   TERMINALITY_TOOL_SPEC,
   safetyReport,
   terminalityReport,
@@ -482,4 +483,20 @@ test('segurança com várias obras e sem dados', () => {
     safetyReport([{ workId: 'x', workName: 'Tauá', data: tauá }], {}, TODAY),
     /Nenhum apontamento registrado na segurança do trabalho em Tauá\./,
   );
+});
+
+test('STOCK_TOOL_SPEC: consultar_estoque com obra, foco, busca e dias; só leitura e valor pelo custo médio', () => {
+  assert.equal(STOCK_TOOL_SPEC.name, 'consultar_estoque');
+  const schema = STOCK_TOOL_SPEC.input_schema as {
+    additionalProperties: boolean;
+    properties: Record<string, { type: string; enum?: string[]; description: string }>;
+  };
+  assert.equal(schema.additionalProperties, false);
+  assert.deepEqual(Object.keys(schema.properties), ['obra', 'foco', 'busca', 'dias']);
+  assert.deepEqual(schema.properties.foco.enum, ['posicao', 'alertas', 'movimentacoes', 'analises']);
+  const terminality = TERMINALITY_TOOL_SPEC.input_schema as unknown as typeof schema;
+  assert.equal(schema.properties.obra.description, terminality.properties.obra.description);
+  assert.match(STOCK_TOOL_SPEC.description, /custo médio/);
+  assert.match(STOCK_TOOL_SPEC.description, /ignora insumo sem preço/);
+  assert.match(STOCK_TOOL_SPEC.description, /Só leitura/);
 });

@@ -223,6 +223,21 @@ async function seedWork(db: PGlite, required: Map<string, Columns>, p: string, c
     thumb_path: `${w}/${p}-diario/foto-thumb.jpg`,
     created_by: 'u1',
   });
+  // 0061: as movimentações e os mínimos do estoque saem pela cascata de work_id; o insumo e o código de
+  // barras são do cadastro da empresa e ficam (por isso o id do insumo não começa pelo prefixo da obra).
+  await insert('stock_items', { id: `insumo-${p}`, name: `Cimento ${p}`, name_key: `cimento ${p}`, unit: 'saco', created_by: 'u1' });
+  await insert('stock_item_codes', { code: `789${p}`, item_id: `insumo-${p}`, created_by: 'u1' });
+  await insert('stock_minimums', { work_id: w, item_id: `insumo-${p}`, min_quantity: 10, updated_by: 'u1' });
+  await insert('stock_movements', {
+    id: `${p}-mov`,
+    work_id: w,
+    item_id: `insumo-${p}`,
+    kind: 'in',
+    quantity: 50,
+    unit_price: 32.5,
+    batch_id: `${p}-lote`,
+    created_by: 'u1',
+  });
   await insert('safety_photos', {
     id: `${p}-sstphoto`,
     item_id: `${p}-sst`,
@@ -332,6 +347,14 @@ test('delete_work apaga a obra e tudo o que é dela, sem tocar a outra obra', as
     }
     assert.deepEqual([before.lob_cost_items, after.lob_cost_items], [2, 0], 'os itens de custo (0044) saem com a obra');
     assert.deepEqual([before.lob_calendars, after.lob_calendars], [1, 0], 'o calendário da Linha de Balanço (0056) sai com a obra');
+    assert.deepEqual([before.stock_movements, after.stock_movements], [1, 0], 'as movimentações do estoque (0061) saem com a obra');
+    assert.deepEqual([before.stock_minimums, after.stock_minimums], [1, 0], 'os mínimos do estoque (0061) saem com a obra');
+    const catalog = (
+      await db.query<{ items: number; codes: number }>(
+        "select (select count(*)::int from stock_items where id = 'insumo-del') items, (select count(*)::int from stock_item_codes where item_id = 'insumo-del') codes",
+      )
+    ).rows[0];
+    assert.deepEqual(catalog, { items: 1, codes: 1 }, 'o insumo e o código de barras são do cadastro da empresa e ficam');
     assert.equal(after.agent_usage, 1, 'o custo da IA continua contando no mês');
     assert.equal(after.history_events, 1, 'o histórico da obra fica');
     assert.equal(after.access_usage, 1, 'o uso do sistema na obra fica (0051)');

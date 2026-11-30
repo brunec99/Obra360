@@ -68,7 +68,11 @@ tabelas(ordem, nome, grupo) as (
     (234, 'lob_cost_items', 'Apropriação de custos (0044)'),
     (235, 'daily_reports', 'Diário de Obra (0059)'),
     (236, 'daily_report_photos', 'Diário de Obra (0059)'),
-    (237, 'sienge_crew_links', 'Diário de Obra (0059)')
+    (237, 'sienge_crew_links', 'Diário de Obra (0059)'),
+    (238, 'stock_items', 'Estoque (0061)'),
+    (239, 'stock_item_codes', 'Estoque (0061)'),
+    (240, 'stock_minimums', 'Estoque (0061)'),
+    (241, 'stock_movements', 'Estoque (0061)')
 ),
 colunas(ordem, tabela, coluna, migracao) as (
   values

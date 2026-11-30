@@ -8,7 +8,7 @@ import { hasSectionAccess } from '@/application/module-access';
 import { workPath } from '@/shared/format';
 
 /** As telas da obra e o menu (12/11/2026, a pedido do usuário): o dashboard (0) no topo e três grupos
- * numerados — 1 Prazo, 2 Controles de obra, 3 SST —, com as telas em 1.1, 1.2 … 3.2. `number` é esse
+ * numerados — 1 Prazo, 2 Controles de obra (até o 2.5, Estoque, de 30/11/2026), 3 SST —, com as telas em 1.1, 1.2 … 3.2. `number` é esse
  * código: aparece no menu, na faixa do celular e no cabeçalho de cada tela ("Aba 1.3"). Até 11/11/2026 as
  * abas tinham número corrido (1 longo, 2 vagões, 3 médio, 4 curto, 5 terminalidade, 6 segurança, 7
  * histograma, 8 produtividade, 9 checklist); comentários e documentos antigos ainda usam esses números.
@@ -99,6 +99,15 @@ export const WORK_TABS = [
     short: 'Diário',
     label: 'Diário de Obra',
     hint: 'Clima · Atividades · Envio ao Sienge',
+  },
+  // 30/11/2026: o almoxarifado da obra, com entradas e saídas bipadas. Liberado por pessoa.
+  {
+    section: 'estoque',
+    group: 'controles',
+    number: '2.5',
+    short: 'Estoque',
+    label: 'Estoque',
+    hint: 'Almoxarifado · Entradas e saídas · Análises',
   },
   // Liberadas por pessoa desde 12/11/2026 (antes, abertas a todos para consulta); TST e admin gravam.
   {

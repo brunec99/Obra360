@@ -316,6 +316,7 @@ test('GLOBAL_TOOL_SPECS: as sete ferramentas da obra com `obra`, as novas e as d
       'consultar_configuracoes_obra',
       TERMINALITY_TOOL_SPEC.name,
       SAFETY_TOOL_SPEC.name,
+      'consultar_estoque',
     ],
   );
   assert.ok(GLOBAL_TOOL_SPECS.includes(TERMINALITY_TOOL_SPEC));
@@ -914,4 +915,69 @@ test('todo resultado é cortado no limite, numa quebra de linha, com aviso', asy
   const flat = capResult('a'.repeat(20_000));
   assert.ok(flat.length <= MAX_RESULT_CHARS);
   assert.ok(flat.startsWith('aaaa') && flat.includes('\n(lista cortada'));
+});
+
+// ─── Estoque ────────────────────────────────────────────────────────────────────
+
+test('consultar_estoque: relatório da obra, indisponível sem leitor ou sem módulo, "todas" com o resumo de cada obra', async () => {
+  const at = '2026-10-27T12:00:00.000Z';
+  const stock = {
+    items: [
+      {
+        id: 'i1',
+        name: 'Cimento CP II',
+        unit: 'saco',
+        category: '',
+        siengeCode: null,
+        active: true,
+        createdBy: 'u1',
+        createdAt: at,
+        updatedAt: at,
+      },
+    ],
+    codes: [],
+    minimums: [],
+    movements: [
+      {
+        id: 'm1',
+        workId: 'w2',
+        itemId: 'i1',
+        kind: 'in' as const,
+        quantity: 10,
+        unitPrice: 30,
+        batchId: 'b1',
+        contractor: '',
+        localId: null,
+        document: '',
+        note: '',
+        movedAt: at,
+        createdBy: 'u1',
+        createdAt: at,
+      },
+    ],
+  };
+  const spec = GLOBAL_TOOL_SPECS.find(s => s.name === 'consultar_estoque')!;
+  assert.ok(spec.description.includes('custo médio'));
+  assert.ok(spec.description.includes('Só leitura'));
+
+  // Carregador sem `stock` (testes antigos e o smoke): responde que não está disponível, sem erro.
+  const missing = await runGlobalTool('consultar_estoque', { obra: 'MZN' }, gctx());
+  assert.equal(missing.result, 'Obra Mozine (MZN). Estoque ainda não está disponível no sistema.');
+  assert.equal(missing.error, undefined);
+
+  const { loader, calls } = fakeLoader({ stock: async id => (id === 'w3' ? null : stock) });
+  const one = await runGlobalTool('consultar_estoque', { obra: 'MZN', foco: 'posicao' }, gctx({ loader }));
+  assert.ok(
+    one.result.startsWith(`Obra Mozine (MZN). Estoque (aba 2.5) · hoje ${TODAY.slice(8)}/${TODAY.slice(5, 7)}/${TODAY.slice(0, 4)}`),
+  );
+  assert.ok(one.result.includes('- Cimento CP II | 10 saco | sem mínimo | Em dia | custo médio R$ 30,00 | R$ 300,00'));
+  assert.equal(one.consulted, 'Estoque · Mozine');
+  assert.deepEqual(one.workIds, ['w2']);
+  assert.deepEqual(calls, [{ method: 'stock', args: ['w2'] }]);
+
+  const all = await runGlobalTool('consultar_estoque', { obra: 'todas' }, gctx({ loader }));
+  assert.equal(all.consulted, 'Estoque · todas as obras');
+  assert.deepEqual(all.workIds, ['w1', 'w2', 'w4', 'w5']);
+  assert.ok(all.result.includes('Mozine. Resumo: 1 insumo na obra'));
+  assert.ok(all.result.endsWith('Sem o estoque disponível no sistema: Tauá.'));
 });
