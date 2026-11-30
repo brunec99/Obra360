@@ -8,8 +8,8 @@ mostra a posição, as movimentações e as análises.
 **Situação (30/11/2026):** código escrito e enviado ao `main` no mesmo dia e **publicado em produção em 30/11/2026, no commit `9e9bf3c`** (antes disso a publicação parou no `npm audit` do `PUBLICAR.md`, por alertas altos em `zod` e `source-map-js`; corrigidos no mesmo dia com `zod` 4.6.7 e `source-map-js` fixado em 1.2.4 por `overrides` no `package.json`, porque a 1.3.0 ainda não tinha 7 dias. A entrada `overrides` pode sair depois de 06/12/2026). As telas foram
 abertas e exercitadas no navegador com dados simulados (ver "QA no navegador"). **A migração
 `0061_stock.sql` foi aplicada no `takt-hub` em 30/11/2026** (transação única; conferido: quatro tabelas
-vazias, RLS ligada sem política, grant de `service_role`, leitura REST com a chave de serviço respondendo 200). **Ninguém tem o módulo liberado** além dos
-administradores. Nada foi testado com leitor, celular ou banco reais. A integração com o Sienge desta etapa
+vazias, RLS ligada sem política, grant de `service_role`, leitura REST com a chave de serviço respondendo 200). **O módulo foi liberado em 30/11/2026 a 20 engenheiros** (a mesma lista que recebeu o Diário de Obra),
+com e-mail de apresentação; os almoxarifes ainda não têm o módulo e entram conforme cada obra indicar. Nada foi testado com leitor, celular ou banco reais. A integração com o Sienge desta etapa
 é só a leitura do cadastro de insumos; ver "Sienge".
 
 Este documento serve à continuidade entre os modelos de IA que trabalham no repositório: comportamento
