@@ -208,7 +208,7 @@ export const steps: TourStep[] = [
   {
     target: 'medio-col-recursos',
     title: 'Nomes dos recursos',
-    body: 'Escolha na lista a equipe cadastrada na obra (empresa · equipe). Para pôr mais de uma, use "Mais de um recurso…" e marque as equipes; a tarefa conta na carga de cada uma. O recurso alimenta o filtro por recurso e a carga das seções Equipes e Recursos.',
+    body: 'Escolha na lista a equipe cadastrada na obra (empresa · equipe). Para pôr mais de uma, use "Mais de um recurso…" e marque as equipes; a tarefa conta na carga de cada uma. A lista vem em ordem alfabética e a escolha vale na hora. O recurso alimenta o filtro por recurso (que também tem "Sem recurso", para achar o que falta atribuir) e a carga das seções Equipes e Recursos.',
   },
   {
     target: 'medio-col-tardias',

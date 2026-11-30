@@ -2361,3 +2361,20 @@ Hoje o Atmos tem 1.183 ligações: 1.160 deduzidas na importação de 11/11/2026
 - Corrigir a leitura do `delay` do Prevision (dias úteis) no importador e rever as esperas de Brizz, Essenza e Tauá.
 - Fica para depois (do modelo): mover vários pacotes selecionados juntos; a Claudia editar o pacote pelo chat; levar o replanejamento do Obra 360 de volta ao Prevision.
 - O tópico "Linha de Balanço" do manual da Claudia passa dos 7.000 caracteres que a ferramenta entrega (já passava antes): a parte final ("Criar pendência do serviço", "Locais, linhas de base e outras ações") não chega a ela. Dividir o tópico é ajuste a fazer.
+
+## Médio prazo: recursos em ordem alfabética e filtro "Sem recurso" (30/11/2026)
+
+Pedido do Daniel (Blentt) em 30/11/2026, depois de montar o cronograma DEZ-FEV: a lista de recursos vinha na ordem do cadastro, atribuir o recurso na célula estava "bugadinho" e não dava para filtrar as tarefas sem recurso.
+
+### Comportamento entregue
+
+- **Ordem alfabética:** o filtro de recurso, a lista da célula "Nomes dos recursos" e a aba Recursos das Informações da tarefa mostram as equipes pela ordem do texto "empresa · equipe", sem diferenciar acento nem maiúscula e com número em ordem de número ("GGP · 2" antes de "GGP · 10"). O Planejador de Equipe, o Uso dos Recursos e a Planilha de Recursos seguem na ordem do cadastro.
+- **Atribuir na célula:** a lista abre junto com o duplo clique (ou a tecla) que abre a célula, e a escolha é gravada na hora, com o foco de volta na célula. Antes eram dois gestos para abrir e a escolha só valia ao sair da célula. "Mais de um recurso…" continua abrindo as Informações da tarefa.
+- **Filtro "Sem recurso":** segunda opção do filtro de recurso, logo depois de "Todos os recursos". Deixa só as tarefas sem nenhuma equipe, com os resumos acima delas (resumo não recebe recurso e não conta). Combina com a busca, a situação e o período, e sai escrito no cabeçalho da impressão.
+
+### Decisões
+
+- A abertura automática usa `showPicker()` do navegador; onde ele não existe ou recusa, o seletor aparece fechado, como antes.
+- Sem migração e sem mudança no servidor: tudo em `src/modules/medio-prazo/schedule-sheet.tsx` (`teamOptions`, `NO_TEAM`, `pickTeam`).
+- Manual da Claudia (`src/modules/agente/manual/medio-prazo.ts`) e tour (`src/modules/tour/pages/medio-prazo.ts`) atualizados.
+

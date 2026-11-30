@@ -241,6 +241,8 @@ type Presentation = 'split' | 'table' | 'chart';
 const SPLIT_SEPARATOR = 6;
 /** Opção do seletor da coluna "Nomes dos recursos" que leva às Informações da tarefa. */
 const MORE_TEAMS = '__mais__';
+/** Opção do filtro de recurso que deixa só as tarefas sem nenhuma equipe (30/11/2026). */
+const NO_TEAM = '__sem__';
 /** Espera depois da última alteração antes de gravar, e o motivo que vai ao histórico da tarefa. */
 const AUTOSAVE_MS = 1200;
 const AUTOSAVE_REASON = 'Salvamento automático';
@@ -777,6 +779,11 @@ export function Sheet({
   if (recovered && !dirty) setRecovered(null);
   const canEdit = !readOnly && !locked && !plan.frozenAt;
   const teams = data.teams.filter(t => t.workId === plan.workId);
+  /** As equipes na ordem em que as listas de escolha as mostram: alfabética pelo texto "empresa · equipe",
+   * sem diferenciar acento nem maiúscula e com número em ordem de número ("GGP · 2" antes de "GGP · 10"). */
+  const teamOptions = [...teams].sort((a, b) =>
+    `${a.company} · ${a.name}`.localeCompare(`${b.company} · ${b.name}`, 'pt-BR', { sensitivity: 'base', numeric: true }),
+  );
   const teamLabel = (id?: string) => {
     const e = teams.find(t => t.id === id);
     return e ? `${e.company} · ${e.name}` : '';
@@ -867,7 +874,8 @@ export function Sheet({
       normalize(query)
         .split(/\s+/)
         .every(token => hay.includes(token)) &&
-      (!team || taskTeamIds(t).includes(team)) &&
+      // "Sem recurso" olha a tarefa, não o resumo (resumo não recebe equipe): o grupo aparece pelas tarefas dele.
+      (!team || (team === NO_TEAM ? !v.summary && !taskTeamIds(t).length : taskTeamIds(t).includes(team))) &&
       // O período olha a tarefa, não o resumo: o grupo aparece por causa das tarefas dele que caem no intervalo.
       (!ranging || (!v.summary && (!range.from || v.plannedEnd >= range.from) && (!range.to || v.plannedStart <= range.to))) &&
       (status === 'all' ||
@@ -1125,6 +1133,15 @@ export function Sheet({
     input.focus();
     if (editor?.seeded && 'setSelectionRange' in input) input.setSelectionRange(input.value.length, input.value.length);
     else input.select?.();
+    // A lista de recursos já abre com o duplo clique (ou a tecla) que abriu a célula: sem isso eram dois
+    // gestos, um para o seletor aparecer e outro para a lista abrir. Navegador que recusa fica como antes.
+    if (editor?.key === 'team' && input instanceof HTMLSelectElement) {
+      try {
+        input.showPicker?.();
+      } catch {
+        /* sem gesto do usuário ou sem suporte: o seletor fica fechado, à espera do clique */
+      }
+    }
   }, [editor?.id, editor?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   // O Gantt se alinha à tabela pela altura medida da linha e do cabeçalho, não por uma constante.
   useEffect(() => {
@@ -1610,6 +1627,22 @@ export function Sheet({
     try {
       applyCells([picked]);
       // O campo some com o editor; o blur que vier dele traz o editor antigo e não pode gravar de novo.
+      committedEditor.current = editor;
+      setEditor(null);
+      focus(r, c);
+    } catch (e) {
+      setEditor(picked);
+      setError((e as Error).message);
+      editRef.current?.focus();
+    }
+  }
+  /** Recurso escolhido na lista da célula: grava na hora e devolve o foco à célula, como o calendário das
+   * datas. Antes a escolha só valia ao sair da célula (Enter ou clique fora). */
+  function pickTeam(value: string, r: number, c: number) {
+    if (!editor) return;
+    const picked = { ...editor, text: value };
+    try {
+      applyCells([picked]);
       committedEditor.current = editor;
       setEditor(null);
       focus(r, c);
@@ -2550,7 +2583,7 @@ export function Sheet({
     const statusLabel = statusOptions(!!variant).find(([v]) => v === status)?.[1];
     const filters = [
       status !== 'all' ? statusLabel : '',
-      team ? teamLabel(team) : '',
+      team === NO_TEAM ? 'Sem recurso' : team ? teamLabel(team) : '',
       ranging
         ? range.from && range.to
           ? `de ${projectDate(range.from)} a ${projectDate(range.to)}`
@@ -3093,7 +3126,8 @@ export function Sheet({
                   }}
                 >
                   <option value="">Todos os recursos</option>
-                  {teams.map(t => (
+                  <option value={NO_TEAM}>Sem recurso</option>
+                  {teamOptions.map(t => (
                     <option key={t.id} value={t.id}>
                       {t.company} · {t.name}
                     </option>
@@ -3499,14 +3533,14 @@ export function Sheet({
                                           if (e.target.value === MORE_TEAMS) {
                                             setEditor(null);
                                             openInfo(t.id, 'recursos');
-                                          } else setEditor({ ...editor, text: e.target.value });
+                                          } else pickTeam(e.target.value, r, c);
                                         }}
                                         onBlur={commit}
                                         onKeyDown={e => editorKey(e, r, c)}
                                       >
                                         <option value="">Sem recurso</option>
                                         {editor.text.includes(';') && <option value={editor.text}>{teamsLabel(t)} (atual)</option>}
-                                        {teams.map(team => (
+                                        {teamOptions.map(team => (
                                           <option key={team.id} value={team.id}>
                                             {team.company} · {team.name}
                                           </option>
@@ -4080,7 +4114,7 @@ export function Sheet({
               ? []
               : [{ number: i + 1, name: t.name, summary: summaryOf(t.id) }];
           })}
-          teams={teams}
+          teams={teamOptions}
           onApply={(changes, timeline) => applyInfo(infoTask.id, changes, timeline)}
           onClose={closeInfo}
           pendency={
