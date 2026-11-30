@@ -50,7 +50,9 @@ export type HeadcountCommand =
       note?: string;
     }
   | { type: 'delete_entry'; id: HeadcountId }
-  | { type: 'copy_day'; workId: string; from: string; to: string };
+  | { type: 'copy_day'; workId: string; from: string; to: string }
+  /** 30/11/2026: passa todos os lançamentos da empresa `from` para a empresa `to` do cadastro da obra. */
+  | { type: 'unify_company'; workId: string; from: string; to: string };
 
 // ----- Grafia -----
 
@@ -326,20 +328,92 @@ export function crewsOfDay(entries: readonly HeadcountEntry[], day: string): Hea
   return list.sort((a, b) => Number(b.own) - Number(a.own) || b.total - a.total || a.company.localeCompare(b.company));
 }
 
-/** Empresas e funções já lançadas na obra, em ordem alfabética: as sugestões da tela. Até 24/11/2026 a
- * ordem era a da mais usada; o Jorge (Atmos) pediu a alfabética, que é como se procura numa lista longa.
- * Acento e maiúscula não mudam a posição ("Ótica" fica entre "Operador" e "Pedreiro") e os números contam
- * pelo valor ("Equipe 2" antes de "Equipe 10"). Grafias diferentes do mesmo nome viram uma só, a primeira
- * lançada. */
-export function headcountCatalog(entries: readonly HeadcountEntry[]): { companies: string[]; roles: string[] } {
+/** Empresas e funções para as sugestões da tela, em ordem alfabética. Até 24/11/2026 a ordem era a da mais
+ * usada; o Jorge (Atmos) pediu a alfabética, que é como se procura numa lista longa. Acento e maiúscula não
+ * mudam a posição ("Ótica" fica entre "Operador" e "Pedreiro") e os números contam pelo valor ("Equipe 2"
+ * antes de "Equipe 10"). Grafias diferentes do mesmo nome viram uma só, a primeira lançada.
+ * Desde 30/11/2026 as empresas somam as do cadastro da obra (`registered`, de `registeredCompanies`) às já
+ * lançadas: a empresa cadastrada aparece na lista antes do primeiro lançamento. Quando o mesmo nome existe
+ * nos dois, vale a grafia lançada, que é a que a gravação mantém. */
+export function headcountCatalog(
+  entries: readonly HeadcountEntry[],
+  registered: readonly string[] = [],
+): { companies: string[]; roles: string[] } {
   const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
-  const names = (pick: (e: HeadcountEntry) => string) => {
+  const names = (list: readonly string[]) => {
     const unique = new Map<string, string>();
-    for (const entry of entries) {
-      const key = headcountKey(pick(entry));
-      if (!unique.has(key)) unique.set(key, pick(entry));
+    for (const name of list) {
+      const key = headcountKey(name);
+      if (key && !unique.has(key)) unique.set(key, name);
     }
     return [...unique.values()].sort(collator.compare);
   };
-  return { companies: names(e => e.company), roles: names(e => e.role) };
+  return { companies: names([...entries.map(e => e.company), ...registered]), roles: names(entries.map(e => e.role)) };
+}
+
+// ----- Ligação com o cadastro da obra (30/11/2026) -----
+
+/** As empresas do cadastro "Empreiteiros e equipes" das Configurações da obra, uma por empreiteiro, em ordem
+ * alfabética. É o mesmo cadastro que o médio prazo usa como recurso e o curto prazo usa na coluna Empresa:
+ * com o histograma escrevendo o mesmo nome, dá para cruzar o efetivo com o que foi planejado. Grafias
+ * diferentes do mesmo empreiteiro viram uma só, a mais usada entre as equipes (a primeira, no empate). */
+export function registeredCompanies(teams: readonly { company: string }[]): string[] {
+  const groups = new Map<string, Map<string, number>>();
+  for (const team of teams) {
+    const name = cleanHeadcountName(team.company);
+    if (!name) continue;
+    const spellings = groups.get(headcountKey(name)) ?? new Map<string, number>();
+    spellings.set(name, (spellings.get(name) ?? 0) + 1);
+    groups.set(headcountKey(name), spellings);
+  }
+  const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
+  return [...groups.values()].map(spellings => [...spellings.entries()].sort((a, b) => b[1] - a[1])[0][0]).sort(collator.compare);
+}
+
+/** A empresa está ligada ao cadastro: o nome existe nele, ou é mão de obra própria (ATR e Takt não são
+ * empreiteiros e não precisam de cadastro). */
+export function isRegisteredCompany(company: string, registered: readonly string[]): boolean {
+  if (isOwnCompany(company)) return true;
+  const key = headcountKey(company);
+  return registered.some(name => headcountKey(name) === key);
+}
+
+export interface UnregisteredCompany {
+  name: string;
+  manDays: number;
+  daysPresent: number;
+  lastDay: string;
+}
+export interface RegistryCoverage {
+  /** Homens-dia de toda a obra e quantos deles estão em empresa ligada ao cadastro (ou própria). */
+  manDays: number;
+  linkedManDays: number;
+  /** Empresas lançadas que não existem no cadastro, da maior para a menor. */
+  unregistered: UnregisteredCompany[];
+}
+
+/** Quanto do efetivo lançado na obra está ligado ao cadastro, e quais empresas ficaram de fora. Olha a obra
+ * inteira, e não o período da tela: a ligação é do cadastro, e o que ficou para trás também conta. */
+export function registryCoverage(entries: readonly HeadcountEntry[], registered: readonly string[]): RegistryCoverage {
+  const registeredKeys = new Set(registered.map(headcountKey));
+  const outside = new Map<string, UnregisteredCompany & { days: Set<string> }>();
+  let manDays = 0;
+  let linkedManDays = 0;
+  for (const entry of entries) {
+    manDays += entry.quantity;
+    const key = headcountKey(entry.company);
+    if (registeredKeys.has(key) || isOwnCompany(entry.company)) {
+      linkedManDays += entry.quantity;
+      continue;
+    }
+    const item = outside.get(key) ?? { name: entry.company, manDays: 0, daysPresent: 0, lastDay: entry.workedOn, days: new Set<string>() };
+    item.manDays += entry.quantity;
+    item.days.add(entry.workedOn);
+    if (entry.workedOn > item.lastDay) item.lastDay = entry.workedOn;
+    outside.set(key, item);
+  }
+  const unregistered = [...outside.values()]
+    .map(({ days, ...item }) => ({ ...item, daysPresent: days.size }))
+    .sort((a, b) => b.manDays - a.manDays || a.name.localeCompare(b.name));
+  return { manDays, linkedManDays, unregistered };
 }

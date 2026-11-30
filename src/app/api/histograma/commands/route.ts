@@ -14,6 +14,7 @@ import {
   HeadcountConflictError,
   HeadcountUnavailableError,
   loadHeadcount,
+  loadRegisteredCompanies,
 } from '@/infrastructure/repositories/supabase/headcount-repository';
 import { commandContext } from '@/infrastructure/clock';
 import { logRouteError } from '@/infrastructure/log';
@@ -50,10 +51,12 @@ export async function POST(request: NextRequest) {
     if ('entryId' in target && (await findHeadcountWorkId(target.entryId)) !== workId)
       return responseError('Lançamento não encontrado. Recarregue a página.', 404);
 
-    const current = await loadHeadcount(workId);
+    // O cadastro de empreiteiros da obra só interessa a quem grava nome de empresa.
+    const needsRegistry = command.type === 'save_entry' || command.type === 'unify_company';
+    const [current, registered] = await Promise.all([loadHeadcount(workId), needsRegistry ? loadRegisteredCompanies(workId) : []]);
     let mutation: HeadcountMutation;
     try {
-      mutation = planHeadcountCommand(current, command, commandContext(profile.id), workId);
+      mutation = planHeadcountCommand(current, command, { ...commandContext(profile.id), registeredCompanies: registered }, workId);
     } catch (error) {
       // O planejador é puro: tudo o que ele recusa é regra de negócio, com mensagem para o usuário.
       return responseError(error instanceof Error ? error.message : 'Comando inválido.', 400);

@@ -1,4 +1,4 @@
-import type { HeadcountData, HeadcountEntry } from '../../../domain/headcount';
+import { registeredCompanies, type HeadcountData, type HeadcountEntry } from '../../../domain/headcount';
 import type { HeadcountMutation } from '../../../application/use-cases/headcount-commands';
 import { getServiceClient } from './client';
 
@@ -137,6 +137,14 @@ export async function loadHeadcountRange(
     if ((data ?? []).length < PAGE) break;
   }
   return { entries: rows.map(headcountFromRow), lastDay };
+}
+
+/** As empresas do cadastro "Empreiteiros e equipes" da obra (30/11/2026): a gravação usa a grafia delas e
+ * só unifica lançamentos para uma delas. Lê só a coluna da empresa; uma obra tem dezenas de equipes. */
+export async function loadRegisteredCompanies(workId: string): Promise<string[]> {
+  const { data, error } = await getServiceClient().from('teams').select('company').eq('work_id', workId).limit(2000);
+  if (error) throw new Error(`Falha ao ler o cadastro de empreiteiros: ${error.message}`);
+  return registeredCompanies((data ?? []) as { company: string }[]);
 }
 
 /** A obra de uma linha, ou null se ela não existe: a rota confere o acesso antes de gravar. */

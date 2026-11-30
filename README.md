@@ -28,6 +28,7 @@ A interface de cada obra é organizada em **seis abas numeradas**: os quatro ní
    - Veja [docs/seguranca-trabalho.md](docs/seguranca-trabalho.md).
 7. **Histograma de mão de obra** (11/11/2026): o efetivo diário por empresa e função, no lugar da planilha "ATR Histograma - Todas as obras".
    - Folha do dia para lançar (com "Repetir o último dia"), cartões, histograma empilhado por dia, semana ou mês (próprio × empreiteiro, empresa ou função) e rankings por empresa e função.
+   - Desde 30/11/2026 o campo Empresa sugere os empreiteiros do cadastro da obra (Configurações), e o quadro "Ligação com o cadastro da obra" lista as empresas lançadas com nome fora dele e as unifica com a do cadastro (sem migração).
    - Liberado por pessoa; quem tem o módulo lança, o papel consulta só visualiza. A mesma empresa e função só existe uma vez por dia, e a grafia que a obra já usa vence.
    - Fica fora do snapshot (migração 0045, aplicada no `takt-hub` em 11/11/2026 pela CLI do Supabase). O histórico da planilha entrou por `scripts/import-histograma.ts` em 11/11/2026: 28.789 linhas em seis obras; LMM, MYS e AMA não existem como obra no sistema e ficaram de fora.
    - 24/11/2026, pedido do Jorge: sugestões de Empresa e Função em ordem alfabética e setas da Folha do dia andando um dia de calendário (antes só pulavam entre dias lançados).

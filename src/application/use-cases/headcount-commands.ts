@@ -4,6 +4,8 @@ import {
   HEADCOUNT_LIMITS,
   headcountKey,
   isIsoDate,
+  isOwnCompany,
+  isRegisteredCompany,
   type HeadcountCommand,
   type HeadcountData,
   type HeadcountEntry,
@@ -31,6 +33,9 @@ export interface HeadcountContext {
   newId: () => string;
   /** Importação da planilha: a linha nasce com origem `planilha`. */
   importing?: boolean;
+  /** Empresas do cadastro da obra (`registeredCompanies`): a grafia delas vale para a empresa ainda não
+   * lançada, e é só para elas que `unify_company` leva os lançamentos. */
+  registeredCompanies?: readonly string[];
 }
 
 /** Onde o comando atua: direto numa obra ou numa linha cuja obra a rota precisa descobrir. */
@@ -67,6 +72,8 @@ export function parseHeadcountCommand(body: unknown): HeadcountCommand {
       return { type: 'delete_entry', id: text(body.id, 'id') };
     case 'copy_day':
       return { type: 'copy_day', workId: text(body.workId, 'workId'), from: text(body.from, 'from'), to: text(body.to, 'to') };
+    case 'unify_company':
+      return { type: 'unify_company', workId: text(body.workId, 'workId'), from: text(body.from, 'from'), to: text(body.to, 'to') };
     default:
       return fail('Comando desconhecido.');
   }
@@ -130,6 +137,8 @@ export function planHeadcountCommand(
     return mutation;
   }
 
+  if (command.type === 'unify_company') return planUnifyCompany(data, command, ctx, mutation);
+
   // save_entry
   checkDay(command.workedOn, ctx);
   const companyText = cleanHeadcountName(command.company);
@@ -143,11 +152,9 @@ export function planHeadcountCommand(
   const note = cleanHeadcountName(command.note ?? '');
   if (note.length > HEADCOUNT_LIMITS.note) fail(`Observação: até ${HEADCOUNT_LIMITS.note} caracteres.`);
 
-  // A grafia que a obra já usa vence: "ATR " vira "ATR", "pedreiro" vira "Pedreiro".
-  const company = existingSpelling(
-    companyText,
-    data.entries.map(e => e.company),
-  );
+  // A grafia que a obra já usa vence: "ATR " vira "ATR", "pedreiro" vira "Pedreiro". Empresa ainda não
+  // lançada entra na grafia do cadastro da obra, para o histograma e o planejamento escreverem igual.
+  const company = existingSpelling(companyText, [...data.entries.map(e => e.company), ...(ctx.registeredCompanies ?? [])]);
   const role = existingSpelling(
     roleText,
     data.entries.map(e => e.role),
@@ -176,6 +183,56 @@ export function planHeadcountCommand(
     createdAt: ctx.now,
     updatedAt: ctx.now,
   });
+  return mutation;
+}
+
+/** Leva todos os lançamentos de uma empresa fora do cadastro para uma empresa do cadastro da obra: é o que
+ * liga o histórico (que veio da planilha com outros nomes, "JPM INSTALAÇÕES" para o "JPM" do cadastro) ao
+ * planejamento. Quando as duas já têm a mesma função no mesmo dia, as quantidades somam numa linha só. */
+function planUnifyCompany(
+  data: HeadcountData,
+  command: Extract<HeadcountCommand, { type: 'unify_company' }>,
+  ctx: HeadcountContext,
+  mutation: HeadcountMutation,
+): HeadcountMutation {
+  const registered = ctx.registeredCompanies ?? [];
+  const fromKey = headcountKey(command.from);
+  const toKey = headcountKey(command.to);
+  if (!fromKey || !toKey) fail('Informe a empresa lançada e a empresa do cadastro.');
+  if (fromKey === toKey) fail('Escolha uma empresa do cadastro diferente da lançada.');
+  if (isOwnCompany(command.from)) fail('ATR e Takt são mão de obra própria e não são unificadas com empreiteiro.');
+  if (isRegisteredCompany(command.from, registered)) fail('Esta empresa já está no cadastro da obra.');
+  if (!registered.some(name => headcountKey(name) === toKey))
+    fail('A empresa de destino não está no cadastro da obra. Cadastre-a em Configurações e tente de novo.');
+  const moving = data.entries.filter(e => headcountKey(e.company) === fromKey);
+  if (!moving.length) fail('Esta empresa não tem lançamentos na obra. Recarregue a página.');
+  // O destino fica na grafia já lançada, se houver; senão, na do cadastro.
+  const target = existingSpelling(command.to, [...data.entries.map(e => e.company), ...registered]);
+
+  const slotKey = (e: Pick<HeadcountEntry, 'workedOn' | 'role'>) => `${e.workedOn}|${headcountKey(e.role)}`;
+  const kept = new Map<string, HeadcountEntry>();
+  const changed = new Map<string, HeadcountEntry>();
+  for (const entry of data.entries) if (headcountKey(entry.company) === toKey) kept.set(slotKey(entry), entry);
+  for (const entry of moving) {
+    const twin = kept.get(slotKey(entry));
+    if (!twin) {
+      const moved = { ...entry, company: target, updatedAt: ctx.now };
+      kept.set(slotKey(entry), moved);
+      changed.set(moved.id, moved);
+      continue;
+    }
+    const quantity = twin.quantity + entry.quantity;
+    if (quantity > HEADCOUNT_LIMITS.quantity)
+      fail(
+        `Em ${entry.workedOn.split('-').reverse().join('/')}, ${entry.role} passaria de ${HEADCOUNT_LIMITS.quantity} pessoas numa linha.`,
+      );
+    const note = [twin.note, entry.note].filter(Boolean).join(' · ').slice(0, HEADCOUNT_LIMITS.note);
+    const merged = { ...twin, quantity, note, updatedAt: ctx.now };
+    kept.set(slotKey(entry), merged);
+    changed.set(merged.id, merged);
+    mutation.delete.push(entry.id);
+  }
+  mutation.update.push(...changed.values());
   return mutation;
 }
 

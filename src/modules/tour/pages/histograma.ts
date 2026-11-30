@@ -21,7 +21,7 @@ export const steps: TourStep[] = [
   {
     target: 'headcount-form',
     title: 'Lançar',
-    body: 'Empresa, função e quantidade, com as sugestões em ordem alfabética; a empresa continua preenchida para a próxima função. Num dia vazio, "Repetir o último dia" copia as equipes do último dia lançado, e depois basta ajustar as quantidades na própria linha.',
+    body: 'Empresa, função e quantidade, com as sugestões em ordem alfabética. A lista de empresas traz os empreiteiros do cadastro da obra (Configurações) e as já lançadas; a empresa continua preenchida para a próxima função. Num dia vazio, "Repetir o último dia" copia as equipes do último dia lançado, e depois basta ajustar as quantidades na própria linha.',
   },
   {
     target: 'headcount-chart',
@@ -32,5 +32,10 @@ export const steps: TourStep[] = [
     target: 'headcount-ranking',
     title: 'Por empresa e por função',
     body: 'Homens-dia no período (pessoas × dias), a média da equipe nos dias em que esteve na obra e em quantos dias apareceu.',
+  },
+  {
+    target: 'headcount-registry',
+    title: 'Ligação com o cadastro da obra',
+    body: 'As empresas lançadas com nome que não existe no cadastro de empreiteiros da obra. Escolha a empresa correspondente do cadastro e clique em Unificar para o efetivo cruzar com o planejamento.',
   },
 ];

@@ -1,6 +1,7 @@
 'use client';
+import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
-import { ChevronLeft, ChevronRight, CopyPlus, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CopyPlus, Link2, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import {
   CONTRACTOR_LABEL,
   OTHERS_LABEL,
@@ -13,8 +14,11 @@ import {
   headcountRanking,
   headcountSeries,
   headcountSummary,
+  isRegisteredCompany,
   isWeekend,
   launchedDays,
+  registeredCompanies,
+  registryCoverage,
   weekdayName,
   workdaysBetween,
   type HeadcountCut,
@@ -22,6 +26,7 @@ import {
   type HeadcountGrain,
   type HeadcountRankRow,
   type HeadcountSeries,
+  type RegistryCoverage,
 } from '@/domain/headcount';
 import { usePlanning } from '@/modules/planejamento/planning-provider';
 import { Callout, Empty, LoadState, Missing, StatCard } from '@/modules/planejamento/ui';
@@ -29,11 +34,14 @@ import { TabHeader } from '@/modules/layout/tab-header';
 import { useToast } from '@/modules/layout/toast';
 import { useConfirm } from '@/modules/layout/confirm';
 import { CHART, seriesColor } from '@/shared/palette';
+import { workPath } from '@/shared/format';
 import { useHeadcount } from './api';
 
 /** Tela da aba 7, Histograma de mão de obra (11/11/2026). De cima para baixo: a folha do dia (onde se
  * lança, como na planilha), os cartões do período, o histograma empilhado e os rankings por empresa e
- * função. Tudo é calculado no navegador sobre o efetivo inteiro da obra. */
+ * função. Tudo é calculado no navegador sobre o efetivo inteiro da obra.
+ * Desde 30/11/2026 o campo Empresa sugere também os empreiteiros do cadastro da obra (Configurações), e o
+ * quadro "Ligação com o cadastro da obra" mostra as empresas lançadas com nome fora dele e as unifica. */
 
 type Preset = '30' | '90' | '180' | '365' | 'tudo';
 const PRESETS: { id: Preset; label: string }[] = [
@@ -190,6 +198,108 @@ function Ranking({ rows, color, limit = 12 }: { rows: HeadcountRankRow[]; color:
   );
 }
 
+/** Quanto do efetivo está em empresa do cadastro da obra e, para o resto, o gesto de unificar: escolher a
+ * empresa do cadastro e levar todos os lançamentos para ela. Sem empresa de fora, o quadro some. */
+function RegistryLink({
+  coverage,
+  registered,
+  settingsHref,
+  canEdit,
+  busy,
+  onUnify,
+}: {
+  coverage: RegistryCoverage;
+  registered: string[];
+  settingsHref: string;
+  canEdit: boolean;
+  busy: boolean;
+  onUnify: (from: string, to: string) => void;
+}) {
+  const [targets, setTargets] = useState<Record<string, string>>({});
+  const [all, setAll] = useState(false);
+  if (!coverage.unregistered.length) return null;
+  const share = coverage.manDays > 0 ? (coverage.linkedManDays / coverage.manDays) * 100 : 0;
+  const shown = all ? coverage.unregistered : coverage.unregistered.slice(0, 8);
+  return (
+    <section data-tour="headcount-registry" className="panel mt-6 p-5" aria-labelledby="hc-registry-title">
+      <h2 id="hc-registry-title" className="text-base font-bold text-slate-900">
+        Ligação com o cadastro da obra
+      </h2>
+      <p className="mb-3 text-sm text-slate-500">
+        {number(share)}% dos {number(coverage.manDays)} homens-dia lançados na obra estão em empresa do cadastro de empreiteiros (ou são mão
+        de obra própria). {coverage.unregistered.length}{' '}
+        {coverage.unregistered.length === 1 ? 'empresa foi lançada' : 'empresas foram lançadas'} com nome que não existe no cadastro: o
+        efetivo delas não cruza com o planejamento.{' '}
+        <Link className="text-link" href={settingsHref}>
+          Abrir o cadastro
+        </Link>
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs font-semibold text-slate-500">
+              <th className="py-1.5 pr-3">Empresa lançada</th>
+              <th className="py-1.5 pr-3 text-right">Homens-dia</th>
+              <th className="py-1.5 pr-3 text-right">Dias</th>
+              <th className="py-1.5 pr-3">Último dia</th>
+              {canEdit && <th className="py-1.5">É a mesma que (cadastro)</th>}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {shown.map(row => (
+              <tr key={row.name}>
+                <td className="py-1.5 pr-3 font-semibold text-slate-800">{row.name}</td>
+                <td className="py-1.5 pr-3 text-right tabular-nums">{number(row.manDays)}</td>
+                <td className="py-1.5 pr-3 text-right tabular-nums">{number(row.daysPresent)}</td>
+                <td className="py-1.5 pr-3 tabular-nums text-slate-600">{formatDay(row.lastDay)}</td>
+                {canEdit && (
+                  <td className="py-1.5">
+                    <div className="flex items-center gap-2">
+                      <select
+                        className="field min-w-40 py-1"
+                        aria-label={`Empresa do cadastro que corresponde a ${row.name}`}
+                        value={targets[row.name] ?? ''}
+                        onChange={event => setTargets(current => ({ ...current, [row.name]: event.target.value }))}
+                      >
+                        <option value="">Escolha…</option>
+                        {registered.map(name => (
+                          <option key={name} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="button-secondary whitespace-nowrap"
+                        disabled={busy || !targets[row.name]}
+                        onClick={() => onUnify(row.name, targets[row.name])}
+                      >
+                        <Link2 size={14} aria-hidden />
+                        Unificar
+                      </button>
+                    </div>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {coverage.unregistered.length > 8 && (
+        <button type="button" className="text-link mt-3 text-xs" onClick={() => setAll(value => !value)}>
+          {all ? 'Mostrar só as maiores' : `Ver todas (${coverage.unregistered.length})`}
+        </button>
+      )}
+      {canEdit && (
+        <p className="mt-3 text-xs text-slate-500">
+          Se a empresa ainda não existe no cadastro, cadastre-a em Configurações com o mesmo nome lançado aqui: ela sai desta lista sem
+          precisar unificar.
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function HeadcountOverview({ workId }: { workId: string }) {
   const context = usePlanning();
   const { state, reload, execute } = useHeadcount(workId);
@@ -230,6 +340,11 @@ export function HeadcountOverview({ workId }: { workId: string }) {
           <p>
             A mesma empresa e função só aparece uma vez por dia: lançar de novo pede para editar a linha. Nomes digitados com outra grafia
             (“ATR ”, “pedreiro”) são gravados como a obra já escreve.
+          </p>
+          <p>
+            O campo Empresa sugere os empreiteiros cadastrados em Configurações da obra, além dos já lançados. Empresa lançada com nome que
+            não está no cadastro aparece no quadro “Ligação com o cadastro da obra”, no fim da página, onde dá para unificá-la com a empresa
+            do cadastro.
           </p>
           <p>Nas visões por semana e por mês, o número é a média por dia útil lançado; sábado e domingo ficam fora da média.</p>
         </>
@@ -280,7 +395,11 @@ export function HeadcountOverview({ workId }: { workId: string }) {
   const series = headcountSeries(entries, filter, grain, cut);
   const companies = headcountRanking(entries, filter, 'empresa');
   const roles = headcountRanking(entries, filter, 'funcao');
-  const catalog = headcountCatalog(entries);
+  // Cadastro "Empreiteiros e equipes" das Configurações da obra: o mesmo que o médio e o curto prazo usam.
+  const registered = registeredCompanies(planning.data.teams.filter(team => team.workId === workId));
+  const catalog = headcountCatalog(entries, registered);
+  const coverage = registryCoverage(entries, registered);
+  const settingsHref = workPath(workId, 'configuracoes');
 
   // Folha do dia: quem lança abre em hoje; quem só consulta, no último dia lançado.
   const day = pickedDay ?? (canEdit ? today : (lastDay ?? today));
@@ -343,6 +462,14 @@ export function HeadcountOverview({ workId }: { workId: string }) {
         note: entry.note,
       }),
     );
+  };
+  const unify = async (from: string, to: string) => {
+    const ok = await confirm({
+      title: `Unificar ${from} com ${to}?`,
+      description: `Todos os lançamentos de ${from} nesta obra passam a ser de ${to}. Onde as duas têm a mesma função no mesmo dia, as quantidades somam. Não há desfazer.`,
+      confirmLabel: 'Unificar',
+    });
+    if (ok) void run(() => execute({ type: 'unify_company', workId, from, to }), `${from} agora é ${to}`);
   };
   const remove = async (entry: HeadcountEntry) => {
     const ok = await confirm({
@@ -451,7 +578,14 @@ export function HeadcountOverview({ workId }: { workId: string }) {
                 value={form.company}
                 onChange={event => setForm(current => ({ ...current, company: event.target.value }))}
               />
-              {!known(catalog.companies, form.company) && <span className="mt-1 block text-xs text-warning">Empresa nova nesta obra.</span>}
+              {form.company.trim() && !isRegisteredCompany(form.company, registered) && (
+                <span className="mt-1 block text-xs text-warning">
+                  {known(catalog.companies, form.company) ? 'Empresa fora do cadastro da obra.' : 'Empresa nova, fora do cadastro da obra.'}{' '}
+                  <Link className="underline" href={settingsHref}>
+                    Cadastrar
+                  </Link>
+                </span>
+              )}
             </label>
             <label className="sm:col-span-3">
               <span className="mb-1 block text-xs font-semibold text-slate-500">Função</span>
@@ -617,6 +751,8 @@ export function HeadcountOverview({ workId }: { workId: string }) {
           <Ranking rows={roles} color={() => seriesColor(6)} />
         </section>
       </div>
+
+      <RegistryLink coverage={coverage} registered={registered} settingsHref={settingsHref} canEdit={canEdit} busy={busy} onUnify={unify} />
     </>
   );
 }

@@ -224,6 +224,8 @@ export interface DailyReportPlanData {
   report: DailyReport | null;
   photos: DailyPhoto[];
   headcount: HeadcountEntry[];
+  /** Empresas do cadastro de empreiteiros da obra (30/11/2026): a empresa ainda não lançada entra na grafia delas. */
+  registeredCompanies?: string[];
   /** Ids dos locais da obra, para recusar local de outra obra. */
   localIds: string[];
 }

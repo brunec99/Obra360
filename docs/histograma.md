@@ -10,6 +10,76 @@ aplicada no Supabase e o histórico da planilha ainda não foi importado.** Sem 
 
 **Atualização de 11/11/2026 (noite):** a migração foi aplicada no `takt-hub` pela CLI do Supabase, a pedido do usuário, e conferida no catálogo (tabela, RLS ligada, grant para `service_role`, sem acesso de `anon`). O histórico da planilha foi importado: 28.789 linhas (BLT 10.432, ESZ 6.954, MZN 6.724, ATM 2.948, BRZ 924, TAU 807), 50.010 homens-dia. Ficaram de fora LMM (465), MYS (2.977) e AMA (190), que não existem como obra no sistema. Desde então o Histograma do SGI (App-ATR) lê `works` e `headcount_entries` deste banco, pela API REST, no lugar da planilha. A tela ainda não foi aberta logada em produção.
 
+## Ligação com o cadastro de empreiteiros da obra (30/11/2026)
+
+**Estado:** implementado, sem migração; ver "Validações" e "Pendências" desta seção.
+
+**O problema.** Um usuário da Atmos não achou a Redil no campo Empresa da Folha do dia, embora ela estivesse
+cadastrada em Configurações da obra ("REDIL ALUGUEL DE ANDAIMES"). O campo só sugeria nomes já lançados no
+histograma; não lia o cadastro "Empreiteiros e equipes" (`teams.company`), que o médio prazo usa como recurso
+e o curto prazo usa na coluna Empresa. Sem o mesmo nome nos dois lados, o efetivo não cruza com o
+planejamento. Medido no banco em 30/11/2026 (leitura), a parcela dos homens-dia lançados em empresa cujo
+nome bate com o cadastro era: ATM 15%, ESZ 24%, MZN 25%, BRZ 44%, TAU 51%, BLT 53%. Boa parte é o mesmo
+empreiteiro com dois nomes ("JPM INSTALAÇÕES" × "JPM", "GOBO GRUAS" × "GOBBO GRUAS") e "ATR", que é mão de
+obra própria e não está no cadastro.
+
+**O que foi entregue.**
+
+1. **Sugestões:** o campo Empresa lista os empreiteiros do cadastro da obra somados aos já lançados
+   (`headcountCatalog(entries, registered)`). A empresa cadastrada aparece antes do primeiro lançamento.
+2. **Grafia:** empresa ainda não lançada é gravada na grafia do cadastro (`registeredCompanies`: uma por
+   empreiteiro, a grafia mais usada entre as equipes). A grafia já lançada continua vencendo, como antes.
+3. **Aviso:** "Empresa fora do cadastro da obra" (ou "Empresa nova, fora do cadastro da obra"), com o atalho
+   "Cadastrar" para as Configurações. Não bloqueia o lançamento. ATR e Takt contam como ligadas.
+4. **Quadro "Ligação com o cadastro da obra"** (fim da página, some se não houver empresa de fora): o
+   percentual dos homens-dia da obra inteira em empresa do cadastro e a lista das empresas de fora
+   (`registryCoverage`), com o gesto **Unificar**.
+5. **Comando `unify_company`** (`{ workId, from, to }`): leva todos os lançamentos de `from` para `to`, que
+   precisa estar no cadastro. Mesma função no mesmo dia nas duas: soma numa linha, junta as observações e
+   apaga a outra. Recusa mão de obra própria, empresa que já está no cadastro, destino fora do cadastro e
+   soma acima de 500 numa linha. Permissão: a mesma de lançar.
+
+6. **Diário de Obra (2.4):** a mão de obra do diário grava no mesmo histograma, então as sugestões de
+   empresa (`DailySupport.companies`) e a grafia (`DailyReportPlanData.registeredCompanies`) seguem a mesma
+   regra.
+
+**Decisões.**
+
+- A ligação é **pelo nome** (chave sem acento, caixa nem espaço sobrando), não por id: o cadastro não tem a
+  entidade "empresa", só o texto `company` de cada equipe, e o curto prazo já compara assim. Sem migração.
+- **Não bloquear** nome fora do cadastro: quem lança no campo não pode ficar parado por falta de cadastro.
+- O quadro olha a **obra inteira**, e não o período da tela, porque o que ficou para trás também precisa
+  ser ligado.
+- A unificação **não tem desfazer** e não grava histórico (o histograma não tem trilha de auditoria).
+- O servidor lê o cadastro só nos comandos que gravam nome de empresa (`loadRegisteredCompanies`); a tela
+  usa as equipes que já vêm no planejamento carregado.
+
+**Arquivos.** `src/domain/headcount.ts`, `src/application/use-cases/headcount-commands.ts`,
+`src/infrastructure/repositories/supabase/headcount-repository.ts`, `src/app/api/histograma/commands/route.ts`,
+`src/modules/histograma/headcount-overview.tsx`, manual da Claudia (`src/modules/agente/manual/histograma.ts`),
+tour (`src/modules/tour/pages/histograma.ts`) e `tests/headcount.test.ts` (4 testes novos).
+
+**Validações (30/11/2026).**
+
+- `tests/headcount.test.ts`: 22 testes (4 novos: cadastro e sugestões, cobertura, grafia do cadastro no
+  `save_entry`, `unify_company` com soma e recusas). `npm test` inteiro: 1.884, todos passando.
+- `npm run typecheck`, `npm run lint` (sem erros), `npm run format:check`, `npm run validate:migrations`,
+  `npm run verify:portal-kit` e `npm run build`.
+- Tela no navegador com `next dev`, login simulado e APIs respondidas pelo domínio real (sem banco): a
+  Redil do cadastro aparece na lista sem lançamento; "Redil" avisa "Empresa nova, fora do cadastro da obra";
+  o nome do cadastro em minúsculas é gravado como "REDIL ALUGUEL DE ANDAIMES"; unificar "JPM INSTALAÇÕES"
+  com "JPM" tirou a linha do quadro, levou a ligação de 60% para 94% e manteve o total de homens-dia.
+- **Não validado:** e2e (`npm run test:e2e`), a gravação num Supabase real, o Diário de Obra no navegador
+  e o uso logado. **Não publicado** e sem commit.
+
+**Pendências.**
+
+- Unificar, obra a obra, as empresas de fora (trabalho de quem conhece os empreiteiros; nada foi alterado
+  nos dados).
+- Os dashboards, o resumo semanal e a Claudia ainda não usam a ligação (por exemplo, efetivo real ×
+  equipes planejadas por empreiteiro). É o próximo passo natural.
+- O Controle de produtividade (2.3) tem o mesmo campo livre de empreiteiro e não foi mexido.
+
 ## Ajustes pedidos pelo Jorge (24/11/2026)
 
 Pedido do Jorge Lucas (Atmos) no e-mail "Feedback Obra 360" de 24/11/2026, depois de usar a aba:

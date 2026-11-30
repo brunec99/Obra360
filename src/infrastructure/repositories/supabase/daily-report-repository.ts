@@ -14,7 +14,13 @@ import {
 } from '../../../domain/daily-report';
 import { logRouteError } from '../../log';
 import { getServiceClient } from './client';
-import { applyHeadcountMutationToDb, HeadcountConflictError, HeadcountUnavailableError, loadHeadcount } from './headcount-repository';
+import {
+  applyHeadcountMutationToDb,
+  HeadcountConflictError,
+  HeadcountUnavailableError,
+  loadHeadcount,
+  loadRegisteredCompanies,
+} from './headcount-repository';
 
 /** Leitura e gravação do Diário de Obra (migração 0059). Mesmo desenho do histograma
  * (`headcount-repository.ts`): fora do snapshot do planejamento, cada comando grava só o que mudou. O diário
@@ -274,12 +280,19 @@ export async function loadDailyPlanData(
     if (target.date) return loadDailyReport(workId, target.date);
     return none;
   };
-  const [current, headcount, locals] = await Promise.all([
+  const [current, headcount, locals, registeredCompanies] = await Promise.all([
     loadTarget(),
     withHeadcountErrors(() => loadHeadcount(workId)),
     loadDailyLocals(workId),
+    loadRegisteredCompanies(workId),
   ]);
-  return { report: current.report, photos: current.photos, headcount: headcount.entries, localIds: locals.map(local => local.id) };
+  return {
+    report: current.report,
+    photos: current.photos,
+    headcount: headcount.entries,
+    registeredCompanies,
+    localIds: locals.map(local => local.id),
+  };
 }
 
 const addDays = (date: string, days: number) => {

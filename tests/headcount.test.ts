@@ -11,7 +11,10 @@ import {
   headcountSummary,
   isIsoDate,
   isOwnCompany,
+  isRegisteredCompany,
   launchedDays,
+  registeredCompanies,
+  registryCoverage,
   weekday,
   workdaysBetween,
   type HeadcountData,
@@ -315,6 +318,110 @@ test('delete_entry e a aplicação da mutação na tela', () => {
   assert.equal(after.find(e => e.id === 'a')?.quantity, 2);
   assert.ok(!after.some(e => e.id === 'g'));
   assert.ok(after.some(e => e.id === 'n'));
+});
+
+// ----- Ligação com o cadastro da obra (30/11/2026) -----
+
+const TEAMS = [
+  { company: 'AWA ' },
+  { company: 'Awa' },
+  { company: 'Awa' },
+  { company: 'REDIL ALUGUEL DE ANDAIMES' },
+  { company: 'Hidrotec' },
+  { company: '  ' },
+];
+
+test('cadastro: uma empresa por empreiteiro, na grafia mais usada, e entra nas sugestões antes do 1º lançamento', () => {
+  const registered = registeredCompanies(TEAMS);
+  assert.deepEqual(registered, ['Awa', 'Hidrotec', 'REDIL ALUGUEL DE ANDAIMES']);
+  const catalog = headcountCatalog(WEEK, registered);
+  assert.deepEqual(
+    catalog.companies,
+    ['ATR', 'AWA', 'Hidrotec', 'REDIL ALUGUEL DE ANDAIMES'],
+    'a Redil aparece sem lançamento; AWA fica na grafia já lançada',
+  );
+  assert.equal(isRegisteredCompany('redil aluguel de andaimes ', registered), true);
+  assert.equal(isRegisteredCompany('Redil', registered), false);
+  assert.equal(isRegisteredCompany('ATR', registered), true, 'mão de obra própria não precisa de cadastro');
+});
+
+test('cobertura do cadastro: homens-dia ligados e as empresas de fora, da maior para a menor', () => {
+  const entries = [
+    ...WEEK,
+    entry('x', '2026-11-04', 'JPM INSTALAÇÕES', 'Eletricista', 3),
+    entry('y', '2026-11-05', 'JPM INSTALAÇÕES', 'Eletricista', 4),
+    entry('z', '2026-11-05', 'Redil', 'Montador', 2),
+  ];
+  const coverage = registryCoverage(entries, registeredCompanies(TEAMS));
+  assert.equal(coverage.manDays, 33);
+  assert.equal(coverage.linkedManDays, 24, 'ATR (própria), AWA e Hidrotec');
+  assert.deepEqual(coverage.unregistered, [
+    { name: 'JPM INSTALAÇÕES', manDays: 7, daysPresent: 2, lastDay: '2026-11-05' },
+    { name: 'Redil', manDays: 2, daysPresent: 1, lastDay: '2026-11-05' },
+  ]);
+});
+
+test('save_entry: empresa ainda não lançada entra na grafia do cadastro', () => {
+  const registered = registeredCompanies(TEAMS);
+  const base = { type: 'save_entry' as const, workId: W, workedOn: '2026-11-10', role: 'Montador', quantity: 2 };
+  const first = planHeadcountCommand(
+    data(),
+    { ...base, company: 'redil aluguel de andaimes' },
+    ctx({ registeredCompanies: registered }),
+    W,
+  );
+  assert.equal(first.insert[0].company, 'REDIL ALUGUEL DE ANDAIMES');
+  const launched = planHeadcountCommand(data(), { ...base, company: 'awa' }, ctx({ registeredCompanies: registered }), W);
+  assert.equal(launched.insert[0].company, 'AWA', 'a grafia já lançada continua valendo');
+});
+
+test('unify_company leva os lançamentos para a empresa do cadastro e soma o que coincide', () => {
+  const registered = ['JPM', 'Hidrotec'];
+  const current: HeadcountData = {
+    entries: [
+      entry('a', '2026-11-02', 'JPM INSTALAÇÕES', 'Eletricista', 3),
+      entry('b', '2026-11-03', 'JPM INSTALAÇÕES', 'Eletricista', 4, 'faltou 1'),
+      entry('c', '2026-11-03', 'jpm', 'eletricista', 2, 'extra'),
+      entry('d', '2026-11-03', 'Hidrotec', 'Encanador', 4),
+    ],
+  };
+  const run = (from: string, to: string) =>
+    planHeadcountCommand(current, { type: 'unify_company', workId: W, from, to }, ctx({ registeredCompanies: registered }), W);
+  const mutation = run('jpm instalações', 'JPM');
+  assert.deepEqual(mutation.delete, ['b']);
+  assert.deepEqual(
+    mutation.update.map(e => [e.id, e.company, e.quantity, e.note]),
+    [
+      ['a', 'jpm', 3, ''],
+      ['c', 'jpm', 6, 'extra · faltou 1'],
+    ],
+    'o destino fica na grafia já lançada; a mesma função no mesmo dia soma',
+  );
+  const after = applyHeadcountMutation(current.entries, mutation);
+  assert.equal(registryCoverage(after, registered).unregistered.length, 0);
+  assert.equal(
+    after.reduce((sum, e) => sum + e.quantity, 0),
+    13,
+    'nenhum homem-dia se perde',
+  );
+
+  refuses(() => run('JPM INSTALAÇÕES', 'Empresa de fora'), /não está no cadastro/);
+  refuses(() => run('Hidrotec', 'JPM'), /já está no cadastro/);
+  refuses(() => run('Ninguém', 'JPM'), /não tem lançamentos/);
+  refuses(() => run('JPM', 'jpm'), /diferente/);
+  const own: HeadcountData = { entries: [entry('o', '2026-11-02', 'ATR', 'Engenheiro', 1)] };
+  refuses(
+    () =>
+      planHeadcountCommand(own, { type: 'unify_company', workId: W, from: 'ATR', to: 'JPM' }, ctx({ registeredCompanies: registered }), W),
+    /mão de obra própria/,
+  );
+  assert.deepEqual(headcountCommandTarget({ type: 'unify_company', workId: W, from: 'a', to: 'b' }), { workId: W });
+  assert.deepEqual(parseHeadcountCommand({ type: 'unify_company', workId: W, from: 'a', to: 'b' }), {
+    type: 'unify_company',
+    workId: W,
+    from: 'a',
+    to: 'b',
+  });
 });
 
 test('quem grava: todos os papéis menos consulta; o módulo é liberado por pessoa', () => {

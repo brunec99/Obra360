@@ -336,7 +336,8 @@ function planHeadcount(
   if (crews.length > DAILY_LIMITS.crews) fail(`Mão de obra: até ${DAILY_LIMITS.crews} linhas por dia.`);
   // As linhas novas da própria lista também contam como grafia existente, para "Nova" e "nova" (em funções
   // diferentes, no mesmo envio) não nascerem como duas empresas.
-  const companies = data.headcount.map(e => e.company);
+  // Depois das já lançadas vêm as do cadastro da obra, como na aba 2.2.
+  const companies = [...data.headcount.map(e => e.company), ...(data.registeredCompanies ?? [])];
   const roles = data.headcount.map(e => e.role);
 
   const ofDay = new Map<string, HeadcountEntry>();

@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { canAdminDailyReport, canWriteDailyReport } from '@/application/use-cases/daily-report-commands';
 import { DAILY_READ_ONLY_MESSAGE, type DailySupport, type SiengeOption } from '@/domain/daily-report';
 import type { User } from '@/domain/entities';
-import type { HeadcountEntry } from '@/domain/headcount';
+import { headcountCatalog, type HeadcountEntry } from '@/domain/headcount';
+import { loadRegisteredCompanies } from '@/infrastructure/repositories/supabase/headcount-repository';
 import { requireModuleAccess } from '@/infrastructure/auth/supabase-server';
 import { SIENGE_NOT_CONFIGURED, siengeConfigFromEnv, SiengeError } from '@/infrastructure/integrations/sienge/client';
 import { findSiengeUser, listDailyReportTypes, listSiengeUsers, listSites } from '@/infrastructure/integrations/sienge/daily-report';
@@ -124,19 +125,21 @@ export async function loadDailySupport(
 ): Promise<DailySupport> {
   const profileId = person.id;
   const siengeBuildingId = await loadSiengeBuildingId(workId);
-  const [{ users, ...lists }, locals, companyLinks, commitments, siengeUserCode] = await Promise.all([
+  const [{ users, ...lists }, locals, companyLinks, commitments, siengeUserCode, registered] = await Promise.all([
     loadSiengeLists(siengeBuildingId, { actorId: profileId, workId }),
     loadDailyLocals(workId),
     loadCompanyLinks(),
     loadWeekCommitments(workId, date),
     loadSiengeUserCode(profileId),
+    loadRegisteredCompanies(workId),
   ]);
   return {
     siengeBuildingId,
     ...lists,
     locals,
     companyLinks,
-    companies: distinct(headcount.map(entry => entry.company)),
+    // Desde 30/11/2026, com os empreiteiros do cadastro da obra, como o campo Empresa da aba 2.2.
+    companies: headcountCatalog(headcount, registered).companies,
     roles: distinct(headcount.map(entry => entry.role)),
     commitments,
     siengeUserCode,
