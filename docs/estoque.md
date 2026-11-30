@@ -5,7 +5,7 @@ Decidido com o usuário em 30/11/2026, a partir do modelo de UX aprovado no mesm
 almoxarife bipa os insumos na chegada e na saída (câmera do celular ou leitor de código de barras) e a aba
 mostra a posição, as movimentações e as análises.
 
-**Situação (30/11/2026):** código escrito e enviado ao `main` no mesmo dia, **ainda não publicado em produção** (a publicação parou no `npm audit` do `PUBLICAR.md`: alertas altos em `zod` e `source-map-js`). As telas foram
+**Situação (30/11/2026):** código escrito e enviado ao `main` no mesmo dia, **ainda não publicado em produção** (a publicação parou no `npm audit` do `PUBLICAR.md`, por alertas altos em `zod` e `source-map-js`; corrigidos no mesmo dia com `zod` 4.6.7 e `source-map-js` fixado em 1.2.4 por `overrides` no `package.json`, porque a 1.3.0 ainda não tinha 7 dias. A entrada `overrides` pode sair depois de 06/12/2026). As telas foram
 abertas e exercitadas no navegador com dados simulados (ver "QA no navegador"). **A migração
 `0061_stock.sql` foi aplicada no `takt-hub` em 30/11/2026** (transação única; conferido: quatro tabelas
 vazias, RLS ligada sem política, grant de `service_role`, leitura REST com a chave de serviço respondendo 200). **Ninguém tem o módulo liberado** além dos
