@@ -74,11 +74,48 @@ tour (`src/modules/tour/pages/histograma.ts`) e `tests/headcount.test.ts` (4 tes
 
 **Pendências.**
 
-- Unificar, obra a obra, as empresas de fora (trabalho de quem conhece os empreiteiros; nada foi alterado
-  nos dados).
+- Confirmar com as obras as unificações decididas por evidência (ver "Histórico ligado ao cadastro").
+- Publicar depois de resolver os alertas do `npm audit`.
 - Os dashboards, o resumo semanal e a Claudia ainda não usam a ligação (por exemplo, efetivo real ×
   equipes planejadas por empreiteiro). É o próximo passo natural.
 - O Controle de produtividade (2.3) tem o mesmo campo livre de empreiteiro e não foi mexido.
+
+### Histórico ligado ao cadastro (dados, 30/11/2026)
+
+A pedido do usuário, o histórico das seis obras com efetivo foi ligado ao cadastro direto no `takt-hub`,
+numa transação única com as tabelas `headcount_entries` e `teams` travadas para escrita, usando o próprio
+`planHeadcountCommand` (`unify_company`) para planejar cada unificação.
+
+| Obra | Ligado antes | Recursos criados | Unificações | Linhas alteradas | Linhas somadas |
+| ---- | ------------ | ---------------- | ----------- | ---------------- | -------------- |
+| ATM  | 50%          | 11               | 13          | 850              | 0              |
+| BLT  | 53%          | 34               | 36          | 3.285            | 290            |
+| BRZ  | 64%          | 4                | 1           | 95               | 0              |
+| ESZ  | 54%          | 32               | 16          | 1.217            | 0              |
+| MZN  | 50%          | 28               | 29          | 2.414            | 0              |
+| TAU  | 52%          | 5                | 2           | 15               | 0              |
+
+"Ligado antes" já conta ATR e Takt como ligadas (regra da tela). Depois: 100% nas seis, com o total de
+homens-dia de cada obra conferido igual dentro da transação. NVS e SPT não têm efetivo lançado.
+
+- **Critério:** nome diferente do mesmo empreiteiro foi unificado com o do cadastro; empresa que só existia
+  no histograma virou recurso novo (`teams`, equipe com o mesmo nome da empresa, capacidade 1).
+- **Unificações decididas por evidência, a confirmar com as obras:** "AWA ESTRU" → "AFONSO" e "AWA ALV" →
+  "AFONSO ALV" (ATM e BLT: os compromissos de estrutura do AFONSO no curto prazo cobrem o mesmo período do
+  efetivo da AWA); "CLAUDINEI DIAS", "RAFAEL GOUVEIA", "GGP RAFAEL" e "GGP - CLAUDINEI DIAS CONSTRUÇÕES" →
+  "GGP" (no BLT, 290 linhas do mesmo dia e função foram somadas); "BREDA" → "DL TERRAPLENAGEM" (ATM, equipe
+  "Breda"); "EMERSON MONTAGEM" → "MONT ART"; "(sem empresa)" → "A definir".
+- **Não unificado por falta de evidência:** no TAU, "CJK" virou recurso próprio em vez de ir para "CJK HCM"
+  ou "CJK Tir"; AWA em MZN e TAU virou "AWA ESTRU" (essas obras não têm AFONSO no cadastro).
+- **Cópia de segurança** das 30.431 linhas como estavam, o de-para completo e o plano aplicado: pasta
+  `~/Applications/Obra360-backups/` (fora do repositório), arquivos com data `2026-11-30`.
+- `planning_meta.version` foi incrementada para as telas abertas recarregarem o cadastro.
+
+**Publicação (30/11/2026): não publicado.** Commit `7d20117` na `main`, CI e Imagem verdes. O roteiro do
+`PUBLICAR.md` parou no item 5: `npm audit` acusa dois alertas altos (`zod` < 4.6.6 e `source-map-js` <=
+1.2.1). A correção do `zod` (4.6.7) passa no item 4; a do `source-map-js` (1.3.0) foi publicada em
+29/11/2026 e não cumpre os 7 dias. Produção segue em `af8f68fd4b41`. Enquanto isso o código antigo
+convive com os dados novos: os nomes mudaram e o cadastro cresceu, sem quebra.
 
 ## Ajustes pedidos pelo Jorge (24/11/2026)
 
