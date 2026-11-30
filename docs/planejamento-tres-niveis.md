@@ -2378,3 +2378,13 @@ Pedido do Daniel (Blentt) em 30/11/2026, depois de montar o cronograma DEZ-FEV: 
 - Sem migração e sem mudança no servidor: tudo em `src/modules/medio-prazo/schedule-sheet.tsx` (`teamOptions`, `NO_TEAM`, `pickTeam`).
 - Manual da Claudia (`src/modules/agente/manual/medio-prazo.ts`) e tour (`src/modules/tour/pages/medio-prazo.ts`) atualizados.
 
+### Validação e publicação
+
+- Sequência do CI verde (1.956 testes, build, e2e). Navegador (`next dev` com Supabase falso e dados de exemplo): as duas listas em ordem, "Sem recurso" deixando só as tarefas sem equipe com os resumos, e a escolha na célula gravada na hora com o foco de volta na célula.
+- **Publicado em 30/11/2026** no commit `ed2addc` (roteiro do `PUBLICAR.md` completo; sem migração, sem variável nova).
+
+### Pendências
+
+- Uso real logado pelo Daniel. A abertura automática da lista (`showPicker`) não foi vista em navegador com tela.
+- Planejador de Equipe, Uso dos Recursos e Planilha de Recursos seguem na ordem do cadastro; ordenar também lá se for pedido.
+
