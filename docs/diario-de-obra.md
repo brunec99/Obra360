@@ -247,8 +247,14 @@ Em 24/11/2026, no branch `diario-de-obra`:
   **Atenção (01/12/2026):** o login do Sienge não é o prefixo do e-mail. A Jennefer (Atmos) tentou
   `jennefer.engenharia` (o e-mail) e estava ligada a `JENNEFER.ATRINCORPORADORA`, que não existe no
   Sienge; o login dela é `JENNEFER.SIATKOVSKI` (no `GET /users`, o registro ativo com o e-mail dela). Foi
-  corrigido direto em `profiles.sienge_user_code`. Vale conferir os outros vínculos pelo mesmo critério
-  (e-mail do Sienge igual ao e-mail do Obra 360) antes do primeiro envio de cada pessoa.
+  corrigido direto em `profiles.sienge_user_code`.
+  **Conferência de todos os vínculos (01/12/2026)**, pelo mesmo critério (registro ativo do `GET /users` com
+  o e-mail do Obra 360), nos 24 perfis com o Diário ou admin: 6 certos (Ana Beatriz, Bruno, Bruno Peruzzo,
+  Jennefer, Maria Eduarda, Wilmar); 1 quebrado, o do Pedro (`PEDRO.ENGENHARIA`, inexistente), corrigido para
+  `PEDROSOUZA` com autorização do usuário; 16 ainda sem vínculo, que a tela resolve com o "Sou eu" sugerido
+  pelo e-mail. Exceções: o login do Daniel é numérico (`3347`), válido; o da Isadora
+  (`ISADORA.FORTUNATO`) está **inativo** no Sienge, e ela só envia depois que o administrador do Sienge o
+  reativar ou criar outro.
 - **Envio real em produção:** o primeiro diário enviado pela tela foi o da Mozine de 30/11/2026, pela Ana
   Beatriz (Sienge id 587, às 14h22 de Brasília), o que confirma as variáveis do Sienge no servidor. Em
   01/12 a leitura direta mostrou 11 tipos de ocorrência, 4 de equipamento e 35 de equipe ativos no Sienge.
