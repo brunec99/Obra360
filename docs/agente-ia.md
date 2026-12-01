@@ -492,6 +492,8 @@ A Claudia geral tinha `consultar_lob`, mas a lista de serviços que serve para l
 
 **Validação.** Testes novos em `tests/agent-tools.test.ts` (tabela da Linha de Balanço, ordem por início, serviço sem bloco, obra só com Linha de Balanço, sem nada, indisponível, falha de leitura, recusa sem o longo prazo sem ler), `tests/agent-briefing.test.ts` (dossiê com Linha de Balanço sem o achado, leitura falha, sem bloco nem Planejador, nível não liberado) e `tests/agent-global-tools.test.ts` (a lista na geral, prefixada pela obra). Conferido com os dados reais do Tauá (leitura só): 58 serviços, 37 locais, 590 blocos, de 22/06/2026 a 09/05/2029, medição nº 1 de 23/11/2026; "ELE - Infra de teto" com início em 22/06/2027 no Mezanino Subsolo; a lista tem cerca de 6 mil caracteres.
 
+**Em produção:** publicado como **V1.8.3** em `067ead944b72` (01/12/2026), CI e imagem com sucesso, sem migração.
+
 **Pendências.** Conferir logado, no Tauá, a conversa da contratação de elétrica. O quadro "avanço físico do longo prazo" do Dashboard geral e o panorama seguem lendo o Planejador e dizem "Sem plano de longo prazo nesta obra" para obra só com Linha de Balanço (a Linha de Balanço aparece lá no quadro do IDP); não foi mexido aqui.
 
 ## Próximas etapas
