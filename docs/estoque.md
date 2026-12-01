@@ -23,6 +23,7 @@ O módulo teve duas versões no mesmo dia.
 
 O que vale para a correção de rumo:
 
+- **Correção da leitura real publicada em 30/11/2026 no commit `2297300`** (sem migração nova).
 - **Publicada em 30/11/2026 no commit `4eec66e`**, a pedido do usuário, mesmo com o Sienge ainda recusando a
   leitura (veja abaixo).
 - **Migração `0062_stock_sienge_resource.sql` aplicada no `takt-hub` em 30/11/2026**, antes da publicação
