@@ -41,6 +41,17 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.8.3',
+    date: '2026-12-01',
+    level: 'fix',
+    title: 'Claudia: passa a ler a Linha de Balanço no longo prazo',
+    changes: [
+      'A Claudia lê os serviços da Linha de Balanço (aba 1.1), com início, fim, locais, medido e previsto. Antes ela olhava só o plano do Planejador e dizia “a obra não tem plano de longo prazo” em obras como o Tauá.',
+      'O radar da Claudia não mostra mais “Sem plano de longo prazo” para obra que tem a Linha de Balanço lançada.',
+      'Ao cadastrar uma restrição sem dizer o que ela trava, a Claudia sugere o primeiro serviço do assunto (por exemplo, “ELE - Infra de teto” para a contratação de elétrica), com a data de entrega que resulta dele.',
+    ],
+  },
+  {
     version: '1.8.2',
     date: '2026-12-01',
     level: 'fix',
@@ -49,6 +60,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'A aba 2.5 do Blentt não abria (“Não foi possível carregar o estoque da obra”): insumos com polegada no nome, como “Porca sextavada 1/4"”, atrapalhavam a ligação com o cadastro de insumos.',
       'Quando duas obras são lidas ao mesmo tempo (no Dashboard geral, por exemplo), um insumo de mesmo nome nas duas não derruba mais a leitura.',
     ],
+    commit: '22372dc57c3f',
   },
   {
     version: '1.8.1',

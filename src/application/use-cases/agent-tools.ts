@@ -3,6 +3,8 @@ import { NON_FULFILLMENT_CAUSES, taskTeamIds, type NonFulfillmentCause } from '.
 import { commitmentCompanyOf, nameKey, type BriefingLevel } from '../../domain/agent-briefing';
 import { isMonthlyPlan, newestPlanFirst } from '../../domain/legalization';
 import { daysBetween, floorSchedule, latestPercents, type LongTermPlanDocument } from '../../domain/long-term-plan';
+import type { LobData } from '../../domain/lob';
+import { lobAgentSummary, lobServiceSituation } from '../../domain/lob-agent-summary';
 import { clampToWeek, weekLineFromTask } from '../../domain/plan-to-week';
 import { ppc, rollUpPlan, targetPercent } from '../../domain/rules';
 import { addDays, startOfWeek } from '../../domain/validation';
@@ -55,6 +57,10 @@ export interface ToolContext {
   newId: () => string;
   /** Lê o Quadro de Restrições da obra sob demanda (24/11/2026); só `runAgentToolAsync` usa. */
   restrictions?: RestrictionLoader;
+  /** Lê a Linha de Balanço da obra sob demanda (01/12/2026), para `listar_servicos_macro`; só `runAgentToolAsync`
+   * usa. `null` = indisponível (tabelas ausentes ou longo prazo não liberado); rejeitar = a leitura falhou. Ausente
+   * (carregadores de teste), a ferramenta lista só o plano do Planejador. */
+  lob?: () => Promise<LobData | null>;
 }
 export interface ToolOutcome {
   /** O que o modelo lê de volta. */
@@ -91,7 +97,7 @@ export const AGENT_TOOL_SPECS: AgentToolSpec[] = [
   {
     name: 'listar_servicos_macro',
     description:
-      'Lista os serviços do plano de longo prazo do Planejador (serviço por pavimentos, desenhado em fluxograma ou Linha de Balanço): pavimentos, período, percentual medido e previsto para hoje. Não lê a visão "Linha de Balanço" por serviço × local (blocos, pacotes e o histórico de alterações).',
+      'Lista os serviços do longo prazo da obra. Primeiro a Linha de Balanço (aba 1.1, serviço × local, a visão padrão do longo prazo): cada serviço com bloco lançado, com equipe, quantos locais, início do primeiro bloco, fim do último, local do primeiro bloco, medido e previsto para hoje e situação; depois, se houver, o plano do Planejador (serviço por pavimentos). O nome do serviço, como sai aqui, é o que vai em "servico" de propor_restricoes. Use para saber quando um serviço começa (ex.: a primeira frente de elétrica, para a contratação da mão de obra) e SEMPRE antes de dizer que a obra não tem longo prazo ou que um serviço não existe nele.',
     input_schema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -320,11 +326,11 @@ function listMonthTasks(input: Record<string, unknown>, ctx: ToolContext): ToolO
   };
 }
 
-function listMacroServices(ctx: ToolContext): ToolOutcome {
-  if (!ctx.levels.includes('longo')) return { result: 'O longo prazo não está liberado para esta pessoa.', error: true };
+/** O plano do Planejador (serviço por pavimentos), em texto; `undefined` quando a obra não o preencheu. */
+function plannerServicesText(ctx: ToolContext): string | undefined {
   const doc = ctx.longTermPlan;
   const activities = doc?.activities.filter(a => a.visible) ?? [];
-  if (!doc || !activities.length) return { result: 'A obra não tem plano de longo prazo preenchido.' };
+  if (!doc || !activities.length) return undefined;
   const measured = latestPercents(activities, doc.measurements, ctx.today);
   const lines = activities.slice(0, 100).map(a => {
     const slots = floorSchedule(a);
@@ -336,8 +342,67 @@ function listMacroServices(ctx: ToolContext): ToolOutcome {
     const m = a.unit ? `${Math.round(measured[a.id] ?? 0)}%` : 'sem medição';
     return `${a.name} | pav. ${a.firstFloor}–${a.lastFloor} | ${start ? dmy(start) : '?'}–${finish ? dmy(finish) : '?'} | medido ${m} | previsto hoje ${planned}%`;
   });
+  return `Plano do Planejador (serviço por pavimentos): ${activities.length} serviços.\nserviço | pavimentos | período | medido | previsto\n${lines.join('\n')}`;
+}
+const NO_PLANNER = 'Plano do Planejador (serviço por pavimentos): não preenchido nesta obra.';
+
+/** A Linha de Balanço em texto, um serviço por linha (01/12/2026); `undefined` quando ela não tem bloco. */
+export function lobServicesText(lob: LobData, today: string): string | undefined {
+  const summary = lobAgentSummary(lob, today);
+  if (!summary) return undefined;
+  const round = (n: number) => `${Math.round(n)}%`;
+  const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const measurement = summary.lastClosed
+    ? `última medição fechada: nº ${summary.lastClosed.number}, de ${dmy(summary.lastClosed.date)}`
+    : 'nenhuma medição fechada (o medido de todos os blocos é zero)';
+  const lines = summary.services
+    .slice(0, MAX_LIST)
+    .map(
+      s =>
+        `${s.name} | ${s.team || '-'} | ${s.blocks} | ${dmy(s.start)} | ${dmy(s.finish)} | ${s.firstLocal ?? '-'} | ${round(s.measured)} | ${round(s.planned)} | ${lobServiceSituation(s)}`,
+    );
+  const cut = summary.services.length > MAX_LIST ? `\n(Mostrando ${MAX_LIST} de ${summary.services.length} serviços.)` : '';
+  const empty = summary.withoutBlocks.length
+    ? `\nServiços cadastrados sem bloco (fora do cronograma; não podem ser ligados a restrição): ${summary.withoutBlocks.join('; ')}.`
+    : '';
+  return [
+    `Linha de Balanço (aba 1.1, serviço × local): ${count(summary.services.length, 'serviço', 'serviços')} com blocos, ${count(summary.locals, 'local', 'locais')}, ${count(summary.blocks, 'bloco', 'blocos')}; de ${dmy(summary.start)} a ${dmy(summary.finish)}. Avanço medido ${round(summary.measured)} × previsto ${round(summary.planned)} para hoje (${summary.weighting}); ${measurement}.`,
+    'Para ligar uma restrição a um serviço, use em "servico" o nome exatamente como abaixo: a entrega fica no dia útil anterior ao início do serviço (o do primeiro bloco).',
+    `serviço | equipe | locais | início | fim | 1º local | medido | previsto hoje | situação\n${lines.join('\n')}${cut}${empty}`,
+  ].join('\n');
+}
+
+/** Só o plano do Planejador: o caminho síncrono, que não lê a Linha de Balanço. */
+function listMacroServices(ctx: ToolContext): ToolOutcome {
+  if (!ctx.levels.includes('longo')) return { result: 'O longo prazo não está liberado para esta pessoa.', error: true };
+  return { result: plannerServicesText(ctx) ?? NO_PLANNER };
+}
+
+/** Os serviços do longo prazo (01/12/2026): a Linha de Balanço, lida pelo carregador do contexto, e o plano do
+ * Planejador. Falha ao ler a Linha de Balanço não vira "a obra não tem": a ferramenta diz que não leu. */
+async function listLongTermServices(ctx: ToolContext): Promise<ToolOutcome> {
+  if (!ctx.levels.includes('longo')) return { result: 'O longo prazo não está liberado para esta pessoa.', error: true };
+  const planner = plannerServicesText(ctx);
+  if (!ctx.lob) return { result: planner ?? NO_PLANNER };
+  let lob: LobData | null;
+  try {
+    lob = await ctx.lob();
+  } catch {
+    return {
+      result: `Linha de Balanço: não foi possível ler agora; tente de novo em instantes (não conclua que a obra não tem serviço nela).\n\n${planner ?? NO_PLANNER}`,
+      error: true,
+    };
+  }
+  const lobText = lob ? lobServicesText(lob, ctx.today) : undefined;
+  if (!lobText && !planner)
+    return {
+      result: `A obra não tem longo prazo lançado: a Linha de Balanço (aba 1.1) ${lob ? 'não tem bloco' : 'não está disponível nesta instalação'} e o plano do Planejador não foi preenchido.`,
+    };
   return {
-    result: `Plano de longo prazo: ${activities.length} serviços.\nserviço | pavimentos | período | medido | previsto\n${lines.join('\n')}`,
+    result: [
+      lobText ?? `Linha de Balanço (aba 1.1): ${lob ? 'nenhum bloco lançado' : 'não disponível nesta instalação'}.`,
+      planner ?? NO_PLANNER,
+    ].join('\n\n'),
   };
 }
 
@@ -611,8 +676,10 @@ export function runAgentTool(name: string, input: unknown, ctx: ToolContext): To
 }
 
 /** Como `runAgentTool`, mais as duas ferramentas do Quadro de Restrições (24/11/2026), que leem o quadro
- * pelo carregador do contexto e por isso são assíncronas. É a entrada que o laço do modelo usa. */
+ * pelo carregador do contexto e por isso são assíncronas, e `listar_servicos_macro` com a Linha de Balanço
+ * (01/12/2026), lida do mesmo jeito. É a entrada que o laço do modelo usa. */
 export async function runAgentToolAsync(name: string, input: unknown, ctx: ToolContext): Promise<ToolOutcome> {
+  if (name === 'listar_servicos_macro') return listLongTermServices(ctx);
   if (!isRestrictionTool(name)) return runAgentTool(name, input, ctx);
   return runRestrictionTool(name, input, {
     workId: ctx.workId,

@@ -6,8 +6,10 @@ import {
   resolveHandle,
   resolveWeek,
   runAgentTool,
+  runAgentToolAsync,
   type ToolContext,
 } from '../src/application/use-cases/agent-tools';
+import type { LobData } from '../src/domain/lob';
 import type { Command } from '../src/application/use-cases/commands';
 import type { User } from '../src/domain/entities';
 import { S35, S42, S43, S44, TODAY, WEEK_ONE, WORK, fixture, longTermPlan, stamp } from './fixtures/agent-planning';
@@ -173,7 +175,7 @@ test('listar_tarefas_mes: recusa sem o médio prazo liberado; sem plano vivo, di
 test('listar_servicos_macro: só os serviços visíveis, com medido e previsto; recusa sem o longo prazo', () => {
   const out = runAgentTool('listar_servicos_macro', {}, ctx());
   const lines = out.result.split('\n');
-  assert.equal(lines[0], 'Plano de longo prazo: 2 serviços.');
+  assert.equal(lines[0], 'Plano do Planejador (serviço por pavimentos): 2 serviços.');
   assert.equal(lines[2], 'Alvenaria | pav. 1–5 | 03/08/2026–06/09/2026 | medido 70% | previsto hoje 100%');
   assert.equal(lines[3], 'Pintura | pav. 1–5 | 09/11/2026–13/12/2026 | medido sem medição | previsto hoje 0%');
   assert.ok(!out.result.includes('Oculto'));
@@ -182,8 +184,110 @@ test('listar_servicos_macro: só os serviços visíveis, com medido e previsto; 
   assert.ok(recusa.result.includes('longo prazo não está liberado'));
   assert.equal(
     runAgentTool('listar_servicos_macro', {}, ctx({ longTermPlan: undefined })).result,
-    'A obra não tem plano de longo prazo preenchido.',
+    'Plano do Planejador (serviço por pavimentos): não preenchido nesta obra.',
   );
+});
+
+/** Linha de Balanço de exemplo: Alvenaria atrasada no 1º pavimento, Pintura a iniciar, Fachada sem bloco. */
+function lobData(): LobData {
+  const base = { ...stamp, workId: WORK };
+  return {
+    locals: [
+      { id: 'L2', ...base, name: '1º pavimento', orderIndex: 1 },
+      { id: 'L1', ...base, name: 'Térreo', orderIndex: 0 },
+    ],
+    services: [
+      { id: 'S3', ...base, name: 'Fachada', color: '#f59e0b', orderIndex: 2 },
+      { id: 'S2', ...base, name: 'Pintura', color: '#16a34a', orderIndex: 1 },
+      { id: 'S1', ...base, name: 'Alvenaria', color: '#2563eb', team: 'Alfa', orderIndex: 0 },
+    ],
+    activities: [
+      { id: 'b3', ...base, serviceId: 'S2', localId: 'L1', start: '2026-11-02', durationDays: 5 },
+      { id: 'b2', ...base, serviceId: 'S1', localId: 'L2', start: '2026-10-19', durationDays: 10 },
+      { id: 'b1', ...base, serviceId: 'S1', localId: 'L1', start: '2026-10-05', durationDays: 10 },
+    ],
+    dependencies: [],
+    baselines: [],
+    launches: [],
+    measurements: [
+      { id: 'm1', ...base, number: 1, date: '2026-10-23', status: 'closed', createdBy: 'u1' },
+      { id: 'm2', ...base, number: 2, date: '2026-10-30', status: 'open', createdBy: 'u1' },
+    ],
+    items: [
+      { id: 'i1', ...base, measurementId: 'm1', activityId: 'b1', value: 100, previousValue: 0, createdBy: 'u1' },
+      { id: 'i2', ...base, measurementId: 'm1', activityId: 'b2', value: 20, previousValue: 0, createdBy: 'u1' },
+      // A medição aberta ainda não conta.
+      { id: 'i3', ...base, measurementId: 'm2', activityId: 'b2', value: 90, previousValue: 20, createdBy: 'u1' },
+    ],
+    photos: [],
+    costs: [],
+  };
+}
+
+test('listar_servicos_macro (01/12/2026): Linha de Balanço primeiro, serviço por início, com o nome que liga a restrição; depois o Planejador', async () => {
+  const out = await runAgentToolAsync('listar_servicos_macro', {}, ctx({ lob: async () => lobData() }));
+  assert.equal(out.error, undefined);
+  const [lob, planner] = out.result.split('\n\n');
+  const lines = lob.split('\n');
+  // Medido: (10×100 + 10×20 + 5×0) ÷ 25 = 48%; previsto hoje (27/10): b1 100%, b2 7 de 10 dias úteis, b3 0 → 68%.
+  assert.equal(
+    lines[0],
+    'Linha de Balanço (aba 1.1, serviço × local): 2 serviços com blocos, 2 locais, 3 blocos; de 05/10/2026 a 06/11/2026. Avanço medido 48% × previsto 68% para hoje (peso por duração); última medição fechada: nº 1, de 23/10/2026.',
+  );
+  assert.ok(lines[1].includes('use em "servico" o nome exatamente como abaixo'));
+  assert.equal(lines[2], 'serviço | equipe | locais | início | fim | 1º local | medido | previsto hoje | situação');
+  assert.equal(lines[3], 'Alvenaria | Alfa | 2 | 05/10/2026 | 30/10/2026 | Térreo | 60% | 85% | atrasado: 1 de 2 blocos');
+  assert.equal(lines[4], 'Pintura | - | 1 | 02/11/2026 | 06/11/2026 | Térreo | 0% | 0% | a iniciar');
+  assert.equal(lines[5], 'Serviços cadastrados sem bloco (fora do cronograma; não podem ser ligados a restrição): Fachada.');
+  assert.ok(planner.startsWith('Plano do Planejador (serviço por pavimentos): 2 serviços.'));
+});
+
+test('listar_servicos_macro (01/12/2026): obra só com a Linha de Balanço não é "sem longo prazo"; falha de leitura não vira "não tem"', async () => {
+  const onlyLob = await runAgentToolAsync('listar_servicos_macro', {}, ctx({ longTermPlan: undefined, lob: async () => lobData() }));
+  assert.ok(onlyLob.result.startsWith('Linha de Balanço (aba 1.1, serviço × local): 2 serviços com blocos'));
+  assert.ok(onlyLob.result.endsWith('Plano do Planejador (serviço por pavimentos): não preenchido nesta obra.'));
+  assert.ok(!onlyLob.result.includes('não tem longo prazo'));
+
+  const nothing = await runAgentToolAsync(
+    'listar_servicos_macro',
+    {},
+    ctx({ longTermPlan: undefined, lob: async () => ({ ...lobData(), activities: [] }) }),
+  );
+  assert.equal(
+    nothing.result,
+    'A obra não tem longo prazo lançado: a Linha de Balanço (aba 1.1) não tem bloco e o plano do Planejador não foi preenchido.',
+  );
+  const unavailable = await runAgentToolAsync('listar_servicos_macro', {}, ctx({ lob: async () => null }));
+  assert.ok(unavailable.result.startsWith('Linha de Balanço (aba 1.1): não disponível nesta instalação.\n\nPlano do Planejador'));
+
+  const failed = await runAgentToolAsync(
+    'listar_servicos_macro',
+    {},
+    ctx({
+      lob: async () => {
+        throw new Error('rede');
+      },
+    }),
+  );
+  assert.equal(failed.error, true);
+  assert.ok(failed.result.startsWith('Linha de Balanço: não foi possível ler agora'));
+  assert.ok(failed.result.includes('não conclua que a obra não tem serviço nela'));
+
+  // Sem o longo prazo liberado, nem a Linha de Balanço é lida.
+  let read = false;
+  const refused = await runAgentToolAsync(
+    'listar_servicos_macro',
+    {},
+    ctx({
+      levels: ['medio', 'curto'],
+      lob: async () => {
+        read = true;
+        return lobData();
+      },
+    }),
+  );
+  assert.equal(refused.error, true);
+  assert.equal(read, false);
 });
 
 // ─── propor_levar ───────────────────────────────────────────────────────────────

@@ -5,6 +5,7 @@ import { weekNumberFrom } from '../src/domain/week-numbering';
 import { addDays } from '../src/domain/validation';
 import type { NonFulfillmentCause, PlanningData, PlanTask, WeeklyCommitment } from '../src/domain/entities';
 import type { LongTermActivity, LongTermPlanDocument } from '../src/domain/long-term-plan';
+import type { LobData } from '../src/domain/lob';
 
 /** Terça-feira 27/10/2026: a semana atual começa na segunda 26/10 e a anterior em 19/10. */
 const TODAY = '2026-10-27';
@@ -571,4 +572,56 @@ test('obra inexistente: cabeçalho com "?" e id, sem lançar', () => {
   assert.equal(b.workName, '');
   assert.ok(b.text.startsWith('Obra: ? · nao-existe.'));
   assert.ok(ids(b).includes('curto-semana-vazia'));
+});
+
+test('Linha de Balanço no dossiê (01/12/2026): obra só com ela não é "sem plano de longo prazo"; falha de leitura também não', () => {
+  const data = empty();
+  data.works.push({ id: WORK, ...stamp, name: 'Obra Prevision', code: 'OB3', description: '', active: true });
+  const base = { ...stamp, workId: WORK };
+  const lob: LobData = {
+    locals: [
+      { id: 'L1', ...base, name: 'Térreo', orderIndex: 0 },
+      { id: 'L2', ...base, name: '1º pavimento', orderIndex: 1 },
+    ],
+    services: [
+      { id: 'S1', ...base, name: 'ELE - Infra de teto', color: '#2563eb', orderIndex: 0 },
+      { id: 'S2', ...base, name: 'Fachada', color: '#16a34a', orderIndex: 1 },
+    ],
+    activities: [
+      { id: 'b1', ...base, serviceId: 'S1', localId: 'L1', start: '2026-10-05', durationDays: 10 },
+      { id: 'b2', ...base, serviceId: 'S1', localId: 'L2', start: '2026-10-19', durationDays: 10 },
+    ],
+    dependencies: [],
+    baselines: [],
+    launches: [],
+    measurements: [],
+    items: [],
+    photos: [],
+    costs: [],
+  };
+  const withLob = buildBriefing({ data, workId: WORK, today: TODAY, levels: ALL, weekOne: WEEK_ONE, lob });
+  assert.ok(!ids(withLob).includes('longo-sem-plano'));
+  assert.ok(withLob.text.includes('## Longo prazo (Linha de Balanço, plano do Planejador e vagões)'));
+  // Previsto hoje (27/10): b1 100%, b2 7 de 10 dias úteis → 85%; sem medição fechada, medido 0 e os dois blocos atrasados.
+  assert.ok(
+    withLob.text.includes(
+      '- Linha de Balanço (aba 1.1, serviço × local): 1 serviço com blocos em 2 locais (2 blocos), de 05/10/2026 a 30/10/2026. Avanço medido 0% × previsto 85% para hoje (peso por duração); nenhuma medição fechada; 2 blocos atrasados. Cada serviço, com início, fim e locais, sai em listar_servicos_macro.',
+    ),
+    withLob.text,
+  );
+  assert.ok(withLob.text.includes('- Plano do Planejador (serviço por pavimentos): não preenchido.'));
+  assert.ok(!withLob.text.includes('Sem plano de longo prazo'));
+
+  const unread = buildBriefing({ data, workId: WORK, today: TODAY, levels: ALL, weekOne: WEEK_ONE, lobUnread: true });
+  assert.ok(!ids(unread).includes('longo-sem-plano'));
+  assert.ok(unread.text.includes('- Linha de Balanço: não foi possível ler agora (não conclua que a obra não a tem).'));
+
+  // Linha de Balanço sem bloco e sem Planejador: aí sim, sem plano de longo prazo.
+  const noBlocks = buildBriefing({ data, workId: WORK, today: TODAY, levels: ALL, weekOne: WEEK_ONE, lob: { ...lob, activities: [] } });
+  assert.ok(ids(noBlocks).includes('longo-sem-plano'));
+  assert.ok(noBlocks.text.includes('- Sem plano de longo prazo: nem bloco na Linha de Balanço nem plano no Planejador.'));
+
+  // Sem o longo prazo liberado, a Linha de Balanço fica fora do dossiê.
+  const noLevel = buildBriefing({ data, workId: WORK, today: TODAY, levels: ['medio', 'curto'], weekOne: WEEK_ONE, lob });
+  assert.ok(!noLevel.text.includes('Linha de Balanço'));
 });

@@ -109,6 +109,13 @@ export function createAgentDataLoader(access: LoaderAccess): AgentDataLoader {
     };
   });
 
+  /** Linha de Balanço da obra: a de `consultar_lob`, a do dossiê e a de `listar_servicos_macro` (01/12/2026). */
+  const lobOf = memo(async (workId: string) => {
+    guard(workId);
+    if (!developer && !modules.includes('longo-prazo')) return null;
+    return orUnavailable(() => loadLob(workId), LobUnavailableError);
+  });
+
   const workContext = memo(async (workId: string): Promise<ToolContext> => {
     const [data, plan, info] = await Promise.all([workData(workId), longTermPlan(workId), settings(workId)]);
     return {
@@ -119,6 +126,8 @@ export function createAgentDataLoader(access: LoaderAccess): AgentDataLoader {
       levels,
       weekOne: info.weekOne,
       longTermPlan: plan,
+      // Linha de Balanço (01/12/2026): lida só quando listar_servicos_macro pede.
+      lob: () => lobOf(workId),
       newId: () => crypto.randomUUID(),
       // Quadro de Restrições (24/11/2026): lido só quando listar_restricoes ou propor_restricoes pedem.
       restrictions: createRestrictionLoader(workId, { developer, modules }),
@@ -136,8 +145,25 @@ export function createAgentDataLoader(access: LoaderAccess): AgentDataLoader {
   return {
     workContext,
     briefing: async (workId: string): Promise<AgentBriefing> => {
-      const ctx = await workContext(workId);
-      return buildBriefing({ data: ctx.data, workId, today, levels, longTermPlan: ctx.longTermPlan, weekOne: ctx.weekOne });
+      const [ctx, lob] = await Promise.all([
+        workContext(workId),
+        levels.includes('longo')
+          ? lobOf(workId).then(
+              value => ({ ok: true as const, value }),
+              () => ({ ok: false as const }),
+            )
+          : { ok: true as const, value: null },
+      ]);
+      return buildBriefing({
+        data: ctx.data,
+        workId,
+        today,
+        levels,
+        longTermPlan: ctx.longTermPlan,
+        weekOne: ctx.weekOne,
+        // Linha de Balanço (01/12/2026): obra só com ela não sai como "sem plano de longo prazo".
+        ...(lob.ok ? (lob.value ? { lob: lob.value } : {}) : { lobUnread: true }),
+      });
     },
     planning: async (workId: string) => {
       guard(workId);
@@ -153,11 +179,7 @@ export function createAgentDataLoader(access: LoaderAccess): AgentDataLoader {
       // O apontamento guarda só o id de quem lançou: o relatório procura o nome em `users`, como o "Apontado por" da tela.
       return data ? Object.assign(data, { users }) : null;
     }),
-    lob: memo(async (workId: string) => {
-      guard(workId);
-      if (!developer && !modules.includes('longo-prazo')) return null;
-      return orUnavailable(() => loadLob(workId), LobUnavailableError);
-    }),
+    lob: lobOf,
     // Histórico da Linha de Balanço (25/11/2026): o mesmo recorte de acesso da leitura acima.
     lobHistory: async (workId: string, limit: number) => {
       guard(workId);

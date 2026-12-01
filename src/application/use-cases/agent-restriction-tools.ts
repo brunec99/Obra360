@@ -101,7 +101,7 @@ export const RESTRICTION_TOOL_SPECS = [
   },
   {
     name: 'propor_restricoes',
-    description: `Propõe cards novos no Quadro de Restrições da obra (aba 1.4), a partir do que a pessoa relatou na conversa do curto, do médio ou do longo prazo. Cada item nasce em "A fazer" e pode ser ligado a uma tarefa do plano do mês (apelido "t:…" de listar_tarefas_mes) ou a um serviço da Linha de Balanço (nome do serviço); sem ligação, é avulso e precisa da data de entrega. Na restrição ligada a entrega não é informada: é o dia útil anterior ao início da tarefa ou do serviço. Antes de chamar, consulte listar_restricoes com o assunto. A própria ferramenta confere de novo: título igual ao de um card em aberto fica de fora, e título parecido só entra com "criar_mesmo_parecida" verdadeiro, que você só usa depois de mostrar o card parecido e a pessoa confirmar que é outra restrição. Até ${MAX_RESTRICTION_ITEMS} itens por proposta. A proposta só é gravada se a pessoa clicar em Aplicar.`,
+    description: `Propõe cards novos no Quadro de Restrições da obra (aba 1.4), a partir do que a pessoa relatou na conversa do curto, do médio ou do longo prazo. Cada item nasce em "A fazer" e pode ser ligado a uma tarefa do plano do mês (apelido "t:…" de listar_tarefas_mes) ou a um serviço da Linha de Balanço (o nome exato que listar_servicos_macro mostra); sem ligação, é avulso e precisa da data de entrega. Na restrição ligada a entrega não é informada: é o dia útil anterior ao início da tarefa ou do serviço. Quando a pessoa não disser o que a restrição trava, mas o assunto apontar para um serviço (contratação de elétrica, compra de esquadrias, projeto de fachada), procure em listar_servicos_macro e em listar_tarefas_mes o primeiro serviço ou tarefa desse assunto (as siglas ajudam: ELE elétrica, HID hidráulica, ESQ esquadrias, ALV alvenaria) e sugira a ligação, com a entrega que resulta dela, antes de propor; só diga que não há serviço ou tarefa depois de consultar as duas. Antes de chamar, consulte listar_restricoes com o assunto. A própria ferramenta confere de novo: título igual ao de um card em aberto fica de fora, e título parecido só entra com "criar_mesmo_parecida" verdadeiro, que você só usa depois de mostrar o card parecido e a pessoa confirmar que é outra restrição. Até ${MAX_RESTRICTION_ITEMS} itens por proposta. A proposta só é gravada se a pessoa clicar em Aplicar.`,
     input_schema: {
       type: 'object',
       properties: {
@@ -116,7 +116,10 @@ export const RESTRICTION_TOOL_SPECS = [
               },
               descricao: { type: 'string', description: 'Detalhe opcional: contexto, o que trava, quem foi acionado.' },
               tarefa: { type: 'string', description: 'Apelido da tarefa do plano do mês que a restrição trava (ex.: "t:9f8e7d6c").' },
-              servico: { type: 'string', description: 'Nome do serviço da Linha de Balanço que a restrição trava.' },
+              servico: {
+                type: 'string',
+                description: 'Nome do serviço da Linha de Balanço que a restrição trava, exatamente como listar_servicos_macro mostra.',
+              },
               entrega: {
                 type: 'string',
                 description: 'Data de entrega YYYY-MM-DD. Obrigatória na avulsa; ignorada quando há tarefa ou serviço.',

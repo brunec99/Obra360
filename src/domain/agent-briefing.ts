@@ -1,6 +1,8 @@
 import type { PlanningData, PlanTask, Team, WeeklyCommitment } from './entities';
 import { isMonthlyPlan, newestPlanFirst } from './legalization';
 import { daysBetween, floorSchedule, latestPercents, physicalProgress, planSpan, type LongTermPlanDocument } from './long-term-plan';
+import type { LobData } from './lob';
+import { lobAgentSummary } from './lob-agent-summary';
 import { analyzeSchedule, DEFAULT_CALENDAR } from './plan-schedule';
 import { causePareto, isOverdue, ppc, ppcSeries, rollUpPlan, targetPercent, wagonStatus } from './rules';
 import { baselineVariance, weeklyTeamLoad } from './schedule-analysis';
@@ -120,6 +122,11 @@ export interface BriefingInput {
   /** Níveis que a pessoa pode ler; os demais ficam fora do dossiê e do texto. */
   levels: BriefingLevel[];
   longTermPlan?: LongTermPlanDocument;
+  /** Linha de Balanço da obra (aba 1.1, serviço × local), desde 01/12/2026. Ausente = não lida (sem o longo
+   * prazo, tabelas ausentes ou carregador de teste). */
+  lob?: LobData;
+  /** A leitura da Linha de Balanço falhou: o dossiê diz que não leu, em vez de "sem plano". */
+  lobUnread?: boolean;
   /** Semana 1 da obra (configurações); sem ela, a primeira semana com linha. */
   weekOne?: string;
 }
@@ -436,23 +443,37 @@ export function buildBriefing(input: BriefingInput): AgentBriefing {
   // Longo prazo
   if (longo) {
     const s = longo;
-    lines.push('', '## Longo prazo (plano macro, Linha de Balanço, e vagões)');
+    lines.push('', '## Longo prazo (Linha de Balanço, plano do Planejador e vagões)');
+    // Linha de Balanço (01/12/2026): obra só com ela (as importadas do Prevision, por exemplo) não é "sem plano".
+    const lob = input.lob ? lobAgentSummary(input.lob, today) : undefined;
+    if (lob) {
+      const measurement = lob.lastClosed
+        ? `última medição fechada nº ${lob.lastClosed.number}, de ${dmy(lob.lastClosed.date)}`
+        : 'nenhuma medição fechada';
+      lines.push(
+        `- Linha de Balanço (aba 1.1, serviço × local): ${plural(lob.services.length, 'serviço', 'serviços')} com blocos em ${plural(lob.locals, 'local', 'locais')} (${plural(lob.blocks, 'bloco', 'blocos')}), de ${dmy(lob.start)} a ${dmy(lob.finish)}. Avanço medido ${num(lob.measured)}% × previsto ${num(lob.planned)}% para hoje (${lob.weighting}); ${measurement}; ${plural(lob.lateBlocks, 'bloco atrasado', 'blocos atrasados')}. Cada serviço, com início, fim e locais, sai em listar_servicos_macro.`,
+      );
+    } else if (input.lobUnread) lines.push('- Linha de Balanço: não foi possível ler agora (não conclua que a obra não a tem).');
     if (!input.longTermPlan || !s.services) {
-      lines.push('- Sem plano de longo prazo preenchido no sistema.');
-      add({
-        id: 'longo-sem-plano',
-        level: 'longo',
-        severity: 'info',
-        title: 'Sem plano de longo prazo',
-        detail: 'A obra ainda não tem o plano macro preenchido no Planejador; o dossiê do longo prazo fica só com os vagões.',
-      });
+      if (lob || input.lobUnread) lines.push('- Plano do Planejador (serviço por pavimentos): não preenchido.');
+      else {
+        lines.push('- Sem plano de longo prazo: nem bloco na Linha de Balanço nem plano no Planejador.');
+        add({
+          id: 'longo-sem-plano',
+          level: 'longo',
+          severity: 'info',
+          title: 'Sem plano de longo prazo',
+          detail:
+            'A obra ainda não tem blocos na Linha de Balanço nem o plano macro preenchido no Planejador; o dossiê do longo prazo fica só com os vagões.',
+        });
+      }
     } else {
       const baseline =
         s.baseline?.finishShiftDays !== undefined
           ? ` Linha de base "${s.baseline.name}": término ${dmy(s.baseline.finish!)} (${s.baseline.finishShiftDays >= 0 ? '+' : ''}${s.baseline.finishShiftDays} dias).`
           : '';
       lines.push(
-        `- Serviços: ${s.services} em ${s.floors} pavimentos; início ${s.start ? dmy(s.start) : '?'}, término previsto ${s.finish ? dmy(s.finish) : '?'}.${baseline}`,
+        `- Plano do Planejador (serviço por pavimentos): ${s.services} serviços em ${s.floors} pavimentos; início ${s.start ? dmy(s.start) : '?'}, término previsto ${s.finish ? dmy(s.finish) : '?'}.${baseline}`,
       );
       if (s.physicalProgress !== undefined && s.plannedProgress !== undefined) {
         const gap = s.plannedProgress - s.physicalProgress;

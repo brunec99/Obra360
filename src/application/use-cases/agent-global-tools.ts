@@ -259,10 +259,11 @@ const WORK_TOOL_AREA: Record<string, string> = {
   listar_restricoes: 'Quadro de Restrições',
   propor_restricoes: 'Quadro de Restrições',
 };
-/** O plano que `listar_servicos_macro` lê é o do Planejador; desde 04/11/2026 a visão padrão da aba 1 é a Linha de
- * Balanço nova, lida por `consultar_lob`. A frase evita que o modelo confunda as duas. */
+/** Desde 01/12/2026 `listar_servicos_macro` lê a Linha de Balanço (a lista de serviços, com datas) e o plano do
+ * Planejador; o detalhe da Linha de Balanço (IDP, atrasos, medições, histórico) continua em `consultar_lob`. A frase
+ * diz ao modelo qual das duas chamar. */
 const MACRO_NOTE =
-  ' É o plano do Planejador (serviço por pavimentos); para a Linha de Balanço por serviço × local, com medições e atrasos, use consultar_lob.';
+  ' Para o IDP, os blocos atrasados com o motivo, as medições e o histórico de alterações da Linha de Balanço, use consultar_lob.';
 
 function withObra(spec: AgentToolSpec): AgentToolSpec {
   const properties = asRecord(spec.input_schema.properties);
@@ -329,7 +330,7 @@ const VAGOES_SPEC: AgentToolSpec = {
 const LOB_SPEC: AgentToolSpec = {
   name: 'consultar_lob',
   description:
-    'Linha de Balanço da obra (aba 1.1, visão padrão "Linha de Balanço": blocos por serviço × local, medidos em rodadas): avanço físico medido × previsto para hoje da obra e de cada serviço, o IDP (índice de desempenho de prazo = % físico real ÷ % físico planejado na última medição fechada, contra a linha de base manual mais recente ou o cronograma atual; 1,00 ou mais em dia, 0,90 a 0,99 atenção, abaixo de 0,90 atrasado) da obra e de cada serviço, blocos atrasados com o atraso em dias úteis e o motivo informado na medição, e a última medição fechada. Avanço, previsto e IDP vêm no mesmo peso, dito no texto: por custo quando todos os pacotes de serviço com blocos têm custo apropriado, senão pela duração (valores em reais não saem desta ferramenta). Traz também as 10 alterações mais recentes do histórico da Linha de Balanço: quem alterou, o que mudou, quando e quantos blocos (o histórico conta desde 25/11/2026; medições não entram, e custos aparecem só como contagem). Só lê: mover o pacote, editar o pacote ou mudar datas não se faz pelo chat; oriente a pessoa a usar a tela (chave "Arrastar: Pacote | Bloco" e botão "Editar o pacote"). Para o plano do Planejador (serviço por pavimentos), use listar_servicos_macro.',
+    'Linha de Balanço da obra (aba 1.1, visão padrão "Linha de Balanço": blocos por serviço × local, medidos em rodadas): avanço físico medido × previsto para hoje da obra e de cada serviço, o IDP (índice de desempenho de prazo = % físico real ÷ % físico planejado na última medição fechada, contra a linha de base manual mais recente ou o cronograma atual; 1,00 ou mais em dia, 0,90 a 0,99 atenção, abaixo de 0,90 atrasado) da obra e de cada serviço, blocos atrasados com o atraso em dias úteis e o motivo informado na medição, e a última medição fechada. Avanço, previsto e IDP vêm no mesmo peso, dito no texto: por custo quando todos os pacotes de serviço com blocos têm custo apropriado, senão pela duração (valores em reais não saem desta ferramenta). Traz também as 10 alterações mais recentes do histórico da Linha de Balanço: quem alterou, o que mudou, quando e quantos blocos (o histórico conta desde 25/11/2026; medições não entram, e custos aparecem só como contagem). Só lê: mover o pacote, editar o pacote ou mudar datas não se faz pelo chat; oriente a pessoa a usar a tela (chave "Arrastar: Pacote | Bloco" e botão "Editar o pacote"). Para a lista de serviços com início, fim e local do primeiro bloco (a que dá o nome exato para ligar uma restrição) e para o plano do Planejador (serviço por pavimentos), use listar_servicos_macro.',
   input_schema: { type: 'object', properties: { obra: OBRA_INPUT }, additionalProperties: false },
 };
 

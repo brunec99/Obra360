@@ -9,6 +9,8 @@ import { logRouteError } from '@/infrastructure/log';
 import { startOfWeek } from '@/domain/validation';
 import type { PlanningData, User } from '@/domain/entities';
 import type { LongTermPlanDocument } from '@/domain/long-term-plan';
+import type { LobData } from '@/domain/lob';
+import { loadLob, LobUnavailableError } from '@/infrastructure/repositories/supabase/lob-repository';
 import { buildBriefing, type AgentBriefing, type BriefingLevel } from '@/domain/agent-briefing';
 import {
   agentConfigFromEnv,
@@ -70,17 +72,53 @@ async function loadWeekOne(workId: string): Promise<string | undefined> {
   return !error && data?.week_one_start ? startOfWeek(data.week_one_start) : undefined;
 }
 
-type Context = { data: PlanningData; today: string; briefing: AgentBriefing; weekOne?: string; longTermPlan?: LongTermPlanDocument };
+/** Linha de Balanço da obra (01/12/2026), para o dossiê e para `listar_servicos_macro`: `null` sem o longo prazo
+ * liberado ou sem as tabelas (migração 0038 não aplicada). Outra falha rejeita: o dossiê segue dizendo que não leu. */
+async function loadLobForAgent(workId: string, access: Access): Promise<LobData | null> {
+  if (!access.levels.includes('longo')) return null;
+  try {
+    return await loadLob(workId);
+  } catch (cause) {
+    if (cause instanceof LobUnavailableError) return null;
+    throw cause;
+  }
+}
+
+type Context = {
+  data: PlanningData;
+  today: string;
+  briefing: AgentBriefing;
+  weekOne?: string;
+  longTermPlan?: LongTermPlanDocument;
+  /** A mesma leitura do dossiê, entregue à ferramenta `listar_servicos_macro`. */
+  lob: () => Promise<LobData | null>;
+};
 async function loadContext(workId: string, access: Access): Promise<Context> {
-  const [snapshot, longTermPlan, weekOne] = await Promise.all([
+  const lobRead = loadLobForAgent(workId, access);
+  const [snapshot, longTermPlan, weekOne, lob] = await Promise.all([
     new SupabasePlanningRepository().getSnapshot({ workIds: [workId] }),
     access.levels.includes('longo') ? loadLongTermPlan(workId) : Promise.resolve(undefined),
     loadWeekOne(workId),
+    lobRead.then(
+      value => ({ ok: true as const, value }),
+      cause => {
+        logRouteError('agente: Linha de Balanço', cause, { actorId: access.profile.id, workId });
+        return { ok: false as const };
+      },
+    ),
   ]);
   const data = scopePlanning(snapshot, access.profile.id);
   const today = todayInSaoPaulo();
-  const briefing = buildBriefing({ data, workId, today, levels: access.levels, longTermPlan, weekOne });
-  return { data, today, briefing, weekOne, longTermPlan };
+  const briefing = buildBriefing({
+    data,
+    workId,
+    today,
+    levels: access.levels,
+    longTermPlan,
+    weekOne,
+    ...(lob.ok ? (lob.value ? { lob: lob.value } : {}) : { lobUnread: true }),
+  });
+  return { data, today, briefing, weekOne, longTermPlan, lob: () => lobRead };
 }
 
 // ─── Livro-razão e orçamento ───────────────────────────────────────────────────
@@ -293,6 +331,8 @@ export async function POST(request: NextRequest) {
     levels: access.levels,
     weekOne: context.weekOne,
     longTermPlan: context.longTermPlan,
+    // Linha de Balanço (01/12/2026): a mesma leitura do dossiê, para listar_servicos_macro.
+    lob: context.lob,
     newId: () => crypto.randomUUID(),
     // Quadro de Restrições (24/11/2026): lido só se a pergunta chamar listar_restricoes ou propor_restricoes.
     restrictions: createRestrictionLoader(workId, { developer: access.developer, modules: access.modules }),

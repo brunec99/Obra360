@@ -341,6 +341,16 @@ test('GLOBAL_TOOL_SPECS: as sete ferramentas da obra com `obra`, as novas e as d
 
 // ─── Ferramentas da obra ────────────────────────────────────────────────────────
 
+test('listar_servicos_macro com obra (01/12/2026): a Linha de Balanço do contexto da obra, prefixada pela obra, antes do Planejador', async () => {
+  const loader = fakeLoader({ workContext: async id => ({ ...toolCtx(id), lob: async () => lobData() }) }).loader;
+  const out = await runGlobalTool('listar_servicos_macro', { obra: 'OB1' }, gctx({ loader }));
+  assert.equal(out.error, undefined);
+  assert.ok(out.result.startsWith('Obra Residencial Horizonte (OB1). Linha de Balanço (aba 1.1, serviço × local): 2 serviços com blocos'));
+  assert.ok(out.result.includes('Alvenaria | Alfa | 2 | 05/10/2026 | 30/10/2026 | Térreo | 60% | 85% | atrasado: 1 de 2 blocos'));
+  assert.ok(out.result.includes('Plano do Planejador (serviço por pavimentos): 2 serviços.'));
+  assert.equal(out.consulted, 'Longo prazo · Residencial Horizonte');
+});
+
 test('listar_semana com obra: o texto da Claudia da obra prefixado pela obra, workIds e selo', async () => {
   const { loader, calls } = fakeLoader();
   const out = await runGlobalTool('listar_semana', { obra: 'OB1', semana: 'atual' }, gctx({ loader, contextWorkId: undefined }));
