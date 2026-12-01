@@ -321,7 +321,8 @@ test('agendador: liga com a URL do Supabase gravada no build, sem a variável no
   const runtime = { NODE_ENV: 'production', NEXT_RUNTIME: 'nodejs', SUPABASE_SERVICE_ROLE_KEY: 'chave' };
   assert.equal(weeklySchedulerEnabled(runtime, 'https://x.supabase.co'), true);
   assert.equal(weeklySchedulerBlocker(runtime, 'https://x.supabase.co'), null);
-  assert.equal(weeklySchedulerBlocker(runtime, undefined), 'sem NEXT_PUBLIC_SUPABASE_URL');
+  // Texto vazio, e não `undefined`: `undefined` faz valer o padrão (a URL gravada no build, que na CI existe).
+  assert.equal(weeklySchedulerBlocker(runtime, ''), 'sem NEXT_PUBLIC_SUPABASE_URL');
   assert.equal(
     weeklySchedulerBlocker({ ...runtime, SUPABASE_SERVICE_ROLE_KEY: undefined }, 'https://x.supabase.co'),
     'sem SUPABASE_SERVICE_ROLE_KEY',
