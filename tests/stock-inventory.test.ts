@@ -70,7 +70,8 @@ const INVENTORY = [
     averagePrice: 0.6,
   },
   { itemId: 3, resourceId: 1002, resourceDescription: 'Areia média', quantity: 12, unitOfMeasure: 'm3', averagePrice: 0 },
-  { itemId: 4, resourceId: 1003, resourceDescription: 'Prego 18x27', quantity: '7.5', averagePrice: '12.4' },
+  // Na resposta real o nome vem em `resourceName`.
+  { itemId: 4, resourceId: 1003, resourceName: 'Prego 18x27', quantity: '7.5', averagePrice: '12.4' },
   { itemId: 5, resourceDescription: 'Sem código de insumo', quantity: 1, unitOfMeasure: 'un', averagePrice: 1 },
   { itemId: 6, resourceId: 1004, resourceDescription: 'Sem quantidade', unitOfMeasure: 'un', averagePrice: 1 },
   null,
@@ -113,7 +114,7 @@ const MOVEMENTS = [
     trademarkDescription: 'ACME SA',
     movementQuantity: 100,
     originalQuantity: 2,
-    movementValue: 44,
+    movementValue: 0.44,
     unitOfMeasureSymbol: 'sc',
     baseUnitOfMeasureSymbol: 'kg',
   },
@@ -128,7 +129,7 @@ const MOVEMENTS = [
     resourceId: 1001,
     resourceDescription: 'Cimento Portland',
     movementQuantity: 500,
-    movementValue: 220,
+    movementValue: 0.44,
     baseUnitOfMeasureSymbol: 'kg',
     supplierId: 5,
     supplierName: ' Cimentos  do Vale ',
@@ -136,7 +137,7 @@ const MOVEMENTS = [
   // Mesmo id repetido (página lida duas vezes): entra uma vez só.
   { id: 501, inputOutput: 'INPUT', movementDate: '2026-11-27', resourceId: 1001, movementQuantity: 500 },
   // Saída que o Sienge mandasse com sinal: a quantidade e o valor ficam positivos.
-  { id: 503, inputOutput: 'OUTPUT', movementDate: '2026-11-28T00:00:00', resourceId: 1002, movementQuantity: -3, movementValue: -270 },
+  { id: 503, inputOutput: 'OUTPUT', movementDate: '2026-11-28T00:00:00', resourceId: 1002, movementQuantity: -3, movementValue: -90 },
   { id: 504, inputOutput: 'INPUT', movementDate: '2026-11-29', resourceId: 1003, movementQuantity: 10 },
   { id: 505, inputOutput: 'TRANSFERENCIA', movementDate: '2026-11-29', resourceId: 1003, movementQuantity: 1 },
   { id: 506, inputOutput: 'INPUT', movementDate: '29/11/2026', resourceId: 1003, movementQuantity: 1 },
@@ -145,7 +146,7 @@ const MOVEMENTS = [
   null,
 ];
 
-test('movimentos do Sienge: entrada e saída, valor informado, documento e fornecedor; fora o que não dá para ler', () => {
+test('movimentos do Sienge: entrada e saída, valor = quantidade × preço unitário (movementValue), documento e fornecedor; fora o que não dá para ler', () => {
   const moves = normalizeInventoryMovements(MOVEMENTS);
   assert.deepEqual(
     moves.map(m => [m.id, m.kind, m.date, m.resourceId, m.quantity, m.value]),
@@ -447,4 +448,11 @@ test('adaptador: saldo ou movimento de insumo sem cadastro fica de fora e é con
   });
   assert.equal(unmatched, 2, 'os insumos 1002 e 1003, cada um contado uma vez');
   assert.deepEqual([data.balances?.length, data.movements.length, 'movementsSince' in data], [1, 2, false]);
+});
+
+test('posição do Sienge: custo médio 0,0001 é o insumo sem preço, e o nome vem de resourceName', () => {
+  const [row] = normalizeInventoryItems([
+    { resourceId: 61, resourceName: 'Luminária Tipo Espeto', quantity: 2, unitOfMeasure: 'un', averagePrice: 0.0001 },
+  ]);
+  assert.deepEqual([row.name, row.quantity, row.averagePrice], ['Luminária Tipo Espeto', 2, null]);
 });

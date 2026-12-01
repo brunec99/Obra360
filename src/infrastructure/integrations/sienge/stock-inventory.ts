@@ -76,7 +76,11 @@ const itemUnit = (value: unknown) => cleanStockText(asText(value)).slice(0, STOC
  * insumo + detalhe + marca; o Obra 360 trabalha por insumo, então a quantidade soma e o custo médio é
  * ponderado pela quantidade (Σ quantidade × custo ÷ Σ quantidade): assim saldo × custo médio do insumo é
  * exatamente a soma do valor das linhas do Sienge. Linha sem `resourceId` ou sem quantidade é ignorada. O
- * nome e a unidade são os da primeira linha do insumo. Puro. */
+ * nome e a unidade são os da primeira linha do insumo. Na resposta real o nome vem em `resourceName` (a
+ * especificação diz `resourceDescription`; os dois são aceitos). Puro. */
+/** Custo médio que o Sienge devolve para o insumo sem preço. */
+const SIENGE_NO_PRICE = 0.0001;
+
 export function normalizeInventoryItems(raw: readonly unknown[]): SiengeInventoryResource[] {
   const byResource = new Map<number, { name: string; unit: string; quantity: number; value: number }>();
   for (const entry of raw) {
@@ -85,14 +89,17 @@ export function normalizeInventoryItems(raw: readonly unknown[]): SiengeInventor
     const resourceId = asId(row.resourceId);
     const quantity = asNumber(row.quantity);
     if (resourceId === null || quantity === null) continue;
-    const price = asNumber(row.averagePrice) ?? 0;
+    // Conferido na leitura real do Atmos (30/11/2026): o insumo que nunca teve preço vem com custo médio
+    // 0,0001 (178 de 473 linhas), e não nulo. Conta como sem preço.
+    const read = asNumber(row.averagePrice) ?? 0;
+    const price = read > SIENGE_NO_PRICE ? read : 0;
     const current = byResource.get(resourceId) ?? {
-      name: itemName(row.resourceDescription),
+      name: itemName(row.resourceName ?? row.resourceDescription),
       unit: itemUnit(row.unitOfMeasure),
       quantity: 0,
       value: 0,
     };
-    if (!current.name) current.name = itemName(row.resourceDescription);
+    if (!current.name) current.name = itemName(row.resourceName ?? row.resourceDescription);
     current.quantity += quantity;
     current.value += quantity * Math.max(price, 0);
     byResource.set(resourceId, current);
@@ -135,7 +142,10 @@ export function normalizeInventoryMovements(raw: readonly unknown[]): SiengeInve
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) continue;
     if (quantity === null || quantity === 0) continue;
     seen.add(id);
-    const value = asNumber(row.movementValue);
+    // `movementValue` é o preço UNITÁRIO do movimento, e não o total (conferido na leitura real do Atmos:
+    // entrada de 35 un com movementValue 260,7143 = custo médio do insumo). O valor é quantidade × preço.
+    const unitValue = asNumber(row.movementValue);
+    const value = unitValue === null ? null : Math.round(Math.abs(quantity) * Math.abs(unitValue) * 100) / 100;
     const series = cleanStockText(asText(row.series));
     const document = [cleanStockText(asText(row.documentId)), cleanStockText(asText(row.movementNumber)), series ? `série ${series}` : '']
       .filter(Boolean)
@@ -148,7 +158,7 @@ export function normalizeInventoryMovements(raw: readonly unknown[]): SiengeInve
       kind,
       date,
       quantity: round4(Math.abs(quantity)),
-      value: value === null ? null : Math.abs(value),
+      value,
       typeLabel: cleanStockText(asText(row.movementTypeDescription)).slice(0, STOCK_LIMITS.text),
       document: document.slice(0, STOCK_LIMITS.text),
       supplier: cleanStockText(asText(row.supplierName)).slice(0, STOCK_LIMITS.text),

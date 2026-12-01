@@ -29,7 +29,16 @@ O que vale para a correção de rumo:
   (coluna, unicidade e checagem conferidas no catálogo; `stock_items` e `stock_movements` estavam vazias:
   ninguém tinha bipado nada na primeira versão). Sem ela, o código responde "indisponível: aplique a
   migração 0062" em todo o módulo.
-- **A leitura real do Sienge ainda NÃO foi exercitada.** Em 30/11/2026 o Sienge responde
+- **Leitura real conferida em 30/11/2026 (noite), com a credencial de desenvolvimento, no Atmos (centro de
+  custo 32)**, depois de o administrador do Sienge liberar os recursos: 473 linhas de posição (431 insumos),
+  574 movimentos em 90 dias. A conferência achou três diferenças em relação à especificação, corrigidas em
+  `stock-inventory.ts`: o nome do insumo na posição vem em `resourceName` (não `resourceDescription`);
+  `movementValue` é o preço UNITÁRIO do movimento (o valor é quantidade × preço); e o insumo sem preço vem
+  com custo médio 0,0001, tratado como sem preço. `inputOutput` vem como `INPUT`/`OUTPUT` e as quantidades
+  são positivas. Tipos de movimento vistos: 1 "Compra" (entrada, documentos NFE, NFSE, NFCE, FAT, ADTO) e
+  2 "Consumo" (saída, documento REQ). Ainda não conferido: a leitura pelo usuário de API do servidor, em
+  produção, e as outras obras.
+- Histórico (antes da liberação): **a leitura real do Sienge ainda NÃO tinha sido exercitada.** Em 30/11/2026 o Sienge responde
   `403 {"message":"Permission denied"}` em `stock-inventories` e em `inventory-movements` para o usuário de
   API do Obra 360; a liberação foi pedida ao administrador do Sienge. O código foi escrito pelos campos da
   especificação OpenAPI `stock-inventories-v1`, com testes sobre amostras montadas a partir dela. Nenhuma
