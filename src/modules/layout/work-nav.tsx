@@ -2,13 +2,15 @@
 import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
-import { BarChart3, Boxes, Layers, Wallet, RefreshCw, Settings2 } from 'lucide-react';
+import { BarChart3, Boxes, ExternalLink, Layers, Wallet, RefreshCw, Settings2 } from 'lucide-react';
 import { useDeveloper, useModules, usePlanning } from '@/modules/planejamento/planning-provider';
 import { hasSectionAccess } from '@/application/module-access';
 import { workPath } from '@/shared/format';
+import { FVS_URL } from '@/domain/fvs';
 
 /** As telas da obra e o menu (12/11/2026, a pedido do usuário): o dashboard (0) no topo e três grupos
- * numerados — 1 Prazo, 2 Controles de obra (até o 2.5, Estoque, de 30/11/2026), 3 SST —, com as telas em 1.1, 1.2 … 3.2. `number` é esse
+ * numerados — 1 Prazo, 2 Controles de obra (até o 2.5, Estoque, de 30/11/2026, e o 2.6, FVS, link para o sistema à parte, de
+ * 01/12/2026), 3 SST —, com as telas em 1.1, 1.2 … 3.2. `number` é esse
  * código: aparece no menu, na faixa do celular e no cabeçalho de cada tela ("Aba 1.3"). Até 11/11/2026 as
  * abas tinham número corrido (1 longo, 2 vagões, 3 médio, 4 curto, 5 terminalidade, 6 segurança, 7
  * histograma, 8 produtividade, 9 checklist); comentários e documentos antigos ainda usam esses números.
@@ -137,6 +139,13 @@ export const WORK_GROUPS = [
   { id: 'sst', number: 3, label: 'SST' },
 ] as const;
 
+/** A FVS (01/12/2026): o sistema de Fichas de Verificação de Serviço fica à parte, no Hub de Engenharia do Thiago, com
+ * o mesmo login do Portal. O item fecha o grupo 2 · Controles de obra e abre a FVS numa aba nova; quem usou a FVS
+ * há pouco naquele navegador entra direto, quem não usou passa pelo Portal. Fica visível a todos: a liberação por
+ * pessoa da FVS é do Portal, não do Obra 360. Não é uma aba do Obra 360 (fora de WORK_TABS, sem rota nem
+ * cabeçalho "Aba 2.6"). */
+export const FVS_ITEM = { number: '2.6', label: 'FVS', hint: 'Fichas · NCs · PQT', href: FVS_URL } as const;
+
 /** Telas de apoio: alimentam as abas, mas não são um nível de planejamento. */
 export const SUPPORT = [
   { section: 'federacao', label: 'Modelo federado', Icon: Layers },
@@ -217,7 +226,8 @@ export function WorkNav() {
       </p>
       {WORK_GROUPS.map(group => {
         const items = tabs.filter(t => t.group === group.id);
-        if (!items.length) return null;
+        const external = group.id === 'controles';
+        if (!items.length && !external) return null;
         return (
           <div key={group.id}>
             {group.label && (
@@ -256,6 +266,31 @@ export function WorkNav() {
                   </li>
                 );
               })}
+              {external && (
+                <li>
+                  <a
+                    href={FVS_ITEM.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`${FVS_ITEM.label}: fichas de verificação de serviço (abre a FVS em nova aba)`}
+                    className="relative flex items-start gap-3 rounded-lg px-3 py-2 transition-colors hover:bg-white/6"
+                  >
+                    <span
+                      aria-hidden
+                      className="mt-0.5 grid h-5 min-w-7 shrink-0 place-items-center rounded-md bg-white/10 px-1 text-xs font-bold tabular-nums text-brand-200"
+                    >
+                      {FVS_ITEM.number}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-1.5 text-sm font-semibold leading-snug text-brand-50/90">
+                        {FVS_ITEM.label}
+                        <ExternalLink size={13} aria-hidden className="text-brand-300/80" />
+                      </span>
+                      <span className="block truncate text-xs leading-4 text-brand-300/75">{FVS_ITEM.hint}</span>
+                    </span>
+                  </a>
+                </li>
+              )}
             </ol>
           </div>
         );

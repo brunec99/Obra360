@@ -41,6 +41,16 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.5.1',
+    date: '2026-12-01',
+    level: 'feature',
+    title: 'FVS no menu da obra',
+    changes: [
+      'Novo item “2.6 · FVS” no fim do grupo Controles de obra: abre a FVS (fichas de verificação, NCs e auditoria PQT) numa aba nova, com o mesmo login do Portal.',
+      'A FVS continua sendo um sistema à parte; quem libera o acesso a ela é o Portal.',
+    ],
+  },
+  {
     version: '1.4.1',
     date: '2026-12-01',
     level: 'feature',
@@ -50,6 +60,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Tipo de saída “Consumo” por padrão, com opção de escolher outro, e apropriação de cada insumo sugerida pelo Sienge e trocável pela busca no orçamento.',
       'Cada envio fica registrado no Obra 360 e o mesmo lote não é lançado duas vezes. A entrada continua chegando pela nota fiscal no Sienge.',
     ],
+    commit: '688e8d60dd93',
   },
   {
     version: '1.3.1',

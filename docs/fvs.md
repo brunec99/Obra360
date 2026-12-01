@@ -1,0 +1,52 @@
+# FVS ligada ao Obra 360
+
+A FVS (Fichas de Verificação de Serviço) é o sistema de qualidade das obras: fichas por serviço e local, NCs, painéis, Evolução e Auditoria PQT. Ela foi feita e é mantida pelo Thiago (AIRON Labs), roda no Hub de Engenharia, em `fvs.atrincorporadora.com.br`, e usa o mesmo login do Portal Inteligência.
+
+## Decisão (30/11 e 01/12/2026)
+
+- Em 30/11/2026 o Bruno Wissner pediu no grupo da SEPAT para "linkar o app de FVS com o Obra 360" (ele preenche os cronogramas da FVS com um agente pelo navegador). O usuário pediu ao Thiago, por e-mail ("FVS dentro do Obra 360, como módulo, para a Claudia enxergar tudo"), para trazer a FVS para dentro do Obra 360.
+- Em 01/12/2026 o Thiago recomendou **não incorporar**: mover código e banco seria refazer o app, com risco no histórico, nas fotos, nas assinaturas, no preenchimento offline e nos painéis do aditivo 015. A FVS fica no banco do Hub de Engenharia; **nada foi migrado para o `takt-hub`**. Os dois sistemas se ligam pelos dados.
+- O usuário concordou e pediu as três partes abaixo.
+
+## O que foi entregue no Obra 360 (01/12/2026)
+
+**Situação em 01/12/2026:** o item 2.6 do menu foi **publicado como V1.5.1**. A leitura pela Claudia (parte 1) está pronta e guardada no ramo `fvs-claudia` do GitHub. Ela **não foi publicada** porque o PUBLICAR.md proíbe publicar código que usa variável nova antes de ela estar no `.env` do servidor, e o Thiago ainda não confirmou a `FVS_OBRA360_TOKEN`. Quando ele confirmar, junte o ramo ao `main`, devolva à seção do manual (`src/modules/agente/manual/fvs.ts`) as partes "O que a Claudia lê da FVS" e "Quando a Claudia não consegue ler", que estão no ramo, e publique como V1.6.1 (funcionalidade nova).
+
+### 1. A Claudia lê a FVS (`consultar_fvs`): pronta, no ramo `fvs-claudia`, não publicada
+
+Ferramenta da Claudia geral (só administradores), só leitura, pela consulta `fvs-consulta-obra360` que o Thiago publicou em 01/12/2026 (Edge Function no Supabase da FVS, `POST` com `Authorization: Bearer`).
+
+- **Focos:** `resumo` (padrão: o painel da FVS e a auditoria PQT), `fichas`, `ncs`, `liberacoes` (o cronograma da FVS: local × serviço com a data de liberação), `evolucao` (mês a mês) e `pqt`.
+- **Filtros:** `situacao` por foco (fichas: em_andamento, vencidas, sem_liberacao, aguardando, assinadas, todas; NCs: abertas, vencidas, graves, encerradas, canceladas, todas; liberações: pendentes, atrasadas, sem_liberacao, concluidas, todas), `busca` (local, serviço, empreiteiro, descrição), `de`/`ate` e `limite`.
+- **"Todas" as obras:** uma linha por obra (painel e PQT, sem fichas); o detalhe é de uma obra por vez.
+- **Ligação das obras** (`matchFvsWork`, em `src/domain/fvs.ts`): empreendimento do Sienge, depois sigla, depois nome sem acento. Em 01/12/2026 a FVS não tinha o código do Sienge em nenhuma obra; a sigla ligou Atmos, Blentt, Brizz, Essenza e Tauá, e o nome ligou Mozine (MZN × MOZ), Bioma e Sonatta. Nova Sede e SEPAT não têm FVS. A obra da FVS sai sempre da obra do Obra 360 que a pessoa pode abrir; o modelo nunca escolhe o id da FVS.
+- **Nomes que a consulta não traz:** o empreiteiro das NCs e do painel (só o id) vem das fichas; o local vira caminho pela árvore de locais ("PAV 02 › AP 201", sem a raiz única).
+- **Motivos sem dado** (não são erro da ferramenta): chave ausente no servidor, obra sem correspondente na FVS, FVS fora (com o código de rastreio da FVS).
+- **Leituras:** lista de obras da FVS em memória por 10 minutos; o resto só durante a pergunta, sem repetir a mesma consulta. Resumo do Blentt em ~1,1 s.
+
+Arquivos: `src/domain/fvs.ts` (tipos, rótulos, ligação, caminho do local), `src/infrastructure/integrations/fvs/client.ts` (leitura com a chave), `src/application/use-cases/agent-fvs-report.ts` (spec, validação, texto), `src/application/use-cases/agent-global-tools.ts` e `src/infrastructure/agent/global-data.ts` (ligação), `src/infrastructure/agent/chat.ts` (prompt), `src/modules/agente/manual/fvs.ts` e `agente.ts` (manual). Testes: `tests/agent-fvs.test.ts` e `tests/agent-global-tools.test.ts`.
+
+**Variável nova no servidor:** `FVS_OBRA360_TOKEN` (a chave que o Thiago gerou; dá leitura de todas as obras da FVS). Só no `.env` do servidor; nunca no repositório, no navegador ou em registro. Sem ela a Claudia responde que a consulta não está configurada.
+
+### 2. Item "2.6 · FVS" no menu da obra: publicado (V1.5.1)
+
+No fim do grupo **2 · Controles de obra**, abre `fvs.atrincorporadora.com.br` numa aba nova (`FVS_ITEM`, em `src/modules/layout/work-nav.tsx`). Não é aba do Obra 360: sem rota, sem cabeçalho, fora de `WORK_TABS` e da faixa do celular. Aparece para todos, porque a liberação por pessoa da FVS é do Portal. Quem usou a FVS há pouco naquele navegador entra direto; quem não usou passa pelo Portal.
+
+### 3. Resposta ao Thiago
+
+Rascunho no Gmail (não enviado até a publicação da V1.5.1): pede a variável `FVS_OBRA360_TOKEN` no servidor antes da publicação da parte 1 e propõe a regra das datas de liberação.
+
+## Validação
+
+- Leitura real (somente leitura) da consulta da FVS em 01/12/2026, com a chave em `.env.local` (fora do git): os formatos de todas as consultas foram conferidos com a resposta, não só com o documento (por exemplo: o status `preenchida` das fichas, a situação `no_prazo` das liberações, `fvs_abertas` = todas as fichas iniciadas). O relatório de cada foco foi gerado sobre os dados reais do Blentt e o resumo de "todas" sobre Atmos, Blentt, Mozine e Nova Sede.
+- Testes de unidade e a sequência do CI (detalhe no commit).
+- **Não verificado:** a Claudia respondendo logada no servidor da ATR (depende da variável) e o item do menu no navegador logado.
+
+## Próximas etapas (não implementadas)
+
+**Datas de liberação vindas do Obra 360.** Hoje as 479 datas vigentes (6 obras) são digitadas na tela de cronograma da FVS (`fonte = manual`), presas a locais e modelos de ficha da FVS, que são cadastros diferentes dos locais e serviços da Linha de Balanço. Para o Obra 360 mandar as datas, faltam:
+
+1. **De-para:** cada local da LB com o `local_id` da FVS e cada serviço da LB com o `ficha_modelo_id`. O ponto de partida é a consulta `liberacoes` (todos os pares local × serviço da obra); os níveis foram digitados à mão ("APARTAMENTO"/"Apartamento", "BALANCIM"/"BALANCIN"), então precisa de quem conhece as duas pontas.
+   **Planilha de partida gerada em 01/12/2026** ("De-para LB × FVS", .xlsx entregue ao usuário para subir no Drive): abas Leia-me, Locais (803 linhas: cada local da FVS com par, nas 6 obras), Serviços (104 modelos de ficha por obra), Comparação de datas (os 475 pares com data digitada × o bloco da LB) e Listas. Sugestões por regra de nome (pavimento pelo número, apartamento pelo andar, fachada pelo pano ou trecho, blocos e estacas no local da infraestrutura, serviço pelo código da ficha) com desempate pelos blocos que existem na LB; o término do bloco é calculado com o calendário da obra (`activityFinish`). Resultado: todos os locais com sugestão (as fachadas do Blentt com confiança baixa, porque a FVS numera os panos e a LB divide por orientação); 96 de 104 modelos com sugestão. Achado: as datas digitadas na FVS não acompanham a LB (diferença mediana de −1 dia no Atmos, 11 no Blentt e no Brizz, 27 no Essenza, 43 na Mozine). Falta a conferência pelo usuário e pelo Wissner.
+2. **Regra de conflito** entre a data do Obra 360 e a digitada na FVS. Sugestão levada ao Thiago: depois que um par estiver ligado, a data do Obra 360 manda e a tela da FVS deixa de editar aquele par.
+3. O Thiago abre o recebimento das datas do lado da FVS.

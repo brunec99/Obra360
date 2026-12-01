@@ -17,6 +17,7 @@ import { sections as checklist } from './checklist';
 import { sections as produtividade } from './produtividade';
 import { sections as diario } from './diario';
 import { sections as estoque } from './estoque';
+import { sections as fvs } from './fvs';
 import { sections as apoioBim } from './apoio-bim';
 import { sections as agente } from './agente';
 
@@ -44,6 +45,7 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
   ...produtividade,
   ...diario,
   ...estoque,
+  ...fvs,
   ...checklist,
   ...apoioBim,
   ...agente,
@@ -69,6 +71,8 @@ export const SCREEN_LABEL: Readonly<Record<string, string>> = {
   diario: 'Aba 2.4 · Diário de Obra',
   // 30/11/2026: o almoxarifado da obra, com a posição lida do Sienge.
   estoque: 'Aba 2.5 · Estoque',
+  // 01/12/2026: a FVS é um sistema à parte; o item 2.6 do menu só abre o link.
+  fvs: '2.6 · FVS (sistema à parte, aberto pelo menu)',
   seguranca: 'Aba 3.1 · Segurança do trabalho (Vistoria de segurança)',
   checklist: 'Aba 3.2 · Checklist de equipamentos',
   federacao: 'Apoio · Modelo federado',
