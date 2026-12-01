@@ -195,6 +195,17 @@ const chunks = <T>(list: readonly T[], size: number): T[][] =>
   Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 const unique = <T extends string | number>(list: readonly T[]) => [...new Set(list.filter(Boolean))];
 
+/** A lista do filtro `in` do PostgREST com cada texto entre aspas e as aspas e barras invertidas de dentro
+ * escapadas. O `.in()` do supabase-js só põe aspas quando o texto tem vírgula ou parênteses e não escapa a
+ * aspa de dentro: em 01/12/2026, no Blentt, nomes com polegada e parênteses (`Porca sextavada 1/4" (Sienge
+ * 5324)`) embaralhavam a lista, os outros nomes do lote deixavam de ser achados, o cadastro tentava criar
+ * de novo um nome que já existia e a aba 2.5 não abria. Puro. */
+export function postgrestInList(values: readonly (string | number)[]): string {
+  const quote = (value: string | number) =>
+    typeof value === 'number' ? String(value) : `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+  return `(${values.map(quote).join(',')})`;
+}
+
 /** Linhas de uma tabela do cadastro cuja `column` está em `values`, em lotes. */
 async function selectIn<Row>(
   table: string,
@@ -204,7 +215,9 @@ async function selectIn<Row>(
   action: string,
 ): Promise<Row[]> {
   const db = getServiceClient();
-  const results = await Promise.all(chunks(unique(values), IN_CHUNK).map(part => db.from(table).select(columns).in(column, part)));
+  const results = await Promise.all(
+    chunks(unique(values), IN_CHUNK).map(part => db.from(table).select(columns).filter(column, 'in', postgrestInList(part))),
+  );
   const rows: Row[] = [];
   for (const result of results) {
     check(result.error, action);
@@ -263,8 +276,23 @@ export async function addStockRegistryItems(registry: StockRegistry, extra: read
  * `sienge_resource_id` ignorando o que já existe, e a adoção só grava onde o id ainda é nulo: duas leituras
  * ao mesmo tempo não duplicam nem trocam o dono de um id. No fim o cadastro é relido pelos ids, então o
  * mapa devolvido é o que o banco tem de fato; um insumo que não coube (nome e nome com o código já
- * ocupados) simplesmente não aparece nele. */
+ * ocupados) simplesmente não aparece nele.
+ * Nome que outra leitura acabou de ocupar (o Dashboard geral lê todas as obras ao mesmo tempo, e duas obras
+ * podem citar insumos diferentes de mesmo nome) volta como conflito: aí o plano é refeito uma vez com o
+ * cadastro relido, em vez de a aba inteira não abrir. */
 export async function syncSiengeStockItems(
+  refs: readonly SiengeStockRef[],
+  ctx: { actorId: string; now: string; newId: () => string },
+): Promise<Map<number, StockItem>> {
+  try {
+    return await syncSiengeStockItemsOnce(refs, ctx);
+  } catch (cause) {
+    if (!(cause instanceof StockConflictError)) throw cause;
+    return syncSiengeStockItemsOnce(refs, ctx);
+  }
+}
+
+async function syncSiengeStockItemsOnce(
   refs: readonly SiengeStockRef[],
   ctx: { actorId: string; now: string; newId: () => string },
 ): Promise<Map<number, StockItem>> {
@@ -355,7 +383,7 @@ export async function applyStockMutationToDb(mutation: StockMutation): Promise<v
     check(error, 'ligar o código ao insumo');
   }
   for (const part of chunks(mutation.codes.delete, IN_CHUNK)) {
-    const { error } = await db.from(CODES).delete().in('code', part);
+    const { error } = await db.from(CODES).delete().filter('code', 'in', postgrestInList(part));
     check(error, 'desligar o código');
   }
 

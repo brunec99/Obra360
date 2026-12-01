@@ -563,6 +563,34 @@ Fica registrado, sem correção: o cartão do tour (`tour-overlay.tsx`, de todo 
 contando com cerca de 220 px de altura; passo com texto longo e alvo alto pode ficar com o botão fora da
 tela em qualquer aba.
 
+## Correção: aba 2.5 do Blentt não abria (01/12/2026, V1.7.2)
+
+**Sintoma:** a aba 2.5 do Blentt respondia "Não foi possível carregar o estoque da obra" (502), enquanto a
+leitura do Sienge do centro de custo 35 funcionava (218 saldos, 1.206 movimentos em 90 dias, ~18 s).
+
+**Causa:** a leitura liga cada insumo citado pelo Sienge ao cadastro da empresa (`syncSiengeStockItems`).
+Antes de criar os que faltam, ela procura no cadastro os nomes candidatos (o nome e o nome com
+" (Sienge id)") por `.in('name_key', lote)` do supabase-js. Esse `.in()` só põe aspas quando o texto tem
+vírgula ou parênteses e não escapa a aspa de dentro. Os nomes com polegada e parênteses
+(`porca sextavada 1/4" (sienge 5324)`, 12 no lote do Blentt) embaralhavam a lista no PostgREST, sem erro: os
+outros nomes do mesmo lote deixavam de ser achados. Um deles, "Cabo Flexível (PVC) - 750V 70°C 2,5 mm² /
+Amarelo" (insumo 1123), já existia no cadastro com outro insumo do Sienge (5389, vindo de outra obra). O plano
+mandou criá-lo com o mesmo nome, o banco recusou (`stock_items_name_key_key`, 23505) e a leitura inteira caiu.
+
+O Dashboard geral (que lê só a posição) já tinha cadastrado às 10h31 os insumos com saldo; os 162 que faltavam
+no Blentt aparecem só nos movimentos (locações, por exemplo) e só a aba 2.5 os cadastra.
+
+**Correção:**
+- `postgrestInList` (`stock-repository.ts`) monta a lista do filtro `in` com cada texto entre aspas e as aspas e
+  barras invertidas de dentro escapadas; `selectIn` e a exclusão de códigos de barras usam `.filter(col, 'in', …)`.
+- `syncSiengeStockItems` refaz o plano uma vez com o cadastro relido quando a gravação volta como conflito de
+  nome (duas obras lidas ao mesmo tempo no Dashboard geral podem citar insumos diferentes de mesmo nome).
+
+**Validação (01/12/2026):** no banco de produção, só leitura: com o lote real do Blentt (324 chaves), o `.in()`
+antigo achava 0 nomes e a correção acha 1, o mesmo que a conexão direta conta. As 162 inclusões do plano,
+testadas numa transação desfeita: 161 de 162 passavam antes (falhava o cabo) e 162 de 162 com a busca
+corrigida. Testes de unidade em `tests/stock-postgrest-in.test.ts`.
+
 ## Pendências
 
 1. ~~Aplicar a `0062_stock_sienge_resource.sql` e publicar~~: feito em 30/11/2026 (`4eec66e`).

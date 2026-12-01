@@ -41,6 +41,16 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.8.2',
+    date: '2026-12-01',
+    level: 'fix',
+    title: 'Estoque: correção da aba que não abria no Blentt',
+    changes: [
+      'A aba 2.5 do Blentt não abria (“Não foi possível carregar o estoque da obra”): insumos com polegada no nome, como “Porca sextavada 1/4"”, atrapalhavam a ligação com o cadastro de insumos.',
+      'Quando duas obras são lidas ao mesmo tempo (no Dashboard geral, por exemplo), um insumo de mesmo nome nas duas não derruba mais a leitura.',
+    ],
+  },
+  {
     version: '1.8.1',
     date: '2026-12-01',
     level: 'feature',
@@ -53,6 +63,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Novo quadro 2.4 Diário de Obra: diários enviados ao Sienge, rascunhos e recusas, dias úteis com diário, clima, chuva, turnos, atividades, ocorrências, equipamentos e fotos.',
       'Tudo também no PDF dos dois dashboards e no que a Claudia lê do Dashboard geral.',
     ],
+    commit: '15f70fe0aee7',
   },
   {
     version: '1.7.1',
