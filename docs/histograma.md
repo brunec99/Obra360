@@ -69,13 +69,18 @@ tour (`src/modules/tour/pages/histograma.ts`) e `tests/headcount.test.ts` (4 tes
   Redil do cadastro aparece na lista sem lançamento; "Redil" avisa "Empresa nova, fora do cadastro da obra";
   o nome do cadastro em minúsculas é gravado como "REDIL ALUGUEL DE ANDAIMES"; unificar "JPM INSTALAÇÕES"
   com "JPM" tirou a linha do quadro, levou a ligação de 60% para 94% e manteve o total de homens-dia.
-- **Não validado:** e2e (`npm run test:e2e`), a gravação num Supabase real, o Diário de Obra no navegador
-  e o uso logado. **Não publicado** e sem commit.
+- **Não validado:** o Diário de Obra no navegador e o uso logado.
+- **Publicado em 30/11/2026** no commit `9e9bf3c` (junto com o Estoque), depois que o `npm audit` ficou sem
+  alerta alto com `zod` 4.6.7 e `source-map-js` fixado em 1.2.4 por `overrides`. O e2e passou antes da
+  publicação. O Thiago respondeu em 01/12 ao pedido de exceção: não abre exceção aos 7 dias; depois de
+  06/12 o `overrides` sai e o `source-map-js` sobe para 1.3.0, com nova publicação.
 
 **Pendências.**
 
 - Confirmar com as obras as unificações decididas por evidência (ver "Histórico ligado ao cadastro").
-- Publicar depois de resolver os alertas do `npm audit`.
+  O aviso aos usuários (assinado pela Claudia) foi enviado em 01/12/2026 aos 29 com histograma ou Diário
+  liberado, pedindo que respondam se alguma unificação ou recurso novo estiver errado.
+- Depois de 06/12/2026: tirar o `overrides` do `source-map-js` e subir para 1.3.0.
 - Os dashboards, o resumo semanal e a Claudia ainda não usam a ligação (por exemplo, efetivo real ×
   equipes planejadas por empreiteiro). É o próximo passo natural.
 - O Controle de produtividade (2.3) tem o mesmo campo livre de empreiteiro e não foi mexido.
@@ -110,6 +115,9 @@ homens-dia de cada obra conferido igual dentro da transação. NVS e SPT não t�
 - **Cópia de segurança** das 30.431 linhas como estavam, o de-para completo e o plano aplicado: pasta
   `~/Applications/Obra360-backups/` (fora do repositório), arquivos com data `2026-11-30`.
 - `planning_meta.version` foi incrementada para as telas abertas recarregarem o cadastro.
+- **01/12/2026:** a única empresa nova fora do cadastro desde a ligação, "JC INSTALAÇÃO" (Atmos, 1 linha de
+  27/11, 2 homens-dia, lançada pela tela 16 minutos depois de a equipe "JC INSTALADORA · CAMERAS" ser
+  cadastrada), foi unificada com "JC INSTALADORA" direto no banco. As seis obras voltaram a 100%.
 
 **Publicação (30/11/2026): publicado no commit `9e9bf3c`**, junto com o módulo de Estoque. Antes disso o
 roteiro do `PUBLICAR.md` tinha parado no item 5 (`npm audit` com alertas altos em `zod` e `source-map-js`);

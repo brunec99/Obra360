@@ -244,6 +244,16 @@ Em 24/11/2026, no branch `diario-de-obra`:
 
 - **Primeiro diário de verdade pela tela**, no Atmos, com quem preenche hoje no Sienge.
 - **Cada pessoa ligar o usuário do Sienge** na primeira vez que abrir o diário (o aviso no alto pede).
+  **Atenção (01/12/2026):** o login do Sienge não é o prefixo do e-mail. A Jennefer (Atmos) tentou
+  `jennefer.engenharia` (o e-mail) e estava ligada a `JENNEFER.ATRINCORPORADORA`, que não existe no
+  Sienge; o login dela é `JENNEFER.SIATKOVSKI` (no `GET /users`, o registro ativo com o e-mail dela). Foi
+  corrigido direto em `profiles.sienge_user_code`. Vale conferir os outros vínculos pelo mesmo critério
+  (e-mail do Sienge igual ao e-mail do Obra 360) antes do primeiro envio de cada pessoa.
+- **Envio real em produção:** o primeiro diário enviado pela tela foi o da Mozine de 30/11/2026, pela Ana
+  Beatriz (Sienge id 587, às 14h22 de Brasília), o que confirma as variáveis do Sienge no servidor. Em
+  01/12 a leitura direta mostrou 11 tipos de ocorrência, 4 de equipamento e 35 de equipe ativos no Sienge.
+  A Jennefer relatou em 30/11, às 12h04, listas vazias e o aviso de configuração do servidor; a causa não
+  foi reproduzida. Se voltar, pedir o print e conferir a hora.
 - **Ligar os locais que faltam.** No Atmos, os 19 locais com correspondente claro no Sienge foram ligados
   direto no banco em 24/11/2026 (`lob_locals.sienge_site_id`: Subsolo 01 → 3 Subsolo, Térreo → 4,
   Mezanino → 5, 2º a 15º pavto → 6 a 19, Caixa de água → 20 Caixa d'água, Cobertura → 21). Os 29 restantes
