@@ -23,18 +23,20 @@ O módulo teve duas versões no mesmo dia.
 
 O que vale para a correção de rumo:
 
-- **Código escrito, sem commit, sem publicação.** Produção continua na primeira versão.
-- **Migração `0062_stock_sienge_resource.sql` criada e NÃO aplicada** em banco nenhum. Sem ela, o código novo
-  responde "indisponível: aplique a migração 0062" em todo o módulo. Ou seja: **aplicar a 0062 antes de
-  publicar** (ou no mesmo passo).
+- **Publicada em 30/11/2026 no commit `4eec66e`**, a pedido do usuário, mesmo com o Sienge ainda recusando a
+  leitura (veja abaixo).
+- **Migração `0062_stock_sienge_resource.sql` aplicada no `takt-hub` em 30/11/2026**, antes da publicação
+  (coluna, unicidade e checagem conferidas no catálogo; `stock_items` e `stock_movements` estavam vazias:
+  ninguém tinha bipado nada na primeira versão). Sem ela, o código responde "indisponível: aplique a
+  migração 0062" em todo o módulo.
 - **A leitura real do Sienge ainda NÃO foi exercitada.** Em 30/11/2026 o Sienge responde
   `403 {"message":"Permission denied"}` em `stock-inventories` e em `inventory-movements` para o usuário de
   API do Obra 360; a liberação foi pedida ao administrador do Sienge. O código foi escrito pelos campos da
   especificação OpenAPI `stock-inventories-v1`, com testes sobre amostras montadas a partir dela. Nenhuma
   resposta real foi vista: nomes de campo, o valor de `inputOutput` e o sinal das quantidades podem pedir
   ajuste quando a leitura for liberada.
-- Enquanto o 403 durar, publicar este código faz a aba mostrar o aviso de recusa em todas as obras, no lugar
-  do saldo próprio que a primeira versão mostra.
+- Enquanto o 403 durar, a aba mostra o aviso de recusa em todas as obras ligadas ao Sienge, no lugar do
+  saldo próprio que a primeira versão mostrava.
 
 A entrada `overrides` de `source-map-js` no `package.json` (posta na publicação da primeira versão, por causa
 do `npm audit`) pode sair depois de 06/12/2026.
@@ -148,7 +150,7 @@ Tipos em `src/domain/stock.ts`:
 | Migração | Situação | O que faz |
 | --- | --- | --- |
 | `0061_stock.sql` | **aplicada no `takt-hub` em 30/11/2026** | Cria `stock_items`, `stock_item_codes`, `stock_minimums` e `stock_movements`. |
-| `0062_stock_sienge_resource.sql` | **criada em 30/11/2026, NÃO aplicada** | Acrescenta `stock_items.sienge_resource_id integer`, única e nula. Pode ser rodada de novo. |
+| `0062_stock_sienge_resource.sql` | **aplicada no `takt-hub` em 30/11/2026** | Acrescenta `stock_items.sienge_resource_id integer`, única e nula. Pode ser rodada de novo. |
 
 | Tabela | O que guarda | Uso |
 | --- | --- | --- |
@@ -266,8 +268,8 @@ Feitas em 30/11/2026 para a correção de rumo:
 
 - **a leitura real do Sienge** (403 nos dois recursos): formato das respostas, paginação, tempo e custo em
   chamadas da leitura de 90 dias de movimentos;
-- a gravação real no banco (`syncSiengeStockItems`, `loadStockRegistry`): a 0062 não foi aplicada e o banco
-  das validações era falso;
+- a gravação real no banco (`syncSiengeStockItems`, `loadStockRegistry`): o banco das validações era falso (a
+  0062 foi aplicada depois, na publicação);
 - a Claudia respondendo de fato com o relatório novo;
 - uso logado em produção, por administrador e por não administrador.
 
@@ -301,7 +303,7 @@ tela em qualquer aba.
 
 ## Pendências
 
-1. **Aplicar a `0062_stock_sienge_resource.sql`** e só então publicar (ver `PUBLICAR.md`).
+1. ~~Aplicar a `0062_stock_sienge_resource.sql` e publicar~~: feito em 30/11/2026 (`4eec66e`).
 2. **Liberação no Sienge** dos recursos de estoque para o usuário de API (pedida ao administrador do Sienge).
 3. **Conferir a leitura real** assim que o 403 cair: campos, `inputOutput`, sinais, paginação e quantas
    chamadas uma obra custa; ajustar as janelas de memória se preciso.
