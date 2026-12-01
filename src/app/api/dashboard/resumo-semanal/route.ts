@@ -2,7 +2,13 @@ import { NextResponse } from 'next/server';
 import { getRouteProfile } from '@/infrastructure/auth/supabase-server';
 import { logRouteError } from '@/infrastructure/log';
 import { emailSiteOrigin } from '@/infrastructure/public-origin';
-import { sendWeeklySummaryTo, setWeeklySummary, WeeklySummaryUnavailableError } from '@/infrastructure/email/weekly-summary';
+import {
+  loadWeeklyDelivery,
+  loadWeeklyRecipients,
+  sendWeeklySummaryTo,
+  setWeeklySummary,
+  WeeklySummaryUnavailableError,
+} from '@/infrastructure/email/weekly-summary';
 import { brasiliaClock, lastClosedWeek } from '@/domain/weekly-summary';
 
 export const runtime = 'nodejs';
@@ -14,6 +20,22 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** No máximo um envio avulso por minuto por pessoa (regra 19). Por processo: basta para o clique repetido. */
 const MIN_INTERVAL_MS = 60_000;
 const lastSent = new Map<string, number>();
+
+/** `GET`: a situação do envio automático para cada admin com a chave ligada (regra 11 do relatório semanal,
+ * 01/12/2026), mostrada ao lado da chave em Configurações → Usuários: `{ status: { [userId]: { text, tone } } }`. */
+export async function GET() {
+  const profile = await getRouteProfile().catch(() => null);
+  if (!profile) return responseError('Perfil não provisionado. Contate o gestor.', 403);
+  if (profile.role !== 'admin') return responseError('Só administradores usam o resumo semanal.', 403);
+  try {
+    const recipients = (await loadWeeklyRecipients()) ?? [];
+    const status = await loadWeeklyDelivery(recipients.map(recipient => recipient.userId));
+    return NextResponse.json({ status }, { headers });
+  } catch (cause) {
+    logRouteError(`GET ${ROUTE}`, cause, { actorId: profile.id });
+    return responseError('Não foi possível ler a situação do envio.', 502);
+  }
+}
 
 /** Resumo semanal por e-mail (12/11/2026). Só admin.
  * - `POST` sem corpo (ou `{}`): "Enviar o resumo agora para mim" (regra 19). Cobre a última semana encerrada (no

@@ -4,14 +4,20 @@ import { addDays, startOfWeek } from '../../domain/validation';
 import {
   buildWeeklySummary,
   manualIdempotencyKey,
-  WEEKLY_SUMMARY_KIND,
   weeklyDashboardLink,
+  weeklyDeliveryStatus,
   weeklyIdempotencyKey,
-  weeklyPayload,
+  weeklyKeyWeek,
+  type WeeklyDeliveryRow,
+  type WeeklyDeliveryStatus,
   type WeeklyLine,
   type WeeklySummary,
   type WeeklyWorkInput,
 } from '../../domain/weekly-summary';
+import { buildWeeklyReport, weeklyPdfLink } from '../../domain/weekly-report';
+import { renderedBytes, renderWeeklyReport } from '../../domain/weekly-report-render';
+import { WEEKLY_REPORT_BUDGET, WEEKLY_REPORT_TEMPLATE, type WeeklyReport } from '../../domain/weekly-report-types';
+import { composeWeeklyReportSources } from './weekly-report-sources';
 import type { WorkExtras } from '../../modules/dashboard/extras/types';
 import { logRouteError } from '../log';
 import { getServiceClient } from '../repositories/supabase/client';
@@ -121,9 +127,20 @@ export async function composeWeeklySummary(week: LocalDate, today: LocalDate, ac
   return buildWeeklySummary({ week: monday, works: inputs });
 }
 
+/** O relatório da semana `week` montado e pronto para desenhar (01/12/2026, modelo "Relatório semanal do Obra 360"):
+ * as fontes de todos os módulos (`weekly-report-sources.ts`) viram o relatório (`buildWeeklyReport`). */
+export async function composeWeeklyReport(week: LocalDate, today: LocalDate, actorId = 'agendador'): Promise<WeeklyReport> {
+  const sources = await composeWeeklyReportSources({ week: startOfWeek(week), today, actorId });
+  return buildWeeklyReport(sources);
+}
+
+/** Desenha o relatório para uma pessoa e o enfileira com o modelo `obra360.html` do Takt Hub, que só entrega o
+ * e-mail já montado (regra 13; migração `20261201100000_obra360_html_email.sql` do Takt Hub). A chave de
+ * idempotência continua a de 12/11 (`obra360.resumo_semanal:<segunda>:<id>`), então a troca de modelo não duplica
+ * a semana. */
 async function enqueue(
   client: SupabaseClient,
-  summary: WeeklySummary,
+  report: WeeklyReport,
   recipient: WeeklyRecipient,
   options: { origin?: string; idempotencyKey: string; manual?: boolean },
 ): Promise<{ created: boolean }> {
@@ -131,18 +148,22 @@ async function enqueue(
   const address = user.data?.user?.email;
   if (user.error || !address) throw new Error(`Destinatário sem e-mail no Supabase Auth (${user.error?.code ?? 'sem endereço'}).`);
   const firstName = recipient.name.trim().split(/\s+/)[0];
-  const payload = weeklyPayload(summary, {
+  const dashboardLink = weeklyDashboardLink(options.origin, report.week);
+  const pdfLink = weeklyPdfLink(options.origin, report.week);
+  const email = renderWeeklyReport(report, {
     ...(firstName ? { firstName } : {}),
-    link: weeklyDashboardLink(options.origin, summary.week),
-    manual: options.manual,
+    ...(dashboardLink ? { dashboardLink } : {}),
+    ...(pdfLink ? { pdfLink } : {}),
+    ...(options.manual ? { manual: true } : {}),
   });
+  if (renderedBytes(email) > WEEKLY_REPORT_BUDGET) throw new Error('Relatório semanal maior que o limite da fila.');
   const { data, error } = await client.schema('takt').rpc('email_enqueue', {
-    p_kind: WEEKLY_SUMMARY_KIND,
+    p_kind: WEEKLY_REPORT_TEMPLATE,
     p_to_email: address,
-    p_subject: summary.subject.slice(0, 200),
+    p_subject: email.subject.slice(0, 200),
     p_idempotency_key: options.idempotencyKey,
-    p_payload: payload,
-    p_template: WEEKLY_SUMMARY_KIND,
+    p_payload: { html: email.html, text: email.text },
+    p_template: WEEKLY_REPORT_TEMPLATE,
     p_to_user_id: recipient.userId,
     p_available_at: null,
   });
@@ -162,19 +183,19 @@ export async function sendWeeklySummary(input: { week: LocalDate; today: LocalDa
   const recipients = await loadWeeklyRecipients(client);
   if (recipients === null) return { status: 'migration-missing' };
   if (!recipients.length) return { status: 'no-recipients' };
-  const summary = await composeWeeklySummary(input.week, input.today);
+  const report = await composeWeeklyReport(input.week, input.today);
   let created = 0;
   let failed = 0;
   for (const recipient of recipients) {
     try {
-      const result = await enqueue(client, summary, recipient, {
+      const result = await enqueue(client, report, recipient, {
         origin: input.origin,
-        idempotencyKey: weeklyIdempotencyKey(summary.week, recipient.userId),
+        idempotencyKey: weeklyIdempotencyKey(report.week, recipient.userId),
       });
       if (result.created) created++;
     } catch (cause) {
       failed++;
-      logRouteError(LABEL, cause, { part: 'enqueue', userId: recipient.userId, week: summary.week });
+      logRouteError(LABEL, cause, { part: 'enqueue', userId: recipient.userId, week: report.week });
     }
   }
   return { status: 'sent', recipients: recipients.length, created, failed };
@@ -188,11 +209,42 @@ export async function sendWeeklySummaryTo(input: {
   recipient: WeeklyRecipient;
   now: string;
 }): Promise<{ week: LocalDate; subject: string }> {
-  const summary = await composeWeeklySummary(input.week, input.today, input.recipient.userId);
-  await enqueue(getServiceClient(), summary, input.recipient, {
+  const report = await composeWeeklyReport(input.week, input.today, input.recipient.userId);
+  await enqueue(getServiceClient(), report, input.recipient, {
     origin: input.origin,
     idempotencyKey: manualIdempotencyKey(input.recipient.userId, input.now),
     manual: true,
   });
-  return { week: summary.week, subject: summary.subject };
+  return { week: report.week, subject: report.subject };
+}
+
+/** A situação do envio automático para cada admin pedido (regra 11): as linhas automáticas dos últimos dois meses
+ * na fila do Takt Hub (`takt.email_outbox`, só leitura, chave de serviço), lidas pela chave de idempotência. */
+export async function loadWeeklyDelivery(userIds: readonly string[], now = new Date()): Promise<Record<string, WeeklyDeliveryStatus>> {
+  if (!userIds.length) return {};
+  const since = new Date(now.getTime() - 62 * 86_400_000).toISOString();
+  const { data, error } = await getServiceClient()
+    .schema('takt')
+    .from('email_outbox')
+    .select('to_user_id, idempotency_key, status, sent_at')
+    .in('to_user_id', [...userIds])
+    .like('idempotency_key', 'obra360.resumo_semanal:2%')
+    .gte('created_at', since)
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (error) throw new Error(`Falha ao ler a fila de e-mail (${error.code ?? 'sem código'}).`);
+  const byUser = new Map<string, WeeklyDeliveryRow[]>();
+  for (const row of (data ?? []) as {
+    to_user_id: string;
+    idempotency_key: string;
+    status: WeeklyDeliveryRow['status'];
+    sent_at: string | null;
+  }[]) {
+    const week = weeklyKeyWeek(row.idempotency_key);
+    if (!week) continue;
+    const list = byUser.get(row.to_user_id) ?? [];
+    list.push({ week, status: row.status, ...(row.sent_at ? { sentAt: row.sent_at } : {}) });
+    byUser.set(row.to_user_id, list);
+  }
+  return Object.fromEntries(userIds.map(id => [id, weeklyDeliveryStatus(byUser.get(id) ?? [], now)]));
 }

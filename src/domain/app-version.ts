@@ -41,6 +41,19 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.7.1',
+    date: '2026-12-01',
+    level: 'feature',
+    title: 'Relatório semanal por e-mail com todos os indicadores',
+    changes: [
+      'O e-mail de sábado volta a sair: entre 14/11 e 28/11 um defeito no servidor impedia o envio automático.',
+      'O relatório traz todos os indicadores das obras na semana: oito cartões com a comparação contra a semana anterior, quem cumpriu planejamento, histograma, produtividade e Diário de Obra, e as tabelas de Prazo, Controles de obra, SST e Uso do sistema.',
+      'Até oito pontos de atenção e os botões para abrir o Dashboard geral e o PDF da semana.',
+      'Se o servidor estiver fora do ar no sábado, o envio tenta de novo até segunda às 08:00, sem mandar duas vezes.',
+      'Em Configurações → Usuários, embaixo da chave “Resumo semanal”, aparece quando saiu o último relatório automático ou se o do sábado não saiu.',
+    ],
+  },
+  {
     version: '1.6.1',
     date: '2026-12-01',
     level: 'feature',
@@ -51,6 +64,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       '“Sair do sistema” volta ao Portal. Quem não tem acesso pede pelo Portal; o “Solicitar acesso” saiu.',
       'Quem o Portal libera e ainda não tinha cadastro entra como consulta, sem obra, e aparece para o admin em Configurações, em “Aguardando liberação”.',
     ],
+    commit: '84092baa1615',
   },
   {
     version: '1.5.1',

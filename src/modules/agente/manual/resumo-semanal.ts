@@ -1,15 +1,19 @@
 import type { ManualSection } from './types';
 
-/** Manual do resumo semanal por e-mail (12/11/2026): o que chega no sábado, o que conta como cumprir, quem
- * recebe e como pedir fora de hora. Escrito a partir das regras 12 a 20 do modelo aprovado; descreve só o que
- * está implementado. */
+/** Manual do relatório semanal por e-mail: o que chega no sábado, o que conta como cumprir, quem recebe, como pedir
+ * fora de hora e como saber se saiu. Escrito a partir das regras 12 a 20 do modelo de 12/11/2026 e das 13 regras do
+ * modelo "Relatório semanal do Obra 360" (01/12/2026), que trouxe todos os indicadores; descreve só o que está
+ * implementado. */
 export const sections: ManualSection[] = [
   {
     id: 'resumo-semanal-email',
-    title: 'Resumo semanal por e-mail (sábado, 08:00)',
-    summary: 'Quais obras cumpriram planejamento, histograma e produtividade; quem recebe; envio avulso.',
+    title: 'Relatório semanal por e-mail (sábado, 08:00)',
+    summary: 'Todos os indicadores das obras na semana; quem cumpriu planejamento e lançamentos; quem recebe; envio avulso.',
     keywords: [
       'resumo semanal',
+      'relatório semanal',
+      'relatorio semanal',
+      'report semanal',
       'e-mail de sábado',
       'email de sabado',
       'email semanal',
@@ -21,44 +25,53 @@ export const sections: ManualSection[] = [
       'cumpriu o planejamento',
       'cumpriu o histograma',
       'cumpriu a produtividade',
+      'cumpriu o diário',
       'não apurou',
       'não lançou',
       'placar das obras',
       'overview da semana',
+      'e-mail não chegou',
+      'resumo não saiu',
     ],
     screen: 'dashboard-geral',
-    body: `## O que é o resumo semanal
+    body: `## O que é o relatório semanal
 
-Todo **sábado, às 08:00** (horário de Brasília), o sistema manda um e-mail com o placar da semana que acabou, de **segunda a sexta**. Ele diz, obra por obra, quem cumpriu três coisas: o **planejamento** (curto prazo), o **histograma** e a **produtividade**. O texto é montado só com os números do sistema.
+Todo **sábado, às 08:00** (horário de Brasília), o sistema manda um e-mail com a semana que acabou, de **segunda a sexta**, com o que estava lançado até a hora do envio. Ele traz **todos os indicadores** que o sistema calcula, obra por obra. O texto é montado só com os números do sistema, sem IA.
 
 ### Quem recebe
 
 - Só **administradores** com a chave **Resumo semanal** marcada. A chave fica em **Configurações → Usuários**, na coluna Papel, embaixo do seletor, e só aparece nas linhas de quem é admin. Só admin altera.
-- A chave nasce desmarcada para todos.
+- Embaixo da chave marcada aparece a **situação do envio**: quando saiu o último relatório automático, se está na fila, se ainda vai sair ou se o do último sábado não saiu.
+
+### O que vem no e-mail, em ordem
+
+1. A **frase de abertura**, com os números dos cartões.
+2. **Oito cartões**: obras que cumpriram tudo, PPC das obras (somando as linhas das obras apuradas), obras com o físico atrás do planejado, restrições vencidas, pendências de terminalidade em aberto, apontamentos de segurança em aberto, checklists com não conformidade e efetivo médio. Cada cartão tem uma seta contra a semana anterior: verde quando melhorou, vermelha quando piorou (para restrições, terminalidade e segurança, cair é melhorar).
+3. **Quem cumpriu a semana**: planejamento, histograma, produtividade e Diário de Obra de cada obra, com um selo e o detalhe embaixo.
+4. **1 · Prazo**: curto prazo (PPC da semana, das 4 últimas semanas e a causa principal), físico da Linha de Balanço (medido contra planejado, em pontos percentuais, com o IDP), médio prazo (tarefas atrasadas e variação contra a linha de base em dias úteis) e Quadro de Restrições (vencidas e em aberto). Embaixo, a legalização das obras que têm o Gantt de legalização.
+5. **2 · Controles de obra**: terminalidade (em aberto e resolvidas), histograma (efetivo médio por dia, pico e parcela de empreiteiro), produtividade (parcela medida e o serviço com mais homens-dia) e estoque (saídas lançadas no Sienge e itens abaixo do mínimo, quando a posição do Sienge foi lida).
+6. **3 · SST**: apontamentos de segurança em aberto (e os abertos há mais de 7 dias), feitos e finalizados na semana, graves em aberto e checklists de equipamento (inspeções, não conformidades e pendentes).
+7. **Uso do sistema**: as obras com mais horas no sistema na semana, quantas pessoas entraram e as telas mais usadas, mais as conversas e o gasto da Claudia.
+8. Até **8 pontos de atenção**, nesta ordem: pior PPC abaixo de 80% com a causa principal, obras sem apuração, físico mais atrasado, restrições vencidas, segurança aberta há mais de 7 dias e graves, checklists com não conformidade, falta de diário e estoque abaixo do mínimo.
+9. Os botões **Abrir o Dashboard geral nesta semana** e **Abrir o PDF da semana** (os dois pedem login).
+
+Obra sem nenhum dado numa seção não entra na tabela; aparece embaixo, em "Sem dado de…". Vagões e FVS não entram.
 
 ### O que conta como cumprir
 
-- **Planejamento:** a semana precisa estar **apurada** (todas as linhas da planilha com Sim ou Não) e com **PPC de 80% ou mais**. De 70% a 79% sai **Parcial**; abaixo de 70%, **Não cumpriu**. Se alguma linha da semana ficou sem status até a hora do envio, a obra sai como **Não apurou**; se a semana não tem nenhuma linha, **Sem programação**. Os dois contam como não cumprido.
-- **Histograma** e **Produtividade:** cumprir é ter lançamento em **todos os dias úteis** da semana (segunda a sexta, sem contar feriado nacional). Faltou um dia, sai **Não cumpriu** e o e-mail diz quais dias faltaram ("faltou qua e sex"). Sem nenhum lançamento na semana, **Não lançou**.
-- A parcela de **produção medida** aparece ao lado da produtividade só como informação; não reprova.
-- Obra que **nunca lançou** num módulo sai como **Não usa** e fica fora do placar daquele módulo. Entram as obras ativas.
+- **Planejamento:** a semana precisa estar **apurada** (todas as linhas da planilha com Sim ou Não) e com **PPC de 80% ou mais**. De 70% a 79% sai **Parcial**; abaixo de 70%, **Não cumpriu**. Se alguma linha da semana ficou sem status até a hora do envio, a obra sai como **Não apurou**; se a semana não tem nenhuma linha, **Sem programação**.
+- **Histograma**, **Produtividade** e **Diário de Obra:** cumprir é ter lançamento em **todos os dias úteis** da semana (segunda a sexta, sem contar feriado nacional). No diário, conta o dia com o diário **enviado ao Sienge**. Faltou um dia, sai **Não cumpriu** e o e-mail diz quais faltaram ("faltou qua e sex"). Sem nenhum lançamento na semana, **Não lançou**.
+- Obra que **nunca lançou** num módulo sai como **Não usa** e não reprova. **Cumpriu tudo** = planejamento cumprido e todos os módulos que a obra usa cumpridos. Entram as obras ativas.
 
-### O que vem no e-mail
+### Pedir o relatório fora de hora
 
-- A frase de abertura, com quantas obras cumpriram o planejamento e o PPC somando as obras (cumpridos ÷ assumidos das obras apuradas).
-- O **placar**: quantas obras cumpriram o planejamento, o histograma e a produtividade.
-- A **tabela obra por obra**, com um selo em cada item e o detalhe embaixo (PPC e linhas, dias lançados, efetivo médio, parcela medida). Quem cumpriu os três vem primeiro.
-- Até **5 pontos de atenção**: o pior PPC com a causa principal, obras sem apuração, cards vencidos do Quadro de Restrições, apontamentos de segurança abertos há mais de 7 dias e checklists de equipamento vencidos.
-- O botão **Abrir o Dashboard geral nesta semana**.
-
-### Pedir o resumo fora de hora
-
-No **Dashboard geral**, o admin tem o botão **Enviar o resumo agora para mim**. Ele manda o resumo só para quem clicou, com a última semana encerrada: no sábado e no domingo, a semana que acabou de terminar; de segunda a sexta, a semana anterior. Dá para pedir de novo depois de um minuto. O e-mail chega em até 5 minutos e não substitui o de sábado.
+No **Dashboard geral**, o admin tem o botão **Enviar o resumo agora para mim**. Ele manda o relatório só para quem clicou, com a última semana encerrada: no sábado e no domingo, a semana que acabou de terminar; de segunda a sexta, a semana anterior. Dá para pedir de novo depois de um minuto. O e-mail chega em até 5 minutos e não substitui o de sábado.
 
 ### Dúvidas comuns
 
-- **Não recebi no sábado:** confira se a chave Resumo semanal está marcada na sua linha, em Configurações → Usuários, e olhe a caixa de spam. O e-mail sai uma vez por semana para cada pessoa.
-- **A obra apareceu como Não apurou, mas fechou a semana depois:** o resumo é o retrato das 08:00 de sábado. Peça o resumo de novo pelo botão do Dashboard geral para ver a situação atual.
-- **Semana com feriado:** o feriado nacional não conta como dia útil; feriado municipal ou estadual conta, e o dia sem lançamento aparece como falta.`,
+- **Não recebi no sábado:** veja a situação do envio embaixo da chave, em Configurações → Usuários, e olhe a caixa de spam. Se o servidor estava fora do ar no sábado, o sistema tenta de novo até segunda às 08:00, sem mandar duas vezes. Se mesmo assim não saiu, use o botão do Dashboard geral.
+- **A obra apareceu como Não apurou, mas fechou a semana depois:** o relatório é o retrato das 08:00 de sábado. Peça de novo pelo botão do Dashboard geral para ver a situação atual.
+- **Semana com feriado:** o feriado nacional não conta como dia útil; feriado municipal ou estadual conta, e o dia sem lançamento aparece como falta.
+- **Entre 14/11 e 28/11/2026 nenhum resumo de sábado saiu.** Era um defeito do servidor, corrigido em 01/12/2026 (versão V1.7.1).`,
   },
 ];

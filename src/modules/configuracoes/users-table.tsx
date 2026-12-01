@@ -1,5 +1,5 @@
 'use client';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, CheckCheck, Search, Trash2, X } from 'lucide-react';
 import { usePlanning } from '@/modules/planejamento/planning-provider';
 import { useToast } from '@/modules/layout/toast';
@@ -198,11 +198,39 @@ function RoleSelect({ user, self }: { user: User; self: boolean }) {
  * histograma e produtividade por obra). Fica em `profiles.weekly_summary` (migração 0050), fora do
  * `commit_planning`, e por isso grava pela rota própria e recarrega a lista, como a marca de TST. Sem a
  * migração aplicada, a rota responde pedindo a 0050 e nada muda. */
+type WeeklyDelivery = { text: string; tone: 'ok' | 'neutral' | 'bad' };
+/** Uma leitura de `GET /api/dashboard/resumo-semanal` por tela, dividida entre as linhas dos admins (regra 11 do
+ * relatório semanal, 01/12/2026); refeita depois de ligar ou desligar a chave. */
+let deliveryRequest: Promise<Record<string, WeeklyDelivery>> | null = null;
+function loadDelivery(): Promise<Record<string, WeeklyDelivery>> {
+  deliveryRequest ??= fetch('/api/dashboard/resumo-semanal', { cache: 'no-store' })
+    .then(res => (res.ok ? res.json() : { status: {} }))
+    .then((body: { status?: Record<string, WeeklyDelivery> }) => body.status ?? {})
+    .catch(() => ({}));
+  return deliveryRequest;
+}
+const DELIVERY_TONE: Record<WeeklyDelivery['tone'], string> = {
+  ok: 'text-emerald-700',
+  neutral: 'text-slate-500',
+  bad: 'text-red-700',
+};
+
 function WeeklySummaryToggle({ user }: { user: User }) {
   const c = usePlanning();
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
   const enabled = user.weeklySummary === true;
+  const [delivery, setDelivery] = useState<WeeklyDelivery | undefined>();
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    void loadDelivery().then(status => {
+      if (alive) setDelivery(status[user.id]);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [enabled, user.id]);
   const change = async (next: boolean) => {
     if (busy || c.state !== 'ready') return;
     setBusy(true);
@@ -214,10 +242,11 @@ function WeeklySummaryToggle({ user }: { user: User }) {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error((body as { error?: string }).error ?? 'Não foi possível salvar.');
+      deliveryRequest = null;
       await c.refresh();
       toast({
-        title: next ? `${user.name} passa a receber o resumo semanal.` : `${user.name} deixa de receber o resumo semanal.`,
-        description: next ? 'O e-mail sai todo sábado, às 08:00, com a semana que acabou.' : undefined,
+        title: next ? `${user.name} passa a receber o relatório semanal.` : `${user.name} deixa de receber o relatório semanal.`,
+        description: next ? 'O e-mail sai todo sábado, às 08:00, com a semana que acabou e todos os indicadores.' : undefined,
         tone: 'success',
       });
     } catch (cause) {
@@ -227,21 +256,31 @@ function WeeklySummaryToggle({ user }: { user: User }) {
     }
   };
   return (
-    <label
-      data-tour="config-user-weekly"
-      className="mt-1.5 flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-500"
-      title="Recebe por e-mail, todo sábado às 08:00, o resumo da semana: quais obras cumpriram o planejamento, o histograma e a produtividade."
-    >
-      <input
-        type="checkbox"
-        className={CHECKBOX}
-        checked={enabled}
-        disabled={busy}
-        onChange={e => void change(e.target.checked)}
-        aria-label={`${user.name} recebe o resumo semanal por e-mail`}
-      />
-      Resumo semanal
-    </label>
+    <div className="mt-1.5">
+      <label
+        data-tour="config-user-weekly"
+        className="flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-500"
+        title="Recebe por e-mail, todo sábado às 08:00, o relatório da semana com todos os indicadores das obras: quem cumpriu o planejamento e os lançamentos, prazo, controles de obra, SST e uso do sistema."
+      >
+        <input
+          type="checkbox"
+          className={CHECKBOX}
+          checked={enabled}
+          disabled={busy}
+          onChange={e => void change(e.target.checked)}
+          aria-label={`${user.name} recebe o relatório semanal por e-mail`}
+        />
+        Resumo semanal
+      </label>
+      {enabled && delivery && (
+        <p
+          data-tour="config-user-weekly-status"
+          className={`mt-0.5 max-w-[16rem] text-[11px] leading-snug ${DELIVERY_TONE[delivery.tone]}`}
+        >
+          {delivery.text}
+        </p>
+      )}
+    </div>
   );
 }
 

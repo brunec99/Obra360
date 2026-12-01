@@ -16,16 +16,28 @@ const BUILD_KEY = 'apenas-para-o-build';
 
 type Env = Record<string, string | undefined>;
 
-/** O agendador roda neste processo? Só em produção, no runtime Node, com as credenciais do servidor, fora do
- * build e sem `WEEKLY_SUMMARY_DISABLED=1`. Puro. */
-export function weeklySchedulerEnabled(env: Env): boolean {
-  if (env.NODE_ENV !== 'production') return false;
-  if (env.NEXT_RUNTIME && env.NEXT_RUNTIME !== 'nodejs') return false;
-  if (env.NEXT_PHASE === 'phase-production-build') return false;
-  if (env.WEEKLY_SUMMARY_DISABLED === '1' || env.WEEKLY_SUMMARY_DISABLED === 'true') return false;
-  if (!env.NEXT_PUBLIC_SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SERVICE_ROLE_KEY === BUILD_KEY) return false;
-  return true;
+/** A URL do Supabase como o build a gravou. O Next troca `process.env.NEXT_PUBLIC_*` pelo valor só quando o acesso
+ * é escrito por extenso, como aqui (e em `getServiceClient`); o container do servidor da ATR recebe essa variável
+ * só no build, não em execução. Até 01/12/2026 o agendador lia `env.NEXT_PUBLIC_SUPABASE_URL` do objeto
+ * `process.env`, que o Next não troca: no servidor dava vazio, o agendador nunca ligou e nenhum resumo de sábado
+ * saiu (14, 21 e 28/11). */
+const BUILT_SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+/** Por que o agendador não roda neste processo; `null` = roda. Só em produção, no runtime Node, com as
+ * credenciais do servidor, fora do build e sem `WEEKLY_SUMMARY_DISABLED=1`. Puro: a URL do Supabase vem de fora
+ * (no servidor, a gravada no build), e só se usa a de `env` quando o build não gravou nenhuma. */
+export function weeklySchedulerBlocker(env: Env, supabaseUrl: string | undefined = BUILT_SUPABASE_URL): string | null {
+  if (env.NODE_ENV !== 'production') return 'fora de produção';
+  if (env.NEXT_RUNTIME && env.NEXT_RUNTIME !== 'nodejs') return 'runtime sem Node';
+  if (env.NEXT_PHASE === 'phase-production-build') return 'durante o build';
+  if (env.WEEKLY_SUMMARY_DISABLED === '1' || env.WEEKLY_SUMMARY_DISABLED === 'true') return 'WEEKLY_SUMMARY_DISABLED ligada';
+  if (!(supabaseUrl || env.NEXT_PUBLIC_SUPABASE_URL)) return 'sem NEXT_PUBLIC_SUPABASE_URL';
+  if (!env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SERVICE_ROLE_KEY === BUILD_KEY) return 'sem SUPABASE_SERVICE_ROLE_KEY';
+  return null;
 }
+
+export const weeklySchedulerEnabled = (env: Env, supabaseUrl: string | undefined = BUILT_SUPABASE_URL): boolean =>
+  weeklySchedulerBlocker(env, supabaseUrl) === null;
 
 export type WeeklyTickOutcome = 'not-due' | 'already-sent' | 'sent' | 'retry' | 'skipped';
 export interface WeeklyTickState {
@@ -34,7 +46,12 @@ export interface WeeklyTickState {
   /** Semana em que o motivo de não enviar (migração ausente, ninguém com a chave) já foi registrado. */
   notedWeek?: string;
   running?: boolean;
+  /** Depois de uma falha, o próximo ciclo só tenta a partir desta hora (ms). A janela vai de sábado a segunda
+   * (regra 12 do relatório semanal) e cada tentativa monta o relatório inteiro: sem o intervalo, uma falha
+   * persistente refaria todas as leituras a cada 5 minutos por dois dias. */
+  retryAt?: number;
 }
+export const WEEKLY_RETRY_MS = 30 * 60_000;
 type SendResult =
   { status: 'migration-missing' } | { status: 'no-recipients' } | { status: 'sent'; recipients: number; created: number; failed: number };
 
@@ -50,9 +67,16 @@ export async function weeklyTick(
   if (!due) return 'not-due';
   if (state.sentWeek === due.week) return 'already-sent';
   if (state.running) return 'skipped';
+  if (state.retryAt !== undefined && now.getTime() < state.retryAt) return 'skipped';
   state.running = true;
   try {
-    const result = await send(due);
+    let result: SendResult;
+    try {
+      result = await send(due);
+    } catch (cause) {
+      state.retryAt = now.getTime() + WEEKLY_RETRY_MS;
+      throw cause;
+    }
     if (result.status !== 'sent') {
       if (state.notedWeek !== due.week) {
         state.notedWeek = due.week;
@@ -65,7 +89,11 @@ export async function weeklyTick(
       }
       return 'skipped';
     }
-    if (result.failed > 0) return 'retry';
+    if (result.failed > 0) {
+      state.retryAt = now.getTime() + WEEKLY_RETRY_MS;
+      return 'retry';
+    }
+    state.retryAt = undefined;
     state.sentWeek = due.week;
     log('Resumo semanal enfileirado.', { week: due.week, recipients: result.recipients, created: result.created });
     return 'sent';
@@ -77,12 +105,20 @@ export async function weeklyTick(
 const STARTED = Symbol.for('obra360.weeklySummaryScheduler');
 
 /** Inicia o temporizador uma vez por processo. O envio é importado só na hora do ciclo, para o servidor subir
- * sem carregar as leituras do dashboard. */
-export function startWeeklySummaryScheduler(env: Env = process.env): boolean {
-  if (!weeklySchedulerEnabled(env)) return false;
+ * sem carregar as leituras do dashboard. Em produção, o log diz ao subir se o agendador ligou ou por que não
+ * ligou: o defeito de novembro de 2026 passou três sábados sem deixar rastro. */
+export function startWeeklySummaryScheduler(env: Env = process.env, supabaseUrl: string | undefined = BUILT_SUPABASE_URL): boolean {
+  const blocker = weeklySchedulerBlocker(env, supabaseUrl);
+  const note = (message: string) => console.log(JSON.stringify({ level: 'info', route: LABEL, at: new Date().toISOString(), message }));
+  if (blocker) {
+    if (env.NODE_ENV === 'production' && env.NEXT_PHASE !== 'phase-production-build')
+      note(`Agendador do resumo semanal desligado: ${blocker}.`);
+    return false;
+  }
   const holder = globalThis as unknown as Record<symbol, boolean | undefined>;
   if (holder[STARTED]) return false;
   holder[STARTED] = true;
+  note('Agendador do resumo semanal ligado: sábado, a partir das 08:00 de Brasília.');
   const state: WeeklyTickState = {};
   const tick = () => {
     weeklyTick(

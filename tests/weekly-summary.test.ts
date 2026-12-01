@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   brasiliaClock,
   buildWeeklySummary,
@@ -13,11 +14,18 @@ import {
   weeklyDashboardLink,
   weeklyIdempotencyKey,
   weeklyPayload,
+  weeklyDeliveryStatus,
+  weeklyKeyWeek,
   weeklySendDue,
   type WeeklyLine,
   type WeeklyWorkInput,
 } from '../src/domain/weekly-summary';
-import { weeklySchedulerEnabled, weeklyTick, type WeeklyTickState } from '../src/infrastructure/weekly-summary-scheduler';
+import {
+  weeklySchedulerBlocker,
+  weeklySchedulerEnabled,
+  weeklyTick,
+  type WeeklyTickState,
+} from '../src/infrastructure/weekly-summary-scheduler';
 import type { ExtrasCell, HeadcountBlock, ProductionBlock, WorkdayCoverage, WorkExtras } from '../src/modules/dashboard/extras/types';
 import type { PortfolioSafety } from '../src/modules/dashboard/portfolio/types';
 
@@ -266,13 +274,17 @@ test('chaves de idempotência: o sábado é por semana e pessoa; o avulso leva o
   assert.equal(manualIdempotencyKey('u1', '2026-11-12T15:00:00.000Z'), 'obra360.resumo_semanal:avulso:u1:2026-11-12T15:00:00.000Z');
 });
 
-test('horário: sábado das 08:00 às 23:59 de Brasília, para a semana que termina naquele sábado', () => {
+test('horário: de sábado às 08:00 até segunda às 07:59 de Brasília, para a semana que termina naquele sábado', () => {
   // Brasília = UTC−3. Sábado 14/11/2026.
   assert.deepEqual(brasiliaClock(new Date('2026-11-14T11:00:00Z')), { day: '2026-11-14', weekday: 6, hour: 8 });
   assert.equal(weeklySendDue(new Date('2026-11-14T10:59:00Z')), null); // 07:59
   assert.deepEqual(weeklySendDue(new Date('2026-11-14T11:00:00Z')), { week: WEEK, today: '2026-11-14' }); // 08:00
   assert.deepEqual(weeklySendDue(new Date('2026-11-15T02:59:00Z')), { week: WEEK, today: '2026-11-14' }); // 23:59
-  assert.equal(weeklySendDue(new Date('2026-11-15T03:00:00Z')), null); // domingo 00:00
+  // Regra 12 do relatório semanal (01/12/2026): se o sábado passar, tenta até segunda às 07:59.
+  assert.deepEqual(weeklySendDue(new Date('2026-11-15T03:00:00Z')), { week: WEEK, today: '2026-11-15' }); // domingo 00:00
+  assert.deepEqual(weeklySendDue(new Date('2026-11-16T02:59:00Z')), { week: WEEK, today: '2026-11-15' }); // domingo 23:59
+  assert.deepEqual(weeklySendDue(new Date('2026-11-16T10:59:00Z')), { week: WEEK, today: '2026-11-16' }); // segunda 07:59
+  assert.equal(weeklySendDue(new Date('2026-11-16T11:00:00Z')), null); // segunda 08:00
   assert.equal(weeklySendDue(new Date('2026-11-13T15:00:00Z')), null); // sexta
   // Sábado 02:00 UTC ainda é sexta à noite em Brasília.
   assert.equal(weeklySendDue(new Date('2026-11-14T02:00:00Z')), null);
@@ -303,6 +315,24 @@ test('agendador: só em produção, no Node, com as credenciais reais e sem a ch
   assert.equal(weeklySchedulerEnabled({ ...env, WEEKLY_SUMMARY_DISABLED: '1' }), false);
 });
 
+test('agendador: liga com a URL do Supabase gravada no build, sem a variável no ambiente (servidor da ATR)', () => {
+  // O container recebe NEXT_PUBLIC_SUPABASE_URL só no build. Até 01/12/2026 o agendador exigia a variável em
+  // execução e nunca ligou no servidor; nenhum resumo de sábado saiu em 14, 21 e 28/11.
+  const runtime = { NODE_ENV: 'production', NEXT_RUNTIME: 'nodejs', SUPABASE_SERVICE_ROLE_KEY: 'chave' };
+  assert.equal(weeklySchedulerEnabled(runtime, 'https://x.supabase.co'), true);
+  assert.equal(weeklySchedulerBlocker(runtime, 'https://x.supabase.co'), null);
+  assert.equal(weeklySchedulerBlocker(runtime, undefined), 'sem NEXT_PUBLIC_SUPABASE_URL');
+  assert.equal(
+    weeklySchedulerBlocker({ ...runtime, SUPABASE_SERVICE_ROLE_KEY: undefined }, 'https://x.supabase.co'),
+    'sem SUPABASE_SERVICE_ROLE_KEY',
+  );
+});
+
+test('agendador: o código compilado lê a URL do Supabase por extenso, para o Next gravar o valor', () => {
+  const source = readFileSync(new URL('../src/infrastructure/weekly-summary-scheduler.ts', import.meta.url), 'utf8');
+  assert.match(source, /= process\.env\.NEXT_PUBLIC_SUPABASE_URL;/);
+});
+
 test('ciclo do agendador: envia uma vez por semana, repete depois de falha e não marca sem destinatário', async () => {
   const saturday = new Date('2026-11-14T12:00:00Z');
   const calls: string[] = [];
@@ -326,13 +356,21 @@ test('ciclo do agendador: envia uma vez por semana, repete depois de falha e nã
   const partial = async () => ({ status: 'sent' as const, recipients: 2, created: 1, failed: 1 });
   assert.equal(await weeklyTick(saturday, failing, partial, log), 'retry');
   assert.equal(failing.sentWeek, undefined);
+  // Depois de uma falha, espera 30 minutos antes de montar o relatório de novo.
+  assert.equal(await weeklyTick(new Date('2026-11-14T12:05:00Z'), failing, ok, log), 'skipped');
   await assert.rejects(
-    weeklyTick(saturday, failing, async () => {
+    weeklyTick(new Date('2026-11-14T12:30:00Z'), failing, async () => {
       throw new Error('banco fora do ar');
     }),
   );
   assert.equal(failing.running, false);
-  assert.equal(await weeklyTick(saturday, failing, ok, log), 'sent');
+  assert.equal(await weeklyTick(new Date('2026-11-14T12:45:00Z'), failing, ok, log), 'skipped');
+  assert.equal(await weeklyTick(new Date('2026-11-14T13:00:00Z'), failing, ok, log), 'sent');
+  assert.equal(failing.retryAt, undefined);
+  // No domingo e na segunda antes das 08:00 ainda vale a mesma semana; depois, nada até o sábado.
+  const late: WeeklyTickState = {};
+  assert.equal(await weeklyTick(new Date('2026-11-16T10:00:00Z'), late, ok, log), 'sent');
+  assert.equal(await weeklyTick(new Date('2026-11-16T11:00:00Z'), late, ok, log), 'not-due');
 
   const none: WeeklyTickState = {};
   logs.length = 0;
@@ -357,4 +395,28 @@ test('endereço dos links de e-mail: PUBLIC_SITE_URL vence o padrão da imagem; 
   );
   assert.equal(emailSiteOrigin({ SITE_URL_PADRAO: 'https://b.exemplo.com/' }), 'https://b.exemplo.com');
   assert.equal(emailSiteOrigin({ PUBLIC_SITE_URL: 'ftp://x', SITE_URL_PADRAO: '' }), undefined);
+});
+
+test('situação do envio (regra 11 do relatório semanal): saiu, na fila, ainda vai sair, falhou ou não saiu', () => {
+  const tuesday = new Date('2026-12-01T15:00:00Z'); // terça 01/12, 12:00 em Brasília
+  const week = '2026-11-23';
+  assert.equal(weeklyKeyWeek(`obra360.resumo_semanal:${week}:id`), week);
+  assert.equal(weeklyKeyWeek('obra360.resumo_semanal:avulso:id:2026-11-24T02:34:49.189Z'), null);
+  assert.deepEqual(weeklyDeliveryStatus([{ week, status: 'sent', sentAt: '2026-11-28T11:05:00Z' }], tuesday), {
+    text: 'Último relatório automático: sáb. 28/11 às 08:05.',
+    tone: 'ok',
+  });
+  assert.deepEqual(weeklyDeliveryStatus([], tuesday), { text: 'O relatório de sábado 28/11 não saiu; nenhum saiu ainda.', tone: 'bad' });
+  assert.equal(weeklyDeliveryStatus([{ week, status: 'pending' }], tuesday).tone, 'neutral');
+  assert.equal(weeklyDeliveryStatus([{ week, status: 'failed' }], tuesday).tone, 'bad');
+  // Domingo: a janela ainda está aberta; cita o último que saiu.
+  assert.deepEqual(
+    weeklyDeliveryStatus([{ week: '2026-11-16', status: 'sent', sentAt: '2026-11-21T11:05:00Z' }], new Date('2026-11-29T15:00:00Z')),
+    {
+      text: 'O relatório de sábado 28/11 ainda vai sair (tenta até segunda às 08:00); o último saiu sáb. 21/11 às 08:05.',
+      tone: 'neutral',
+    },
+  );
+  // Sábado antes das 08:00 ainda fala do sábado anterior.
+  assert.match(weeklyDeliveryStatus([], new Date('2026-11-28T10:00:00Z')).text, /sábado 21\/11 não saiu/);
 });

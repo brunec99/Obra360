@@ -368,12 +368,16 @@ export function brasiliaClock(now: Date): { day: LocalDate; weekday: number; hou
 }
 
 export const WEEKLY_SEND_HOUR = 8;
-/** O envio automático: sábado, das 08:00 às 23:59 de Brasília, para a semana que termina naquele sábado. Fora
- * disso, `null`. O servidor que estava fora do ar às 08:00 ainda envia ao voltar no mesmo sábado. */
+/** O envio automático: de sábado às 08:00 até segunda às 07:59 de Brasília, para a semana que termina naquele
+ * sábado. Fora disso, `null`. Até 01/12/2026 a janela era só o sábado; a regra 12 do modelo do relatório semanal
+ * ("Se o sábado passar, tenta até segunda de manhã") a estendeu, para o servidor fora do ar no sábado inteiro
+ * ainda enviar ao voltar. A fila recusa a mesma semana para a mesma pessoa, então tentar de novo não duplica. */
 export function weeklySendDue(now: Date): { week: LocalDate; today: LocalDate } | null {
   const clock = brasiliaClock(now);
-  if (clock.weekday !== 6 || clock.hour < WEEKLY_SEND_HOUR) return null;
-  return { week: startOfWeek(clock.day), today: clock.day };
+  if (clock.weekday === 6 && clock.hour >= WEEKLY_SEND_HOUR) return { week: startOfWeek(clock.day), today: clock.day };
+  if (clock.weekday === 0) return { week: startOfWeek(clock.day), today: clock.day };
+  if (clock.weekday === 1 && clock.hour < WEEKLY_SEND_HOUR) return { week: addDays(startOfWeek(clock.day), -7), today: clock.day };
+  return null;
 }
 
 /** A última semana encerrada para o envio avulso (regra 19): no sábado e no domingo, a semana que acabou de
@@ -382,4 +386,59 @@ export function lastClosedWeek(today: LocalDate): LocalDate {
   const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
   const monday = startOfWeek(today);
   return weekday === 6 || weekday === 0 ? monday : addDays(monday, -7);
+}
+
+// ─── Situação do envio (regra 11 do relatório semanal, 01/12/2026) ──────────────────────────────────
+
+/** Uma linha automática da fila para a pessoa (`takt.email_outbox`, chave `obra360.resumo_semanal:<segunda>:<id>`). */
+export interface WeeklyDeliveryRow {
+  week: LocalDate;
+  status: 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled';
+  /** ISO; ausente fora de `sent`. */
+  sentAt?: string;
+}
+export interface WeeklyDeliveryStatus {
+  text: string;
+  tone: 'ok' | 'neutral' | 'bad';
+}
+
+/** A chave de idempotência do envio automático lida de volta: a segunda-feira, ou `null` (avulso ou outra). */
+export function weeklyKeyWeek(key: string): LocalDate | null {
+  const match = /^obra360\.resumo_semanal:(\d{4}-\d{2}-\d{2}):/.exec(key);
+  return match ? match[1] : null;
+}
+
+const brasiliaTime = (iso: string) =>
+  new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(
+    new Date(iso),
+  );
+const brasiliaWeekday = (iso: string) => WEEKDAYS[new Date(`${brasiliaClock(new Date(iso)).day}T00:00:00Z`).getUTCDay()];
+const brasiliaDayMonth = (iso: string) => dayMonth(brasiliaClock(new Date(iso)).day);
+
+/** A frase ao lado da chave "Resumo semanal" (regra 11): se o relatório do último sábado saiu, está na fila, ainda
+ * vai sair (janela de sábado 08:00 a segunda 07:59) ou não saiu. Puro: `rows` são as linhas automáticas da pessoa. */
+export function weeklyDeliveryStatus(rows: readonly WeeklyDeliveryRow[], now: Date): WeeklyDeliveryStatus {
+  const clock = brasiliaClock(now);
+  // O último sábado cuja janela já abriu: hoje, se for sábado depois das 08:00; senão, o anterior.
+  const back = clock.weekday === 6 ? (clock.hour >= WEEKLY_SEND_HOUR ? 0 : 7) : (clock.weekday + 1) % 7;
+  const saturday = addDays(clock.day, -back);
+  const week = startOfWeek(saturday);
+  const open = weeklySendDue(now)?.week === week;
+  const sorted = [...rows].sort((a, b) => b.week.localeCompare(a.week));
+  const current = sorted.find(row => row.week === week);
+  const lastSent = sorted.find(row => row.status === 'sent' && row.sentAt);
+  const lastText = lastSent?.sentAt
+    ? `o último saiu ${brasiliaWeekday(lastSent.sentAt)}. ${brasiliaDayMonth(lastSent.sentAt)} às ${brasiliaTime(lastSent.sentAt)}`
+    : 'nenhum saiu ainda';
+  const label = `sábado ${dayMonth(saturday)}`;
+  if (current?.status === 'sent' && current.sentAt)
+    return {
+      text: `Último relatório automático: ${brasiliaWeekday(current.sentAt)}. ${brasiliaDayMonth(current.sentAt)} às ${brasiliaTime(current.sentAt)}.`,
+      tone: 'ok',
+    };
+  if (current?.status === 'pending' || current?.status === 'sending')
+    return { text: `O relatório de ${label} está na fila de envio.`, tone: 'neutral' };
+  if (current?.status === 'failed') return { text: `O relatório de ${label} falhou no envio; ${lastText}.`, tone: 'bad' };
+  if (open) return { text: `O relatório de ${label} ainda vai sair (tenta até segunda às 08:00); ${lastText}.`, tone: 'neutral' };
+  return { text: `O relatório de ${label} não saiu; ${lastText}.`, tone: 'bad' };
 }

@@ -19,6 +19,125 @@ ele informou (`https://planejamento-teste.aironlab.com.br`, atrás do Cloudflare
 prioridade, e o retorno do login não usa o padrão. Falta só um e-mail real de ponta a ponta. Onde o texto abaixo disser "não
 aplicada", vale esta atualização.
 
+## Relatório semanal com todos os indicadores (01/12/2026, V1.7.1)
+
+**Pedido:** em 01/12/2026, junto com o aviso de que os e-mails automáticos tinham parado, o usuário pediu
+"receber um report semanal com todos os indicadores existentes". O modelo "Relatório semanal do Obra 360"
+(https://claude.ai/artifact/C2FTFB9EALWYDbHDHw2GyJ) foi aprovado sem mudanças ("pode aplicar, adorei"), com as 13
+recomendações. As regras 12 a 20 de 12/11 continuam valendo onde o modelo novo não diz outra coisa.
+
+### Regras aprovadas (resumo)
+
+1. Sábado às 08:00, cobrindo segunda a sexta, com o que estava lançado até a hora do envio.
+2. Só admins com a chave "Resumo semanal" (hoje, só o usuário).
+3. Entram todos os módulos que têm dado: longo prazo e legalização (1.1), médio prazo (1.2), curto prazo (1.3),
+   Quadro de Restrições (1.4), terminalidade (2.1), histograma (2.2), produtividade (2.3), Diário de Obra (2.4),
+   estoque (2.5), segurança (3.1), checklist (3.2) e o uso do sistema. Vagões e FVS ficam de fora. Obra sem dado
+   numa seção sai da tabela e entra em "Sem dado de…".
+4. Ordem: frase, oito cartões, "Quem cumpriu a semana", Prazo, Controles de obra, SST, Uso do sistema, atenção.
+   Uma tabela por grupo do menu, com até quatro indicadores.
+5. "Cumpriu tudo" inclui o Diário de Obra (diário enviado ao Sienge em todos os dias úteis). "Não usa" não reprova.
+6. Seta contra a semana anterior nos cartões; verde quando melhora, inclusive quando cair é melhorar.
+7. Cores com texto: PPC com as faixas do resumo (80/70); físico com as do Dashboard geral (atrás em âmbar, mais de
+   10 p.p. em vermelho).
+8. Uso do sistema e Claudia.
+9. Até oito pontos de atenção, sem IA.
+10. Botões do Dashboard geral e do PDF da semana (sem anexo: a fila não anexa).
+11. Situação do envio embaixo da chave, em Configurações → Usuários, e log ao subir.
+12. Janela de envio de sábado 08:00 a segunda 07:59.
+13. O Obra 360 monta o e-mail inteiro e o Takt Hub só entrega (modelo `obra360.html`, 64 KB).
+
+### Como funciona agora
+
+1. O agendador (`src/infrastructure/weekly-summary-scheduler.ts`) roda a cada 5 minutos. `weeklySendDue` abre a
+   janela de sábado 08:00 a segunda 07:59 (Brasília), sempre para a semana que termina no sábado. Depois de uma
+   falha, espera 30 minutos (`WEEKLY_RETRY_MS`) antes de montar de novo.
+2. `sendWeeklySummary` (`src/infrastructure/email/weekly-summary.ts`) lê os destinatários e chama
+   `composeWeeklyReport`: `composeWeeklyReportSources` (`src/infrastructure/email/weekly-report-sources.ts`) lê
+   a semana e a anterior (resumo de 12/11, Dashboard geral composto no servidor, diário, estoque e uso), e
+   `buildWeeklyReport` (`src/domain/weekly-report.ts`) monta o relatório. O contrato entre as partes está em
+   `src/domain/weekly-report-types.ts`.
+3. Para cada pessoa, `renderWeeklyReport` (`src/domain/weekly-report-render.ts`) desenha o HTML e o texto, e o
+   e-mail vai para `takt.email_enqueue` com `p_kind`/`p_template` `obra360.html` e payload `{ html, text }`. A
+   chave de idempotência continua `obra360.resumo_semanal:<segunda>:<id>`, então a troca de modelo não duplica.
+4. A Edge Function `email-dispatch` do Takt Hub só entrega (`renderObraHtml`, App-Takt).
+5. `GET /api/dashboard/resumo-semanal` devolve a situação do envio de cada admin com a chave
+   (`loadWeeklyDelivery` lê `takt.email_outbox` pela chave de idempotência; a frase vem de
+   `weeklyDeliveryStatus`, no domínio), mostrada embaixo da chave em `users-table.tsx`.
+
+### Decisões onde o modelo era omisso (01/12/2026)
+
+- **Físico:** com IDP na Linha de Balanço (`lob.status === 'ok'`), medido, planejado, data e IDP vêm dela; senão,
+  de `longTerm`, sem IDP. A diferença tem uma casa decimal e decide "atrás" na célula, no cartão e na frase; por isso
+  o cartão pode diferir do Dashboard geral, que conta pelo longo prazo com número inteiro.
+- **"Graves em aberto"** virou **"Risco de morte em aberto"** (`death.open`, com "mais antigo há N dias"): o sistema
+  não guarda as graves (Morte + Severa) em aberto, só as feitas no período.
+- **Tons:** médio prazo com 1 ou 2 atrasadas em âmbar, 3 ou mais em vermelho; produtividade abaixo de 50% medido em
+  âmbar; "não apurou" e "sem programação" neutros, como no modelo.
+- **"4 sem."** soma as 4 últimas semanas apuradas da série, com a semana do relatório; com menos, o rótulo diz
+  quantas ("3 sem.: 63%"). A causa só aparece quando a própria semana foi apurada.
+- **Efetivo médio** sem seta (mais gente não é melhor nem pior) e sem pico somado, porque os picos das obras caem
+  em dias diferentes. Terminalidade e segurança comparam com o retrato da véspera do período (`openAtStart`).
+- **Diário:** conta o dia com o diário enviado (`status = 'sent'`, o mesmo do "Enviado" da tela). "Não usa" = a obra
+  não tinha diário nenhum até o sábado da semana (a mesma regra do histograma e da produtividade).
+- **Estoque:** saídas com `status = 'sent'` e `movement_date` na semana; abaixo do mínimo só com a posição do
+  Sienge lida (itens com mínimo e saldo menor, inclusive zero), na semana atual, até 20 s por obra e 2 por vez.
+  Sem as variáveis do Sienge, a linha sai sem esse detalhe. A coluna some se nenhuma obra tem estoque.
+- **Claudia:** "perguntas" = linhas `kind = 'pergunta'` de `agent_usage`; o custo soma todas as linhas.
+- **Uso:** telas com o nome da aba Acessos (`ACCESS_SCREENS`; a 1.1 aparece como "Longo prazo"), dias de segunda a
+  sábado.
+- **Tamanho:** o e-mail com 10 obras tem cerca de 44 KB (teto de 60 KB). Acima disso, `renderWeeklyReport`
+  encolhe nesta ordem: tira o uso do sistema, os detalhes das seções, corta a atenção em 3, tira os detalhes de "Quem
+  cumpriu", troca os selos por texto e, por último, corta as linhas das tabelas. Um aviso em cinza diz o que saiu.
+- **Celular:** a tabela "Quem cumpriu" pede cerca de 520 px; os apps do Gmail reduzem o e-mail para caber, como
+  já acontecia no modelo. Uma regra de estilo para telas estreitas fica como melhoria possível.
+
+### Validação (01/12/2026)
+
+- Testes: `weekly-summary` (15), `weekly-report` (14), `weekly-report-render` (6), `weekly-report-sources` (18) e a
+  suíte inteira (2.047), `tsc`, `eslint` e `prettier`.
+- Rodada real, só leitura, contra o `takt-hub` para a semana de 23/11 (sem enfileirar): 6 s para montar, 43,8 KB,
+  PPC 81% (184 de 228, 6 obras apuradas), igual à conferência feita direto no banco.
+- Takt Hub: migração `20261201100000_obra360_html_email.sql` **aplicada** em 01/12/2026 (catálogo com
+  `obra360.html`, limite de 64 KB só para ele, sino sem ele; estado conferido antes e depois) e `email-dispatch`
+  **publicada** em 01/12/2026.
+
+O payload antigo (`weeklyPayload`, modelo `obra360.resumo_semanal`) não é mais usado pelo envio; fica no domínio
+com os testes, e o modelo antigo continua registrado no Takt Hub.
+
+## Incidente: o envio de sábado nunca ligou (corrigido em 01/12/2026, publicado na V1.7.1)
+
+**O que se viu.** Em 01/12/2026 o usuário avisou que os e-mails automáticos tinham parado. Na fila
+(`takt.email_outbox`, leitura só de consulta) havia **um único** `obra360.resumo_semanal`, o do botão (avulso),
+em 23/11 às 23h34. Nenhum dos sábados 14, 21 e 28/11 enfileirou nada. A chave `weekly_summary` estava ligada
+para o usuário, e os outros modelos do Obra 360 (`obra360.pendencia`, `obra360.checklist_nc`) e do Takt Hub
+seguiam saindo. Os últimos tinham saído em 01/12 às 09h40. O `pg_cron` `takt-email-dispatch` estava ativo.
+
+**Causa.** `weeklySchedulerEnabled(env)` exigia `env.NEXT_PUBLIC_SUPABASE_URL`, lida de um objeto (`process.env`
+passado como parâmetro). O Next só troca `process.env.NEXT_PUBLIC_*` pelo valor quando o acesso é escrito por
+extenso; leitura por variável fica para a hora de rodar (está na documentação do Next, em "environment-variables",
+com este mesmo exemplo). O container do servidor da ATR recebe `NEXT_PUBLIC_SUPABASE_URL` só como argumento do
+build (Dockerfile), não em execução. Por isso a condição dava falso, o agendador nunca ligava e não havia log
+nenhum. O botão funcionava porque `getServiceClient` lê a variável por extenso. O código compilado de antes
+mostrava `r.NEXT_PUBLIC_SUPABASE_URL&&…`; o de agora mostra a URL gravada como texto.
+
+**Correção (`src/infrastructure/weekly-summary-scheduler.ts`).** A URL vem de
+`const BUILT_SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL` (por extenso), passada como parâmetro a
+`weeklySchedulerBlocker(env, supabaseUrl)`, que devolve o motivo de não ligar ou `null`; `weeklySchedulerEnabled`
+virou um atalho dela. Em produção, `startWeeklySummaryScheduler` agora registra no log, ao subir, "Agendador do
+resumo semanal ligado…" ou "…desligado: <motivo>". Testes novos em `tests/weekly-summary.test.ts`: liga sem a
+variável em execução quando o build gravou a URL; e o fonte mantém a leitura por extenso.
+
+**Validado:** os 14 testes do resumo semanal, `tsc`, `eslint` e `prettier` nos arquivos tocados, `npm run build`
+(exit 0) e o trecho compilado com a URL gravada. **Não validado:** o log de subida no servidor da ATR (só o
+Thiago vê) e um sábado real. Ver nos registros a linha `route: "resumo-semanal"` depois da publicação.
+
+**Situação em 01/12/2026:** correção no disco, **sem commit e sem publicação**. A pedido do usuário, foi publicado
+também o modelo do relatório novo, com todos os indicadores, para aprovação
+(https://claude.ai/artifact/C2FTFB9EALWYDbHDHw2GyJ, 13 regras). Ele ainda não respondeu. A regra 13 do modelo
+propõe que o Obra 360 monte o HTML e que o Takt Hub ganhe um modelo só de entrega, com limite de 64 KB, porque o
+conteúdo completo não cabe nos 4 KB atuais da fila.
+
 ## O pedido
 
 Em 12/11/2026 o usuário pediu "um envio semanal para mim no sábado às 8h" com um overview da semana e quais
