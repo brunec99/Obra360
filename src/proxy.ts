@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { devBypassProfileId } from '@/infrastructure/auth/dev-bypass';
+import { redirectToPortal } from '@/infrastructure/auth/portal-entry';
 import { stripTrustedHeaders, trustedHeaderSecret, trustedUserHeaders } from '@/infrastructure/auth/trusted-user';
 import {
   hasApiAccess,
@@ -41,19 +42,15 @@ function forwardedHeaders(request: NextRequest, user?: { id: string; email?: str
   return headers;
 }
 
+/** Só a navegação de página guarda o caminho de volta: pré-carregamento e busca interna do Next (RSC) não
+ * podem trocar o destino que a pessoa abriu. */
+function isPageNavigation(request: NextRequest): boolean {
+  return request.method === 'GET' && !request.headers.has('rsc') && !request.headers.has('next-router-prefetch');
+}
+
 export async function proxy(request: NextRequest) {
-  // Quando o endereço de retorno não está na lista do Supabase, ele devolve o código do login para
-  // o Site URL em vez de /auth/callback. Sem este desvio o código era ignorado e a pessoa voltava
-  // ao login como se nada tivesse acontecido; aqui ele segue para a troca por sessão.
-  const code = request.nextUrl.searchParams.get('code');
-  if (code && !request.nextUrl.pathname.startsWith('/api/')) {
-    const url = request.nextUrl.clone();
-    url.pathname = '/auth/callback';
-    url.search = '';
-    url.searchParams.set('code', code);
-    url.searchParams.set('redirect', request.nextUrl.pathname === '/' ? '/obras' : request.nextUrl.pathname);
-    return NextResponse.redirect(url);
-  }
+  // 01/12/2026: o login com Google saiu (entrada só pelo Portal). O desvio do `?code=` do Supabase para o
+  // `/auth/callback` saiu junto: não há mais volta de OAuth para tratar aqui.
   // O acesso local sem login não repassa identidade: a rota resolve pelo mesmo `devBypassProfileId`.
   if (devBypassProfileId()) return NextResponse.next({ request: { headers: forwardedHeaders(request) } });
   let response = NextResponse.next({ request: { headers: forwardedHeaders(request) } });
@@ -73,11 +70,11 @@ export async function proxy(request: NextRequest) {
   } = await supabase.auth.getUser();
   if (!user) {
     if (request.nextUrl.pathname.startsWith('/api/'))
-      return NextResponse.json({ error: 'Sessão expirada. Faça login novamente.' }, { status: 401 });
-    const url = request.nextUrl.clone();
-    url.pathname = '/login';
-    url.searchParams.set('redirect', request.nextUrl.pathname);
-    return NextResponse.redirect(url);
+      return NextResponse.json({ error: 'Sessão expirada. Entre de novo pelo Portal Inteligência.' }, { status: 401 });
+    // Sem sessão, a entrada é pelo Portal (padrão de login único da ATR, 01/12/2026). A página pedida fica
+    // guardada para `/portal-login` levar a pessoa de volta a ela.
+    const back = isPageNavigation(request) ? request.nextUrl.pathname + request.nextUrl.search : null;
+    return redirectToPortal(request, back);
   }
   // Sessão confirmada: a identidade segue à rota nos cabeçalhos assinados, e `getAuthUser` dispensa a
   // segunda ida ao Supabase Auth. Os cookies renovados em `setAll` passam para a resposta nova.
@@ -136,8 +133,10 @@ export async function proxy(request: NextRequest) {
 // `/checklist/<token>` e `/api/publico/` (12/11/2026) são o checklist de equipamentos pelo QR: o operador não
 // tem conta, e quem autoriza é o segredo do link, conferido pela própria rota. Nada mais mora em `api/publico/`.
 // `/portal-login` é a entrada pelo Portal Inteligência: chega sem sessão e quem autoriza é o token do Portal.
+// `/login` (01/12/2026) não é mais tela: só leva ao Portal guardando o caminho de volta, e confere a sessão
+// sozinho. Fica para os links antigos (e-mails, telas de campo) continuarem funcionando.
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon\\.ico|icon\\.svg|apple-icon|manifest\\.webmanifest|login|portal-login|privacidade|auth/callback|campo/|checklist/|api/publico/|campo-sw\\.js|.*\\.(?:png|jpg|jpeg|svg|webp|gif|ico|wasm)$).*)',
+    '/((?!_next/static|_next/image|favicon\\.ico|icon\\.svg|apple-icon|manifest\\.webmanifest|login|portal-login|privacidade|campo/|checklist/|api/publico/|campo-sw\\.js|.*\\.(?:png|jpg|jpeg|svg|webp|gif|ico|wasm)$).*)',
   ],
 };

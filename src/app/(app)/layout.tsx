@@ -18,7 +18,7 @@ import { HelpButton } from '@/modules/tour/help-button';
 import { AgentButton } from '@/modules/agente/agent-panel';
 import { ClaudiaButton, ClaudiaProvider, ClaudiaWindow } from '@/modules/agente/claudia-window';
 import { AccessTracker } from '@/modules/acessos/access-tracker';
-import { signOut } from '../login/actions';
+import { signOut } from './sign-out';
 import { roleLabels } from '@/shared/format';
 
 function initials(name: string) {

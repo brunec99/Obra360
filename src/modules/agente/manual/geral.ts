@@ -68,7 +68,7 @@ export const sections: ManualSection[] = [
     screen: 'geral',
     body: `## O que é o Obra 360
 
-O Obra 360 é o sistema de gestão de projetos e obras da ATR Incorporadora. Ele substitui as planilhas que a equipe usava (planejamento de longo prazo, cronograma do mês no MS Project, planilha semanal de produção no Google Sheets e lista de pendências de terminalidade) por um lugar só, com os dados de cada obra ligados entre si. O endereço é https://obra360-atr.vercel.app e a entrada é com a conta Google da empresa.
+O Obra 360 é o sistema de gestão de projetos e obras da ATR Incorporadora. Ele substitui as planilhas que a equipe usava (planejamento de longo prazo, cronograma do mês no MS Project, planilha semanal de produção no Google Sheets e lista de pendências de terminalidade) por um lugar só, com os dados de cada obra ligados entre si. Endereço: https://obra360.atrincorporadora.com.br; entrada pelo Portal Inteligência da ATR.
 
 ## Como uma obra está organizada
 

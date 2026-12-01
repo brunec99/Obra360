@@ -4,6 +4,7 @@ import Link from 'next/link';
 // privacidade num domínio autorizado para publicar o app "Sistemas ATR" da tela de consentimento,
 // que serve ao Obra 360, ao Takt Hub e ao BI da ATR. Texto factual sobre o login; revisão jurídica pendente.
 // 15/11/2026: seção do registro de uso do Obra 360 (aba Acessos do Dashboard geral, só admin).
+// 01/12/2026: o Obra 360 deixou de ter login com Google (entrada só pelo Portal Inteligência).
 export const metadata = { title: 'Política de privacidade' };
 
 const CONTACT = 'bruno.engenharia@atrincorporadora.com.br';
@@ -16,8 +17,9 @@ export default function PrivacyPage() {
 
       <section className="mt-6 space-y-3 text-sm leading-relaxed">
         <p>
-          Os sistemas internos da ATR Incorporadora (Obra 360, Takt Hub e BI da ATR) permitem entrar com uma conta Google. Esta página
-          explica o que o Google compartilha nesse login, como esses dados são usados e o que o Obra 360 registra sobre o uso do sistema.
+          Os sistemas internos da ATR Incorporadora (Takt Hub e BI da ATR) permitem entrar com uma conta Google. O Obra 360 permitia até
+          01/12/2026; desde então ele abre só pelo Portal Inteligência, o login único dos sistemas da ATR. Esta página explica o que o
+          Google compartilha nesse login, como esses dados são usados e o que o Obra 360 registra sobre o uso do sistema.
         </p>
 
         <h2 className="pt-2 text-base font-semibold text-slate-900">O que recebemos do Google</h2>
@@ -62,7 +64,7 @@ export default function PrivacyPage() {
 
       <p className="mt-8 text-sm">
         <Link className="font-medium text-primary underline" href="/login">
-          Voltar ao login
+          Entrar no Obra 360
         </Link>
       </p>
     </main>

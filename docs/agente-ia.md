@@ -461,6 +461,16 @@ Pedido do usuário: "quero que a Claudia consiga cadastrar restrições com base
 
 **Não verificado.** O clique em "Aplicar" no navegador com o banco real (a gravação usa a rota do quadro, já em produção, mas o caminho da tela não foi exercitado logado) e o e-mail ao responsável a partir de uma proposta.
 
+## Manual: entrada só pelo Portal (01/12/2026)
+
+Com a saída do login próprio ([Entrada só pelo Portal Inteligência](login-portal.md)), o manual mudou junto:
+
+- `acesso-entrar-sair`: entrar é pelo cartão do Obra 360 no Portal; a volta para a página pedida; o primeiro acesso como consulta sem obra (caminho B), que aparece em "Aguardando liberação"; "Sair do sistema" volta ao Portal; senha e liberação são do Portal.
+- `acesso-erros-pedido`: virou "Mensagens de erro na entrada e como pedir acesso". Saíram as mensagens do Google e o formulário "Solicitar acesso"; ficou a tabela da página "Não foi possível entrar no Obra 360" e o pedido pelo Portal.
+- `configuracoes-usuarios-acessos`: "Pedidos de acesso" deu lugar a "Aguardando liberação"; o cadastro avisa que a pessoa entra pelo Portal; excluir o perfil não tira o acesso se o Portal continuar liberando.
+- `geral`: endereço oficial (`obra360.atrincorporadora.com.br`) e a entrada pelo Portal.
+- Tour de Configurações: os passos dos pedidos de acesso viraram um passo "Aguardando liberação".
+
 ## Próximas etapas
 
 - **Ferramentas de detalhe dos controles** (levantamento de 23/11/2026): ferramentas próprias para a lista de cards do Quadro de Restrições, o histograma por dia e por função, as inspeções do checklist e as tarefas da legalização; `listar_tarefas_mes` com escolha do cronograma do mês; leitura da aba Acessos.

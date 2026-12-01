@@ -7,18 +7,21 @@ export const sections: ManualSection[] = [
   {
     id: 'acesso-entrar-sair',
     title: 'Entrar e sair do sistema',
-    summary: 'Como entrar com a conta Google da ATR ou da Takt, o que é preciso ter, por que a lista de obras vem vazia e como sair.',
+    summary:
+      'Como entrar pelo Portal Inteligência (login único da ATR, a única entrada desde 01/12/2026), o que é preciso ter, por que a lista de obras vem vazia e como sair.',
     keywords: [
       'entrar',
       'login',
       'logar',
       'acessar',
-      'conta google',
       'senha',
-      'continuar com o google',
+      'portal',
       'portal inteligência',
+      'inteligencia',
       'entrar pelo portal',
       'login único',
+      'continuar com o google',
+      'conta google',
       'sair',
       'logout',
       'trocar de conta',
@@ -30,63 +33,55 @@ export const sections: ManualSection[] = [
     screen: 'geral',
     body: `## Entrar no Obra 360
 
-O Obra 360 não tem senha própria. Quem confirma quem você é é o Google, com a conta de trabalho; o sistema só confere o resultado. Não há cadastro a preencher nem senha para esquecer.
+Desde 01/12/2026 o Obra 360 só abre pelo **Portal Inteligência** (https://inteligencia.atrincorporadora.com.br), o login único dos sistemas da ATR. O Obra 360 não tem mais tela de login, botão "Continuar com o Google" nem senha própria: quem confere quem você é (conta, senha ou Google, segundo fator, troca de senha) é o Portal.
 
 ### O que você precisa
 
-- Uma conta Google **@atrincorporadora.com.br** ou **@taktengenharia.com.br**. Conta de fora (um Gmail, por exemplo) só entra se um administrador a cadastrou como conta externa.
-- **Ter sido cadastrado por um administrador** do sistema. Estar no domínio da empresa não basta: se o seu e-mail ainda não foi cadastrado, o login é recusado e a tela oferece "Solicitar acesso" (veja a seção sobre mensagens de erro e pedido de acesso).
+- **Ter o Obra 360 liberado para você no Portal.** Quem libera é o administrador do Portal; quem ainda não tem acesso pede pelo próprio Portal, e o administrador aprova lá, em Solicitações.
+- **Ter obras liberadas no Obra 360.** O Portal só deixa você entrar; o que você vê lá dentro (papel, obras e módulos) é decidido pelo administrador do Obra 360, em Configurações.
 
 ### Passo a passo
 
-1. Abra o endereço do sistema. Sem sessão, ele leva à tela "Entrar no Obra 360".
-2. Clique em **"Continuar com o Google"**.
-3. O Google pergunta **com qual conta** entrar. Ele pergunta toda vez, de propósito, porque muita gente tem a conta da empresa e a pessoal abertas no mesmo navegador. A lista mostra só contas de empresa (Google Workspace): escolha a da ATR ou a da Takt.
-4. Pronto. O sistema devolve você à página que tentou abrir; entrando pela porta da frente, cai na lista de obras ("/obras").
+1. Entre no Portal Inteligência.
+2. Clique no cartão do **Obra 360** (em Engenharia).
+3. Aparece por um instante "Entrando no Obra 360 pelo Portal Inteligência…" e o sistema abre na lista de obras.
 
-A sessão fica guardada no navegador, então não é preciso repetir isso todo dia. Depois de muito tempo parado ela expira: o sistema pede o login de novo e **volta para a mesma página** em que você estava.
+Quem abre o endereço do Obra 360 direto, sem sessão, é levado ao Portal. Depois de entrar lá e clicar no Obra 360, volta para a página que tinha tentado abrir (um link de e-mail, por exemplo, ou o "Entrar de novo" das telas de campo), se fizer isso em até 15 minutos. A sessão fica guardada no navegador; quando expira, o mesmo caminho leva ao Portal e de volta à página em que você estava.
 
-### Entrar pelo Portal Inteligência
-
-Desde 21/11/2026 o Obra 360 também abre pelo **Portal Inteligência**, o login único dos sistemas da ATR. Quem já está no Portal e abre o Obra 360 por lá **entra direto**, sem passar pela tela "Entrar no Obra 360" nem escolher a conta de novo: aparece por um instante "Entrando no Obra 360 pelo Portal Inteligência…" e o sistema abre na lista de obras.
-
-- **As regras de acesso são as mesmas.** O Portal só leva você até o sistema; quem decide se você entra é o cadastro do Obra 360. Sem cadastro feito por um administrador, a entrada é recusada como no login com o Google. Papel, obras e módulos continuam sendo os que o administrador do Obra 360 liberou.
 - **O link do Portal vale por poucos minutos e uma vez só.** Não adianta guardar nem repassar o endereço: se ele expirar ou já tiver sido usado, volte ao Portal e abra o Obra 360 de novo.
 - **Se o navegador já está com outra conta no Obra 360**, a entrada pelo Portal não troca a conta sozinha: saia do sistema ("Sair do sistema") e entre de novo pelo Portal.
-- O botão **"Continuar com o Google"** continua valendo para quem abre o endereço do Obra 360 direto.
 
 ### No primeiro acesso a lista de obras vem vazia
 
-Entrar e ver obras são coisas separadas. O cadastro dá o seu papel (consulta, planejador, gestor ou admin); as obras são liberadas uma a uma por um administrador, na tela Configurações. Se nenhuma foi liberada ainda, a tela "Obras" mostra "Você ainda não tem acesso a nenhuma obra. Peça a um administrador para liberar em Configurações." Isso não é erro: fale com quem administra o sistema e diga quais obras precisa ver.
+Entrar e ver obras são coisas separadas. Quem o Portal libera e ainda não tinha cadastro no Obra 360 entra como **Consulta, sem nenhuma obra nem módulo**, e aparece para os administradores em Configurações, no painel "Aguardando liberação". Até um administrador liberar, a tela "Obras" mostra "Você ainda não tem acesso a nenhuma obra. Peça a um administrador para liberar em Configurações." Isso não é erro: fale com quem administra o Obra 360 e diga quais obras precisa ver.
 
 ### Sair ou trocar de conta
 
-Na lateral (ou no menu do celular), embaixo, há um cartão com suas iniciais, seu nome e seu papel. O botão **"Sair do sistema"** (ícone de porta) encerra a sessão só neste navegador e volta à tela de login; a sua conta Google continua aberta no navegador e nos outros sistemas da empresa.
+Na lateral (ou no menu do celular), embaixo, há um cartão com suas iniciais, seu nome e seu papel. O botão **"Sair do sistema"** (ícone de porta) encerra a sessão do Obra 360 só neste navegador e volta ao Portal Inteligência; a sessão do Portal e dos outros sistemas continua aberta.
 
-Para entrar com outra conta, clique em "Continuar com o Google" e escolha a outra na lista. Se o Google parou de perguntar qual conta usar, saia da conta errada no próprio Google ou abra uma janela anônima e comece de novo.
+Para entrar com outra conta: saia do Obra 360, saia também do Portal e entre no Portal com a outra conta.
 
 ### Perguntas frequentes
 
-- **Esqueci a senha.** Não existe senha do Obra 360; a senha é a da sua conta Google da empresa. Recupere-a com o suporte de TI da ATR ou da Takt.
-- **Minha conta Google da empresa foi desativada.** O acesso ao sistema cai junto; não há o que fazer por aqui.
-- **Posso dar acesso a um fornecedor ou cliente com e-mail de fora?** Não. Só entram contas dos dois domínios.`,
+- **Esqueci a senha.** Não existe senha do Obra 360. A senha é a do Portal Inteligência (ou a da conta Google, se você entra no Portal com o Google): use a troca de senha do Portal ou fale com o administrador dele.
+- **O Portal não mostra o cartão do Obra 360.** O sistema não foi liberado para você no Portal: peça pelo próprio Portal.
+- **Posso dar acesso a um fornecedor ou cliente com e-mail de fora?** Só se o administrador do Portal liberar a pessoa lá. Dentro do Obra 360 ela vê só as obras e os módulos que um administrador liberar.`,
   },
   {
     id: 'acesso-erros-pedido',
-    title: 'Mensagens de erro do login e pedido de acesso',
-    summary: 'O que significa cada mensagem vermelha da tela de login, o que fazer, e como funciona o botão "Solicitar acesso".',
+    title: 'Mensagens de erro na entrada e como pedir acesso',
+    summary:
+      'O que significa cada mensagem da página "Não foi possível entrar no Obra 360", as recusas dentro do sistema e como pedir acesso (pelo Portal, desde 01/12/2026).',
     keywords: [
       'não consigo entrar',
       'não consigo acessar',
       'erro no login',
-      'e-mail não cadastrado',
+      'erro ao entrar',
+      'não foi possível entrar no obra 360',
       'solicitar acesso',
       'pedido de acesso',
       'pedir acesso',
-      'apenas contas',
-      'falha ao entrar com google',
-      'login incompleto',
-      'convite inválido',
+      'aguardando liberação',
       'link do portal expirou',
       'link do portal já foi usado',
       'erro ao entrar pelo portal',
@@ -96,56 +91,36 @@ Para entrar com outra conta, clique em "Continuar com o Google" e escolha a outr
       'módulo não liberado para você',
     ],
     screen: 'geral',
-    body: `## Quando o login dá errado
+    body: `## Quando a entrada dá errado
 
-A tela de login mostra um quadro vermelho "Não foi possível concluir o login" com o motivo logo abaixo.
-
-| Mensagem | O que aconteceu | O que fazer |
-| --- | --- | --- |
-| **Apenas contas @atrincorporadora.com.br ou @taktengenharia.com.br, ou cadastradas por um administrador, podem acessar este sistema.** | Você escolheu uma conta de fora que nenhum administrador cadastrou. | Clique em "Continuar com o Google" de novo e escolha a conta da ATR ou da Takt. Se o Google não perguntar, saia da conta errada ou use uma janela anônima. |
-| **Seu e-mail ainda não foi cadastrado no Obra 360. Peça o cadastro a um administrador.** | Conta do domínio certo, mas ninguém cadastrou o seu e-mail (ou o seu perfil foi excluído). | Use o botão "Solicitar acesso" que aparece junto, ou peça o cadastro a um administrador. Depois, entre de novo com o Google. |
-| **Falha ao entrar com Google. Tente novamente.** | A volta do Google não completou: rede instável ou janela aberta por tempo demais. | Tente de novo. Se insistir, feche a aba e abra o endereço outra vez. |
-| **Login incompleto. Tente novamente.** | O endereço de retorno foi aberto direto, sem passar pelo Google. | Comece pela tela de login, clicando no botão. |
-| **Convite inválido ou expirado. Entre com sua conta Google.** | Link de um convite antigo por e-mail. | Ignore o link e entre com a conta Google. |
-| **Não foi possível provisionar seu acesso. Contate um administrador.** | O Google aprovou, mas o sistema não criou o seu perfil. | Problema do sistema, não seu: avise um administrador. |
-
-"Não foi possível iniciar o login com Google." é falha momentânea: tente em instantes.
-
-Quem entra pelo **Portal Inteligência** (login único da ATR) pode ver, na mesma tela, estas mensagens:
+Se a entrada pelo Portal Inteligência falha, o Obra 360 mostra a página **"Não foi possível entrar no Obra 360"**, com o motivo e o botão **"Voltar ao Portal Inteligência"**.
 
 | Mensagem | O que aconteceu | O que fazer |
 | --- | --- | --- |
 | **O link do Portal expirou ou não é válido. Volte ao Portal Inteligência e entre de novo.** | O link do Portal vale por poucos minutos. | Volte ao Portal e abra o Obra 360 outra vez. |
 | **Este link do Portal já foi usado. Volte ao Portal Inteligência e entre de novo.** | Cada link serve uma vez só (endereço guardado, repassado ou recarregado). | Volte ao Portal e abra o Obra 360 outra vez. |
 | **Link de acesso sem token. Volte ao Portal Inteligência e entre de novo.** | O endereço de entrada do Portal foi aberto incompleto. | Volte ao Portal e abra o Obra 360 por lá. |
-| **Seu e-mail ainda não foi cadastrado no Obra 360. Peça o cadastro a um administrador do Obra 360.** | O Portal liberou o sistema, mas ninguém cadastrou o seu e-mail no Obra 360. | Peça o cadastro a um administrador do Obra 360. |
-| **Este navegador já está com outra conta no Obra 360. Saia dela e entre de novo pelo Portal.** | Há uma sessão aberta de outra pessoa neste navegador. | Clique em "Sair do sistema" e entre de novo pelo Portal. |
-| **Não foi possível confirmar a sua conta. Peça ajuda a um administrador do Obra 360.** | A conta existe, mas não pôde ser confirmada. | Avise um administrador. |
-| **Não foi possível entrar pelo Portal agora. Tente de novo em instantes.** | Falha momentânea. | Tente de novo; se insistir, entre com "Continuar com o Google". |
-| **A entrada pelo Portal ainda não está configurada neste endereço.** | Problema de configuração do sistema, não seu. | Avise um administrador e entre com "Continuar com o Google". |
+| **Este navegador já está com outra conta no Obra 360. Saia dela e entre de novo pelo Portal.** | Há uma sessão aberta de outra pessoa neste navegador. | Abra o Obra 360, clique em "Sair do sistema" e entre de novo pelo Portal. |
+| **Não foi possível confirmar a sua conta. Peça ajuda a um administrador do Obra 360.** | A conta existe, mas não tem origem comprovada (regra de segurança do Portal contra conta criada por terceiros). | Avise um administrador do Obra 360. |
+| **Seu acesso ao Obra 360 não está liberado. Peça a liberação a um administrador do Obra 360.** | Caso raro: o Obra 360 não aceitou o seu perfil. | Avise um administrador do Obra 360. |
+| **Não foi possível entrar pelo Portal agora. Tente de novo em instantes.** | Falha momentânea. | Tente de novo; se insistir, avise um administrador. |
+| **A entrada pelo Portal ainda não está configurada neste endereço.** | Problema de configuração do sistema, não seu. | Avise um administrador. |
 
 Dentro do sistema:
 
-- **Sessão expirada. Faça login novamente.** Entre de novo; o sistema devolve você à mesma página.
+- **Sessão expirada. Entre de novo pelo Portal Inteligência.** Recarregue a página: o sistema leva ao Portal e, depois da entrada, de volta à mesma página.
 - **Você não tem acesso a esta obra.** Peça a liberação a um administrador.
 - **Seu perfil permite apenas consulta.** Você é "Consulta" e tentou alterar algo. Peça a mudança de papel a um administrador.
 - **Módulo não liberado para você. Peça a liberação a um administrador.** O módulo (por exemplo, curto prazo ou terminalidade) não foi liberado para você: peça a um administrador (veja a seção de perfis e módulos). Até 08/11/2026 a mesma recusa dizia "Módulo disponível apenas para desenvolvimento."
 
-## Solicitar acesso
+## Como pedir acesso
 
-Quando a mensagem é a de e-mail não cadastrado, a tela mostra o botão **"Solicitar acesso"**, que abre o formulário "Solicitar acesso ao Obra 360":
+O botão "Solicitar acesso" saiu em 01/12/2026, junto com a tela de login. Agora:
 
-- **"E-mail"**: se o Google já confirmou quem você é, vem preenchido e travado, com a marca "confirmado pelo Google". Senão, digite o seu e-mail da ATR ou da Takt.
-- **"Nome"** (obrigatório, até 120 caracteres).
-- **"Obra e função (opcional)"**: em que obra você trabalha e o que faz (ex.: "Blentt, estagiário de planejamento"), até 500 caracteres.
+1. **Quem não tem o Obra 360 no Portal** pede pelo próprio Portal Inteligência; o administrador do Portal aprova em Solicitações.
+2. **Quem já entra mas não vê obras** fala com um administrador do Obra 360 e diz quais obras e módulos precisa. A pessoa já aparece para ele em Configurações, no painel "Aguardando liberação".
 
-Clique em **"Enviar pedido"** (ou "Cancelar"). Aparece "Pedido enviado: um administrador vai ver o pedido em Configurações."
-
-### O que acontece depois
-
-O pedido entra na lista "Pedidos de acesso" da tela Configurações, que só administradores veem. O sistema **não manda aviso por e-mail**: se tiver pressa, avise um administrador por outro canal. Quando ele clicar em "Cadastrar", você passa a ter perfil de consulta, ainda sem obras; ele libera as obras e os módulos em seguida. Depois disso, entre de novo com o Google.
-
-Só e-mails dos dois domínios podem pedir ("Só contas @atrincorporadora.com.br ou @taktengenharia.com.br podem pedir acesso."). Existe um pedido por e-mail; repetir só atualiza o mesmo. "Não foi possível registrar o pedido agora. Tente de novo mais tarde." é falha momentânea: tente depois ou fale com um administrador.`,
+O sistema não manda aviso por e-mail ao administrador do Obra 360: se tiver pressa, avise por outro canal.`,
   },
   {
     id: 'acesso-perfis-modulos',
@@ -204,7 +179,7 @@ Cada pessoa cadastrada tem um papel, mostrado embaixo do nome na lateral, que va
 | Cadastrar obra | Não | Não | Sim | Sim |
 | Liberar vagão em caráter excepcional | Não | Não | Sim | Sim |
 | Reabrir vagão terminal | Não | Não | Sim | Sim |
-| Cadastrar usuários, definir papel, liberar obras e módulos, excluir perfil, tratar pedidos de acesso | Não | Não | Não | Sim |
+| Cadastrar usuários, definir papel, liberar obras e módulos, excluir perfil, ver quem aguarda liberação | Não | Não | Não | Sim |
 | Ver todos os módulos sem liberação; abrir Configurações e Agente de IA | Não | Não | Não | Sim |
 | Lançar e finalizar apontamentos na Vistoria de segurança (aba 3.1, módulo "Segurança do trabalho") | Só o papel TST, com o módulo liberado | Não | Não | Sim |
 | Só finalizar apontamentos em aberto na Vistoria de segurança (aba 3.1) | Com a liberação "Concluir apontamentos" e o módulo | Com a liberação e o módulo | Com a liberação e o módulo | Sim |
@@ -304,7 +279,7 @@ Clique em **"Salvar"** (ou "Cancelar"). Ao salvar, a obra **já fica liberada pa
     id: 'configuracoes-usuarios-acessos',
     title: 'Configurações (admin): usuários, acessos, banco de dados e versões',
     summary:
-      'Tela do administrador: cadastrar usuário sem e-mail, pedidos de acesso, grade pessoa × obra ou × módulo, papel, TST, excluir perfil, migrações, versões.',
+      'Tela do administrador: cadastrar usuário sem e-mail, quem aguarda liberação, grade pessoa × obra ou × módulo, papel, TST, excluir perfil, migrações, versões.',
     keywords: [
       'configurações',
       'cadastrar usuário',
@@ -327,6 +302,7 @@ Clique em **"Salvar"** (ou "Cancelar"). Ao salvar, a obra **já fica liberada pa
       'coluna quadro de restrições',
       'excluir usuário',
       'pedidos de acesso',
+      'aguardando liberação',
       'banco de dados',
       'migração',
       'versão do sistema',
@@ -342,13 +318,13 @@ São quatro blocos: "Takt por obra" (takt padrão e início do primeiro vagão d
 
 ## Usuários e acessos
 
-### Pedidos de acesso
+### Aguardando liberação
 
-O painel só aparece quando alguém pediu acesso pela tela de login: nome, e-mail ("e-mail confirmado pelo Google" ou "e-mail digitado, não confirmado"), quando pediu e a mensagem. **"Cadastrar"** cria o usuário como Consulta, sem obras e sem módulos (nem curto prazo, terminalidade, segurança do trabalho, checklist de equipamentos ou Quadro de Restrições), e o pedido sai da lista: libere as obras e os módulos na grade e avise a pessoa para entrar de novo com o Google. **"Dispensar"** só tira o pedido da lista.
+Desde 01/12/2026 a entrada é só pelo Portal Inteligência, e os antigos "Pedidos de acesso" da tela de login saíram. Quem o Portal libera e ainda não tinha cadastro entra sozinho, como **Consulta, sem obras e sem módulos**, e não vê nada. O painel **"Aguardando liberação"** só aparece quando há alguém assim (qualquer pessoa sem obra liberada, exceto admin): mostra o nome e o e-mail de cada uma. Libere as obras e os módulos na grade logo abaixo; o filtro "Sem obra liberada" mostra só essas pessoas. Quem não deve usar o Obra 360 se revoga no Portal: excluir o perfil aqui não basta, porque ela entra de novo como Consulta sem obra.
 
 ### Cadastrar usuário
 
-Só entra quem foi cadastrado aqui. Informe o **"E-mail"** (@atrincorporadora.com.br ou @taktengenharia.com.br; para um e-mail de fora, como um Gmail de empreiteiro, marque a confirmação de **conta externa** que aparece), o **"Nome (opcional)"** (vazio, vale o começo do e-mail) e o **"Papel"** (Consulta, TST, Planejador, Gestor ou Admin), e clique em **"Cadastrar"**. O usuário novo começa sem obras e sem módulos, inclusive curto prazo, terminalidade, segurança do trabalho, checklist de equipamentos e Quadro de Restrições: libere o que ele precisa na grade. Para um TST, libere também os módulos "Segurança do trabalho" e "Checklist de equipamentos": sem eles, as abas 3.1 e 3.2 não aparecem para ele. **Nenhum e-mail é enviado**: avise a pessoa para entrar com a conta Google desse e-mail. Se ela já usa outro sistema da empresa com a mesma conta, a conta é reaproveitada. Cadastrar também aprova um pedido de acesso pendente do mesmo e-mail.
+Serve para a pessoa já chegar com papel e obras, sem passar por "Aguardando liberação". Informe o **"E-mail"** (@atrincorporadora.com.br ou @taktengenharia.com.br; para um e-mail de fora, como um Gmail de empreiteiro, marque a confirmação de **conta externa** que aparece), o **"Nome (opcional)"** (vazio, vale o começo do e-mail) e o **"Papel"** (Consulta, TST, Planejador, Gestor ou Admin), e clique em **"Cadastrar"**. O usuário novo começa sem obras e sem módulos, inclusive curto prazo, terminalidade, segurança do trabalho, checklist de equipamentos e Quadro de Restrições: libere o que ele precisa na grade. Para um TST, libere também os módulos "Segurança do trabalho" e "Checklist de equipamentos": sem eles, as abas 3.1 e 3.2 não aparecem para ele. **Nenhum e-mail é enviado**: avise a pessoa para entrar pelo Portal Inteligência com esse e-mail; o Obra 360 precisa estar liberado para ela no Portal. Se ela já usa outro sistema da empresa com a mesma conta, a conta é reaproveitada.
 
 Mensagens: "Só contas @... podem ser cadastradas." (domínio errado) e "Usuário já cadastrado. Altere o papel e as obras na lista abaixo."
 
@@ -361,7 +337,7 @@ Uma linha por pessoa (nome, e-mail e, na sua, o selo "você") e uma coluna por o
 - **"Pesquisar nome ou e-mail"**: cada palavra digitada precisa aparecer, sem diferença de acento. Filtros **"Todos os papéis"** e **"Todas as obras"** (com "Sem obra liberada" e "Com acesso a [obra]"); "Limpar filtros" desfaz. O contador diz "N de M usuários".
 - Clique em **"Usuário"** ou **"Papel"** no cabeçalho para ordenar; de novo, inverte.
 - **"Papel"**: a lista troca o papel assim que você escolhe outro: Consulta, TST, Planejador, Gestor ou Admin. O **TST** (técnico de segurança do trabalho) lança e finaliza apontamentos na aba 3.1, Vistoria de segurança (antiga aba 6), e grava as inspeções da aba 3.2, Checklist de equipamentos, nas obras liberadas para a pessoa, e consulta o resto do sistema; ao escolher, aparece "[nome] agora é TST.". **O papel não libera as abas:** desde 12/11/2026, ao marcar alguém como TST, libere também, na visão "Módulos", as colunas "Segurança do trabalho" e "Checklist de equipamentos". O Admin também lança na aba 3.1. Na sua própria linha fica travado ("Ninguém tira o próprio acesso de administrador."). Quem estava com a aba 3.1 aberta precisa recarregá-la (no celular, atualizar a obra no modo de campo).
-- **Excluir**: a lixeira no fim da linha, depois de confirmar "Excluir [nome]?". A pessoa perde o acesso ao Obra 360 e precisa ser cadastrada de novo; **a conta Google e o acesso aos outros sistemas da ATR continuam**. Não aparece na sua própria linha.
+- **Excluir**: a lixeira no fim da linha, depois de confirmar "Excluir [nome]?". A pessoa perde o perfil no Obra 360 (papel, obras e módulos); **a conta e o acesso aos outros sistemas da ATR continuam**. Se o Obra 360 continuar liberado para ela no Portal, ela volta a entrar como Consulta, sem obra: para tirar o acesso de vez, revogue também no Portal. Não aparece na sua própria linha.
 
 ## Banco de dados
 
@@ -602,7 +578,7 @@ A lateral desaparece. O botão de menu (três traços) abre a mesma lateral numa
 
 Os dados se atualizam sozinhos: a cada 5 minutos com a aba visível, ao voltar à aba depois de meio minuto fora e depois de cada gravação sua, o sistema confere se alguém gravou algo e, só então, baixa os dados de novo. Numa reunião, duas pessoas veem o mesmo sem apertar F5.
 
-Se uma recarga falhar, aparece uma faixa amarela sob o cabeçalho: **"Sem resposta do servidor. Mostrando os dados de há N min."** Os dados continuam válidos, mas podem estar desatualizados; **"Tentar de novo"** força a recarga, e a faixa some na próxima que der certo. Sessão expirada volta à tela de login e, depois, à mesma página.
+Se uma recarga falhar, aparece uma faixa amarela sob o cabeçalho: **"Sem resposta do servidor. Mostrando os dados de há N min."** Os dados continuam válidos, mas podem estar desatualizados; **"Tentar de novo"** força a recarga, e a faixa some na próxima que der certo. Sessão expirada leva ao Portal Inteligência e, depois da entrada, de volta à mesma página.
 
 Avisos de sucesso somem sozinhos; os de erro ficam até serem fechados. Nas confirmações (excluir, remover), Esc cancela.`,
   },

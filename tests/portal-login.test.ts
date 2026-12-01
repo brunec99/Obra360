@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ORIGEM_CADASTRO_ADMIN,
   PORTAL_APP_SLUG,
   RPC_USO_UNICO,
   ambienteDoServidor,
+  nomeDoPrimeiroAcesso,
   origensDoApp,
   trocarTokenDoPortal,
 } from '../src/infrastructure/auth/portal-login';
@@ -40,12 +42,27 @@ async function token(privada: JsonWebKey & { kid: string }, extra: Record<string
   });
 }
 
-type Conta = { id: string; email: string; email_confirmed_at: string; app_metadata: Record<string, unknown>; created_at: string };
+type Conta = {
+  id: string;
+  email: string;
+  email_confirmed_at: string;
+  app_metadata: Record<string, unknown>;
+  user_metadata?: Record<string, unknown>;
+  created_at: string;
+};
+type Perfil = { id: string; role: string; name?: string; work_ids?: string[] };
 
 /** Cliente falso: contas do Auth, perfis do Obra 360 e a tabela de uso único. Registra o que foi chamado. */
-function clienteFalso({ contas = [] as Conta[], perfis = [] as { id: string; role: string }[] } = {}) {
+function clienteFalso({ contas = [] as Conta[], perfis = [] as Perfil[] } = {}) {
   const usados = new Set<string>();
-  const chamadas = { createUser: 0, generateLink: 0, gravacoesPerfil: 0, rpc: [] as string[] };
+  const chamadas = {
+    createUser: 0,
+    generateLink: 0,
+    gravacoesPerfil: 0,
+    rpc: [] as string[],
+    contasCriadas: [] as Conta[],
+    perfisGravados: [] as { linha: Perfil; opcoes: unknown }[],
+  };
   const cliente = {
     auth: {
       admin: {
@@ -56,9 +73,20 @@ function clienteFalso({ contas = [] as Conta[], perfis = [] as { id: string; rol
           const user = contas.find(c => c.id === id);
           return user ? { data: { user }, error: null } : { data: { user: null }, error: { status: 404, message: 'User not found' } };
         },
-        async createUser() {
+        async createUser(params: { email: string; app_metadata?: Record<string, unknown>; user_metadata?: Record<string, unknown> }) {
           chamadas.createUser++;
-          return { data: { user: null }, error: { message: 'não devia criar' } };
+          const agora = new Date().toISOString();
+          const user: Conta = {
+            id: crypto.randomUUID(),
+            email: params.email,
+            email_confirmed_at: agora,
+            app_metadata: { providers: ['email'], ...(params.app_metadata ?? {}) },
+            user_metadata: params.user_metadata ?? {},
+            created_at: agora,
+          };
+          contas.push(user);
+          chamadas.contasCriadas.push(user);
+          return { data: { user }, error: null };
         },
         async generateLink({ email }: { email: string }) {
           chamadas.generateLink++;
@@ -96,6 +124,12 @@ function clienteFalso({ contas = [] as Conta[], perfis = [] as { id: string; rol
         insert() {
           chamadas.gravacoesPerfil++;
           return consulta;
+        },
+        async upsert(linha: Perfil, opcoes: unknown) {
+          chamadas.gravacoesPerfil++;
+          chamadas.perfisGravados.push({ linha, opcoes });
+          if (!perfis.some(p => p.id === linha.id)) perfis.push(linha);
+          return { error: null };
         },
       };
       return consulta;
@@ -146,21 +180,54 @@ test('o mesmo token não entra duas vezes', async () => {
   assert.equal(!segunda.ok && segunda.code, 'token_ja_usado');
 });
 
-test('e-mail sem conta no Auth: recusa sem criar conta (o Auth é dividido com o Takt Hub) e sem queimar o token', async () => {
+// Caminho B (01/12/2026): quem o Portal libera e não tem perfil entra como consulta, sem obra e sem módulo.
+
+test('e-mail sem conta no Auth: o kit cria a conta (com a marca dele) e o perfil nasce consulta, sem obra', async () => {
   const { privada, trocar, chamadas } = await cenario();
   const r = await trocar(await token(privada));
-  assert.equal(!r.ok && r.code, 'perfil_ausente');
-  assert.equal(chamadas.createUser, 0);
-  assert.deepEqual(chamadas.rpc, []);
+  assert.deepEqual(r, { ok: true, email: 'fulano@atrincorporadora.com.br', tokenHash: 'hash-de-fulano@atrincorporadora.com.br' });
+  assert.equal(chamadas.createUser, 1);
+  const [criada] = chamadas.contasCriadas;
+  assert.deepEqual(criada.app_metadata.portal_kit, { app: PORTAL_APP_SLUG, v: 1 });
+  assert.equal(criada.user_metadata?.full_name, 'Fulano');
+  assert.equal(chamadas.perfisGravados.length, 1);
+  const [{ linha, opcoes }] = chamadas.perfisGravados;
+  assert.deepEqual(linha, { id: criada.id, name: 'Fulano', role: 'viewer', work_ids: [] });
+  // Perfil que já exista (outra aba, cadastro do admin) nunca é sobrescrito.
+  assert.deepEqual(opcoes, { onConflict: 'id', ignoreDuplicates: true });
 });
 
-test('conta sem perfil do Obra 360 (ex.: só do Takt): recusa, sem magic link nem perfil novo', async () => {
+test('conta existente sem perfil do Obra 360 (ex.: só do Takt): ganha perfil de consulta sem obra, sem conta nova', async () => {
   const c = conta('alguem@taktengenharia.com.br');
   const { privada, trocar, chamadas } = await cenario({ contas: [c] });
-  const r = await trocar(await token(privada, { email: c.email }));
-  assert.equal(!r.ok && r.status, 403);
-  assert.equal(chamadas.generateLink, 0);
+  const r = await trocar(await token(privada, { email: c.email, full_name: '' }));
+  assert.equal(r.ok, true);
+  assert.equal(chamadas.createUser, 0);
+  assert.deepEqual(
+    chamadas.perfisGravados.map(g => g.linha),
+    [{ id: c.id, name: 'alguem', role: 'viewer', work_ids: [] }],
+  );
+});
+
+test('conta cadastrada pelo admin depois do corte (marca obra360-admin) entra; sem a marca, é recusada', async () => {
+  const recente = new Date().toISOString();
+  const c = conta('fulano@atrincorporadora.com.br', {
+    app_metadata: { providers: ['email', 'google'], origem: ORIGEM_CADASTRO_ADMIN },
+    created_at: recente,
+  });
+  const { privada, trocar, chamadas } = await cenario({ contas: [c], perfis: [{ id: c.id, role: 'planner' }] });
+  assert.equal((await trocar(await token(privada))).ok, true);
   assert.equal(chamadas.gravacoesPerfil, 0);
+
+  const semMarca = conta('fulano@atrincorporadora.com.br', { app_metadata: { providers: ['email', 'google'] }, created_at: recente });
+  const outro = await cenario({ contas: [semMarca], perfis: [{ id: semMarca.id, role: 'planner' }] });
+  const r = await outro.trocar(await token(outro.privada));
+  assert.equal(!r.ok && r.code, 'conta_nao_verificada');
+});
+
+test('nome do primeiro acesso: o do Portal, ou o começo do e-mail', () => {
+  assert.equal(nomeDoPrimeiroAcesso(' Ana Souza ', 'ana@atrincorporadora.com.br'), 'Ana Souza');
+  assert.equal(nomeDoPrimeiroAcesso('', 'ana.souza@atrincorporadora.com.br'), 'ana souza');
 });
 
 test('conta recente com senha e sem origem comprovada: recusa (pré-sequestro)', async () => {

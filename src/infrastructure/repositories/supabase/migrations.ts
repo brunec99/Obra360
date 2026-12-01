@@ -205,7 +205,8 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
     migration: '0032_access_requests',
     label: 'Pedidos de acesso',
     probe: { kind: 'table', table: 'access_requests' },
-    effect: 'O botão "Solicitar acesso" da tela de login não registra o pedido, e a lista de pedidos em Configurações não aparece.',
+    // 01/12/2026: o pedido de acesso saiu com a tela de login (entrada só pelo Portal); a tabela fica, sem uso.
+    effect: 'Nada: a tabela guardava os pedidos de acesso da antiga tela de login, que saiu em 01/12/2026.',
     critical: false,
   },
   {

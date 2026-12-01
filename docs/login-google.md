@@ -1,5 +1,7 @@
 # Como entrar no sistema com a conta Google
 
+> **Histórico.** Desde 01/12/2026 o Obra 360 não tem mais login com Google: a única entrada é o Portal Inteligência. Veja [Entrada só pelo Portal Inteligência](login-portal.md).
+
 O Planejamento Vagão não tem senha própria. Quem decide se você entra é o Google, com a **conta da ATR**, e o sistema apenas confere o resultado. Não existe cadastro a preencher, e não há senha para esquecer ou para pedir de volta.
 
 ## O que você precisa

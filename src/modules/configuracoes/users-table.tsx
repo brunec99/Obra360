@@ -262,7 +262,7 @@ function DeleteUserButton({ user, onDone }: { user: User; onDone: () => void }) 
         const ok = await confirm({
           title: `Excluir ${user.name}?`,
           description:
-            'A pessoa perde o acesso ao Obra 360 e precisa ser cadastrada de novo. A conta de login continua valendo nos outros sistemas da ATR.',
+            'A pessoa perde o perfil no Obra 360 (papel, obras e módulos). Se o Obra 360 continuar liberado para ela no Portal Inteligência, ela volta a entrar como consulta, sem obra: para tirar o acesso de vez, revogue também no Portal.',
           confirmLabel: 'Excluir usuário',
           tone: 'danger',
         });

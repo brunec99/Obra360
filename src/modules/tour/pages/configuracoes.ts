@@ -3,7 +3,7 @@ import type { TourStep } from '../tours';
 export const steps: TourStep[] = [
   {
     title: 'Configurações',
-    body: 'Tela restrita a administradores: cadastro de usuários, pedidos de acesso, papéis, acesso às obras e aos módulos, o estado do banco de dados e o histórico de versões. Quem desenvolve o sistema vê também o takt de cada sequência.',
+    body: 'Tela restrita a administradores: cadastro de usuários, quem aguarda liberação, papéis, acesso às obras e aos módulos, o estado do banco de dados e o histórico de versões. Quem desenvolve o sistema vê também o takt de cada sequência.',
   },
   {
     target: 'config-ajuda',
@@ -32,18 +32,13 @@ export const steps: TourStep[] = [
   },
   {
     target: 'config-requests',
-    title: 'Pedidos de acesso',
-    body: 'Aparece quando alguém sem cadastro pediu acesso pela tela de login. Mostra o nome, o e-mail (confirmado pelo Google ou só digitado), quando pediu e a mensagem, se houver.',
-  },
-  {
-    target: 'config-request-actions',
-    title: 'Cadastrar ou dispensar',
-    body: 'Cadastrar cria o usuário com papel de consulta e sem obras: libere obras e módulos na grade abaixo e avise a pessoa para entrar de novo com o Google. Dispensar só tira o pedido da lista.',
+    title: 'Aguardando liberação',
+    body: 'Aparece quando há alguém sem obra liberada. Desde 01/12/2026 a entrada é só pelo Portal Inteligência: quem o Portal libera e ainda não tinha cadastro entra sozinho, como consulta e sem obra, e não vê nada até você liberar obras e módulos na grade abaixo. Quem não deve usar o Obra 360 se revoga no Portal.',
   },
   {
     target: 'config-invite',
     title: 'Cadastrar usuário',
-    body: 'Só entra quem foi cadastrado aqui. Informe o e-mail (o nome é opcional) e clique em Cadastrar: a pessoa entra com a conta Google desse e-mail, e nenhum e-mail é enviado. Se houver pedido do mesmo e-mail, ele sai da lista.',
+    body: 'Para a pessoa já chegar com papel e obras. Informe o e-mail (o nome é opcional) e clique em Cadastrar: ela entra pelo Portal Inteligência com esse e-mail, e nenhum e-mail é enviado. O Obra 360 precisa estar liberado para ela no Portal.',
   },
   {
     target: 'config-invite-role',

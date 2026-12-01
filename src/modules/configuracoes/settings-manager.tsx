@@ -6,7 +6,8 @@ import { Callout, Empty, LoadState } from '@/modules/planejamento/ui';
 import { useToast } from '@/modules/layout/toast';
 import { formatTimestamp } from '@/shared/format';
 import type { Command } from '@/application/use-cases/commands';
-import { ACCESS_DOMAINS_LABEL, isExternalEmail, type AccessRequest } from '@/application/access-request';
+import { ACCESS_DOMAINS_LABEL, isExternalEmail } from '@/application/access-request';
+import type { User } from '@/domain/entities';
 import { UsersTable } from './users-table';
 import { VersionHistory } from './version-history';
 import { USER_TYPE_LABELS, USER_TYPE_ORDER, typeToProfile, type UserType } from './user-list';
@@ -95,95 +96,28 @@ function StartDateField({ sequenceId, startDate }: { sequenceId: string; startDa
   );
 }
 
-/** Pedidos de acesso feitos na tela de login por quem não tem cadastro. "Cadastrar" cria o usuário
- * como consulta, sem obras (o admin libera obras e módulos na lista de usuários logo abaixo), e o
- * pedido sai da lista; "Dispensar" só o tira da lista. Some quando não há pedido. */
-function AccessRequests({ refreshKey, onRegistered }: { refreshKey: number; onRegistered: () => void }) {
-  const { toast } = useToast();
-  const [requests, setRequests] = useState<AccessRequest[]>([]);
-  const [busy, setBusy] = useState('');
-  const [error, setError] = useState('');
-  const load = useCallback(async () => {
-    try {
-      const res = await fetch('/api/admin/access-requests', { cache: 'no-store' });
-      const body = await res.json();
-      if (res.ok) setRequests(body.requests ?? []);
-    } catch {}
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load, refreshKey]);
-  if (!requests.length) return null;
-  const act = async (request: AccessRequest, kind: 'register' | 'dismiss') => {
-    setBusy(request.id);
-    setError('');
-    try {
-      const res =
-        kind === 'register'
-          ? await fetch('/api/admin/invite', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ email: request.email, name: request.name, role: 'viewer' }),
-            })
-          : await fetch(`/api/admin/access-requests/${encodeURIComponent(request.id)}`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ status: 'dismissed' }),
-            });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? 'Não foi possível concluir.');
-      if (kind === 'register') {
-        toast({
-          title: `${request.name} cadastrado como consulta.`,
-          description: 'Libere as obras e os módulos na lista de usuários; avise a pessoa para entrar de novo com o Google.',
-          tone: 'success',
-        });
-        onRegistered();
-      }
-      await load();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Não foi possível concluir.');
-    } finally {
-      setBusy('');
-    }
-  };
+/** Quem entrou pelo Portal Inteligência e ainda não tem obra (caminho B, 01/12/2026): o primeiro acesso
+ * cria um perfil de consulta sem obra e sem módulo, e a pessoa não vê nada até o admin liberar na grade
+ * abaixo. Substitui os "Pedidos de acesso" da antiga tela de login. Some quando não há ninguém esperando. */
+function AwaitingAccess({ users, emails }: { users: User[]; emails: Record<string, string> }) {
+  const waiting = users.filter(u => u.role !== 'admin' && u.workIds.length === 0);
+  if (!waiting.length) return null;
   return (
-    <section data-tour="config-requests" aria-labelledby="access-requests-title" className="panel mb-4 border-primary-ring p-5">
-      <h3 id="access-requests-title" className="flex items-center gap-2 text-sm font-bold text-slate-800">
+    <section data-tour="config-requests" aria-labelledby="awaiting-title" className="panel mb-4 border-primary-ring p-5">
+      <h3 id="awaiting-title" className="flex items-center gap-2 text-sm font-bold text-slate-800">
         <Inbox size={16} className="text-primary" aria-hidden />
-        Pedidos de acesso
-        <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-white">{requests.length}</span>
+        Aguardando liberação
+        <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-white">{waiting.length}</span>
       </h3>
-      <p className="mt-1 text-sm text-slate-500">Pessoas que tentaram entrar sem cadastro e pediram acesso pela tela de login.</p>
-      {error && (
-        <p role="alert" className="mt-2 text-xs text-danger">
-          {error}
-        </p>
-      )}
-      <ul className="mt-3 divide-y divide-slate-100">
-        {requests.map(request => (
-          <li key={request.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-slate-800">{request.name}</p>
-              <p className="text-xs text-slate-500">
-                {request.email} ·{' '}
-                {request.verified ? (
-                  <span className="text-success">e-mail confirmado pelo Google</span>
-                ) : (
-                  <span className="text-warning">e-mail digitado, não confirmado</span>
-                )}{' '}
-                · {formatTimestamp(request.updatedAt)}
-              </p>
-              {request.message && <p className="mt-1 whitespace-pre-wrap text-xs text-slate-600">“{request.message}”</p>}
-            </div>
-            <div data-tour="config-request-actions" className="flex items-center gap-2">
-              <button type="button" className="button" disabled={!!busy} onClick={() => act(request, 'register')}>
-                {busy === request.id ? 'Salvando…' : 'Cadastrar'}
-              </button>
-              <button type="button" className="button-ghost" disabled={!!busy} onClick={() => act(request, 'dismiss')}>
-                Dispensar
-              </button>
-            </div>
+      <p className="mt-1 text-sm text-slate-500">
+        Pessoas sem obra liberada: entraram pelo Portal Inteligência (ou foram cadastradas) e ainda não veem nada. Libere obras e módulos na
+        grade abaixo (o filtro &quot;Sem obra liberada&quot; mostra só elas). Quem não deve usar o Obra 360 se revoga no Portal.
+      </p>
+      <ul className="mt-3 flex flex-wrap gap-2">
+        {waiting.map(user => (
+          <li key={user.id} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs">
+            <span className="font-semibold text-slate-800">{user.name}</span>
+            {emails[user.id] && <span className="text-slate-500"> · {emails[user.id]}</span>}
           </li>
         ))}
       </ul>
@@ -222,7 +156,8 @@ function InviteForm({ onDone }: { onDone: () => void }) {
           // Sucesso vai para o toast: o formulário limpa e o aviso não fica preso embaixo dele.
           toast({
             title: `${body.email} cadastrado.`,
-            description: 'Avise a pessoa para entrar com a conta Google desse e-mail; nenhum e-mail é enviado.',
+            description:
+              'Avise a pessoa para entrar pelo Portal Inteligência; nenhum e-mail é enviado. O Obra 360 precisa estar liberado para ela no Portal.',
             tone: 'success',
           });
           setEmail('');
@@ -241,8 +176,9 @@ function InviteForm({ onDone }: { onDone: () => void }) {
         Cadastrar usuário
       </h3>
       <p className="mt-1 text-sm text-slate-500">
-        Só entra quem foi cadastrado aqui. A pessoa entra com a conta Google do mesmo e-mail; nenhum e-mail é enviado. O acesso às obras é
-        liberado abaixo. Conta de fora da ATR e da Takt (um Gmail, por exemplo) pede uma confirmação a mais.
+        A entrada é pelo Portal Inteligência: quem o Portal libera entra sozinho, sem obra, e aparece em &quot;Aguardando liberação&quot;.
+        Cadastre aqui para a pessoa já chegar com papel e obras. Nenhum e-mail é enviado, e o Obra 360 precisa estar liberado para ela no
+        Portal. Conta de fora da ATR e da Takt (um Gmail, por exemplo) pede uma confirmação a mais.
       </p>
       <div className="mt-4 flex flex-wrap items-end gap-3">
         <label className="block text-xs font-semibold text-slate-600">
@@ -285,8 +221,8 @@ function InviteForm({ onDone }: { onDone: () => void }) {
             onChange={e => setConfirmedExternal(e.target.checked)}
           />
           <span>
-            Este e-mail não é {ACCESS_DOMAINS_LABEL}. Confirmo o cadastro de uma <strong>conta externa</strong>: a pessoa entra com a conta
-            Google desse e-mail e vê só as obras e os módulos que eu liberar.
+            Este e-mail não é {ACCESS_DOMAINS_LABEL}. Confirmo o cadastro de uma <strong>conta externa</strong>: a pessoa entra pelo Portal
+            Inteligência com esse e-mail e vê só as obras e os módulos que eu liberar.
           </span>
         </label>
       )}
@@ -453,8 +389,6 @@ function DatabaseHealth() {
 
 export function SettingsManager() {
   const [emails, setEmails] = useState<Record<string, string>>({});
-  // Cadastrar pelo formulário também aprova o pedido do mesmo e-mail: a lista de pedidos relê.
-  const [requestsKey, setRequestsKey] = useState(0);
   const loadEmails = () =>
     fetch('/api/admin/users', { cache: 'no-store' })
       .then(r => r.json())
@@ -525,19 +459,12 @@ export function SettingsManager() {
           <Users size={16} className="text-primary" aria-hidden />
           Usuários e acessos
         </h2>
-        <AccessRequests
-          refreshKey={requestsKey}
-          onRegistered={() => {
-            c.refresh();
-            loadEmails();
-          }}
-        />
+        <AwaitingAccess users={data.users} emails={emails} />
         <div className="mb-4">
           <InviteForm
             onDone={() => {
               c.refresh();
               loadEmails();
-              setRequestsKey(k => k + 1);
             }}
           />
         </div>

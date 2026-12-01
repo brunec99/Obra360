@@ -1,5 +1,7 @@
 # Implementar login com Google
 
+> **Histórico.** Desde 01/12/2026 o Obra 360 não tem mais login com Google: a única entrada é o Portal Inteligência. Veja [Entrada só pelo Portal Inteligência](login-portal.md).
+
 Guia para quem vai montar "Entrar com Google" num projeto do zero. Independente de cliente, de domínio e de negócio.
 
 A tela em si é um botão — meia hora de trabalho. O que consome o dia é a configuração em dois painéis que não conversam entre si, e um punhado de erros cujas mensagens não dizem o que está errado. Este documento é sobre essa parte.

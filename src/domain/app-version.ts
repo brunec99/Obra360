@@ -41,6 +41,18 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.6.1',
+    date: '2026-12-01',
+    level: 'feature',
+    title: 'Entrada só pelo Portal Inteligência',
+    changes: [
+      'O Obra 360 abre só pelo Portal Inteligência, o login único dos sistemas da ATR: a tela de login e o botão “Continuar com o Google” saíram.',
+      'Quem abre um link do Obra 360 sem estar logado vai ao Portal e, depois de entrar, volta para a página que tinha aberto.',
+      '“Sair do sistema” volta ao Portal. Quem não tem acesso pede pelo Portal; o “Solicitar acesso” saiu.',
+      'Quem o Portal libera e ainda não tinha cadastro entra como consulta, sem obra, e aparece para o admin em Configurações, em “Aguardando liberação”.',
+    ],
+  },
+  {
     version: '1.5.1',
     date: '2026-12-01',
     level: 'feature',
@@ -49,6 +61,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Novo item “2.6 · FVS” no fim do grupo Controles de obra: abre a FVS (fichas de verificação, NCs e auditoria PQT) numa aba nova, com o mesmo login do Portal.',
       'A FVS continua sendo um sistema à parte; quem libera o acesso a ela é o Portal.',
     ],
+    commit: '0641a914c4e8',
   },
   {
     version: '1.4.1',

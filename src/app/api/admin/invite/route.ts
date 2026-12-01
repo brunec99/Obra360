@@ -2,13 +2,16 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { getRouteProfile } from '@/infrastructure/auth/supabase-server';
 import { getServiceClient } from '@/infrastructure/repositories/supabase/client';
 import { ACCESS_DOMAINS_LABEL, isAllowedEmail, isExternalEmail } from '@/application/access-request';
+import { ORIGEM_CADASTRO_ADMIN } from '@/infrastructure/auth/portal-login';
 
 export const runtime = 'nodejs';
 const ROLES = ['viewer', 'planner', 'manager', 'admin'] as const;
 
 /** Pré-cadastro, sem e-mail. O projeto Supabase é dividido com o Takt Hub, que tem o cadastro aberto
- * desligado e o modelo de e-mail de convite com a marca dele. A conta nasce confirmada e, ao entrar com
- * o Google pelo mesmo e-mail, o Supabase vincula a identidade a ela. Se a conta já existe (no Takt, por
+ * desligado e o modelo de e-mail de convite com a marca dele. A conta nasce confirmada e a pessoa entra pelo
+ * Portal Inteligência (única entrada desde 01/12/2026), já com o papel e as obras daqui. A conta criada aqui
+ * leva a marca `app_metadata.origem = 'obra360-admin'`: sem ela, o kit do Portal recusava como "sem origem"
+ * quem fosse cadastrado depois do corte (dois casos achados em 01/12/2026). Se a conta já existe (no Takt, por
  * exemplo), reaproveita-se a mesma: o Obra 360 só cria o seu perfil. */
 export async function POST(request: NextRequest) {
   const profile = await getRouteProfile();
@@ -36,7 +39,7 @@ export async function POST(request: NextRequest) {
   }
 
   const service = getServiceClient();
-  const created = await service.auth.admin.createUser({ email, email_confirm: true });
+  const created = await service.auth.admin.createUser({ email, email_confirm: true, app_metadata: { origem: ORIGEM_CADASTRO_ADMIN } });
   const userId = created.data.user?.id ?? (await findUserIdByEmail(email));
   if (!userId) return NextResponse.json({ error: created.error?.message ?? 'Não foi possível cadastrar.' }, { status: 400 });
 
@@ -55,14 +58,6 @@ export async function POST(request: NextRequest) {
     .from('profiles')
     .upsert({ id: userId, name, role, work_ids: workIds, ...(tst ? { tst: true } : {}) });
   if (profileError) return NextResponse.json({ error: `Conta criada, mas o perfil falhou: ${profileError.message}` }, { status: 500 });
-
-  // Quem tinha pedido acesso sai da lista de pedidos. Falha aqui não desfaz o cadastro (a tabela pode
-  // ainda não existir, antes da migração 0032).
-  await service
-    .from('access_requests')
-    .update({ status: 'approved', handled_by: profile.id, handled_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-    .eq('email', email)
-    .eq('status', 'pending');
 
   return NextResponse.json({ email, role, tst }, { headers: { 'Cache-Control': 'no-store' } });
 }

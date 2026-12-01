@@ -1,28 +1,36 @@
 import { expect, test } from '@playwright/test';
 
-test('a tela de login abre com o acesso pelo Google', async ({ page }) => {
-  await page.goto('/login');
-  await expect(page.getByRole('heading', { name: 'Entrar no Obra 360' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Continuar com o Google/ })).toBeVisible();
+// 01/12/2026: sem tela de login própria; a entrada é só pelo Portal Inteligência.
+const PORTAL = 'https://inteligencia.atrincorporadora.com.br/';
+
+test('/login não é mais tela: leva ao Portal e guarda o caminho de volta', async ({ request }) => {
+  const response = await request.get('/login?redirect=%2Fcampo%2Fdiario', { maxRedirects: 0 });
+  expect(response.status()).toBe(303);
+  expect(response.headers()['location']).toBe(PORTAL);
+  expect(response.headers()['set-cookie']).toContain('obra360_destino=%2Fcampo%2Fdiario');
+  expect(response.headers()['set-cookie']).toContain('Path=/portal-login');
 });
 
-test('o botão do Google é um formulário comum, e o início do login manda para o Supabase', async ({ page, request }) => {
-  await page.goto('/login?redirect=%2Fobras%2Fabc');
-  const form = page.locator('form', { has: page.getByRole('button', { name: /Continuar com o Google/ }) });
-  await expect(form).toHaveAttribute('action', '/login/google');
-  await expect(form).toHaveAttribute('method', 'get');
-  const response = await request.get('/login/google?redirect=%2Fobras%2Fabc', { maxRedirects: 0 });
-  expect(response.status()).toBe(307);
-  const location = new URL(response.headers()['location']);
-  expect(location.pathname).toBe('/auth/v1/authorize');
-  expect(location.searchParams.get('provider')).toBe('google');
-  // A volta do Google usa o endereço pelo qual o navegador chegou, não o endereço interno do servidor.
-  expect(location.searchParams.get('redirect_to')).toBe('http://127.0.0.1:3100/auth/callback?redirect=%2Fobras%2Fabc');
+test('uma rota protegida sem sessão vai para o Portal; a API responde 401', async ({ request }) => {
+  const page = await request.get('/obras', { maxRedirects: 0 });
+  expect(page.status()).toBe(303);
+  expect(page.headers()['location']).toBe(PORTAL);
+  const api = await request.get('/api/planning', { maxRedirects: 0 });
+  expect(api.status()).toBe(401);
 });
 
-test('uma rota protegida sem sessão volta para o login', async ({ page }) => {
-  await page.goto('/obras');
-  await expect(page).toHaveURL(/\/login\?redirect=%2Fobras/);
+test('o login com Google e o retorno do OAuth saíram', async ({ request }) => {
+  expect((await request.get('/login/google', { maxRedirects: 0 })).status()).toBe(404);
+  const callback = await request.get('/auth/callback?code=x', { maxRedirects: 0 });
+  expect(callback.status()).toBe(303);
+  expect(callback.headers()['location']).toBe(PORTAL);
+});
+
+test('a entrada pelo Portal sem token mostra o erro com o caminho de volta ao Portal', async ({ page }) => {
+  const response = await page.goto('/portal-login');
+  expect(response?.status()).toBe(401);
+  await expect(page.getByRole('heading', { name: 'Não foi possível entrar no Obra 360' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Voltar ao Portal Inteligência' })).toHaveAttribute('href', PORTAL.slice(0, -1));
 });
 
 test('o manifest e o ícone respondem', async ({ request }) => {
