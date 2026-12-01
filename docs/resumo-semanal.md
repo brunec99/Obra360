@@ -92,6 +92,12 @@ recomendações. As regras 12 a 20 de 12/11 continuam valendo onde o modelo novo
 - **Celular:** a tabela "Quem cumpriu" pede cerca de 520 px; os apps do Gmail reduzem o e-mail para caber, como
   já acontecia no modelo. Uma regra de estilo para telas estreitas fica como melhoria possível.
 
+**Publicação (01/12/2026):** V1.7.1 em produção no commit `a13b2a25c09d` (conferido em `ssh atr-publicar obra360
+ver` e por um arquivo do build novo no site). O primeiro commit, `6c0306f`, tinha um teste que falhava só na CI
+(passava `undefined` para "sem URL" e a variável da CI fazia valer o padrão); `a13b2a2` corrigiu o teste. Antes da
+publicação, um e-mail de teste real (avulso, semana de 23/11) saiu pela fila às 13h10 e chegou na caixa do
+usuário. **Falta:** o primeiro sábado real (05/12) e conferir a situação do envio em Configurações → Usuários.
+
 ### Validação (01/12/2026)
 
 - Testes: `weekly-summary` (15), `weekly-report` (14), `weekly-report-render` (6), `weekly-report-sources` (18) e a
@@ -132,7 +138,7 @@ variável em execução quando o build gravou a URL; e o fonte mantém a leitura
 (exit 0) e o trecho compilado com a URL gravada. **Não validado:** o log de subida no servidor da ATR (só o
 Thiago vê) e um sábado real. Ver nos registros a linha `route: "resumo-semanal"` depois da publicação.
 
-**Situação em 01/12/2026:** correção no disco, **sem commit e sem publicação**. A pedido do usuário, foi publicado
+**Situação em 01/12/2026:** publicada na V1.7.1 (`a13b2a25c09d`; ver "Publicação", acima). A pedido do usuário, foi publicado
 também o modelo do relatório novo, com todos os indicadores, para aprovação
 (https://claude.ai/artifact/C2FTFB9EALWYDbHDHw2GyJ, 13 regras). Ele ainda não respondeu. A regra 13 do modelo
 propõe que o Obra 360 monte o HTML e que o Takt Hub ganhe um modelo só de entrega, com limite de 64 KB, porque o
