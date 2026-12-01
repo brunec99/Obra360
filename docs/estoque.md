@@ -563,7 +563,7 @@ Fica registrado, sem correção: o cartão do tour (`tour-overlay.tsx`, de todo 
 contando com cerca de 220 px de altura; passo com texto longo e alvo alto pode ficar com o botão fora da
 tela em qualquer aba.
 
-## Correção: aba 2.5 do Blentt não abria (01/12/2026, V1.7.2)
+## Correção: aba 2.5 do Blentt não abria (01/12/2026, V1.8.2)
 
 **Sintoma:** a aba 2.5 do Blentt respondia "Não foi possível carregar o estoque da obra" (502), enquanto a
 leitura do Sienge do centro de custo 35 funcionava (218 saldos, 1.206 movimentos em 90 dias, ~18 s).
@@ -590,6 +590,12 @@ no Blentt aparecem só nos movimentos (locações, por exemplo) e só a aba 2.5 
 antigo achava 0 nomes e a correção acha 1, o mesmo que a conexão direta conta. As 162 inclusões do plano,
 testadas numa transação desfeita: 161 de 162 passavam antes (falhava o cabo) e 162 de 162 com a busca
 corrigida. Testes de unidade em `tests/stock-postgrest-in.test.ts`.
+
+**Em produção (01/12/2026, V1.8.2 em `22372dc57c3f`):** na primeira abertura da aba 2.5 do Blentt, às 15h52,
+entraram 155 insumos no cadastro, todos de uma vez. A leitura do Sienge daquele momento (218 saldos e 1.188
+movimentos desde 03/09) cita 437 insumos, e os 437 estão ligados no cadastro. Os 7 da lista do diagnóstico que
+não entraram (locações, filtro, bocal, um registro) não têm movimento na janela de 90 dias que a tela usa: a
+conta do diagnóstico pegou um dia a mais. Entram sozinhos se voltarem a aparecer no Sienge.
 
 ## Pendências
 
