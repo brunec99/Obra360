@@ -11,7 +11,7 @@ entregue, decisões, validações e pendências.
 
 ## Situação (01/12/2026)
 
-- **Saída bipada no Sienge: publicada como V1.4.1 em 01/12/2026.** Migração `0063_stock_exits.sql` **aplicada
+- **Saída bipada no Sienge: publicada como V1.4.1 em 01/12/2026, no commit `688e8d6`.** Migração `0063_stock_exits.sql` **aplicada
   no `takt-hub` em 01/12/2026**. **Um lançamento de teste real foi feito em 01/12/2026, com autorização do usuário** (fora da
   tela, com o corpo montado pelo próprio `buildStockExitPayload`): o Sienge aceitou e criou o movimento
   REQ 1062 no Atmos. Detalhes na seção
@@ -231,7 +231,7 @@ id; se a leitura da posição já criou o insumo, é ele que recebe o código do
 
 ## Saída bipada no Sienge (01/12/2026)
 
-**Situação: publicada como V1.4.1 em 01/12/2026. Migração `0063` aplicada no `takt-hub` em 01/12/2026. Um lançamento
+**Situação: publicada como V1.4.1 em 01/12/2026 (commit `688e8d6`). Migração `0063` aplicada no `takt-hub` em 01/12/2026. Um lançamento
 de teste real foi feito em 01/12/2026** (ver "Lançamento de teste" abaixo).
 
 ### Lançamento de teste (01/12/2026)
@@ -465,7 +465,7 @@ Na tela, "não está no Sienge" (depois de conferir) troca o `batchId` e libera 
 ### Pendências
 
 1. ~~Aplicar a `0063_stock_exits.sql` e publicar~~: 0063 aplicada no `takt-hub` em 01/12/2026 (tabela vazia, RLS sem
-   política, grant de `service_role`), publicação como V1.4.1.
+   política, grant de `service_role`), publicada como V1.4.1 no commit `688e8d6`.
 2. Depois de publicar, **o primeiro lançamento pela tela**, com um insumo e quantidade pequena, conferindo o
    movimento no Sienge e a linha em `stock_exits` (`POST /api/estoque/saida?workId=…&conferir=1` devolve o
    corpo sem gravar). O teste de 01/12/2026 foi feito fora da tela.
