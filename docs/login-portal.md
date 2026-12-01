@@ -1,6 +1,6 @@
 # Entrada só pelo Portal Inteligência (login único da ATR)
 
-**01/12/2026.** O Obra 360 deixou de ter login próprio. A única entrada é o Portal Inteligência
+**01/12/2026, publicado como V1.6.1 (commit `84092baa1615`).** O Obra 360 deixou de ter login próprio. A única entrada é o Portal Inteligência
 (`https://inteligencia.atrincorporadora.com.br`), como nos demais sistemas da ATR. O pedido veio do Thiago (AIRON Labs),
 no documento "Padrão de login e acesso dos sistemas da ATR" (e-mail de 01/12/2026). O mesmo padrão foi aplicado no SGI.
 
@@ -79,8 +79,9 @@ Correção, toda fora da pasta do kit:
 
 - `/api/admin/invite` cria a conta com `app_metadata.origem = 'obra360-admin'` (`ORIGEM_CADASTRO_ADMIN`);
 - `configDoReceptor` aceita essa origem (`origensConfiaveis: ['obra360-admin']`; antes, lista vazia);
-- as duas contas existentes recebem a mesma marca no Auth, na publicação (só acrescenta a chave; o Takt não lê essa
-  origem).
+- as duas contas existentes receberam a mesma marca no Auth em 01/12/2026, antes da publicação (só acrescenta a
+  chave; `providers` conferido intacto; o Takt não lê essa origem). A consulta depois da gravação não achou mais
+  nenhum perfil com conta sem origem comprovada.
 
 Conta já existente (do Takt, por exemplo) que o admin cadastra não recebe a marca: ela vale pelo que já tem.
 
@@ -102,9 +103,18 @@ Portal, a pessoa deixa de entrar. O usuário ficou de liberar ele mesmo:
 - sem conta no Portal, convidar: Tathiana, Flávia (SST), Kerolyne (SST), Luiz Surecki e as duas contas externas da
   Normatiza (decisão do usuário: continuam).
 
+## Publicação (01/12/2026)
+
+- Obra 360: `ssh atr-publicar obra360 publicar 84092baa1615`, sem migração, sem variável nova. Conferido de fora:
+  `/obras`, `/login` e `/auth/callback` levam ao Portal (303); `/login/google` dá 404; `/api/planning` sem sessão dá
+  401; `/portal-login` sem token mostra a página de erro (401).
+- SGI: publicado junto, commit `cdd26783d7e3` (ver o PROJETO.md do SGI).
+- E-mail de resposta ao Thiago enviado em 01/12/2026, com o que foi feito nos dois sistemas.
+
 ## Pendências
 
-- Conferir logado, depois da publicação: entrada pelo Portal, volta para a página de um link de e-mail, "Sair do
+- O usuário libera no Portal as pessoas da lista acima (até lá, elas não entram).
+- Conferir logado: entrada pelo Portal, volta para a página de um link de e-mail, "Sair do
   sistema" voltando ao Portal e o primeiro acesso de alguém sem perfil aparecendo em "Aguardando liberação".
 - A tabela `access_requests` pode sair numa migração futura (hoje não atrapalha).
 - O texto da página de privacidade ainda é sobre o login com Google do Takt Hub e do BI (revisão jurídica pendente).
