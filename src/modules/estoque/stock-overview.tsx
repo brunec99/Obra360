@@ -2,7 +2,13 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { RefreshCw, ScanLine, Tags } from 'lucide-react';
-import { STOCK_MOVEMENT_WINDOW_DAYS, STOCK_SCAN_ENABLED, stockSiengeMessage, type StockSiengeState } from '@/domain/stock';
+import {
+  STOCK_ENTRY_NOTE,
+  STOCK_EXIT_VIA_SIENGE,
+  STOCK_MOVEMENT_WINDOW_DAYS,
+  stockSiengeMessage,
+  type StockSiengeState,
+} from '@/domain/stock';
 import { usePlanning } from '@/modules/planejamento/planning-provider';
 import { Callout, LoadState, Missing } from '@/modules/planejamento/ui';
 import { TabHeader } from '@/modules/layout/tab-header';
@@ -22,8 +28,9 @@ import { Segmented, stockReadWhen, stockTime, type StockViewProps } from './stoc
  * A posição vem SEMPRE do Sienge. Logo abaixo do alternador fica a linha "Lido do Sienge às HH:MM"; quando
  * a leitura não veio (`sienge` fora do `ok`), Posição, Movimentações e Análises dão lugar ao motivo e a
  * "Tentar de novo": a tela nunca mostra um saldo próprio. "Insumos e etiquetas" continua aberta, porque o
- * cadastro, os códigos de barras e o mínimo são do Obra 360. O botão "Bipar entrada ou saída" só aparece
- * com `STOCK_SCAN_ENABLED` (hoje desligado). */
+ * cadastro, os códigos de barras e o mínimo são do Obra 360. O botão "Bipar saída" aparece para quem pode
+ * movimentar, com a leitura do Sienge feita e `STOCK_EXIT_VIA_SIENGE` ligado: a saída bipada é lançada no
+ * Sienge (a tela de bipar diz o motivo quando a obra ainda não pode, por exemplo sem nenhuma saída lá). */
 
 const VIEWS = ['posicao', 'movimentacoes', 'analises', 'bipar', 'insumos'] as const;
 type ViewId = (typeof VIEWS)[number];
@@ -83,8 +90,10 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
   if (!work || !actor?.workIds.includes(workId)) return <Missing label="Obra não encontrada" />;
 
   const ready = state.status === 'ready' ? state.data : undefined;
-  // Com a bipagem desligada, ou para quem só consulta, o endereço com ?ver=bipar cai na Posição.
-  const view: ViewId = picked === 'bipar' && (!STOCK_SCAN_ENABLED || (ready && !ready.canEdit)) ? 'posicao' : picked;
+  // A saída bipada precisa da leitura do Sienge. Sem ela, com a chave desligada ou para quem só consulta, o
+  // endereço com ?ver=bipar cai na Posição.
+  const canScan = STOCK_EXIT_VIA_SIENGE && !!ready?.canEdit && !!ready.exit;
+  const view: ViewId = picked === 'bipar' && ready && !canScan ? 'posicao' : picked;
   const retry = () => {
     setRetrying(true);
     reload().finally(() => setRetrying(false));
@@ -112,9 +121,10 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
             de quando é a leitura; ela vale 15 minutos, e “Atualizar” dentro desse tempo devolve a mesma.
           </p>
           <p>
-            Entradas, saídas e acertos de contagem são lançados no Sienge: a entrada nasce da nota fiscal e a saída é um movimento de
-            consumo. As Movimentações e as Análises mostram os movimentos dos últimos {STOCK_MOVEMENT_WINDOW_DAYS} dias, com o valor que o
-            Sienge informa.
+            A entrada nasce da nota fiscal de compra, no Sienge, e o acerto de contagem também é lançado lá. A saída pode ser bipada aqui,
+            em “Bipar saída”: ao registrar, o Obra 360 lança um movimento de saída no Sienge (tipo “Consumo” por padrão), com a apropriação
+            de cada insumo no item do orçamento. Esse lançamento não pode ser desfeito pelo Obra 360. As Movimentações e as Análises mostram
+            os movimentos dos últimos {STOCK_MOVEMENT_WINDOW_DAYS} dias, com o valor que o Sienge informa.
           </p>
           <p>
             O valor em estoque é saldo × custo médio do Sienge. Insumo que o Sienge traz sem custo médio fica fora do valor e aparece como
@@ -122,8 +132,9 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
           </p>
           <p>
             O que é do Obra 360: o mínimo de cada insumo, por obra (abaixo dele, a Posição avisa para pedir reposição), os códigos de barras
-            e as etiquetas com QR, em “Insumos e etiquetas”. A bipagem de entrada e saída está desligada e volta quando a saída bipada for
-            gravada no Sienge.
+            e as etiquetas com QR, em “Insumos e etiquetas”. A bipagem de saída aparece para quem movimenta o estoque e precisa que a obra
+            já tenha alguma saída no Sienge nos últimos {STOCK_MOVEMENT_WINDOW_DAYS} dias (é de lá que vêm o tipo de movimento e o
+            documento).
           </p>
           <p>
             Se o Sienge não puder ser lido (obra sem empreendimento ligado, estoque não liberado para o usuário de API, falha de
@@ -144,7 +155,7 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
             <Tags size={15} aria-hidden />
             Insumos e etiquetas
           </button>
-          {STOCK_SCAN_ENABLED && ready.canEdit && (
+          {canScan && (
             <button
               type="button"
               className={`button ${compact}`}
@@ -153,7 +164,7 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
               onClick={() => open('bipar')}
             >
               <ScanLine size={15} aria-hidden />
-              Bipar entrada ou saída
+              Bipar saída
             </button>
           )}
         </>
@@ -202,7 +213,7 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
     <>
       {header}
       {view === 'bipar' ? (
-        <ScanView workId={workId} data={data} execute={execute} onClose={() => open('posicao')} />
+        <ScanView workId={workId} data={data} execute={execute} onClose={() => open('posicao')} onRegistered={() => void reload()} />
       ) : (
         <>
           <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -226,10 +237,10 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
               </p>
             )}
           </div>
-          {!STOCK_SCAN_ENABLED && sienge.status === 'ok' && view !== 'insumos' && (
+          {sienge.status === 'ok' && view !== 'insumos' && (
             <p className="mb-5 text-xs text-slate-500">
-              Entradas, saídas e acertos de contagem são lançados no Sienge. A bipagem do Obra 360 volta quando a saída bipada for gravada
-              no Sienge.
+              {STOCK_ENTRY_NOTE} {canScan ? 'A saída bipada em “Bipar saída” é lançada no Sienge.' : 'As saídas são lançadas no Sienge.'} O
+              acerto de contagem também é feito lá.
             </p>
           )}
           {sienge.status === 'ok' && sienge.movementsError && view !== 'insumos' && (
@@ -246,7 +257,7 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
             <SiengeNotice workId={workId} sienge={sienge} retrying={retrying} onRetry={retry} />
           ) : (
             <>
-              {view === 'posicao' && <PositionView {...props} onScan={() => open('bipar')} onOpenMovements={() => open('movimentacoes')} />}
+              {view === 'posicao' && <PositionView {...props} onOpenMovements={() => open('movimentacoes')} />}
               {view === 'movimentacoes' && <MovementsView {...props} />}
               {view === 'analises' && <AnalysisView {...props} />}
             </>

@@ -1,10 +1,17 @@
-import type { StockRead, StockSiengeState } from '../../../domain/stock';
+import { STOCK_EXIT_OFF_MESSAGE, STOCK_EXIT_VIA_SIENGE, type StockRead, type StockSiengeState } from '../../../domain/stock';
+import {
+  STOCK_EXIT_NO_MOVEMENTS,
+  STOCK_EXIT_NO_TYPES,
+  stockExitTypes,
+  type StockExitLine,
+  type StockExitSetup,
+} from '../../../domain/stock-exit';
 import { composeSiengeStock, type SiengeStockRef } from '../../../application/use-cases/stock-sienge';
 import { loadSiengeBuildingId } from '../../repositories/supabase/daily-report-repository';
 import { addStockRegistryItems, loadStockRegistry, syncSiengeStockItems } from '../../repositories/supabase/stock-repository';
 import { logRouteError } from '../../log';
 import { siengeConfigFromEnv, SiengeError } from './client';
-import { stockInventoryReader } from './stock-inventory';
+import { stockInventoryReader, type SiengeInventoryMovement, type SiengeInventoryResource } from './stock-inventory';
 
 /** A leitura do estoque de uma obra (30/11/2026): A POSIÇÃO VEM SEMPRE DO SIENGE. É o caminho único de
  * `GET /api/estoque`, de `GET /api/estoque/geral` e dos relatórios da Claudia.
@@ -16,7 +23,8 @@ import { stockInventoryReader } from './stock-inventory';
  * 3. lê o Sienge pela memória do processo (`StockInventoryReader`: posição por 15 minutos, movimentos por
  *    60);
  * 4. liga os insumos citados ao cadastro da empresa, criando o que faltar (`syncSiengeStockItems`);
- * 5. entrega tudo no formato da tela (`composeSiengeStock`).
+ * 5. entrega tudo no formato da tela (`composeSiengeStock`) e o que a saída bipada precisa (`stockExitSetup`:
+ *    tipos de saída e linhas de detalhe e marca).
  *
  * Qualquer problema do lado do Sienge NÃO é erro da rota: volta como situação da ligação (`sienge`), com
  * só o cadastro e os mínimos nos dados, para a tela mostrar o motivo no lugar do saldo. Nunca se devolve
@@ -35,6 +43,42 @@ export function stockSiengeFailure(cause: unknown): StockSiengeState {
     return { status: 'error', message: cause.message };
   }
   return { status: 'error', message: 'Não foi possível ler o estoque no Sienge. Tente de novo em instantes.' };
+}
+
+/** As linhas do estoque (insumo + detalhe + marca) com saldo, ligadas ao insumo do cadastro. Puro. */
+export function stockExitLinesOf(resources: readonly SiengeInventoryResource[], itemIdOf: ReadonlyMap<number, string>): StockExitLine[] {
+  const lines: StockExitLine[] = [];
+  for (const resource of resources) {
+    const itemId = itemIdOf.get(resource.resourceId);
+    if (!itemId) continue;
+    for (const line of resource.lines)
+      if (line.quantity > 0)
+        lines.push({
+          itemId,
+          detailId: line.detailId,
+          trademarkId: line.trademarkId,
+          label: line.label,
+          quantity: line.quantity,
+          unit: resource.unit,
+        });
+  }
+  return lines;
+}
+
+/** O que a tela de bipar precisa para lançar a saída no Sienge, ou o motivo de ela estar indisponível:
+ * chave desligada, movimentos não lidos, ou obra sem nenhuma saída na janela (o tipo de movimento e o
+ * documento saem das saídas que já existem; não se inventa código). Puro. */
+export function stockExitSetup(input: {
+  resources: readonly SiengeInventoryResource[];
+  movements: readonly SiengeInventoryMovement[] | null;
+  movementsError: string | undefined;
+  itemIdOf: ReadonlyMap<number, string>;
+}): StockExitSetup {
+  if (!STOCK_EXIT_VIA_SIENGE) return { available: false, reason: STOCK_EXIT_OFF_MESSAGE };
+  if (!input.movements) return { available: false, reason: `${STOCK_EXIT_NO_MOVEMENTS} ${input.movementsError ?? ''}`.trim() };
+  const { types, defaultTypeId } = stockExitTypes(input.movements);
+  if (defaultTypeId === null) return { available: false, reason: STOCK_EXIT_NO_TYPES };
+  return { available: true, types, defaultTypeId, lines: stockExitLinesOf(input.resources, input.itemIdOf) };
 }
 
 export interface StockReadOptions {
@@ -73,10 +117,11 @@ export async function readStock(workId: string, options: StockReadOptions): Prom
   const now = new Date().toISOString();
   const linked = await syncSiengeStockItems(refs, { actorId: options.actorId, now, newId: () => crypto.randomUUID() });
   const full = await addStockRegistryItems(registry, [...linked.values()]);
+  const itemIdOf = new Map([...linked].map(([resourceId, item]) => [resourceId, item.id]));
   const { data, unmatched } = composeSiengeStock({
     workId,
     ...full,
-    itemIdOf: new Map([...linked].map(([resourceId, item]) => [resourceId, item.id])),
+    itemIdOf,
     balances: read.resources,
     movements,
     movementsSince: read.movementsSince,
@@ -103,5 +148,9 @@ export async function readStock(workId: string, options: StockReadOptions): Prom
       movementsReadAt: read.movementsReadAt,
       ...(movementsError ? { movementsError } : {}),
     },
+    // Só quando os movimentos foram pedidos: o Dashboard geral não bipa.
+    ...(options.movements !== false
+      ? { exit: stockExitSetup({ resources: read.resources, movements: read.movements, movementsError, itemIdOf }) }
+      : {}),
   };
 }

@@ -75,8 +75,8 @@ function CatalogSearch({ workId, present, execute }: { workId: string; present: 
         <div className="mt-4" role="status">
           {results.length === 0 ? (
             <Empty>
-              Nenhum insumo com esse nome no cadastro. Insumo novo é cadastrado na hora de bipar: ao ler um código desconhecido, a tela
-              pergunta o nome e a unidade.
+              Nenhum insumo com esse nome no cadastro. O insumo entra no cadastro sozinho quando tem saldo no Sienge; o administrador também
+              pode trazer os do orçamento com “Buscar insumos do Sienge”.
             </Empty>
           ) : (
             <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">

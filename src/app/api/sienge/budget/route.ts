@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { requireModuleAccess } from '@/infrastructure/auth/supabase-server';
 import { getServiceClient } from '@/infrastructure/repositories/supabase/client';
-import { fetchBudget, SIENGE_NOT_CONFIGURED, SiengeError, siengeConfigFromEnv } from '@/infrastructure/integrations/sienge/client';
-import { BudgetCache } from '@/infrastructure/integrations/sienge/budget-cache';
+import { SIENGE_NOT_CONFIGURED, SiengeError, siengeConfigFromEnv } from '@/infrastructure/integrations/sienge/client';
+import { sharedBudgetCache } from '@/infrastructure/integrations/sienge/budget-shared';
 import { logRouteError } from '@/infrastructure/log';
 
 export const runtime = 'nodejs';
@@ -15,8 +15,9 @@ const missingColumn = (code?: string) => code === '42703' || code === 'PGRST204'
 
 /** A última leitura de cada empreendimento fica 15 minutos na memória do servidor e vale para todos:
  * reabrir o diálogo ou "Ler de novo" dentro da janela não repete as dezenas de chamadas pagas ao
- * Sienge, e dois pedidos ao mesmo tempo viram uma leitura só (24/11/2026). */
-const cache = new BudgetCache(fetchBudget);
+ * Sienge, e dois pedidos ao mesmo tempo viram uma leitura só (24/11/2026). Desde 30/11/2026 a memória é a
+ * do processo (`sharedBudgetCache`), dividida com a busca de apropriação da saída bipada do Estoque. */
+const cache = sharedBudgetCache();
 
 /** Orçamento do Sienge da obra (23/11/2026), para o "Buscar do Sienge" da visão Custos da Linha de
  * Balanço: lê o empreendimento ligado à obra nas Configurações e devolve os itens com valor de cada

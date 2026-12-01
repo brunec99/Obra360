@@ -72,7 +72,8 @@ tabelas(ordem, nome, grupo) as (
     (238, 'stock_items', 'Estoque (0061)'),
     (239, 'stock_item_codes', 'Estoque (0061)'),
     (240, 'stock_minimums', 'Estoque (0061)'),
-    (241, 'stock_movements', 'Estoque (0061)')
+    (241, 'stock_movements', 'Estoque (0061)'),
+    (242, 'stock_exits', 'Estoque: envio da saída ao Sienge (0063)')
 ),
 colunas(ordem, tabela, coluna, migracao) as (
   values

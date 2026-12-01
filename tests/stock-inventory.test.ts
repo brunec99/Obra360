@@ -171,7 +171,14 @@ test('movimentos do Sienge: entrada e saída, valor = quantidade × preço unit�
 // ─── Leitura com memória ────────────────────────────────────────────────────────
 
 const resources = (quantity: number): SiengeInventoryResource[] => [
-  { resourceId: 1001, name: 'Cimento Portland', unit: 'kg', quantity, averagePrice: 0.44 },
+  {
+    resourceId: 1001,
+    name: 'Cimento Portland',
+    unit: 'kg',
+    quantity,
+    averagePrice: 0.44,
+    lines: [{ detailId: null, trademarkId: null, label: '', quantity }],
+  },
 ];
 const movement = (id: number): SiengeInventoryMovement => ({
   id,
@@ -183,6 +190,8 @@ const movement = (id: number): SiengeInventoryMovement => ({
   quantity: 1,
   value: 0.44,
   typeLabel: 'CONSUMO',
+  typeId: 2,
+  documentId: 'REQ',
   document: '',
   supplier: '',
   detail: '',

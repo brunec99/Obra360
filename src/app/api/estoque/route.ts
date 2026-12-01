@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { requireModuleAccess } from '@/infrastructure/auth/supabase-server';
 import { canManageStock, canWriteStock } from '@/application/use-cases/stock-commands';
 import type { StockResponse } from '@/domain/stock';
-import { loadStockLocals, StockUnavailableError } from '@/infrastructure/repositories/supabase/stock-repository';
+import { loadStockLocals, stockExitsReady, StockUnavailableError } from '@/infrastructure/repositories/supabase/stock-repository';
+import { STOCK_EXIT_MIGRATION } from '@/domain/stock-exit';
 import { loadRegisteredCompanies } from '@/infrastructure/repositories/supabase/headcount-repository';
 import { readStock } from '@/infrastructure/integrations/sienge/stock-read';
 import { logRouteError } from '@/infrastructure/log';
@@ -20,8 +21,10 @@ const responseError = (error: string, status: number) => NextResponse.json({ err
  * continua 200, só com o cadastro e os mínimos da obra: a tela mostra o motivo, nunca um saldo próprio.
  *
  * Lê quem tem o módulo e a obra liberados. `canEdit` e `canManage` dizem o que quem pediu pode fazer (a
- * tela só esconde botões, quem barra é o POST). Empreiteiros e Locais da obra seguem junto para a bipagem,
- * hoje desligada. Sem a migração 0061 ou a 0062 responde "indisponível": só a aba 2.5 fica fora. */
+ * tela só esconde botões, quem barra é o POST). Empreiteiros e Locais da obra seguem junto para a saída
+ * bipada, e `exit` traz o que ela precisa (tipos de saída e linhas de detalhe e marca) ou o motivo de estar
+ * indisponível (obra sem saída no Sienge, movimentos não lidos, migração 0063 não aplicada). Sem a
+ * migração 0061 ou a 0062 responde "indisponível": só a aba 2.5 fica fora. */
 export async function GET(request: NextRequest) {
   const gate = await requireModuleAccess('estoque');
   if (gate.error) return gate.error;
@@ -31,11 +34,14 @@ export async function GET(request: NextRequest) {
   if (!profile) return responseError('Perfil não provisionado. Contate o gestor.', 403);
   if (!profile.workIds.includes(workId)) return responseError('Você não tem acesso a esta obra.', 403);
   try {
-    const [read, contractors, locals] = await Promise.all([
+    const [read, contractors, locals, exitsReady] = await Promise.all([
       readStock(workId, { actorId: profile.id }),
       loadRegisteredCompanies(workId),
       loadStockLocals(workId),
+      stockExitsReady(),
     ]);
+    // Sem a 0063 a saída bipada não tem onde registrar o envio: a tela já abre dizendo o motivo.
+    if (read.exit?.available && !exitsReady) read.exit = { available: false, reason: STOCK_EXIT_MIGRATION };
     const body: StockResponse = {
       available: true,
       canEdit: canWriteStock(profile),

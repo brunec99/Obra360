@@ -4,65 +4,82 @@ import { ArrowLeft, Minus, Plus, Search } from 'lucide-react';
 import {
   cleanStockCode,
   cleanStockText,
-  formatStockMoney,
   formatStockQuantity,
+  STOCK_ENTRY_NOTE,
   STOCK_LIMITS,
   STOCK_READ_ONLY_MESSAGE,
-  STOCK_UNITS,
-  stockKey,
   stockLedgerOf,
   type StockCode,
   type StockItem,
 } from '@/domain/stock';
+import { appropriationLabel, stockExitLineKey, type StockAppropriationOption } from '@/domain/stock-exit';
 import { useConfirm } from '@/modules/layout/confirm';
+import { Drawer } from '@/modules/layout/drawer';
 import { useToast } from '@/modules/layout/toast';
-import { findStockCode, searchStockItems, type StockExecute, type StockView } from './api';
+import {
+  findStockCode,
+  registerStockExit,
+  searchStockAppropriation,
+  searchStockItems,
+  StockExitUncertainError,
+  suggestStockAppropriation,
+  type StockExecute,
+  type StockView,
+} from './api';
 import { CameraScanner } from './camera-scanner';
 import {
   addScan,
-  buildScanCommand,
+  applyScanAppropriationToAll,
+  buildScanRequest,
   classifyScanText,
   emptyScanBatch,
   removeScanLine,
   scanCodeLabel,
-  scanKindLoss,
   scanLineProblem,
   scanOverdraw,
   scanQuantity,
-  scanTotalValue,
-  setScanKind,
-  setScanPrice,
+  scanStockLine,
+  setScanAppropriation,
+  setScanLineKey,
   setScanQuantity,
   stepScanQuantity,
+  stockLinesOf,
+  suggestScanAppropriation,
   type ScanBatch,
-  type ScanKind,
 } from './scan-model';
 
-/** DESLIGADA desde a correção de rumo de 30/11/2026 (`STOCK_SCAN_ENABLED`, em `domain/stock.ts`): a
- * posição do estoque vem só do Sienge, e a casca da aba não abre esta tela. O código fica no lugar para ser
- * religado na próxima etapa, quando "Registrar" passar a gravar no Sienge: a saída bipada vira movimento de
- * consumo, com a apropriação escolhida à mão, e a entrada bipada vira conferência do recebimento (no Sienge
- * a entrada nasce da nota fiscal).
+/** Tela de bipar da aba 2.5, Estoque. Desde 30/11/2026 ela só registra SAÍDA, e o "Registrar" LANÇA O
+ * MOVIMENTO NO SIENGE (`POST /api/estoque/saida`): o Obra 360 não guarda saldo próprio. A entrada chega ao
+ * estoque pela nota fiscal de compra, no Sienge.
  *
- * Tela de bipar da aba 2.5, Estoque (30/11/2026). Uma tela só para o celular (câmera) e para o computador
- * com leitor de mão: o leitor é um teclado, digita o código no campo "Código ou nome do insumo" e aperta
- * Enter. Cada leitura soma 1 na linha do insumo; o lote só vai para o servidor no "Registrar".
+ * Uma tela só para o celular (câmera) e para o computador com leitor de mão: o leitor é um teclado, digita
+ * o código no campo "Código ou nome do insumo" e aperta Enter. Cada leitura soma 1 na linha do insumo; o
+ * lote só vai para o servidor no "Registrar saída no Sienge", depois de uma confirmação que diz que o
+ * lançamento não pode ser desfeito daqui.
+ *
+ * O que a saída pede além da quantidade:
+ * - o tipo de saída (padrão "Consumo"; a lista vem das saídas que a obra já tem no Sienge);
+ * - de qual linha do estoque sai, quando o insumo tem mais de um detalhe ou marca com saldo;
+ * - a apropriação de cada insumo (item do orçamento): a tela sugere onde o saldo está apropriado e a pessoa
+ *   pode trocar pela busca, ou aplicar a de um insumo a todos.
+ *
+ * Idempotência: o lote nasce com um `batchId`; reenviar o mesmo lote não lança de novo. Se o Sienge não
+ * confirmar, a tela trava o registro e pede para conferir no Sienge antes de liberar um novo envio.
  *
  * Foco: o campo recebe o foco ao abrir e depois de cada ação da tela (botões, registrar, fechar um quadro),
  * e qualquer tecla digitada fora de um campo vai para ele. Nada tira o foco de quem está digitando
- * quantidade, preço ou outro campo. No celular o foco automático vem com o teclado virtual desligado
+ * quantidade ou outro campo. No celular o foco automático vem com o teclado virtual desligado
  * (`inputmode="none"`); o teclado abre quando a pessoa toca no campo. */
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : 'Falha na comunicação com o servidor.');
 const countLabel = (count: number) => (count === 1 ? '1 insumo' : `${count} insumos`);
-const KIND_NOUN: Record<ScanKind, string> = { in: 'entrada', out: 'saída' };
-const OTHER_UNIT = '__outra__';
 const SEARCH_MIN = 2;
+const newBatchId = () =>
+  typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
 
-/** Um quadro aberto por cima da lista: código sem cadastro (`code`) ou insumo novo sem código (`code` nulo). */
+/** Um código lido que ainda não está no cadastro, aberto num quadro por cima da lista. */
 interface Pending {
-  code: string | null;
-  name: string;
+  code: string;
 }
 interface Matches {
   query: string;
@@ -71,13 +88,26 @@ interface Matches {
   code: string | null;
 }
 
-export function ScanView(props: { workId: string; data: StockView; execute: StockExecute; onClose: () => void }) {
-  const { workId, data, execute, onClose } = props;
+export function ScanView(props: {
+  workId: string;
+  data: StockView;
+  execute: StockExecute;
+  onClose: () => void;
+  /** Depois de um lançamento aceito (ou conferido): relê a posição do Sienge. */
+  onRegistered: () => void;
+}) {
+  const { workId, data, execute, onClose, onRegistered } = props;
   const { toast } = useToast();
   const confirm = useConfirm();
   const ids = useId();
+  const exit = data.exit?.available ? data.exit : null;
+  const stockLines = useMemo(() => exit?.lines ?? [], [exit]);
+  const stockLinesRef = useRef(stockLines);
+  useEffect(() => {
+    stockLinesRef.current = stockLines;
+  }, [stockLines]);
 
-  const [batch, setBatch] = useState<ScanBatch>(() => emptyScanBatch('in'));
+  const [batch, setBatch] = useState<ScanBatch>(() => emptyScanBatch(newBatchId(), exit?.defaultTypeId ?? null));
   const batchRef = useRef(batch);
   const update = useCallback((change: (current: ScanBatch) => ScanBatch) => {
     const next = change(batchRef.current);
@@ -95,8 +125,14 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const [freshId, setFreshId] = useState<string | null>(null);
-  // Insumos e códigos achados no cadastro da empresa que a obra ainda não tinha: a obra só passa a
-  // enxergá-los depois do registro, então a tela guarda para mostrar o nome e reconhecer a próxima bipada.
+  /** O Sienge não confirmou o último envio: o registro fica travado até a pessoa conferir lá. */
+  const [uncertain, setUncertain] = useState<string | null>(null);
+  /** O insumo com o quadro de apropriação aberto. */
+  const [pickerFor, setPickerFor] = useState<string | null>(null);
+  /** Sugestões de apropriação de cada insumo; `null` enquanto a consulta está em andamento. */
+  const [suggested, setSuggested] = useState<Record<string, StockAppropriationOption[] | null>>({});
+  // Insumos e códigos achados no cadastro da empresa que a obra ainda não tinha: a tela guarda para
+  // mostrar o nome e reconhecer a próxima bipada.
   const [extra, setExtra] = useState<{ items: Record<string, StockItem>; codes: Record<string, string> }>({ items: {}, codes: {} });
   const extraRef = useRef(extra);
 
@@ -107,10 +143,6 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
   }, [data.items, extra.items]);
   const ledger = useMemo(() => stockLedgerOf(data), [data]);
   const balanceOf = (itemId: string) => ledger.byItem.get(itemId)?.balance ?? 0;
-  const categories = useMemo(
-    () => [...new Set(data.items.map(item => item.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')),
-    [data.items],
-  );
 
   const input = useRef<HTMLInputElement>(null);
   const panelOpen = pending.length > 0;
@@ -118,19 +150,20 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
     // O atraso deixa o diálogo de confirmação fechar e devolver o foco antes.
     window.setTimeout(() => {
       const element = input.current;
-      if (!element || element.offsetParent === null) return;
+      if (!element || element.offsetParent === null || document.querySelector('dialog[open]')) return;
       if (window.matchMedia('(pointer: coarse)').matches) element.setAttribute('inputmode', 'none');
       element.focus({ preventScroll: true });
     }, 60);
   }, []);
 
+  const usable = data.canEdit && exit !== null;
   useEffect(() => {
-    if (data.canEdit) focusCode();
-  }, [data.canEdit, focusCode]);
+    if (usable) focusCode();
+  }, [usable, focusCode]);
 
   // Tecla digitada fora de um campo (a pessoa clicou num canto da tela e passou o leitor) vai para o campo.
   useEffect(() => {
-    if (!data.canEdit || panelOpen) return;
+    if (!usable || panelOpen) return;
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1 || event.key === ' ') return;
       const active = document.activeElement;
@@ -140,7 +173,7 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [data.canEdit, panelOpen]);
+  }, [usable, panelOpen]);
 
   // Fechar ou recarregar a página com lote na tela: o navegador pergunta antes.
   const hasLines = batch.lines.length > 0;
@@ -164,20 +197,42 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
     return itemId ? (data.items.find(item => item.id === itemId) ?? extraRef.current.items[itemId]) : undefined;
   };
 
+  /** Pergunta ao Sienge onde o saldo do insumo está apropriado e sugere na linha (sem trocar uma escolha
+   * já feita). Uma consulta por insumo, só quando ele entra no lote. */
+  const suggestFor = (itemId: string) => {
+    setSuggested(current => ({ ...current, [itemId]: null }));
+    suggestStockAppropriation(workId, itemId)
+      .then(found => {
+        setSuggested(current => ({ ...current, [itemId]: found.options }));
+        if (found.options[0]) update(current => suggestScanAppropriation(current, itemId, found.options[0]));
+      })
+      .catch(() => setSuggested(current => ({ ...current, [itemId]: [] })));
+  };
+
   const addItem = (item: StockItem, code = '') => {
     if (!item.active) {
       setError(`${item.name} está inativo no cadastro. Peça a um administrador para reativar.`);
       return;
     }
-    update(current => addScan(current, item.id, code));
+    const own = stockLinesOf(stockLinesRef.current, item.id);
+    const isNew = !batchRef.current.lines.some(line => line.itemId === item.id);
+    update(current => addScan(current, item.id, code, own));
     const line = batchRef.current.lines[0];
     setFreshId(item.id);
+    if (!own.length) {
+      setNotice('');
+      setError(
+        `${item.name} não tem saldo no Sienge na última leitura: a saída dele não pode ser lançada. Se a nota fiscal acabou de entrar no Sienge, volte à posição e use "Atualizar".`,
+      );
+      return;
+    }
     setError(null);
-    setNotice(`Somou 1 em ${item.name}. Agora ${line.quantity} ${item.unit}.`);
+    setNotice(`Somou 1 em ${item.name}. Agora ${line.quantity} ${own[0].unit}.`);
+    if (isNew) suggestFor(item.id);
   };
 
-  const askUnknown = (code: string | null, name = '') => {
-    setPending(current => (current.some(entry => entry.code === code) ? current : [...current, { code, name }]));
+  const askUnknown = (code: string) => {
+    setPending(current => (current.some(entry => entry.code === code) ? current : [...current, { code }]));
   };
 
   const searchName = async (query: string, code: string | null) => {
@@ -241,60 +296,105 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
     else void searchName(typed.query, null);
   };
 
-  const resolved = (item: StockItem, code: string | null) => {
-    remember([item], code ? [{ code, itemId: item.id }] : []);
+  const resolved = (item: StockItem, code: string) => {
+    remember([item], [{ code, itemId: item.id }]);
     setPending(current => current.slice(1));
-    addItem(item, code ?? '');
+    addItem(item, code);
     focusCode();
   };
 
-  const switchKind = async (kind: ScanKind) => {
-    if (kind !== batchRef.current.kind) {
-      const loss = scanKindLoss(batchRef.current);
-      const go =
-        !loss.length ||
-        (await confirm({
-          title: `Mudar para ${KIND_NOUN[kind]}?`,
-          description: `Os insumos e as quantidades continuam na tela. O que sai: ${loss.join(' e ')}.`,
-          confirmLabel: `Mudar para ${KIND_NOUN[kind]}`,
-          cancelLabel: 'Continuar como está',
-        }));
-      if (go) {
-        update(current => setScanKind(current, kind));
-        setError(null);
-        setNotice(`Agora a tela registra ${KIND_NOUN[kind]}.`);
-      }
-    }
-    focusCode();
+  const costCenterId = data.sienge.status === 'ok' ? data.sienge.costCenterId : null;
+  const startOver = () => {
+    update(current => emptyScanBatch(newBatchId(), current.typeId));
+    setFreshId(null);
+    setMatches(null);
+    setSuggested({});
+    setUncertain(null);
   };
 
   const register = async () => {
-    if (sendingRef.current) return;
+    if (sendingRef.current || !exit || uncertain) return;
     const sent = batchRef.current;
-    const result = buildScanCommand(sent, itemId => itemsById.get(itemId)?.name ?? 'Insumo');
+    const result = buildScanRequest(sent, exit.lines, itemId => itemsById.get(itemId)?.name ?? 'Insumo');
     if (!result.ok) {
       setError(result.message);
       if (result.itemId) setFreshId(result.itemId);
+      return;
+    }
+    const type = exit.types.find(entry => entry.id === sent.typeId);
+    const over = sent.lines.filter(line => scanOverdraw(line, stockLinesOf(exit.lines, line.itemId)) !== null).length;
+    const none = sent.lines.filter(line => line.appropriation === null).length;
+    const go = await confirm({
+      title: 'Registrar saída no Sienge?',
+      description: (
+        <>
+          Vai ser lançado no Sienge um movimento de <strong>{type?.label ?? 'saída'}</strong> (documento {type?.documentId}) com{' '}
+          <strong>{countLabel(sent.lines.length)}</strong>
+          {costCenterId !== null ? `, no centro de custo ${costCenterId}` : ''}.
+          {over > 0 && ` Atenção: ${countLabel(over)} com quantidade acima do saldo lido; o Sienge pode recusar o lançamento inteiro.`}
+          {none > 0 && ` ${countLabel(none)} sem apropriação.`}{' '}
+          <strong>O lançamento vai para o Sienge e não pode ser desfeito pelo Obra 360.</strong> Para corrigir depois, só no Sienge.
+        </>
+      ),
+      confirmLabel: 'Registrar no Sienge',
+      cancelLabel: 'Voltar e conferir',
+      tone: 'danger',
+    });
+    if (!go) {
+      focusCode();
       return;
     }
     sendingRef.current = true;
     setSending(true);
     setError(null);
     try {
-      await execute(result.command);
-      const done = `${sent.kind === 'in' ? 'Entrada' : 'Saída'} de ${countLabel(sent.lines.length)} registrada`;
-      toast({ title: done, description: 'Pode bipar o próximo.' });
-      update(() => emptyScanBatch(sent.kind));
-      setFreshId(null);
-      setMatches(null);
+      const response = await registerStockExit(workId, result.request);
+      const done = response.duplicate
+        ? 'Este lote já tinha sido lançado no Sienge: nada foi enviado de novo'
+        : `Saída de ${countLabel(sent.lines.length)} lançada no Sienge`;
+      toast({ title: done, description: 'A posição está sendo relida do Sienge.' });
+      startOver();
       setNotice(`${done}. Pode bipar o próximo.`);
+      onRegistered();
     } catch (failure) {
-      setError(`Não foi possível registrar: ${messageOf(failure)} Os insumos bipados continuam na tela.`);
+      if (failure instanceof StockExitUncertainError) setUncertain(failure.message);
+      else setError(`${messageOf(failure)} Os insumos bipados continuam na tela.`);
     } finally {
       sendingRef.current = false;
       setSending(false);
       focusCode();
     }
+  };
+
+  /** Depois de conferir no Sienge um envio sem confirmação. */
+  const settleUncertain = async (launched: boolean) => {
+    const go = await confirm(
+      launched
+        ? {
+            title: 'A saída está lançada no Sienge?',
+            description: 'A lista da tela será limpa e a posição, relida do Sienge. Use só depois de ver o movimento lá.',
+            confirmLabel: 'Sim, limpar a lista',
+            cancelLabel: 'Ainda não conferi',
+          }
+        : {
+            title: 'A saída NÃO está no Sienge?',
+            description:
+              'A lista continua na tela e o registro é liberado para um novo envio. Se o movimento estiver lá e você enviar de novo, a saída fica em dobro no Sienge.',
+            confirmLabel: 'Não está lá: liberar novo envio',
+            cancelLabel: 'Ainda não conferi',
+            tone: 'danger',
+          },
+    );
+    if (!go) return;
+    if (launched) {
+      startOver();
+      setNotice('Lista limpa. Pode bipar o próximo.');
+    } else {
+      update(current => ({ ...current, batchId: newBatchId() }));
+      setUncertain(null);
+    }
+    onRegistered();
+    focusCode();
   };
 
   const close = async () => {
@@ -321,15 +421,19 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
     focusCode();
   };
 
-  if (!data.canEdit)
+  if (!data.canEdit || !exit)
     return (
       <div className="mx-auto flex w-full max-w-xl flex-col gap-4">
         <div>
           <p className="eyebrow">Aba 2.5 · Estoque</p>
-          <h2 className="page-title">Bipar insumos</h2>
+          <h2 className="page-title">Bipar saída</h2>
         </div>
-        <p className="callout callout-info">
-          {STOCK_READ_ONLY_MESSAGE} Você pode consultar a posição e as movimentações do estoque normalmente.
+        <p className={`callout ${data.canEdit ? 'callout-warning' : 'callout-info'}`} role="status">
+          {!data.canEdit
+            ? `${STOCK_READ_ONLY_MESSAGE} Você pode consultar a posição e as movimentações do estoque normalmente.`
+            : data.exit && !data.exit.available
+              ? data.exit.reason
+              : 'A bipagem de saída precisa da leitura do estoque no Sienge. Volte à posição e tente de novo.'}
         </p>
         <button type="button" className="button-ghost min-h-11 self-start" onClick={onClose}>
           <ArrowLeft size={16} aria-hidden />
@@ -338,40 +442,26 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
       </div>
     );
 
-  const isIn = batch.kind === 'in';
-  const actionTone = isIn ? 'bg-success hover:bg-emerald-800' : 'bg-warning hover:bg-amber-800';
+  const blocked = sending || !hasLines || uncertain !== null;
   const actionLabel = sending
-    ? 'Registrando…'
+    ? 'Lançando no Sienge…'
     : hasLines
-      ? `Registrar ${KIND_NOUN[batch.kind]} de ${countLabel(batch.lines.length)}`
-      : `Registrar ${KIND_NOUN[batch.kind]}`;
-  const actionClass = `min-h-[52px] w-full rounded-xl px-4 text-base font-bold text-white shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${actionTone}`;
-  const total = scanTotalValue(batch);
-  const rowGrid = isIn
-    ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_7.5rem_5rem_11.5rem_8.5rem_4.5rem]'
-    : 'lg:grid lg:grid-cols-[minmax(0,1fr)_7.5rem_5rem_11.5rem_4.5rem]';
-  const modeButton = (kind: ScanKind, label: string, tone: string) => (
-    <button
-      type="button"
-      aria-pressed={batch.kind === kind}
-      onClick={() => void switchKind(kind)}
-      className={`min-h-[52px] rounded-xl border-2 text-base font-bold transition-colors lg:min-h-16 lg:text-[17px] ${
-        batch.kind === kind ? tone : 'border-slate-300 bg-white text-slate-600 hover:border-slate-400'
-      }`}
-    >
-      {label}
-    </button>
-  );
+      ? `Registrar saída de ${countLabel(batch.lines.length)} no Sienge`
+      : 'Registrar saída no Sienge';
+  const actionClass =
+    'min-h-[52px] w-full rounded-xl bg-warning px-4 text-base font-bold text-white shadow-sm transition-colors hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-50';
+  const rowGrid = 'lg:grid lg:grid-cols-[minmax(0,1fr)_7.5rem_6rem_11.5rem_4.5rem]';
+  const pickerLine = pickerFor ? batch.lines.find(line => line.itemId === pickerFor) : undefined;
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 lg:gap-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="eyebrow">Aba 2.5 · Estoque</p>
-          <h2 className="page-title">{panelOpen ? (pending[0].code ? 'Código novo' : 'Insumo novo') : 'Bipar insumos'}</h2>
+          <h2 className="page-title">{panelOpen ? 'Código novo' : 'Bipar saída'}</h2>
           {!panelOpen && (
             <p className="mt-1 hidden text-sm text-slate-500 lg:block">
-              Câmera do celular ou leitor de código de barras ligado ao computador, por USB ou Bluetooth
+              Câmera do celular ou leitor de código de barras ligado ao computador, por USB ou Bluetooth. A saída é lançada no Sienge.
             </p>
           )}
         </div>
@@ -383,11 +473,9 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
 
       {panelOpen && (
         <UnknownCode
-          key={pending[0].code ?? `nome:${pending[0].name}`}
+          key={pending[0].code}
           workId={workId}
           code={pending[0].code}
-          initialName={pending[0].name}
-          categories={categories}
           execute={execute}
           onDone={resolved}
           onCancel={() => {
@@ -399,14 +487,28 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
 
       <div hidden={panelOpen} className="flex flex-col gap-4 lg:gap-5">
         <div className="grid gap-3 lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-4">
-          <div className="grid grid-cols-2 gap-2" role="group" aria-label="O que você está registrando">
-            {modeButton('in', 'Entrada', 'border-success bg-success text-white')}
-            {modeButton('out', 'Saída', 'border-warning bg-warning text-white')}
+          <div className="flex min-w-0 flex-col gap-1.5" data-tour="stock-exit-type">
+            <label htmlFor={`${ids}type`} className="text-xs font-semibold text-slate-600">
+              Tipo de saída no Sienge
+            </label>
+            <select
+              id={`${ids}type`}
+              value={batch.typeId ?? ''}
+              onChange={event => update(current => ({ ...current, typeId: Number(event.target.value) }))}
+              className="field h-11 text-base"
+            >
+              {exit.types.map(type => (
+                <option key={type.id} value={type.id}>
+                  {type.label} · documento {type.documentId}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs leading-5 text-slate-500">{STOCK_ENTRY_NOTE}</p>
           </div>
 
           <CameraScanner
             className="lg:order-3 lg:col-span-2"
-            paused={panelOpen || sending}
+            paused={panelOpen || sending || pickerFor !== null}
             onScan={raw => void handleCode(cleanStockCode(raw))}
           />
 
@@ -464,6 +566,21 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
           </div>
         </div>
 
+        {uncertain && (
+          <div role="alert" className="callout callout-danger flex flex-col gap-3">
+            <p>
+              <strong>Confira no Sienge antes de continuar.</strong> {uncertain}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="button-secondary min-h-11" onClick={() => void settleUncertain(true)}>
+                Conferi: a saída está no Sienge
+              </button>
+              <button type="button" className="button-ghost min-h-11" onClick={() => void settleUncertain(false)}>
+                Conferi: não está no Sienge
+              </button>
+            </div>
+          </div>
+        )}
         {error && (
           <p role="alert" className="callout callout-danger">
             {error}
@@ -496,7 +613,7 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
                         <span className="block text-sm font-semibold text-slate-900">{item.name}</span>
                         <span className="block text-xs text-slate-500">
                           {item.unit}
-                          {item.category ? ` · ${item.category}` : ''} · saldo hoje {formatStockQuantity(balanceOf(item.id))}
+                          {item.category ? ` · ${item.category}` : ''} · saldo no Sienge {formatStockQuantity(balanceOf(item.id))}
                         </span>
                       </span>
                       <span className="shrink-0 text-[13px] font-semibold text-brand-700">Somar 1</span>
@@ -505,17 +622,24 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
                 ))}
               </ul>
             )}
+            {!matches.items.length && (
+              <p className="text-sm text-slate-500">
+                O insumo entra no cadastro sozinho quando tem saldo no Sienge. Tente outra palavra do nome.
+              </p>
+            )}
             <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                className="button-secondary min-h-11"
-                onClick={() => {
-                  askUnknown(matches.code, matches.code ? '' : matches.query);
-                  setMatches(null);
-                }}
-              >
-                {matches.code ? `Nenhum destes: cadastrar o código ${matches.code}` : 'Cadastrar um insumo novo'}
-              </button>
+              {matches.code && (
+                <button
+                  type="button"
+                  className="button-secondary min-h-11"
+                  onClick={() => {
+                    if (matches.code) askUnknown(matches.code);
+                    setMatches(null);
+                  }}
+                >
+                  Nenhum destes: ligar o código {matches.code} a um insumo
+                </button>
+              )}
               <button
                 type="button"
                 className="button-ghost min-h-11"
@@ -547,19 +671,22 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
                 <div aria-hidden className={`hidden items-center gap-3 px-4 py-2 text-xs font-semibold text-slate-500 ${rowGrid}`}>
                   <span>Insumo</span>
                   <span>Código</span>
-                  <span className="text-right">Saldo hoje</span>
+                  <span className="text-right">Saldo no Sienge</span>
                   <span>Quantidade</span>
-                  {isIn && <span>Preço unitário</span>}
                   <span />
                 </div>
                 <ul>
                   {batch.lines.map(line => {
                     const item = itemsById.get(line.itemId);
                     const name = item?.name ?? 'Insumo';
-                    const unit = item?.unit ?? '';
-                    const balance = balanceOf(line.itemId);
-                    const problem = scanLineProblem(line, batch.kind);
+                    const own = stockLinesOf(exit.lines, line.itemId);
+                    const chosen = scanStockLine(line, own);
+                    const unit = own[0]?.unit ?? item?.unit ?? '';
+                    const balance = chosen ? chosen.quantity : own.reduce((sum, entry) => sum + entry.quantity, 0);
+                    const problem = scanLineProblem(line, own);
                     const quantity = scanQuantity(line);
+                    const over = scanOverdraw(line, own);
+                    const waiting = line.appropriation === undefined && suggested[line.itemId] === null;
                     return (
                       <li
                         key={line.itemId}
@@ -571,14 +698,15 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
                           <p className="text-sm leading-5 font-semibold text-slate-900">{name}</p>
                           <p className="text-xs text-slate-500">
                             {unit}
-                            <span className="lg:hidden"> · saldo hoje {formatStockQuantity(balance)}</span>
+                            {chosen?.label ? ` · ${chosen.label}` : ''}
+                            <span className="lg:hidden"> · saldo no Sienge {formatStockQuantity(balance)}</span>
                           </p>
-                          {scanOverdraw(line, batch.kind, balance) && (
+                          {over !== null && (
                             <p className="mt-0.5 text-xs font-medium text-amber-800">
-                              Saldo {formatStockQuantity(balance)}: vai ficar para conferir.
+                              Acima do saldo lido no Sienge ({formatStockQuantity(over)}): o Sienge pode recusar.
                             </p>
                           )}
-                          {problem && (quantity === null ? line.quantity !== '' : true) && (
+                          {problem && !waiting && (quantity === null ? line.quantity !== '' : true) && (
                             <p className="mt-0.5 text-xs font-medium text-rose-700">{problem}</p>
                           )}
                         </div>
@@ -623,22 +751,6 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
                             <Plus size={18} aria-hidden />
                           </button>
                         </div>
-                        {isIn && (
-                          <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-                            <span aria-hidden>R$</span>
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              aria-label={`Preço unitário de ${name}, em reais (opcional)`}
-                              placeholder="Preço"
-                              value={line.price}
-                              onChange={event => update(current => setScanPrice(current, line.itemId, event.target.value))}
-                              onKeyDown={backOnEnter}
-                              autoComplete="off"
-                              className="field h-11 w-24 px-2 text-right text-sm tabular-nums"
-                            />
-                          </label>
-                        )}
                         <button
                           type="button"
                           aria-label={`Tirar ${name} da lista`}
@@ -651,6 +763,61 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
                         >
                           Tirar
                         </button>
+                        {own.length > 0 && (
+                          <div className="flex basis-full flex-col gap-2 rounded-lg bg-slate-50 px-3 py-2 lg:col-span-full">
+                            {own.length > 1 && (
+                              <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+                                Detalhe ou marca de onde sai
+                                <select
+                                  value={line.lineKey ?? ''}
+                                  onChange={event => update(current => setScanLineKey(current, line.itemId, event.target.value || null))}
+                                  className="field h-11 font-normal"
+                                >
+                                  <option value="">Escolher…</option>
+                                  {own.map(entry => (
+                                    <option key={stockExitLineKey(entry)} value={stockExitLineKey(entry)}>
+                                      {entry.label || 'Sem detalhe nem marca'} · saldo {formatStockQuantity(entry.quantity)} {entry.unit}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            )}
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                              <p className="min-w-0 flex-[1_1_240px] text-xs leading-5 text-slate-600">
+                                <span className="font-semibold">Apropriação: </span>
+                                {line.appropriation === undefined
+                                  ? waiting
+                                    ? 'buscando a sugestão no Sienge…'
+                                    : 'escolha o item do orçamento.'
+                                  : line.appropriation === null
+                                    ? 'sem apropriação.'
+                                    : appropriationLabel(line.appropriation)}
+                              </p>
+                              <button
+                                type="button"
+                                className="button-ghost min-h-10 px-3 text-xs"
+                                aria-label={`${line.appropriation === undefined ? 'Escolher' : 'Trocar'} a apropriação de ${name}`}
+                                onClick={() => setPickerFor(line.itemId)}
+                              >
+                                {line.appropriation === undefined ? 'Escolher' : 'Trocar'}
+                              </button>
+                              {batch.lines.length > 1 && line.appropriation !== undefined && (
+                                <button
+                                  type="button"
+                                  className="button-ghost min-h-10 px-3 text-xs"
+                                  aria-label={`Aplicar a apropriação de ${name} a todos os insumos`}
+                                  onClick={() => {
+                                    update(current => applyScanAppropriationToAll(current, line.itemId));
+                                    setNotice(`Apropriação de ${name} aplicada a todos os insumos da lista.`);
+                                    focusCode();
+                                  }}
+                                >
+                                  Aplicar a todos
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
                       </li>
                     );
                   })}
@@ -661,66 +828,49 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
 
           <aside aria-labelledby={`${ids}batch`} className="panel flex min-w-0 flex-[1_1_280px] flex-col gap-3 p-4">
             <h3 id={`${ids}batch`} className="text-[15px] font-semibold text-slate-900">
-              Desta {KIND_NOUN[batch.kind]}
+              Desta saída
             </h3>
-            {isIn ? (
+            {data.contractors.length ? (
               <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-                Nota fiscal ou fornecedor (opcional)
-                <input
-                  type="text"
-                  value={batch.document}
-                  maxLength={STOCK_LIMITS.text}
-                  onChange={event => update(current => ({ ...current, document: event.target.value }))}
-                  onKeyDown={backOnEnter}
-                  autoComplete="off"
+                Quem retirou (empreiteiro da obra)
+                <select
+                  value={batch.contractor}
+                  onChange={event => update(current => ({ ...current, contractor: event.target.value }))}
                   className="field h-11 font-normal"
-                />
+                >
+                  <option value="">Escolher…</option>
+                  {data.contractors.map(name => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
               </label>
             ) : (
-              <>
-                {data.contractors.length ? (
-                  <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-                    Quem retirou (empreiteiro da obra)
-                    <select
-                      value={batch.contractor}
-                      onChange={event => update(current => ({ ...current, contractor: event.target.value }))}
-                      className="field h-11 font-normal"
-                    >
-                      <option value="">Escolher…</option>
-                      {data.contractors.map(name => (
-                        <option key={name} value={name}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : (
-                  <p className="text-xs leading-5 text-slate-500">
-                    Para dizer quem retirou, cadastre os empreiteiros em Configurações da obra. Sem isso, a saída fica sem empreiteiro.
-                  </p>
-                )}
-                {data.locals.length ? (
-                  <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-                    Local de aplicação (opcional)
-                    <select
-                      value={batch.localId}
-                      onChange={event => update(current => ({ ...current, localId: event.target.value }))}
-                      className="field h-11 font-normal"
-                    >
-                      <option value="">Escolher…</option>
-                      {data.locals.map(local => (
-                        <option key={local.id} value={local.id}>
-                          {local.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : (
-                  <p className="text-xs leading-5 text-slate-500">
-                    Para informar o local de aplicação, cadastre os locais da obra em Configurações da obra.
-                  </p>
-                )}
-              </>
+              <p className="text-xs leading-5 text-slate-500">
+                Para dizer quem retirou, cadastre os empreiteiros em Configurações da obra. Sem isso, a saída fica sem empreiteiro.
+              </p>
+            )}
+            {data.locals.length ? (
+              <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+                Local de aplicação (opcional)
+                <select
+                  value={batch.localId}
+                  onChange={event => update(current => ({ ...current, localId: event.target.value }))}
+                  className="field h-11 font-normal"
+                >
+                  <option value="">Escolher…</option>
+                  {data.locals.map(local => (
+                    <option key={local.id} value={local.id}>
+                      {local.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <p className="text-xs leading-5 text-slate-500">
+                Para informar o local de aplicação, cadastre os locais da obra em Configurações da obra.
+              </p>
             )}
             <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
               Observação (opcional)
@@ -734,23 +884,12 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
                 className="field h-11 font-normal"
               />
             </label>
-            {total !== null && (
-              <p className="text-sm text-slate-600">
-                Valor dos insumos com preço: <strong className="font-semibold text-slate-900">{formatStockMoney(total)}</strong>
-              </p>
-            )}
-            <button
-              type="button"
-              className={`hidden lg:block ${actionClass}`}
-              disabled={sending || !hasLines}
-              onClick={() => void register()}
-            >
+            <button type="button" className={`hidden lg:block ${actionClass}`} disabled={blocked} onClick={() => void register()}>
               {actionLabel}
             </button>
             <p className="text-xs leading-5 text-slate-500">
-              {isIn
-                ? 'O preço é opcional: com ele o sistema calcula o valor do estoque. Na saída, este quadro pede quem retirou e o local de aplicação.'
-                : 'A saída sai pelo custo médio do insumo, sem digitar preço. Quantidade acima do saldo é registrada e fica marcada para conferir a contagem.'}
+              O lançamento vai para o Sienge e não pode ser desfeito pelo Obra 360. A saída sai pelo custo médio do Sienge; quem retirou, o
+              local e a observação vão nas observações do movimento.
             </p>
           </aside>
         </div>
@@ -761,35 +900,166 @@ export function ScanView(props: { workId: string; data: StockView; execute: Stoc
         </p>
 
         <div className="sticky bottom-0 z-10 -mx-1 rounded-t-xl border-t border-slate-200 bg-white px-1 pt-3 pb-3 lg:hidden">
-          <button type="button" className={actionClass} disabled={sending || !hasLines} onClick={() => void register()}>
+          <button type="button" className={actionClass} disabled={blocked} onClick={() => void register()}>
             {actionLabel}
           </button>
         </div>
       </div>
+
+      <Drawer
+        open={pickerLine !== undefined}
+        onClose={() => {
+          setPickerFor(null);
+          focusCode();
+        }}
+        title="Apropriação da saída"
+        description={pickerLine ? (itemsById.get(pickerLine.itemId)?.name ?? 'Insumo') : undefined}
+      >
+        {pickerLine && (
+          <AppropriationPicker
+            workId={workId}
+            current={pickerLine.appropriation}
+            suggestions={suggested[pickerLine.itemId] ?? []}
+            onPick={option => {
+              update(current => setScanAppropriation(current, pickerLine.itemId, option));
+              setPickerFor(null);
+              focusCode();
+            }}
+          />
+        )}
+      </Drawer>
     </div>
   );
 }
 
-/** Código lido que ainda não está no cadastro (ou insumo novo sem código, quando `code` é nulo): ligar o
- * código a um insumo que já existe, ou cadastrar um novo. Nos dois casos o insumo já entra no lote. */
+const sameOption = (a: StockAppropriationOption | null | undefined, b: StockAppropriationOption) =>
+  !!a && a.buildingUnitId === b.buildingUnitId && a.sheetItemId === b.sheetItemId;
+
+/** O quadro da apropriação de um insumo: a sugestão do Sienge (onde o saldo está apropriado), a busca nos
+ * itens do orçamento por código ou descrição e "Sem apropriação", para a obra que apropria no nível da
+ * obra. A primeira busca de uma obra lê o orçamento no Sienge e pode demorar. */
+function AppropriationPicker(props: {
+  workId: string;
+  current: StockAppropriationOption | null | undefined;
+  suggestions: StockAppropriationOption[];
+  onPick: (option: StockAppropriationOption | null) => void;
+}) {
+  const { workId, current, suggestions, onPick } = props;
+  const ids = useId();
+  const [query, setQuery] = useState('');
+  const [found, setFound] = useState<{ query: string; options: StockAppropriationOption[]; total: number } | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const wanted = cleanStockText(query);
+
+  // Busca enquanto digita, com uma pausa: cada busca nova de uma obra pode custar a leitura do orçamento.
+  useEffect(() => {
+    if (wanted.length < SEARCH_MIN) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      searchStockAppropriation(workId, wanted)
+        .then(response => {
+          if (!active) return;
+          setFound({ query: wanted, options: response.options, total: response.total ?? response.options.length });
+          setFailure(null);
+        })
+        .catch(cause => active && setFailure(messageOf(cause)));
+    }, 450);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [wanted, workId]);
+  const results = found && found.query === wanted ? found : null;
+  const searching = wanted.length >= SEARCH_MIN && !results && !failure;
+
+  const optionButton = (option: StockAppropriationOption) => (
+    <button
+      key={`${option.buildingUnitId}-${option.sheetItemId}`}
+      type="button"
+      aria-pressed={sameOption(current, option)}
+      onClick={() => onPick(option)}
+      className={`flex min-h-[52px] w-full flex-col items-start justify-center gap-0.5 rounded-xl border px-3 py-2 text-left hover:border-brand-300 hover:bg-brand-50 ${
+        sameOption(current, option) ? 'border-brand-300 bg-brand-50' : 'border-slate-200 bg-white'
+      }`}
+    >
+      <span className="text-sm font-semibold break-words text-slate-900">
+        {option.code || `Item ${option.sheetItemId}`}
+        {option.description ? ` · ${option.description}` : ''}
+      </span>
+      <span className="text-xs text-slate-500">{option.unitName || `Unidade construtiva ${option.buildingUnitId}`}</span>
+    </button>
+  );
+
+  return (
+    <div className="flex flex-col gap-5">
+      {suggestions.length > 0 && (
+        <section aria-labelledby={`${ids}suggested`} className="flex flex-col gap-2">
+          <h3 id={`${ids}suggested`} className="text-sm font-semibold text-slate-900">
+            Onde o saldo está apropriado no Sienge
+          </h3>
+          {suggestions.map(optionButton)}
+        </section>
+      )}
+
+      <section aria-labelledby={`${ids}search`} className="flex flex-col gap-2">
+        <h3 id={`${ids}search`} className="text-sm font-semibold text-slate-900">
+          Outro item do orçamento
+        </h3>
+        <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+          Buscar por código ou descrição
+          <input
+            type="search"
+            value={query}
+            onChange={event => setQuery(event.target.value)}
+            placeholder="Ex.: 03.001 ou alvenaria"
+            autoComplete="off"
+            enterKeyHint="search"
+            className="field h-11 text-[15px] font-normal"
+          />
+        </label>
+        <div aria-live="polite" className="flex flex-col gap-2">
+          {searching && (
+            <p className="text-sm text-slate-500">Buscando no orçamento do Sienge… A primeira busca da obra pode levar até um minuto.</p>
+          )}
+          {failure && <p className="text-sm text-rose-700">{failure}</p>}
+          {results?.options.length === 0 && <p className="text-sm text-slate-500">Nenhum item do orçamento com esse texto.</p>}
+          {results?.options.map(optionButton)}
+          {results && results.total > results.options.length && (
+            <p className="text-xs text-slate-500">
+              Mostrando {results.options.length} de {results.total}. Digite mais para afinar a busca.
+            </p>
+          )}
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-2 border-t border-slate-100 pt-4">
+        <button type="button" className="button-ghost min-h-11 self-start" aria-pressed={current === null} onClick={() => onPick(null)}>
+          Sem apropriação
+        </button>
+        <p className="text-xs leading-5 text-slate-500">
+          Só para a obra que apropria no nível da obra no Sienge: ela não aceita item do orçamento no movimento. Nas demais, o Sienge recusa
+          a saída sem apropriação.
+        </p>
+      </section>
+    </div>
+  );
+}
+
+/** Código lido que ainda não está no cadastro: ligar o código a um insumo que já existe, e o insumo já
+ * entra no lote. Não se cadastra insumo novo aqui: o que sai do estoque é insumo do Sienge, e ele entra no
+ * cadastro sozinho quando tem saldo lá (ou por "Buscar insumos do Sienge", em "Insumos e etiquetas"). */
 function UnknownCode(props: {
   workId: string;
-  code: string | null;
-  initialName: string;
-  categories: string[];
+  code: string;
   execute: StockExecute;
-  onDone: (item: StockItem, code: string | null) => void;
+  onDone: (item: StockItem, code: string) => void;
   onCancel: () => void;
 }) {
-  const { workId, code, initialName, categories, execute, onDone, onCancel } = props;
+  const { workId, code, execute, onDone, onCancel } = props;
   const ids = useId();
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<{ query: string; items: StockItem[] } | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [name, setName] = useState(initialName);
-  const [unit, setUnit] = useState<string>(STOCK_UNITS[0]);
-  const [otherUnit, setOtherUnit] = useState('');
-  const [category, setCategory] = useState('');
   const [working, setWorking] = useState(false);
   const workingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -803,7 +1073,7 @@ function UnknownCode(props: {
   // Busca enquanto digita, com uma pausa para não chamar o servidor a cada letra.
   const wanted = cleanStockText(query);
   useEffect(() => {
-    if (!code || wanted.length < SEARCH_MIN) return;
+    if (wanted.length < SEARCH_MIN) return;
     let active = true;
     const timer = window.setTimeout(() => {
       searchStockItems(workId, wanted)
@@ -818,61 +1088,31 @@ function UnknownCode(props: {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [code, wanted, workId]);
+  }, [wanted, workId]);
   const results = found && found.query === wanted ? found.items : null;
 
-  const run = async (action: () => Promise<void>) => {
+  const link = async (item: StockItem) => {
     if (workingRef.current) return;
     workingRef.current = true;
     setWorking(true);
     setError(null);
     try {
-      await action();
+      await execute({ type: 'link_code', itemId: item.id, code });
+      onDone(item, code);
     } catch (failure) {
       setError(messageOf(failure));
       workingRef.current = false;
       setWorking(false);
     }
   };
-  const link = (item: StockItem) =>
-    run(async () => {
-      if (!code) return;
-      await execute({ type: 'link_code', itemId: item.id, code });
-      onDone(item, code);
-    });
-  const create = () =>
-    run(async () => {
-      const cleanName = cleanStockText(name);
-      const cleanUnit = cleanStockText(unit === OTHER_UNIT ? otherUnit : unit);
-      const cleanCategory = cleanStockText(category);
-      if (!cleanName) throw new Error('Informe o nome do insumo, com a embalagem.');
-      if (!cleanUnit) throw new Error('Informe a unidade do insumo.');
-      const applied = await execute({
-        type: 'create_item',
-        name: cleanName,
-        unit: cleanUnit,
-        ...(cleanCategory ? { category: cleanCategory } : {}),
-        ...(code ? { code } : {}),
-      });
-      const item = applied.items.find(entry => stockKey(entry.name) === stockKey(cleanName)) ?? applied.items[0];
-      if (!item) throw new Error('O insumo foi cadastrado, mas a tela não recebeu a resposta. Bipe de novo.');
-      onDone(item, code);
-    });
 
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-4">
-      {code ? (
-        <div className="callout callout-warning flex flex-col gap-1">
-          <span className="text-[15px] font-semibold">Este código ainda não está no cadastro</span>
-          <span className="text-xl font-bold tracking-wide break-all text-slate-900 tabular-nums">{code}</span>
-          <span className="text-[13px]">Diga uma vez que insumo é. Na próxima bipada o sistema já reconhece, em todas as obras.</span>
-        </div>
-      ) : (
-        <p className="callout callout-info">
-          Cadastre o insumo uma vez. Depois ele aparece na busca pelo nome, em todas as obras, e você pode imprimir a etiqueta dele em
-          &quot;Insumos e etiquetas&quot;.
-        </p>
-      )}
+      <div className="callout callout-warning flex flex-col gap-1">
+        <span className="text-[15px] font-semibold">Este código ainda não está no cadastro</span>
+        <span className="text-xl font-bold tracking-wide break-all text-slate-900 tabular-nums">{code}</span>
+        <span className="text-[13px]">Diga uma vez que insumo é. Na próxima bipada o sistema já reconhece, em todas as obras.</span>
+      </div>
 
       {error && (
         <p role="alert" className="callout callout-danger">
@@ -880,126 +1120,55 @@ function UnknownCode(props: {
         </p>
       )}
 
-      {code && (
-        <section aria-labelledby={`${ids}existing`} className="flex flex-col gap-2">
-          <h3 id={`${ids}existing`} className="text-[15px] font-semibold text-slate-900">
-            É um insumo que já existe?
-          </h3>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-            Buscar pelo nome
-            <input
-              ref={first}
-              type="search"
-              value={query}
-              onChange={event => setQuery(event.target.value)}
-              autoComplete="off"
-              enterKeyHint="search"
-              className="field h-11 text-[15px] font-normal"
-            />
-          </label>
-          <div aria-live="polite" className="flex flex-col gap-2">
-            {searchError && <p className="text-sm text-rose-700">{searchError}</p>}
-            {results?.length === 0 && (
-              <p className="text-sm text-slate-500">Nenhum insumo com esse nome. Tente outra palavra ou cadastre um novo abaixo.</p>
-            )}
-            {results?.map(item => (
-              <button
-                key={item.id}
-                type="button"
-                disabled={working}
-                onClick={() => void link(item)}
-                className="flex min-h-[52px] items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left hover:border-brand-300 hover:bg-brand-50 disabled:opacity-50"
-              >
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold text-slate-900">{item.name}</span>
-                  <span className="block text-xs text-slate-500">
-                    {item.unit}
-                    {item.category ? ` · ${item.category}` : ''}
-                  </span>
-                </span>
-                <span className="shrink-0 text-[13px] font-semibold text-brand-700">Ligar o código</span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      <section aria-labelledby={`${ids}new`} className="panel flex flex-col gap-2 p-4">
-        <h3 id={`${ids}new`} className="text-[15px] font-semibold text-slate-900">
-          {code ? 'Ou cadastrar um insumo novo' : 'Cadastrar um insumo novo'}
+      <section aria-labelledby={`${ids}existing`} className="flex flex-col gap-2">
+        <h3 id={`${ids}existing`} className="text-[15px] font-semibold text-slate-900">
+          Que insumo é este?
         </h3>
         <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-          Nome com a embalagem
+          Buscar pelo nome
           <input
-            ref={code ? undefined : first}
-            type="text"
-            value={name}
-            maxLength={STOCK_LIMITS.name}
-            onChange={event => setName(event.target.value)}
-            placeholder="Ex.: Rejunte cinza · saco 5 kg"
+            ref={first}
+            type="search"
+            value={query}
+            onChange={event => setQuery(event.target.value)}
             autoComplete="off"
+            enterKeyHint="search"
             className="field h-11 text-[15px] font-normal"
           />
         </label>
-        <div className="grid grid-cols-2 gap-2">
-          <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-            Unidade
-            <select value={unit} onChange={event => setUnit(event.target.value)} className="field h-11 text-[15px] font-normal">
-              {STOCK_UNITS.map(option => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-              <option value={OTHER_UNIT}>outra…</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-            Categoria (opcional)
-            <input
-              type="text"
-              value={category}
-              maxLength={STOCK_LIMITS.category}
-              onChange={event => setCategory(event.target.value)}
-              list={`${ids}categories`}
-              placeholder="Ex.: Argamassas"
-              autoComplete="off"
-              className="field h-11 text-[15px] font-normal"
-            />
-            <datalist id={`${ids}categories`}>
-              {categories.map(option => (
-                <option key={option} value={option} />
-              ))}
-            </datalist>
-          </label>
+        <div aria-live="polite" className="flex flex-col gap-2">
+          {searchError && <p className="text-sm text-rose-700">{searchError}</p>}
+          {results?.length === 0 && <p className="text-sm text-slate-500">Nenhum insumo com esse nome. Tente outra palavra.</p>}
+          {results?.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              disabled={working}
+              onClick={() => void link(item)}
+              className="flex min-h-[52px] items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left hover:border-brand-300 hover:bg-brand-50 disabled:opacity-50"
+            >
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-slate-900">{item.name}</span>
+                <span className="block text-xs text-slate-500">
+                  {item.unit}
+                  {item.category ? ` · ${item.category}` : ''}
+                </span>
+              </span>
+              <span className="shrink-0 text-[13px] font-semibold text-brand-700">Ligar o código</span>
+            </button>
+          ))}
         </div>
-        {unit === OTHER_UNIT && (
-          <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-            Qual unidade?
-            <input
-              type="text"
-              value={otherUnit}
-              maxLength={STOCK_LIMITS.unit}
-              onChange={event => setOtherUnit(event.target.value)}
-              placeholder="Ex.: galão"
-              autoComplete="off"
-              autoCapitalize="off"
-              className="field h-11 text-[15px] font-normal"
-            />
-          </label>
-        )}
-        <button type="button" className="button mt-1 min-h-12 text-[15px]" disabled={working} onClick={() => void create()}>
-          {working ? 'Gravando…' : 'Cadastrar e continuar bipando'}
-        </button>
       </section>
 
       <p className="callout callout-info text-[13px]">
-        Insumo sem código de barras (areia, brita, vergalhão): busque pelo nome na tela de bipar, ou imprima a etiqueta com QR que o sistema
-        gera em &quot;Insumos e etiquetas&quot; e cole na baia ou na prateleira.
+        O insumo entra no cadastro sozinho quando tem saldo no Sienge. Insumo sem código de barras (areia, brita, vergalhão): busque pelo
+        nome na tela de bipar, ou imprima a etiqueta com QR que o sistema gera em &quot;Insumos e etiquetas&quot; e cole na baia ou na
+        prateleira.
       </p>
 
       <button type="button" className="button-ghost min-h-11 self-start" disabled={working} onClick={onCancel}>
         <ArrowLeft size={16} aria-hidden />
-        {code ? 'Voltar sem cadastrar este código' : 'Voltar sem cadastrar'}
+        Voltar sem ligar este código
       </button>
     </div>
   );

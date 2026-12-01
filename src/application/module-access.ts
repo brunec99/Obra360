@@ -122,9 +122,9 @@ export const MODULES: readonly ModuleInfo[] = [
   // 24/11/2026: aba 2.4, liberada por pessoa; quem tem o módulo preenche e envia ao Sienge, o papel consulta só
   // visualiza, e só o admin exclui do Sienge e reabre.
   { section: 'diario', label: 'Diário de Obra', hint: 'Diário do dia, com fotos e envio ao Sienge', group: 'Planejamento' },
-  // 30/11/2026: aba 2.5, liberada por pessoa; quem tem o módulo bipa, ajusta e define mínimo, o papel consulta só
+  // 30/11/2026: aba 2.5, liberada por pessoa; quem tem o módulo bipa a saída (lançada no Sienge) e define mínimo, o papel consulta só
   // visualiza, e só o admin altera o cadastro de insumos e importa do Sienge.
-  { section: 'estoque', label: 'Estoque', hint: 'Almoxarifado: posição, entradas e saídas bipadas', group: 'Planejamento' },
+  { section: 'estoque', label: 'Estoque', hint: 'Almoxarifado: posição do Sienge e saída bipada', group: 'Planejamento' },
   // Liberado por pessoa desde 12/11/2026; TST e admins registram, o cadastro é do admin. O QR do operador não passa por aqui.
   { section: 'checklist', label: 'Checklist de equipamentos', hint: 'Inspeção diária, semanal e mensal', group: 'Planejamento' },
   { section: 'federacao', label: 'Modelo federado', hint: 'Modelos IFC combinados', group: 'Apoio' },

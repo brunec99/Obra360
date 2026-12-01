@@ -376,6 +376,13 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
     effect: 'O módulo 2.5 (Estoque) responde "indisponível"; o resto segue normal.',
     critical: false,
   },
+  {
+    migration: '0063_stock_exits',
+    label: 'Estoque: registro do envio de cada saída bipada ao Sienge (idempotência e auditoria)',
+    probe: { kind: 'table', table: 'stock_exits' },
+    effect: 'A saída bipada do módulo 2.5 (Estoque) fica indisponível; posição, movimentações e análises seguem normais.',
+    critical: false,
+  },
 ];
 
 export type MigrationStatus = { migration: string; label: string; effect: string; critical: boolean; applied: boolean; detail?: string };

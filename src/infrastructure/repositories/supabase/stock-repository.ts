@@ -8,6 +8,7 @@ import {
   type StockMovement,
 } from '../../../domain/stock';
 import type { StockLookup, StockMutation, StockNeeds } from '../../../application/use-cases/stock-commands';
+import { STOCK_EXIT_MIGRATION } from '../../../domain/stock-exit';
 import { planSiengeStockSync, siengeStockNames, type SiengeStockRef } from '../../../application/use-cases/stock-sienge';
 import { getServiceClient } from './client';
 
@@ -19,13 +20,14 @@ import { getServiceClient } from './client';
  * - o cadastro de insumos (`stock_items`, `stock_item_codes`), que é da empresa, sem obra, ligado ao insumo
  *   do Sienge por `sienge_resource_id`;
  * - o mínimo por obra (`stock_minimums`).
- * `stock_movements` NÃO é mais lida: a tabela fica como está, e a única escrita que resta nela é a dos
- * comandos da bipagem, hoje desligados (`STOCK_SCAN_ENABLED`). */
+ * `stock_movements` NÃO é lida nem gravada: a tabela fica como está (os conversores de linha dela seguem
+ * aqui só pelos testes). A saída bipada é lançada no Sienge; o que fica no banco é o REGISTRO DO ENVIO de
+ * cada lote (`stock_exits`, migração 0063), para auditoria e para o mesmo lote nunca ir duas vezes. */
 
 const ITEMS = 'stock_items';
 const CODES = 'stock_item_codes';
 const MINIMUMS = 'stock_minimums';
-const MOVEMENTS = 'stock_movements';
+const EXITS = 'stock_exits';
 const PAGE = 1000;
 const INSERT_CHUNK = 500;
 /** Ids e códigos vão na URL da consulta (`in.(...)`): lotes pequenos para não estourar o tamanho dela. */
@@ -326,9 +328,8 @@ export async function loadStockLookup(needs: StockNeeds): Promise<StockLookup> {
   return { items: [...items.values()], codes: [...codes.values()] };
 }
 
-/** Aplica a mutação na ordem que as chaves estrangeiras pedem: insumos, códigos, mínimos e, por último,
- * as movimentações. Não é uma transação: o que vem antes de uma movimentação é cadastro, que continua
- * válido se a movimentação falhar (e cada comando grava um tipo de coisa só). */
+/** Aplica a mutação na ordem que as chaves estrangeiras pedem: insumos, códigos e mínimos. Não é uma
+ * transação: cada comando grava um tipo de coisa só. Nada aqui grava em `stock_movements`. */
 export async function applyStockMutationToDb(mutation: StockMutation): Promise<void> {
   const db = getServiceClient();
 
@@ -365,11 +366,6 @@ export async function applyStockMutationToDb(mutation: StockMutation): Promise<v
   for (const part of chunks(mutation.minimums.delete, IN_CHUNK)) {
     const { error } = await db.from(MINIMUMS).delete().eq('work_id', mutation.workId).in('item_id', part);
     check(error, 'tirar o estoque mínimo');
-  }
-
-  for (const part of chunks(mutation.movements, INSERT_CHUNK)) {
-    const { error } = await db.from(MOVEMENTS).insert(part.map(stockMovementToRow));
-    check(error, 'registrar a movimentação');
   }
 }
 
@@ -505,4 +501,164 @@ export async function saveSiengeStockImport(plan: { insert: StockItem[]; update:
     const { error } = await db.from(CODES).upsert(part.map(stockCodeToRow), { onConflict: 'code', ignoreDuplicates: true });
     check(error, 'gravar os códigos de barras do Sienge');
   }
+}
+
+/* ---------- registro do envio da saída ao Sienge (0063) ---------- */
+
+/** Migração 0063 não aplicada: só a saída bipada fica indisponível; o resto do módulo segue. */
+export class StockExitUnavailableError extends Error {
+  constructor() {
+    super(STOCK_EXIT_MIGRATION);
+    this.name = 'StockExitUnavailableError';
+  }
+}
+
+/** Situação do envio de um lote:
+ * - `sending`: reservado, o POST ao Sienge está em andamento (ou o processo caiu no meio: conferir);
+ * - `sent`: o Sienge aceitou;
+ * - `uncertain`: o Sienge não confirmou (rede, tempo esgotado, erro interno): conferir no Sienge;
+ * - `refused`: o Sienge recusou (regra de negócio, permissão): nada foi lançado e o lote pode ser reenviado. */
+export type StockExitStatus = 'sending' | 'sent' | 'uncertain' | 'refused';
+
+export interface StockExitRecord {
+  batchId: string;
+  workId: string;
+  costCenterId: number;
+  movementTypeId: number;
+  movementTypeLabel: string;
+  documentId: string;
+  movementDate: string;
+  status: StockExitStatus;
+  contractor: string;
+  localId: string | null;
+  note: string;
+  /** O corpo enviado ao Sienge e as linhas do lote com o nome de cada insumo. */
+  payload: unknown;
+  lines: unknown;
+  siengeStatus: number | null;
+  error: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+type ExitRow = {
+  batch_id: string;
+  work_id: string;
+  cost_center_id: number;
+  movement_type_id: number;
+  movement_type_label: string;
+  document_id: string;
+  movement_date: string;
+  status: StockExitStatus;
+  contractor: string;
+  local_id: string | null;
+  note: string;
+  payload: unknown;
+  lines: unknown;
+  sienge_status: number | null;
+  error: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+};
+const EXIT_COLUMNS =
+  'batch_id,work_id,cost_center_id,movement_type_id,movement_type_label,document_id,movement_date,status,contractor,local_id,note,payload,lines,sienge_status,error,created_by,created_at,updated_at';
+export const stockExitToRow = (r: StockExitRecord): ExitRow => ({
+  batch_id: r.batchId,
+  work_id: r.workId,
+  cost_center_id: r.costCenterId,
+  movement_type_id: r.movementTypeId,
+  movement_type_label: r.movementTypeLabel,
+  document_id: r.documentId,
+  movement_date: r.movementDate,
+  status: r.status,
+  contractor: r.contractor,
+  local_id: r.localId,
+  note: r.note,
+  payload: r.payload,
+  lines: r.lines,
+  sienge_status: r.siengeStatus,
+  error: r.error,
+  created_by: r.createdBy,
+  created_at: r.createdAt,
+  updated_at: r.updatedAt,
+});
+export const stockExitFromRow = (r: ExitRow): StockExitRecord => ({
+  batchId: r.batch_id,
+  workId: r.work_id,
+  costCenterId: Number(r.cost_center_id),
+  movementTypeId: Number(r.movement_type_id),
+  movementTypeLabel: r.movement_type_label,
+  documentId: r.document_id,
+  movementDate: r.movement_date,
+  status: r.status,
+  contractor: r.contractor,
+  localId: r.local_id,
+  note: r.note,
+  payload: r.payload,
+  lines: r.lines,
+  siengeStatus: r.sienge_status === null ? null : Number(r.sienge_status),
+  error: r.error,
+  createdBy: r.created_by,
+  createdAt: toIso(r.created_at),
+  updatedAt: toIso(r.updated_at),
+});
+
+function checkExit(error: DbError, action: string) {
+  if (!error) return;
+  if (missingTable(error.code) || missingColumn(error.code)) throw new StockExitUnavailableError();
+  throw new Error(`Falha ao ${action}: ${error.message}`);
+}
+
+/** A tabela do registro de envios existe? Usada pela leitura da aba para a tela dizer de antemão que a
+ * saída bipada está indisponível (falta a 0063). Outro erro não vira "indisponível". */
+export async function stockExitsReady(): Promise<boolean> {
+  const { error } = await getServiceClient().from(EXITS).select('batch_id').limit(1);
+  return !(error && (missingTable(error.code) || missingColumn(error.code)));
+}
+
+/** Reserva o envio de um lote ANTES do POST ao Sienge. A chave primária (`batch_id`) é a trava: de dois
+ * pedidos do mesmo lote, só um insere.
+ * - `claimed`: reservado agora (lote novo, ou lote que o Sienge tinha recusado e está sendo reenviado);
+ * - `existing`: o lote já tem registro em outra situação (`sent`, `sending`, `uncertain`) e NÃO deve ser
+ *   postado de novo; quem chama responde conforme a situação. */
+export async function claimStockExit(
+  record: StockExitRecord,
+): Promise<{ outcome: 'claimed' } | { outcome: 'existing'; record: StockExitRecord }> {
+  const db = getServiceClient();
+  const row = stockExitToRow(record);
+  const inserted = await db.from(EXITS).insert(row);
+  if (!inserted.error) return { outcome: 'claimed' };
+  if (inserted.error.code !== '23505') checkExit(inserted.error, 'reservar o envio da saída');
+  // O lote recusado pelo Sienge (nada foi lançado) volta a `sending` com o corpo novo; a condição no
+  // `status` garante que só um pedido faz essa troca.
+  const { batch_id, created_by, created_at, ...changes } = row;
+  void created_by;
+  void created_at;
+  const retried = await db
+    .from(EXITS)
+    .update(changes)
+    .eq('batch_id', batch_id)
+    .eq('work_id', record.workId)
+    .eq('status', 'refused')
+    .select('batch_id');
+  checkExit(retried.error, 'reservar o envio da saída');
+  if (retried.data?.length) return { outcome: 'claimed' };
+  const current = await db.from(EXITS).select(EXIT_COLUMNS).eq('batch_id', batch_id).maybeSingle();
+  checkExit(current.error, 'ler o envio da saída');
+  if (!current.data) throw new StockConflictError();
+  return { outcome: 'existing', record: stockExitFromRow(current.data as ExitRow) };
+}
+
+/** Grava como o envio terminou. Só troca um registro que está em `sending`. */
+export async function finishStockExit(
+  batchId: string,
+  result: { status: Exclude<StockExitStatus, 'sending'>; siengeStatus: number | null; error: string; now: string },
+): Promise<void> {
+  const { error } = await getServiceClient()
+    .from(EXITS)
+    .update({ status: result.status, sienge_status: result.siengeStatus, error: result.error.slice(0, 1000), updated_at: result.now })
+    .eq('batch_id', batchId)
+    .eq('status', 'sending');
+  checkExit(error, 'gravar o resultado do envio da saída');
 }

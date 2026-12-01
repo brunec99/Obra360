@@ -238,6 +238,19 @@ async function seedWork(db: PGlite, required: Map<string, Columns>, p: string, c
     batch_id: `${p}-lote`,
     created_by: 'u1',
   });
+  // 0063: o registro do envio de uma saída bipada ao Sienge também sai pela cascata de work_id.
+  await insert('stock_exits', {
+    batch_id: `${p}-lote-saida`,
+    work_id: w,
+    cost_center_id: 32,
+    movement_type_id: 2,
+    document_id: 'REQ',
+    movement_date: '2026-11-30',
+    status: 'sent',
+    payload: {},
+    lines: [],
+    created_by: 'u1',
+  });
   await insert('safety_photos', {
     id: `${p}-sstphoto`,
     item_id: `${p}-sst`,
@@ -349,6 +362,7 @@ test('delete_work apaga a obra e tudo o que é dela, sem tocar a outra obra', as
     assert.deepEqual([before.lob_calendars, after.lob_calendars], [1, 0], 'o calendário da Linha de Balanço (0056) sai com a obra');
     assert.deepEqual([before.stock_movements, after.stock_movements], [1, 0], 'as movimentações do estoque (0061) saem com a obra');
     assert.deepEqual([before.stock_minimums, after.stock_minimums], [1, 0], 'os mínimos do estoque (0061) saem com a obra');
+    assert.deepEqual([before.stock_exits, after.stock_exits], [1, 0], 'os registros de envio da saída (0063) saem com a obra');
     const catalog = (
       await db.query<{ items: number; codes: number }>(
         "select (select count(*)::int from stock_items where id = 'insumo-del') items, (select count(*)::int from stock_item_codes where item_id = 'insumo-del') codes",

@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   STOCK_ADMIN_ONLY_MESSAGE,
   STOCK_LIMITS,
-  stockLedger,
   type StockCode,
   type StockCommand,
   type StockData,
@@ -82,8 +81,6 @@ const context = (over: Partial<StockContext> = {}): StockContext => {
     now: NOW,
     newId: () => `id-${++seq}`,
     canManage: false,
-    contractors: ['GGP', 'Hidrotec Instalações'],
-    localIds: ['loc-1', 'loc-2'],
     ...over,
   };
 };
@@ -112,40 +109,6 @@ test('quem movimenta e quem administra', () => {
 });
 
 test('parse: cada comando sai só com os campos dele, sem os opcionais em branco', () => {
-  assert.deepEqual(
-    parseStockCommand({
-      type: 'register_batch',
-      kind: 'in',
-      lines: [
-        { itemId: 'cim', quantity: 10, unitPrice: 30, extra: 'x' },
-        { itemId: 'aco', quantity: 2, unitPrice: null },
-      ],
-      document: 'NF 123',
-      contractor: null,
-      workId: 'outra-obra',
-    }),
-    {
-      type: 'register_batch',
-      kind: 'in',
-      lines: [
-        { itemId: 'cim', quantity: 10, unitPrice: 30 },
-        { itemId: 'aco', quantity: 2 },
-      ],
-      document: 'NF 123',
-    },
-  );
-  assert.deepEqual(parseStockCommand({ type: 'adjust_item', itemId: 'cim', counted: 0 }), {
-    type: 'adjust_item',
-    itemId: 'cim',
-    counted: 0,
-  });
-  assert.deepEqual(parseStockCommand({ type: 'adjust_item', itemId: 'cim', counted: 7, unitPrice: 31.5, note: 'contagem' }), {
-    type: 'adjust_item',
-    itemId: 'cim',
-    counted: 7,
-    unitPrice: 31.5,
-    note: 'contagem',
-  });
   assert.deepEqual(parseStockCommand({ type: 'create_item', name: 'Brita', unit: 'm³', code: '789' }), {
     type: 'create_item',
     name: 'Brita',
@@ -178,14 +141,9 @@ test('parse: recusa o que não tem a forma de um comando', () => {
   assert.throws(() => parseStockCommand(null), /Comando inválido/);
   assert.throws(() => parseStockCommand([]), /Comando inválido/);
   assert.throws(() => parseStockCommand({ type: 'delete_movement', id: 'x' }), /Comando desconhecido/);
-  assert.throws(() => parseStockCommand({ type: 'register_batch', kind: 'adjust', lines: [] }), /kind/);
-  assert.throws(() => parseStockCommand({ type: 'register_batch', kind: 'in', lines: 'cim' }), /lines/);
-  assert.throws(() => parseStockCommand({ type: 'register_batch', kind: 'in', lines: ['cim'] }), /lines/);
-  assert.throws(() => parseStockCommand({ type: 'register_batch', kind: 'in', lines: [{ itemId: 'cim', quantity: '10' }] }), /quantity/);
-  assert.throws(() => parseStockCommand({ type: 'register_batch', kind: 'in', lines: [{ itemId: 'cim', quantity: NaN }] }), /quantity/);
-  assert.throws(() => parseStockCommand({ type: 'register_batch', kind: 'out', lines: [], contractor: 7 }), /contractor/);
-  assert.throws(() => parseStockCommand({ type: 'adjust_item', itemId: 'cim' }), /counted/);
-  assert.throws(() => parseStockCommand({ type: 'adjust_item', itemId: 'cim', counted: Infinity }), /counted/);
+  // Os comandos que gravavam saldo próprio não existem mais: a saída bipada é lançada no Sienge.
+  assert.throws(() => parseStockCommand({ type: 'register_batch', kind: 'out', lines: [] }), /Comando desconhecido/);
+  assert.throws(() => parseStockCommand({ type: 'adjust_item', itemId: 'cim', counted: 1 }), /Comando desconhecido/);
   assert.throws(() => parseStockCommand({ type: 'create_item', name: 'Brita' }), /unit/);
   assert.throws(
     () => parseStockCommand({ type: 'update_item', itemId: 'cim', name: 'a', unit: 'un', category: '', active: 'sim' }),
@@ -199,19 +157,6 @@ test('parse: recusa o que não tem a forma de um comando', () => {
 
 test('o que buscar no cadastro para cada comando', () => {
   const needs = (command: StockCommand) => stockCommandNeeds(command);
-  assert.deepEqual(
-    needs({
-      type: 'register_batch',
-      kind: 'in',
-      lines: [
-        { itemId: 'cim', quantity: 1 },
-        { itemId: 'aco', quantity: 1 },
-        { itemId: 'cim', quantity: 2 },
-      ],
-    }),
-    { itemIds: ['cim', 'aco'], nameKeys: [], codes: [] },
-  );
-  assert.deepEqual(needs({ type: 'adjust_item', itemId: 'cim', counted: 1 }), { itemIds: ['cim'], nameKeys: [], codes: [] });
   assert.deepEqual(needs({ type: 'set_minimum', itemId: 'cim', minQuantity: null }), { itemIds: ['cim'], nameKeys: [], codes: [] });
   assert.deepEqual(needs({ type: 'create_item', name: '  Aço  CA-60 ', unit: 'barra', code: ' 78 9a ' }), {
     itemIds: [],
@@ -226,189 +171,6 @@ test('o que buscar no cadastro para cada comando', () => {
   });
   assert.deepEqual(needs({ type: 'link_code', itemId: 'cim', code: 'abc 1' }), { itemIds: ['cim'], nameKeys: [], codes: ['ABC1'] });
   assert.deepEqual(needs({ type: 'unlink_code', code: 'abc' }), { itemIds: [], nameKeys: [], codes: ['ABC'] });
-});
-
-test('entrada em lote: uma movimentação por insumo, o mesmo lote, e o insumo volta para a tela com os códigos', () => {
-  const mutation = plan({
-    type: 'register_batch',
-    kind: 'in',
-    lines: [
-      { itemId: 'cim', quantity: 10, unitPrice: 30 },
-      { itemId: 'aco', quantity: 2.5 },
-    ],
-    document: '  NF  123 ',
-    note: 'chegou cedo',
-  });
-  assert.deepEqual(mutation.movements, [
-    {
-      id: 'id-2',
-      workId: W,
-      itemId: 'cim',
-      kind: 'in',
-      quantity: 10,
-      unitPrice: 30,
-      batchId: 'id-1',
-      contractor: '',
-      localId: null,
-      document: 'NF 123',
-      note: 'chegou cedo',
-      movedAt: NOW,
-      createdBy: 'u-1',
-      createdAt: NOW,
-    },
-    {
-      id: 'id-3',
-      workId: W,
-      itemId: 'aco',
-      kind: 'in',
-      quantity: 2.5,
-      unitPrice: null,
-      batchId: 'id-1',
-      contractor: '',
-      localId: null,
-      document: 'NF 123',
-      note: 'chegou cedo',
-      movedAt: NOW,
-      createdBy: 'u-1',
-      createdAt: NOW,
-    },
-  ]);
-  assert.deepEqual(mutation.touched.items, [CIM, ACO]);
-  assert.deepEqual(
-    mutation.touched.codes.map(c => c.code),
-    ['7891', '7892', '7893'],
-  );
-  assert.deepEqual(
-    [mutation.items, mutation.codes, mutation.minimums],
-    [
-      { insert: [], update: [] },
-      { insert: [], delete: [] },
-      { upsert: [], delete: [] },
-    ],
-  );
-  assert.equal(mutation.workId, W);
-});
-
-test('lote: o mesmo insumo bipado em duas linhas soma numa movimentação; vale o último preço informado', () => {
-  const summed = plan({
-    type: 'register_batch',
-    kind: 'in',
-    lines: [
-      { itemId: 'cim', quantity: 10, unitPrice: 30 },
-      { itemId: 'aco', quantity: 1 },
-      { itemId: 'cim', quantity: 5 },
-      { itemId: 'cim', quantity: 0.125 },
-    ],
-  });
-  assert.deepEqual(
-    summed.movements.map(m => [m.itemId, m.quantity, m.unitPrice]),
-    [
-      ['cim', 15.125, 30],
-      ['aco', 1, null],
-    ],
-    'a linha sem preço não apaga o preço já informado',
-  );
-  assert.equal(summed.touched.items.length, 2);
-  const repriced = plan({
-    type: 'register_batch',
-    kind: 'in',
-    lines: [
-      { itemId: 'cim', quantity: 10, unitPrice: 30 },
-      { itemId: 'cim', quantity: 5, unitPrice: 31.123456 },
-    ],
-  });
-  assert.deepEqual(
-    repriced.movements.map(m => [m.quantity, m.unitPrice]),
-    [[15, 31.1235]],
-    'o preço guarda quatro casas',
-  );
-  // A soma das linhas também respeita o teto da quantidade.
-  refuses(
-    {
-      type: 'register_batch',
-      kind: 'in',
-      lines: [
-        { itemId: 'cim', quantity: 600_000 },
-        { itemId: 'cim', quantity: 600_000 },
-      ],
-    },
-    /confira o número/,
-  );
-});
-
-test('saída em lote: empreiteiro na grafia do cadastro da obra e local de aplicação', () => {
-  const mutation = plan({
-    type: 'register_batch',
-    kind: 'out',
-    lines: [{ itemId: 'cim', quantity: 4 }],
-    contractor: ' hidrotec  instalacoes ',
-    localId: 'loc-2',
-    note: 'reboco',
-  });
-  assert.deepEqual(
-    mutation.movements.map(m => [m.kind, m.quantity, m.unitPrice, m.contractor, m.localId, m.document, m.note]),
-    [['out', 4, null, 'Hidrotec Instalações', 'loc-2', '', 'reboco']],
-  );
-  const anonymous = plan({ type: 'register_batch', kind: 'out', lines: [{ itemId: 'cim', quantity: 1 }], contractor: '  ', localId: '' });
-  assert.deepEqual([anonymous.movements[0].contractor, anonymous.movements[0].localId], ['', null]);
-  // A saída não confere o saldo: quem mostra o saldo negativo é a posição ("Conferir contagem").
-  assert.equal(plan({ type: 'register_batch', kind: 'out', lines: [{ itemId: 'aco', quantity: 999 }] }).movements.length, 1);
-});
-
-test('lote: recusas', () => {
-  const line = { itemId: 'cim', quantity: 1 };
-  refuses({ type: 'register_batch', kind: 'in', lines: [] }, /Bipe pelo menos um insumo/);
-  refuses({ type: 'register_batch', kind: 'in', lines: Array.from({ length: STOCK_LIMITS.lines + 1 }, () => line) }, /até 200 insumos/);
-  refuses({ type: 'register_batch', kind: 'in', lines: [{ itemId: 'nao-existe', quantity: 1 }] }, /Insumo não encontrado/);
-  refuses({ type: 'register_batch', kind: 'in', lines: [{ itemId: 'old', quantity: 1 }] }, /Argamassa antiga está inativo/);
-  refuses(
-    { type: 'register_batch', kind: 'in', lines: [{ itemId: 'cim', quantity: 0 }] },
-    /Quantidade de Cimento CP-II: informe um número maior que zero/,
-  );
-  refuses({ type: 'register_batch', kind: 'in', lines: [{ itemId: 'cim', quantity: -3 }] }, /maior que zero/);
-  refuses({ type: 'register_batch', kind: 'in', lines: [{ itemId: 'cim', quantity: 0.0004 }] }, /maior que zero/);
-  refuses({ type: 'register_batch', kind: 'in', lines: [{ itemId: 'cim', quantity: STOCK_LIMITS.quantity + 1 }] }, /confira o número/);
-  refuses({ type: 'register_batch', kind: 'in', lines: [{ itemId: 'cim', quantity: 1, unitPrice: 0 }] }, /Preço unitário/);
-  refuses(
-    { type: 'register_batch', kind: 'in', lines: [{ itemId: 'cim', quantity: 1, unitPrice: STOCK_LIMITS.price + 1 }] },
-    /alto demais/,
-  );
-  refuses({ type: 'register_batch', kind: 'in', lines: [line], contractor: 'GGP' }, /Empreiteiro é informado só na saída/);
-  refuses({ type: 'register_batch', kind: 'in', lines: [line], localId: 'loc-1' }, /Local de aplicação é informado só na saída/);
-  refuses({ type: 'register_batch', kind: 'in', lines: [line], note: 'x'.repeat(STOCK_LIMITS.text + 1) }, /Observação: até 200/);
-  refuses({ type: 'register_batch', kind: 'out', lines: [line], contractor: 'Empreiteira de fora' }, /não está no cadastro da obra/);
-  refuses({ type: 'register_batch', kind: 'out', lines: [line], localId: 'loc-9' }, /Local não encontrado/);
-  refuses({ type: 'register_batch', kind: 'out', lines: [line], document: 'NF 1' }, /Nota fiscal é informada só na entrada/);
-  refuses(
-    { type: 'register_batch', kind: 'out', lines: [{ itemId: 'cim', quantity: 1, unitPrice: 30 }] },
-    /custo médio: não informe preço/,
-  );
-});
-
-test('ajuste de contagem: grava a diferença para o saldo; só o preço também é ajuste', () => {
-  const stocked: StockData = { ...EMPTY, movements: [entry('m1', 'cim', 10, 30)] };
-  const down = plan({ type: 'adjust_item', itemId: 'cim', counted: 7, note: ' quebra ' }, {}, stocked);
-  assert.deepEqual(
-    down.movements.map(m => [m.id, m.batchId, m.kind, m.quantity, m.unitPrice, m.note, m.contractor, m.localId]),
-    [['id-1', 'id-2', 'adjust', -3, null, 'quebra', '', null]],
-  );
-  assert.deepEqual(down.touched.items, [CIM]);
-  assert.equal(plan({ type: 'adjust_item', itemId: 'cim', counted: 12.5 }, {}, stocked).movements[0].quantity, 2.5);
-  assert.equal(plan({ type: 'adjust_item', itemId: 'cim', counted: 0 }, {}, stocked).movements[0].quantity, -10);
-  // Sem movimentação o saldo é zero: a contagem inteira é a diferença.
-  assert.equal(plan({ type: 'adjust_item', itemId: 'aco', counted: 4 }, {}, stocked).movements[0].quantity, 4);
-
-  const priceOnly = plan({ type: 'adjust_item', itemId: 'cim', counted: 10, unitPrice: 32 }, {}, stocked);
-  assert.deepEqual([priceOnly.movements[0].quantity, priceOnly.movements[0].unitPrice], [0, 32]);
-  // O saldo depois do ajuste é o contado.
-  const after = stockLedger([...stocked.movements, ...down.movements]).byItem.get('cim');
-  assert.equal(after?.balance, 7);
-
-  refuses({ type: 'adjust_item', itemId: 'cim', counted: 10 }, /A contagem bate com o saldo/, {}, stocked);
-  refuses({ type: 'adjust_item', itemId: 'cim', counted: -1 }, /zero ou um número positivo/, {}, stocked);
-  refuses({ type: 'adjust_item', itemId: 'cim', counted: STOCK_LIMITS.quantity + 1 }, /Contagem alta demais/, {}, stocked);
-  refuses({ type: 'adjust_item', itemId: 'cim', counted: 5, unitPrice: -2 }, /Preço unitário/, {}, stocked);
-  refuses({ type: 'adjust_item', itemId: 'nao-existe', counted: 5 }, /Insumo não encontrado/, {}, stocked);
 });
 
 test('cadastro rápido: quem movimenta cria o insumo e já liga o código lido', () => {
@@ -428,7 +190,6 @@ test('cadastro rápido: quem movimenta cria o insumo e já liga o código lido',
     },
   ]);
   assert.deepEqual(mutation.codes.insert, [{ code: '78955A', itemId: 'id-1', createdBy: 'u-1', createdAt: NOW }]);
-  assert.deepEqual(mutation.movements, []);
   const bare = plan({ type: 'create_item', name: 'Areia', unit: 'm³' });
   assert.deepEqual([bare.items.insert[0].category, bare.codes.insert], ['', []]);
 
@@ -459,7 +220,7 @@ test('alterar o cadastro: só admin; o nome não pode virar o de outro insumo', 
     { ...CIM, name: 'Cimento CP-II 50kg', unit: 'sc', category: '', active: false, updatedAt: NOW },
   ]);
   assert.equal(mutation.items.update[0].siengeCode, 'M100', 'o código do Sienge não muda pela edição');
-  assert.deepEqual([mutation.items.insert, mutation.movements, mutation.touched.items], [[], [], []]);
+  assert.deepEqual([mutation.items.insert, mutation.touched.items], [[], []]);
   // Só a grafia do próprio nome: não é colisão.
   assert.equal(
     plan({ type: 'update_item', itemId: 'cim', name: 'CIMENTO CP-II', unit: 'saco', category: '', active: true }, { canManage: true }).items
@@ -518,27 +279,26 @@ test('a tela aplica o que a rota devolve: mesmo resultado que reler a obra', () 
     minimums: [{ workId: W, itemId: 'cim', minQuantity: 5, updatedBy: 'u-0', updatedAt: EARLIER }],
     movements: [entry('m1', 'cim', 10, 30)],
   };
-  // Primeira bipagem do aço na obra: o insumo e os códigos dele chegam junto com a movimentação.
-  const batch = stockApplied(plan({ type: 'register_batch', kind: 'in', lines: [{ itemId: 'aco', quantity: 2 }] }, {}, start));
-  assert.deepEqual(batch.items, [ACO]);
-  let data = applyStockMutation(start, batch);
+  // O aço entra na obra quando ganha um código: o insumo e os códigos dele chegam juntos.
+  const linked = stockApplied(plan({ type: 'link_code', itemId: 'aco', code: 'novo-aco' }, {}, start));
+  assert.deepEqual(linked.items, [ACO]);
+  let data = applyStockMutation(start, linked);
   assert.deepEqual(
     data.items.map(i => i.id),
     ['cim', 'aco'],
   );
-  assert.deepEqual(data.codes.map(c => c.code).sort(), ['7891', '7893']);
-  assert.deepEqual(
-    data.movements.map(m => m.itemId),
-    ['cim', 'aco'],
-  );
-  assert.equal(start.movements.length, 1, 'o estado anterior não é alterado');
-
-  // Bipar de novo não duplica o insumo nem os códigos.
+  assert.deepEqual(data.codes.map(c => c.code).sort(), ['7891', '7893', 'NOVO-ACO']);
+  assert.equal(data.movements, start.movements, 'nenhum comando mexe nas movimentações');
   data = applyStockMutation(
     data,
-    stockApplied(plan({ type: 'register_batch', kind: 'out', lines: [{ itemId: 'aco', quantity: 1 }] }, {}, data)),
+    stockApplied(
+      plan({ type: 'unlink_code', code: 'novo-aco' }, { canManage: true }, data, {
+        items: LOOKUP.items,
+        codes: [...LOOKUP.codes, code('NOVO-ACO', 'aco')],
+      }),
+    ),
   );
-  assert.deepEqual([data.items.length, data.codes.length, data.movements.length], [2, 2, 3]);
+  assert.deepEqual([data.items.length, data.codes.length], [2, 2]);
 
   data = applyStockMutation(data, stockApplied(plan({ type: 'set_minimum', itemId: 'cim', minQuantity: 20 }, {}, data)));
   assert.deepEqual(

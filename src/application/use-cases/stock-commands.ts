@@ -5,15 +5,12 @@ import {
   STOCK_ADMIN_ONLY_MESSAGE,
   STOCK_LIMITS,
   stockKey,
-  stockLedger,
   type StockApplied,
-  type StockBatchLine,
   type StockCode,
   type StockCommand,
   type StockData,
   type StockItem,
   type StockMinimum,
-  type StockMovement,
 } from '../../domain/stock';
 
 /** Regras da aba 2.5, Estoque (30/11/2026). Mesmo desenho do histograma (`headcount-commands.ts`): o comando
@@ -23,7 +20,11 @@ import {
  *
  * Diferença para os outros módulos: o cadastro de insumos é da empresa, não da obra. Por isso o plano
  * recebe, além do estoque da obra, um `StockLookup` com as linhas do cadastro que o comando cita
- * (`stockCommandNeeds` diz à rota quais buscar). */
+ * (`stockCommandNeeds` diz à rota quais buscar).
+ *
+ * Desde a saída pelo Sienge (30/11/2026) os comandos são só os do que é do Obra 360: cadastro de insumos,
+ * códigos de barras e mínimo por obra. `register_batch` e `adjust_item`, que gravavam saldo próprio, foram
+ * removidos. */
 
 /** O que a rota precisa buscar no cadastro antes de planejar: insumos por id, por nome (chave `stockKey`)
  * e donos de códigos. */
@@ -46,19 +47,15 @@ export interface StockContext {
   newId: () => string;
   /** Administrador: pode alterar o cadastro e desligar código. */
   canManage: boolean;
-  /** Empreiteiros do cadastro da obra (quem pode retirar). */
-  contractors: readonly string[];
-  /** Ids dos Locais da obra. */
-  localIds: readonly string[];
 }
 
-/** O que um comando grava. Movimentações só entram: nunca são alteradas nem apagadas. */
+/** O que um comando grava: só cadastro, códigos e mínimo. Nenhum comando grava movimentação nem saldo (a
+ * saída bipada é lançada no Sienge, por `/api/estoque/saida`). */
 export interface StockMutation {
   workId: string;
   items: { insert: StockItem[]; update: StockItem[] };
   codes: { insert: StockCode[]; delete: string[] };
   minimums: { upsert: StockMinimum[]; delete: string[] };
-  movements: StockMovement[];
   /** Insumos e códigos já existentes que a obra passa a enxergar (o insumo bipado pela primeira vez). */
   touched: StockLookup;
 }
@@ -76,43 +73,12 @@ const optionalText = (value: unknown, field: string): string | undefined =>
   value === undefined || value === null ? undefined : text(value, field);
 const number = (value: unknown, field: string): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : fail(`Campo inválido: ${field}.`);
-const optionalNumber = (value: unknown, field: string): number | undefined =>
-  value === undefined || value === null ? undefined : number(value, field);
 const defined = <T extends object>(object: T): T =>
   Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined)) as T;
 
 export function parseStockCommand(body: unknown): StockCommand {
   if (!isRecord(body)) return fail('Comando inválido.');
   switch (body.type) {
-    case 'register_batch': {
-      if (body.kind !== 'in' && body.kind !== 'out') return fail('Campo inválido: kind.');
-      if (!Array.isArray(body.lines)) return fail('Campo inválido: lines.');
-      const lines: StockBatchLine[] = body.lines.map(line => {
-        if (!isRecord(line)) return fail('Campo inválido: lines.');
-        return defined({
-          itemId: text(line.itemId, 'itemId'),
-          quantity: number(line.quantity, 'quantity'),
-          unitPrice: optionalNumber(line.unitPrice, 'unitPrice'),
-        });
-      });
-      return defined({
-        type: 'register_batch' as const,
-        kind: body.kind,
-        lines,
-        contractor: optionalText(body.contractor, 'contractor'),
-        localId: optionalText(body.localId, 'localId'),
-        document: optionalText(body.document, 'document'),
-        note: optionalText(body.note, 'note'),
-      });
-    }
-    case 'adjust_item':
-      return defined({
-        type: 'adjust_item' as const,
-        itemId: text(body.itemId, 'itemId'),
-        counted: number(body.counted, 'counted'),
-        unitPrice: optionalNumber(body.unitPrice, 'unitPrice'),
-        note: optionalText(body.note, 'note'),
-      });
     case 'create_item':
       return defined({
         type: 'create_item' as const,
@@ -150,10 +116,6 @@ export function parseStockCommand(body: unknown): StockCommand {
 export function stockCommandNeeds(command: StockCommand): StockNeeds {
   const needs: StockNeeds = { itemIds: [], nameKeys: [], codes: [] };
   switch (command.type) {
-    case 'register_batch':
-      needs.itemIds = [...new Set(command.lines.map(line => line.itemId))];
-      break;
-    case 'adjust_item':
     case 'set_minimum':
       needs.itemIds = [command.itemId];
       break;
@@ -202,25 +164,11 @@ function checkQuantity(value: number, label = 'Quantidade'): number {
   return quantity;
 }
 
-function checkPrice(value: number | undefined): number | null {
-  if (value === undefined) return null;
-  if (!(value > 0)) fail('Preço unitário: informe um valor maior que zero, ou deixe em branco.');
-  if (value > STOCK_LIMITS.price) fail('Preço unitário alto demais: confira o valor.');
-  return Math.round(value * 10_000) / 10_000;
-}
-
-function checkFreeText(value: string | undefined, label: string): string {
-  const clean = cleanStockText(value ?? '');
-  if (clean.length > STOCK_LIMITS.text) fail(`${label}: até ${STOCK_LIMITS.text} caracteres.`);
-  return clean;
-}
-
 const emptyMutation = (workId: string): StockMutation => ({
   workId,
   items: { insert: [], update: [] },
   codes: { insert: [], delete: [] },
   minimums: { upsert: [], delete: [] },
-  movements: [],
   touched: { items: [], codes: [] },
 });
 
@@ -243,84 +191,6 @@ export function planStockCommand(
   const stamp = { createdBy: ctx.actorId, createdAt: ctx.now };
 
   switch (command.type) {
-    case 'register_batch': {
-      if (!command.lines.length) fail('Bipe pelo menos um insumo antes de registrar.');
-      if (command.lines.length > STOCK_LIMITS.lines) fail(`Um lote aceita até ${STOCK_LIMITS.lines} insumos. Registre em partes.`);
-      const contractorText = cleanStockText(command.contractor ?? '');
-      const contractor = contractorText
-        ? (ctx.contractors.find(name => stockKey(name) === stockKey(contractorText)) ??
-          fail('Este empreiteiro não está no cadastro da obra. Cadastre-o em Configurações da obra.'))
-        : '';
-      if (command.kind === 'in' && contractor) fail('Empreiteiro é informado só na saída.');
-      const localId = command.localId || null;
-      if (localId && !ctx.localIds.includes(localId)) fail('Local não encontrado na obra. Recarregue a página.');
-      if (command.kind === 'in' && localId) fail('Local de aplicação é informado só na saída.');
-      const document = checkFreeText(command.document, 'Nota fiscal ou fornecedor');
-      if (command.kind === 'out' && document) fail('Nota fiscal é informada só na entrada.');
-      const note = checkFreeText(command.note, 'Observação');
-      const batchId = ctx.newId();
-      // O mesmo insumo bipado em duas linhas soma numa movimentação só; o preço que vale é o último informado.
-      const merged = new Map<string, { quantity: number; unitPrice: number | null }>();
-      for (const line of command.lines) {
-        const item = findItem(line.itemId);
-        if (!item.active) fail(`${item.name} está inativo no cadastro. Peça a um administrador para reativar.`);
-        if (command.kind === 'out' && line.unitPrice !== undefined) fail('A saída sai pelo custo médio: não informe preço.');
-        const price = checkPrice(line.unitPrice);
-        const current = merged.get(item.id);
-        merged.set(item.id, {
-          quantity: checkQuantity((current?.quantity ?? 0) + checkQuantity(line.quantity, `Quantidade de ${item.name}`)),
-          unitPrice: price ?? current?.unitPrice ?? null,
-        });
-        touch(item);
-      }
-      for (const [itemId, line] of merged) {
-        mutation.movements.push({
-          id: ctx.newId(),
-          workId,
-          itemId,
-          kind: command.kind,
-          quantity: line.quantity,
-          unitPrice: line.unitPrice,
-          batchId,
-          contractor,
-          localId,
-          document,
-          note,
-          movedAt: ctx.now,
-          ...stamp,
-        });
-      }
-      return mutation;
-    }
-
-    case 'adjust_item': {
-      const item = findItem(command.itemId);
-      const counted = roundQuantity(command.counted);
-      if (!(counted >= 0)) fail('Contagem: informe zero ou um número positivo.');
-      if (counted > STOCK_LIMITS.quantity) fail('Contagem alta demais: confira o número.');
-      const unitPrice = checkPrice(command.unitPrice);
-      const balance = stockLedger(data.movements).byItem.get(item.id)?.balance ?? 0;
-      const delta = roundQuantity(counted - balance);
-      if (delta === 0 && unitPrice === null) fail('A contagem bate com o saldo: não há o que ajustar.');
-      touch(item);
-      mutation.movements.push({
-        id: ctx.newId(),
-        workId,
-        itemId: item.id,
-        kind: 'adjust',
-        quantity: delta,
-        unitPrice,
-        batchId: ctx.newId(),
-        contractor: '',
-        localId: null,
-        document: '',
-        note: checkFreeText(command.note, 'Observação'),
-        movedAt: ctx.now,
-        ...stamp,
-      });
-      return mutation;
-    }
-
     case 'create_item': {
       const fields = checkItemFields(command.name, command.unit, command.category ?? '');
       const twin = lookup.items.find(item => stockKey(item.name) === stockKey(fields.name));
@@ -401,7 +271,6 @@ export function stockApplied(mutation: StockMutation): StockApplied {
     items: [...mutation.touched.items, ...mutation.items.insert, ...mutation.items.update],
     codes: { upsert: [...mutation.touched.codes, ...mutation.codes.insert], delete: mutation.codes.delete },
     minimums: mutation.minimums,
-    movements: mutation.movements,
   };
 }
 
@@ -419,7 +288,7 @@ export function applyStockMutation(data: StockData, applied: StockApplied): Stoc
     items: [...items.values()],
     codes: [...codes.values()],
     minimums: [...minimums.values()],
-    movements: [...data.movements, ...applied.movements],
+    movements: data.movements,
     // A posição lida do Sienge não muda com um comando do cadastro: segue junto.
     ...(data.balances ? { balances: data.balances } : {}),
     ...(data.movementsSince ? { movementsSince: data.movementsSince } : {}),

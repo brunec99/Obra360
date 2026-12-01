@@ -1,14 +1,13 @@
 import type { ManualSection } from './types';
 
-/** Manual da aba 2.5, Estoque. Reescrito em 30/11/2026, no mesmo dia em que o módulo nasceu, pela correção de
- * rumo do dono do produto: A POSIÇÃO DO ESTOQUE VEM SEMPRE DO SIENGE (saldo e custo médio do centro de custo da
- * obra; movimentos dos últimos 90 dias) e a bipagem de entrada e saída ficou DESLIGADA até a saída bipada ser
- * gravada no Sienge. Escrito a partir do contrato do módulo (`domain/stock.ts`, `stock-sienge.ts` e
- * `stock-read.ts`).
+/** Manual da aba 2.5, Estoque. A POSIÇÃO DO ESTOQUE VEM SEMPRE DO SIENGE (saldo e custo médio do centro de
+ * custo da obra; movimentos dos últimos 90 dias). Desde 30/11/2026 a SAÍDA bipada é lançada no Sienge
+ * ("Bipar saída": tipo de saída, detalhe ou marca, apropriação por insumo); a entrada não é lançada pelo
+ * Obra 360 (nasce da nota fiscal) e o ajuste de contagem não existe. Escrito a partir do contrato do módulo
+ * (`domain/stock.ts`, `domain/stock-exit.ts`, `stock-sienge.ts` e `stock-read.ts`).
  *
- * Atenção ao atualizar: em 30/11/2026 o Sienge ainda recusava (403) a leitura do estoque para o usuário de API,
- * então nenhuma tela foi vista com dado real. Quando a leitura for liberada e quando a bipagem voltar, as seções
- * `estoque-sienge`, `estoque-bipar` e o fim da visão geral precisam ser revistas. */
+ * Atenção ao atualizar: até 30/11/2026 nenhum lançamento real de saída tinha sido feito pelo Obra 360 (a
+ * tela foi conferida com dados simulados). Depois do primeiro uso real, reveja a seção `estoque-bipar`. */
 export const sections: ManualSection[] = [
   {
     id: 'estoque-visao-geral',
@@ -62,7 +61,7 @@ Pelo botão do cabeçalho abre-se **"Insumos e etiquetas"**: o cadastro de insum
 
 ### Bipagem
 
-A bipagem de entrada e saída (câmera do celular ou leitor de código de barras) está **desligada**. Ela volta quando a saída bipada for gravada no Sienge. O botão "Bipar entrada ou saída" e o "Ajustar contagem" não aparecem na tela (veja a seção da bipagem).
+A **saída** pode ser bipada no Obra 360 (câmera do celular ou leitor de código de barras), pelo botão **"Bipar saída"**: ao registrar, o sistema **lança o movimento de saída no Sienge**, e esse lançamento não pode ser desfeito pelo Obra 360. A **entrada** não é bipada: chega ao estoque pela nota fiscal de compra, no Sienge. **Ajuste de contagem** não existe aqui: é lançado no Sienge (veja a seção da bipagem).
 
 ### Quando o Sienge não pode ser lido
 
@@ -76,60 +75,73 @@ O módulo é **liberado por pessoa**, por um administrador (Configurações → 
 
 Falta preparar o banco de dados para o módulo (uma migração a aplicar). As outras abas seguem normais; quem resolve é o administrador do sistema.
 
-A assistente consulta o estoque de uma obra (posição, alertas, movimentações e análises, tudo do Sienge), mas não registra entrada, saída nem ajuste.`,
+A assistente consulta o estoque de uma obra (posição, alertas, movimentações e análises, tudo do Sienge), mas não registra entrada, saída nem ajuste: a saída é bipada pela pessoa, na tela.`,
   },
   {
     id: 'estoque-bipar',
-    title: 'Estoque: bipagem de entrada e saída (desligada por enquanto)',
-    summary: 'A bipagem e o ajuste de contagem estão desligados até a saída bipada ser gravada no Sienge; o que fazer enquanto isso.',
+    title: 'Estoque: bipar a saída (lançada no Sienge)',
+    summary:
+      'A saída bipada vira movimento de estoque no Sienge: tipo de saída, detalhe ou marca, apropriação, confirmação e o que fazer se falhar.',
     keywords: [
       'bipar',
       'bipagem',
-      'bipar entrada',
       'bipar saída',
-      'registrar entrada',
+      'bipar entrada',
       'registrar saída',
+      'registrar entrada',
       'dar baixa no material',
       'leitor de código de barras',
       'câmera do celular',
       'não consigo bipar',
       'botão de bipar sumiu',
-      'quando a bipagem volta',
       'lançar saída no sienge',
-      'conferência do recebimento',
+      'tipo de saída',
+      'consumo',
+      'apropriação',
+      'item do orçamento',
+      'aplicar a todos',
+      'detalhe ou marca',
+      'conferir no sienge',
+      'desfazer saída',
+      'sem saldo no sienge',
     ],
     screen: 'estoque',
-    body: `## A bipagem está desligada
+    body: `## Bipar a saída
 
-Quando o módulo nasceu, em 30/11/2026, o almoxarife bipava as entradas e as saídas e o Obra 360 somava o saldo. No mesmo dia a regra mudou: **a posição do estoque vem sempre do Sienge**. Uma movimentação bipada só no Obra 360 não mudaria o saldo do Sienge, então a bipagem foi **desligada** até ser ligada ao Sienge.
+O botão **"Bipar saída"**, no cabeçalho da aba 2.5, abre a tela de bipar. Ela registra **só saída**, e o registro é **lançado no Sienge** como um movimento de estoque (um movimento por lote bipado). O Obra 360 não guarda saldo próprio: depois do lançamento, a posição é relida do Sienge.
 
-O que saiu da tela, por enquanto:
+**A entrada não é bipada.** No Sienge a entrada nasce da nota fiscal de compra; o saldo aparece no Obra 360 na leitura seguinte. **Ajuste de contagem** também não existe aqui: é lançado no Sienge.
 
-- o botão **"Bipar entrada ou saída"**, no cabeçalho da aba;
-- o botão **"Ajustar contagem"**, na linha de cada insumo da Posição.
+### Passo a passo
 
-Se alguém tentar registrar um lote ou um ajuste mesmo assim, o sistema responde: "A bipagem volta quando a saída estiver ligada ao Sienge."
+1. **Tipo de saída no Sienge**: vem escolhido **"Consumo"**. A pessoa pode trocar por outro tipo de saída que a obra já use no Sienge. O documento é o mesmo que as saídas daquele tipo já usam, e o número do movimento é o Sienge que gera.
+2. **Bipe os insumos**: com o leitor de código de barras (USB ou Bluetooth, funciona como um teclado), com a câmera do celular, ou digitando o código ou o nome no campo "Código ou nome do insumo". Cada bipada soma 1 na linha do insumo; a quantidade pode ser digitada.
+3. **Detalhe ou marca**: o estoque do Sienge é por insumo, detalhe e marca. Se o insumo tem mais de uma linha com saldo (por exemplo, dois tamanhos), a tela pede para escolher de qual sai. Com uma só, vai sozinha.
+4. **Apropriação** de cada insumo: é o item do orçamento em que a saída cai. A tela **sugere** o item onde o saldo daquele insumo está apropriado no Sienge. "Trocar" abre a busca nos itens do orçamento, por código ou descrição (a primeira busca da obra pode levar até um minuto). **"Aplicar a todos"** copia a apropriação de um insumo para todos os do lote. "Sem apropriação" é só para a obra que apropria no nível da obra no Sienge.
+5. **Quem retirou** (empreiteiro da obra), **local de aplicação** e **observação** são opcionais e vão nas observações do movimento no Sienge, junto com "Obra 360" e o nome de quem registrou.
+6. **"Registrar saída no Sienge"**: a tela pede confirmação e avisa que **o lançamento vai para o Sienge e não pode ser desfeito pelo Obra 360**. Para corrigir depois, só no Sienge.
 
-### O que fazer enquanto isso
+### Avisos da tela
 
-- **Entrada de material**: é a nota fiscal de compra lançada no Sienge. O saldo aparece no Obra 360 na leitura seguinte.
-- **Saída de material**: é o movimento de consumo lançado no Sienge, com a apropriação ao orçamento.
-- **Acerto de contagem** (inventário, perda, quebra): também no Sienge.
+- **"Sem saldo no Sienge na última leitura"**: o insumo não tem saldo na leitura atual e a saída dele não pode ser lançada. Se a nota fiscal acabou de entrar no Sienge, volte à Posição e use "Atualizar".
+- **"Acima do saldo lido no Sienge"**: é só aviso. O registro segue e o Sienge decide; se ele recusar, recusa o lote inteiro e a tela mostra o texto dele.
+- **O Sienge recusou**: nada foi lançado. A lista continua na tela: corrija e registre de novo. Se o texto falar de apropriação, o item escolhido não serve para aquela obra (nível de apropriação diferente ou item bloqueado), ou a obra apropria no nível da obra e pede "Sem apropriação".
+- **"Confira no Sienge antes de continuar"**: o Sienge não confirmou o lançamento (queda de rede, demora). O sistema **não reenvia sozinho**, para não lançar em dobro. Veja no Sienge se o movimento existe e responda na tela: "a saída está no Sienge" (limpa a lista) ou "não está no Sienge" (libera um novo envio).
+- **Registrar o mesmo lote duas vezes** não lança duas vezes: o sistema reconhece o lote.
 
-Depois de lançar no Sienge, a posição do Obra 360 muda na próxima leitura (a leitura vale 15 minutos; os movimentos, 60).
+### Quando a bipagem não está disponível
 
-### Como a bipagem vai voltar
+- A obra **não tem nenhuma saída no Sienge nos últimos 90 dias**: o Obra 360 descobre o tipo de movimento e o documento pelas saídas que já existem. Lance a primeira saída direto no Sienge.
+- Os **movimentos** do Sienge não puderam ser lidos, ou a **leitura do estoque** falhou.
+- A pessoa é do **papel consulta**: o botão não aparece.
 
-O desenho decidido para a próxima etapa:
+### Código de barras desconhecido
 
-- A **saída bipada** vira um **movimento de consumo no Sienge**, com a **apropriação** (o item do orçamento em que o consumo cai) escolhida à mão por quem registra.
-- A **entrada bipada** vira **conferência do recebimento**: no Sienge a entrada nasce da nota fiscal, então bipar na chegada serve para conferir o que veio, não para criar saldo.
+Se o código lido não está no cadastro, a tela pede para dizer que insumo é (busca pelo nome) e liga o código a ele; na próxima bipada já reconhece, em todas as obras. Insumo novo não é cadastrado na bipagem: ele entra no cadastro sozinho quando tem saldo no Sienge.
 
-Para isso, o administrador do Sienge precisa liberar os recursos de estoque para o usuário de integração do Obra 360 e definir o tipo de movimento das saídas. Enquanto essa liberação não vem, não há data.
+A câmera usa o leitor do navegador, que existe no Chrome do Android e não existe no Safari do iPhone; no iPhone, use o leitor de mão ou digite o nome.
 
-### O que continua valendo
-
-Os **códigos de barras** continuam sendo ligados aos insumos e as **etiquetas com QR** continuam sendo impressas, em "Insumos e etiquetas": quando a bipagem voltar, o leitor e a câmera do celular vão reconhecer o que já estiver ligado. O leitor de código de barras (USB ou Bluetooth) funciona como um teclado; a câmera usa o leitor do navegador, que existe no Chrome do Android e não existe no Safari do iPhone.`,
+Até 30/11/2026 nenhum lançamento real tinha sido feito por esta tela: se algo estiver diferente deste manual, vale a tela.`,
   },
   {
     id: 'estoque-codigo-sem-cadastro-e-etiquetas',
@@ -178,7 +190,7 @@ Na lista aparecem os **insumos da obra**: os que o Sienge traz no estoque ou nos
 
 Areia, brita, ferragem cortada, material a granel: nada disso vem com código de barras. Para isso, **"Imprimir etiquetas"** abre a folha de etiquetas da obra (/imprimir/estoque/{obraId}); "Etiqueta", na linha do insumo, abre só a dele. Cada etiqueta traz um QR com um código próprio do Obra 360, que começa com O360-. Abrir a folha já liga esses códigos aos insumos.
 
-Os códigos e as etiquetas ficam prontos para quando a bipagem voltar (veja a seção da bipagem).
+Os códigos e as etiquetas são o que o leitor e a câmera reconhecem em "Bipar saída" (veja a seção da bipagem).
 
 ### Trazer insumo do cadastro da empresa
 
@@ -255,7 +267,7 @@ O saldo **não é corrigido no Obra 360**. Se a prateleira não bate com a posi�
 2. Lance o acerto **no Sienge** (movimento de entrada ou de saída de estoque, conforme a diferença).
 3. A posição do Obra 360 muda na leitura seguinte.
 
-O botão "Ajustar contagem" existiu no primeiro dia do módulo e foi retirado junto com a bipagem: um ajuste gravado só aqui não mudaria o saldo do Sienge, que é o que a tela mostra.`,
+O botão "Ajustar contagem" existiu no primeiro dia do módulo e foi retirado: um ajuste gravado só aqui não mudaria o saldo do Sienge, que é o que a tela mostra, e o Sienge não oferece ajuste pela integração.`,
   },
   {
     id: 'estoque-valor-e-custo-medio',
@@ -364,7 +376,7 @@ A visão **Análises** responde quanto dinheiro está parado no almoxarifado, o 
   {
     id: 'estoque-quem-faz-o-que',
     title: 'Estoque: quem pode ver, definir o mínimo e alterar o cadastro',
-    summary: 'Quem tem o módulo define mínimo e liga código; consulta só lê; cadastro e busca no Sienge são do admin; saldo é no Sienge.',
+    summary: 'Quem tem o módulo define mínimo, liga código e bipa a saída (lançada no Sienge); consulta só lê; cadastro é do admin.',
     keywords: [
       'quem pode bipar',
       'quem pode ajustar o estoque',
@@ -396,6 +408,7 @@ Não existe um papel "almoxarife" no sistema: o almoxarife é a pessoa que tem o
 - **Liga um código** de barras a um insumo.
 - Imprime as **etiquetas** com QR.
 - Traz um insumo do cadastro da empresa para a obra.
+- **Bipa a saída**, que é lançada no Sienge (veja a seção da bipagem).
 
 ### O papel consulta
 
@@ -412,12 +425,12 @@ O motivo: o cadastro de insumos é **um só para a empresa**. Mudar o nome de um
 
 ### O que ninguém faz no Obra 360
 
-**Ninguém muda o saldo pelo Obra 360**, nem o administrador: entrada, saída e acerto de contagem são lançados no Sienge, por quem tem acesso ao estoque de lá. Bipar e ajustar a contagem estão desligados para todos (veja a seção da bipagem).
+**O Obra 360 não guarda saldo próprio.** A única coisa que muda o saldo a partir daqui é a **saída bipada**, que é lançada no Sienge por quem tem o módulo e não é do papel consulta (veja a seção da bipagem). Entrada (nota fiscal) e acerto de contagem são lançados direto no Sienge, por quem tem acesso ao estoque de lá; nem o administrador faz isso pelo Obra 360.
 
 ### Se você não consegue
 
 - **Não vejo a aba 2.5**: falta o módulo "Estoque" ou a obra. Peça ao administrador.
-- **Não tem o botão de bipar nem o de ajustar contagem**: estão desligados para todos, até a saída ser gravada no Sienge.
+- **Não tem o botão "Bipar saída"**: você é do papel consulta, ou o Sienge não pôde ser lido. "Ajustar contagem" não existe: o acerto é no Sienge.
 - **Aparece um aviso no lugar do saldo**: o Sienge não pôde ser lido; o aviso diz o motivo (veja a seção do Sienge).
 - **Não consigo editar o insumo**: é só do administrador.`,
   },
@@ -471,13 +484,14 @@ Pode acontecer de a **posição** ser lida e os **movimentos** não. Aí a posi�
 
 ### Situação em 30/11/2026
 
-- O Sienge **ainda recusava** a leitura do estoque para o usuário de integração do Obra 360; a liberação foi pedida ao administrador do Sienge. Até ela sair, a aba mostra o aviso de recusa em todas as obras.
-- Por isso a leitura real ainda não tinha sido vista funcionando: se algo na tela estiver diferente deste manual, vale a tela.
+- A leitura do estoque foi liberada no Sienge e conferida numa obra (Atmos). Se o Sienge recusar a leitura em alguma obra, a aba mostra o aviso de recusa no lugar do saldo.
+- A saída bipada passou a ser lançada no Sienge; nenhum lançamento real tinha sido feito até essa data. Se algo na tela estiver diferente deste manual, vale a tela.
 
 ### O que ainda falta
 
-- A **liberação** dos recursos de estoque no Sienge.
-- **Gravar a saída no Sienge** pelo Obra 360 (a volta da bipagem): depende da mesma liberação e de definir o tipo de movimento e a apropriação.
+- Conferir a leitura do estoque nas **outras obras** e pelo usuário de integração do servidor.
+- O **primeiro lançamento real** de uma saída bipada pelo Obra 360 (a tela foi conferida com dados simulados).
+- A **entrada bipada** como conferência do recebimento (hoje a entrada é só a nota fiscal, no Sienge).
 - Transferência entre obras e aviso por e-mail de insumo abaixo do mínimo não existem.`,
   },
   {

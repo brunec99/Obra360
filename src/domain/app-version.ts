@@ -41,6 +41,17 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.4.1',
+    date: '2026-12-01',
+    level: 'feature',
+    title: 'Estoque: saída bipada lançada no Sienge',
+    changes: [
+      'Novo botão “Bipar saída” na aba 2.5: o almoxarife bipa os insumos que saem e registra a saída direto no Sienge, num movimento só.',
+      'Tipo de saída “Consumo” por padrão, com opção de escolher outro, e apropriação de cada insumo sugerida pelo Sienge e trocável pela busca no orçamento.',
+      'Cada envio fica registrado no Obra 360 e o mesmo lote não é lançado duas vezes. A entrada continua chegando pela nota fiscal no Sienge.',
+    ],
+  },
+  {
     version: '1.3.1',
     date: '2026-12-01',
     level: 'feature',
@@ -49,6 +60,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'A lateral mostra, logo abaixo do menu, a versão que está no ar e o dia em que ela foi publicada.',
       'Configurações ganha a seção “Versões do sistema”, com o que mudou em cada publicação (só administradores).',
     ],
+    commit: '6bdde14828de',
   },
   {
     version: '1.2.2',

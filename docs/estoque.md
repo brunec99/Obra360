@@ -3,12 +3,22 @@
 É o almoxarifado da obra. **A posição do estoque vem sempre do Sienge**: saldo e custo médio de cada insumo
 são os do centro de custo da obra, e o Obra 360 não guarda saldo próprio. Por cima do Sienge, o Obra 360
 guarda o cadastro único de insumos, os códigos de barras, as etiquetas com QR e o mínimo por obra, e calcula
-as análises.
+as análises. **A saída bipada é lançada no Sienge** como movimento de estoque (seção
+[Saída bipada no Sienge](#saída-bipada-no-sienge-01122026)); a entrada não é lançada pelo Obra 360.
 
 Este documento serve à continuidade entre os modelos de IA que trabalham no repositório: comportamento
 entregue, decisões, validações e pendências.
 
-## Situação (30/11/2026)
+## Situação (01/12/2026)
+
+- **Saída bipada no Sienge: publicada como V1.4.1 em 01/12/2026.** Migração `0063_stock_exits.sql` **aplicada
+  no `takt-hub` em 01/12/2026**. **Um lançamento de teste real foi feito em 01/12/2026, com autorização do usuário** (fora da
+  tela, com o corpo montado pelo próprio `buildStockExitPayload`): o Sienge aceitou e criou o movimento
+  REQ 1062 no Atmos. Detalhes na seção
+  [Saída bipada no Sienge](#saída-bipada-no-sienge-01122026).
+- O restante desta seção é o histórico de 30/11/2026.
+
+### Histórico (30/11/2026)
 
 O módulo teve duas versões no mesmo dia.
 
@@ -69,6 +79,8 @@ visão aberta fica no endereço (`?ver=`).
 - **Insumos e etiquetas** (botão do cabeçalho): os insumos da obra, os códigos de cada um ("Códigos"),
   "Trazer insumo do cadastro da empresa" (definindo o mínimo), "Buscar insumos do Sienge" e a folha de
   etiquetas com QR (`/imprimir/estoque/{obraId}`, ou `?insumo=` para uma só).
+- **Bipar saída** (botão do cabeçalho, `?ver=bipar`): a saída bipada, lançada no Sienge. Ver a seção
+  [Saída bipada no Sienge](#saída-bipada-no-sienge-01122026).
 
 No **Dashboard geral** há a aba **Estoque** (`/dashboard/estoque`), para quem tem o módulo: um cartão por
 obra com os alertas, o valor e a hora da leitura, e a matriz insumo × obra. Só leitura.
@@ -105,7 +117,9 @@ No Dashboard geral, a obra fora do `ok` aparece com o cartão tracejado, "Sem le
 | Cadastro de insumos | Um só para a empresa (`stock_items`). O insumo do Sienge que ainda não existe é criado na leitura (nome, unidade, `sienge_resource_id`). |
 | Estoque mínimo | Do Obra 360, por insumo e por obra, opcional. |
 | Códigos | Um insumo tem vários códigos; um código tem um dono só. Trocar de dono exige o administrador desligar. |
-| Bipagem e ajuste de contagem | Desligados (`STOCK_SCAN_ENABLED = false`). A rota recusa com 409 e a tela esconde os botões. |
+| Saída bipada | Lançada no Sienge (`POST /stock-movements`), um movimento por lote, por `/api/estoque/saida`. Chave única: `STOCK_EXIT_VIA_SIENGE` (`domain/stock.ts`). |
+| Entrada bipada | Não existe: a entrada nasce da nota fiscal de compra, no Sienge. Será uma conferência do recebimento numa etapa futura. |
+| Ajuste de contagem | Não existe (a API do Sienge não tem ajuste). Os comandos `register_batch` e `adjust_item` foram removidos: nada grava saldo próprio. |
 
 **Situações da posição:** Em dia; Abaixo do mínimo; Zerado; Conferir contagem (saldo negativo no Sienge).
 
@@ -127,10 +141,10 @@ cobertura e saídas por tipo são **do período** (7, 30 ou 90 dias).
 
 | Quem | O quê |
 | --- | --- |
-| Tem o módulo e não é do papel consulta | Vê tudo, define o mínimo, liga código, imprime etiqueta, traz insumo do cadastro. |
+| Tem o módulo e não é do papel consulta | Vê tudo, define o mínimo, liga código, imprime etiqueta, traz insumo do cadastro e **bipa a saída, que é lançada no Sienge**. |
 | Papel consulta (com o módulo) | Só visualiza. |
 | Administrador | Além do acima: edita e inativa insumo, desliga código e usa "Buscar insumos do Sienge". |
-| Ninguém, pelo Obra 360 | Mudar o saldo. Entrada, saída e acerto de contagem são lançados no Sienge. |
+| Ninguém, pelo Obra 360 | Lançar entrada ou acerto de contagem: são feitos no Sienge. O Obra 360 não guarda saldo próprio; a saída bipada muda o saldo porque vira movimento no Sienge. |
 
 ## Contrato
 
@@ -151,9 +165,12 @@ Tipos em `src/domain/stock.ts`:
   obra sem leitura.
 - `stockLedgerOf(data)`: **o ponto único que escolhe a razão**. Com `balances`, `siengeStockLedger` (saldo e
   custo médio prontos, valor do movimento = o do Sienge); sem `balances`, `stockLedger` (a razão própria,
-  que hoje só serve aos testes e à bipagem desligada). `stockPosition`, `stockAnalysis`, `stockMatrix`, as
+  que hoje só serve aos testes). `stockPosition`, `stockAnalysis`, `stockMatrix`, as
   telas e os relatórios da Claudia chegam à razão por aqui.
-- `STOCK_SCAN_ENABLED` e `STOCK_SCAN_OFF_MESSAGE`: o único ponto de troca da bipagem.
+- `STOCK_EXIT_VIA_SIENGE` (com `STOCK_EXIT_OFF_MESSAGE` e `STOCK_ENTRY_NOTE`): a chave única da saída bipada.
+  `StockRead.exit?: StockExitSetup` leva à tela o que a saída precisa. O contrato da saída está em
+  `src/domain/stock-exit.ts` (seção própria, abaixo).
+- `StockCommand` e `StockApplied` não têm mais movimentação: `register_batch` e `adjust_item` saíram.
 
 ## Banco
 
@@ -161,16 +178,18 @@ Tipos em `src/domain/stock.ts`:
 | --- | --- | --- |
 | `0061_stock.sql` | **aplicada no `takt-hub` em 30/11/2026** | Cria `stock_items`, `stock_item_codes`, `stock_minimums` e `stock_movements`. |
 | `0062_stock_sienge_resource.sql` | **aplicada no `takt-hub` em 30/11/2026** | Acrescenta `stock_items.sienge_resource_id integer`, única e nula. Pode ser rodada de novo. |
+| `0063_stock_exits.sql` | **aplicada no `takt-hub` em 01/12/2026** | Cria `stock_exits`, o registro do envio de cada saída bipada ao Sienge (idempotência e auditoria). Pode ser rodada de novo. Sem ela, só a saída bipada fica indisponível. |
 
 | Tabela | O que guarda | Uso |
 | --- | --- | --- |
 | `stock_items` | Cadastro de insumos da empresa: nome, `name_key` (único), unidade, categoria, `sienge_code` (único, opcional), `sienge_resource_id` (único, opcional), `active`. | Lida e gravada. |
 | `stock_item_codes` | Códigos de barras e de etiqueta; o código é a chave e aponta para um insumo. | Lida e gravada. |
 | `stock_minimums` | Estoque mínimo por obra e insumo. | Lida e gravada. |
-| `stock_movements` | Entradas, saídas e ajustes bipados na primeira versão. | **Sem uso pela leitura.** Não foi apagada nem há migração para removê-la; só receberia linha de novo se a bipagem fosse religada como era. |
+| `stock_movements` | Entradas, saídas e ajustes bipados na primeira versão. | **Sem uso: não é lida nem gravada.** Não foi apagada nem há migração para removê-la. |
+| `stock_exits` | Um registro por lote de saída enviado ao Sienge: `batch_id` (chave), obra, centro de custo, tipo e documento, data, `status` (`sending`, `sent`, `uncertain`, `refused`), empreiteiro, local, observação, `payload` (o corpo enviado), `lines` (as linhas com o nome do insumo), status HTTP e erro do Sienge, quem e quando. | Gravada pela saída bipada. **Não é saldo nem entra em conta.** Sai com a obra (cascata). |
 
 RLS ligada sem política e `grant` explícito para `service_role`, como as demais tabelas do `takt-hub`. A 0062
-está em `MIGRATION_CHECKS` (`migrations.ts`), em `supabase/bootstrap/conferencia.sql` e no
+e a 0063 estão em `MIGRATION_CHECKS` (`migrations.ts`), em `supabase/bootstrap/conferencia.sql` e no
 `obra360-schema.sql` (regerado com `npm run bootstrap:sql`).
 
 ### Como o insumo do Sienge entra no cadastro
@@ -201,7 +220,7 @@ id; se a leitura da posição já criou o insumo, é ele que recebe o código do
   importação do cadastro.
 - **Banco:** `stock-repository.ts` (`loadStockRegistry`, `addStockRegistryItems`, `syncSiengeStockItems`).
 - **Rotas:** `/api/estoque` (leitura), `/api/estoque/geral` (Dashboard geral), `/api/estoque/commands`
-  (cadastro e mínimo; recusa `register_batch` e `adjust_item`), `/api/estoque/insumos` e
+  (cadastro e mínimo), `/api/estoque/saida` (saída bipada, lançada no Sienge), `/api/estoque/insumos` e
   `/api/estoque/sienge` (importação do cadastro).
 - **Telas:** `src/modules/estoque/` e `src/modules/dashboard/estoque/`.
 - **Claudia:** `stockReport` e `stockModuleReport` em `agent-module-reports.ts` (a obra sem leitura sai com
@@ -210,19 +229,251 @@ id; se a leitura da posição já criou o insumo, é ele que recebe o código do
 - **Tour:** `src/modules/tour/pages/estoque.ts` (alvos `stock-views`, `stock-source`, `stock-cards`,
   `stock-filters`, `stock-items`) e `estoque-geral.ts`.
 
-### Bipagem desligada
+## Saída bipada no Sienge (01/12/2026)
 
-`STOCK_SCAN_ENABLED` (em `src/domain/stock.ts`) é o único ponto de troca. Com ele em `false`:
+**Situação: publicada como V1.4.1 em 01/12/2026. Migração `0063` aplicada no `takt-hub` em 01/12/2026. Um lançamento
+de teste real foi feito em 01/12/2026** (ver "Lançamento de teste" abaixo).
 
-- `POST /api/estoque/commands` responde 409 a `register_batch` e `adjust_item`, com "A bipagem volta quando a
-  saída estiver ligada ao Sienge…";
-- a tela não mostra "Bipar entrada ou saída" nem "Ajustar contagem", e `?ver=bipar` cai na Posição.
+### Lançamento de teste (01/12/2026)
 
-O código da bipagem ficou no lugar (`scan-view.tsx`, `scan-model.ts`, `camera-scanner.tsx`, os dois comandos
-em `stock-commands.ts` e os testes deles). **Não basta virar a constante:** religar como está voltaria a
-gravar em `stock_movements`, que a posição não lê. A próxima etapa troca o "Registrar" por uma gravação no
-Sienge (decisão do usuário): a saída bipada vira movimento de consumo, com a apropriação escolhida à mão; a
-"entrada" bipada vira conferência do recebimento, porque no Sienge a entrada nasce da nota fiscal.
+Com autorização do usuário ("o ok é a autorização"), um único `POST /stock-movements` foi enviado ao Sienge de
+produção, fora da tela e sem passar pela `stock_exits` (a `0063` ainda não estava aplicada), com o corpo montado
+por `buildStockExitPayload` sobre a leitura real do Atmos (centro de custo 32):
+
+- 1 kg de Cimento CP II (insumo 130), tipo 2 "Consumo", documento "REQ", apropriação 100% na unidade
+  construtiva 7, item 321 (03.001.001.014, a que o Sienge sugere para esse saldo), observação "Obra 360 · saída
+  bipada por Bruno Lacerda · teste de integração, pode estornar · lote dryrun-0".
+- **Resposta 201, sem corpo e sem `Location`.** O movimento apareceu em `GET /inventory-movements` como
+  **REQ 1062**, Consumo, OUTPUT, 1 kg, R$ 0,6353/kg (o custo médio), e o saldo apropriado do insumo caiu de
+  1.900 para 1.899 kg. Fica a critério do almoxarifado estornar o REQ 1062 no Sienge.
+- Confirmado: o Sienge aceita o documento "REQ" sem o espaço do fim (a leitura devolve "REQ "), a unidade
+  básica da posição, a apropriação por item e as observações nesse formato; o usuário de API tem a gravação de
+  movimentos de estoque liberada.
+- Leitura do Atmos no mesmo dia: o único tipo de saída nos 90 dias é 2 "Consumo" (382 saídas), documento REQ;
+  é o padrão da tela.
+
+### Decisões do dono do produto
+
+1. Só a **saída** bipada lança no Sienge. A **entrada** não lança (no Sienge ela nasce da nota fiscal de
+   compra); a "entrada bipada" será uma conferência do recebimento numa etapa futura. A tela de bipar só tem
+   saída, com a frase "A entrada chega ao estoque pela nota fiscal de compra, no Sienge."
+2. **Tipo de movimento:** "Consumo" como padrão, e a pessoa pode escolher outro tipo de saída.
+3. **Documento:** o mesmo dos consumos existentes. O número é gerado pelo Sienge (`movementNumber` não vai).
+4. **Apropriação manual:** quem bipa escolhe a unidade construtiva e o item do orçamento de cada insumo.
+5. **"Ajustar contagem" continua desligado** (a API não tem ajuste).
+
+### O que a tela faz
+
+Botão **"Bipar saída"** no cabeçalho (`?ver=bipar`), para quem pode movimentar e com o Sienge lido. O desenho
+aprovado da tela de bipar foi mantido (leitor de mão, câmera, digitação, lista do lote, quantidades). O que
+entrou:
+
+- **Tipo de saída no Sienge** (no lugar dos botões Entrada/Saída), com "Consumo" escolhido e o documento ao
+  lado ("Consumo · documento REQ").
+- **Detalhe ou marca de onde sai:** aparece só quando o insumo tem mais de uma linha com saldo no Sienge; com
+  uma só, vai automática.
+- **Apropriação** por insumo: a tela consulta onde o saldo do insumo está apropriado e sugere o primeiro
+  item; "Trocar" abre o quadro com a sugestão, a busca nos itens do orçamento (por código ou descrição) e
+  "Sem apropriação"; **"Aplicar a todos"** copia a apropriação de um insumo para o lote.
+- **Confirmação final:** "Vai ser lançado no Sienge um movimento de Consumo (documento REQ) com N insumos, no
+  centro de custo X. … **O lançamento vai para o Sienge e não pode ser desfeito pelo Obra 360.** Para corrigir
+  depois, só no Sienge."
+- **Avisos:** insumo sem saldo no Sienge (a linha fica bloqueada); quantidade acima do saldo lido (só avisa: o
+  Sienge decide); recusa do Sienge (mostra o texto dele e mantém a lista); "Confira no Sienge antes de
+  continuar" quando o Sienge não confirma (o registro trava até a pessoa responder "está no Sienge" ou "não
+  está no Sienge").
+- **Código desconhecido:** só liga o código a um insumo que já existe. Não se cadastra insumo novo na
+  bipagem (insumo fora do Sienge não tem estoque para dar saída).
+- Depois de um lançamento aceito, a lista é limpa e a posição é relida do Sienge.
+
+**Quando fica indisponível** (a tela diz o motivo): a obra não tem nenhuma saída no Sienge nos últimos 90
+dias; os movimentos não foram lidos; a migração `0063` não foi aplicada; `STOCK_EXIT_VIA_SIENGE` desligado.
+
+### O que a leitura real do Sienge mostrou (Atmos, centro de custo 32)
+
+- Tipos de movimento vistos: 1 "Compra" (entrada) e 2 "Consumo" (saída, documento "REQ"; o Sienge devolve
+  "REQ " com espaço no fim, que é cortado). **Não existe rota que liste tipos de movimento nem documentos:** a
+  lista da tela sai dos movimentos de saída já lidos da obra (janela de 90 dias, em memória), com o documento
+  mais usado de cada tipo. O padrão é o tipo chamado "Consumo"; sem ele, o mais frequente.
+- O estoque é por insumo + detalhe + marca. A posição da tela soma por insumo, mas a leitura passou a guardar
+  as linhas (`SiengeInventoryResource.lines`), porque a saída precisa dizer de qual linha sai.
+- `GET /stock-inventories/32/items/130/building-appropriation` devolve
+  `[{ buildingUnitId: 7, sheetItemId: 321, costEstimationItemReference: "03.001.001.014", quantity: 1900 }]`.
+- O item do orçamento traz `id` como texto ("348") em `GET /building-cost-estimations/{obra}/sheets/{uc}/items`:
+  é o `sheetItemId` do movimento. A leitura do orçamento passou a guardá-lo em `SiengeBudgetLine.itemId`
+  (opcional; a visão Custos não o usa e os testes dela continuam passando).
+- Leituras reais feitas nesta etapa: **3 chamadas** (unidades construtivas, 4 itens de uma unidade e a
+  apropriação do insumo 130), com a credencial de desenvolvimento.
+
+### Contrato
+
+Tipos e regras em `src/domain/stock-exit.ts` (puro).
+
+- `StockExitSetup` (em `StockRead.exit` e em `GET /api/estoque`):
+  `{ available: true, types: StockExitType[], defaultTypeId, lines: StockExitLine[] }` ou
+  `{ available: false, reason }`. `StockExitType { id, label, documentId, uses }`;
+  `StockExitLine { itemId, detailId, trademarkId, label, quantity, unit }` (só linhas com saldo).
+- **`GET /api/estoque/saida?workId=&itemId=`**: `{ options: StockAppropriationOption[], error? }`, onde o saldo
+  do insumo está apropriado (a sugestão). Uma chamada ao Sienge por insumo, guardada 15 minutos. A descrição
+  só vem se o orçamento já estiver na memória (a sugestão nunca dispara a leitura do orçamento); sem ela, vai
+  o código ("03.001.001.014 (unidade construtiva 7)").
+- **`GET /api/estoque/saida?workId=&q=`**: `{ options, total }`, busca nos itens do orçamento (até 40), sem
+  valor em reais. A lista de itens vale **6 horas** na memória e é derivada da leitura do orçamento, que usa
+  o mesmo cache de 15 minutos da visão Custos (`sharedBudgetCache`, agora um só para o processo).
+- **`POST /api/estoque/saida?workId=`**, corpo `StockExitRequest`:
+  `{ batchId, movementTypeId, lines: [{ itemId, detailId, trademarkId, quantity, appropriation: { buildingUnitId, sheetItemId } | null }], contractor?, localId?, note? }`.
+  Respostas: `200 { status: 'sent', duplicate }`; `400` regra do Obra 360; `409` obra sem ligação, sem tipos,
+  ou lote em envio/sem confirmação (`uncertain: true`); `422` recusa do Sienge, com o texto dele;
+  `502 { error, uncertain: true }` quando o Sienge não confirmou; `503` sem a `0063` ou sem as variáveis.
+- **`POST /api/estoque/saida?workId=&conferir=1`**: não envia nem grava nada; devolve
+  `{ dryRun: true, body, warnings }`, o corpo que seria enviado ao Sienge. É o modo de conferir antes do
+  primeiro lançamento real (só usa leituras guardadas ou, se vencidas, leituras do Sienge).
+- `buildStockExitPayload(request, context)`: a função pura que monta o corpo (`SiengeStockExitBody`).
+- `POST /api/estoque/commands` deixou de conhecer `register_batch` e `adjust_item` ("Comando desconhecido").
+
+Exemplo do corpo enviado em `POST /stock-movements` (lote de teste, montado por `buildStockExitPayload`):
+
+```json
+{
+  "documentId": "REQ",
+  "movementDate": "2026-11-30",
+  "movementTypeId": 2,
+  "costCenterId": 32,
+  "notes": "Obra 360 · saída bipada por Maria Almoxarife · retirado por Hidrotec Instalações · local 6º Pavimento · concretagem da laje · lote 3f0e6c1a",
+  "items": [
+    {
+      "resourceId": 130,
+      "quantity": 50,
+      "unitOfMeasure": "kg",
+      "buildingAppropriations": [{ "buildingUnitId": 7, "sheetItemId": 321, "percentage": 100 }]
+    },
+    {
+      "resourceId": 469,
+      "detailId": 2,
+      "quantity": 3,
+      "unitOfMeasure": "un",
+      "buildingAppropriations": [{ "buildingUnitId": 4, "sheetItemId": 88, "percentage": 100 }]
+    },
+    { "resourceId": 117, "detailId": 2, "quantity": 12.346, "unitOfMeasure": "kg" }
+  ]
+}
+```
+
+### Como grava (para não lançar em dobro)
+
+Molde do Diário de Obra (`siengeRequest` com `POST`, uma tentativa só, contador de consumo na origem
+`estoque`):
+
+1. o corpo sai de `buildStockExitPayload`, com a posição e os tipos da leitura guardada;
+2. o lote é **reservado em `stock_exits` antes do POST**, pela chave primária `batch_id` (gerada na tela junto
+   com o lote): de dois pedidos do mesmo lote, só um insere e só um posta;
+3. lote já `sent` → `200` com `duplicate: true`, sem novo POST; lote `sending` ou `uncertain` → `409` "confira
+   no Sienge";
+4. POST aceito → `sent`. Sem resposta, tempo esgotado ou erro interno (`WRITE_UNCERTAIN`) → `uncertain`: o
+   Obra 360 **não reenvia** esse lote. Recusa 4xx → `refused` (nada foi lançado; o mesmo lote pode ser
+   corrigido e reenviado);
+5. depois de aceito ou incerto, `StockInventoryReader.invalidate(centro)` descarta a posição e os movimentos
+   guardados, e a tela relê o Sienge;
+6. se a gravação do resultado falhar depois de um POST aceito, o registro fica em `sending` e um reenvio
+   recebe "confira no Sienge" (nunca um segundo POST).
+
+Na tela, "não está no Sienge" (depois de conferir) troca o `batchId` e libera um novo envio; o registro
+`uncertain` antigo fica para auditoria.
+
+### Regras do corpo
+
+| Regra | Como ficou |
+| --- | --- |
+| Tipo e documento | O tipo tem de ser um dos tipos de saída vistos na obra; o documento é o mais usado com ele. |
+| Data | Hoje, em Brasília. |
+| Linha do estoque | O insumo precisa ser do Sienge e ter, na posição lida, a linha (detalhe e marca) pedida. Sem linha de saldo, o Obra 360 não sabe a unidade nem o detalhe e **não envia**. |
+| Unidade | A unidade básica da posição (`unitOfMeasure`). |
+| Saldo insuficiente | Quantidade acima do saldo lido **não bloqueia**: a tela avisa antes e o Sienge decide. |
+| Apropriação | 100% num item (`buildingAppropriations` com um elemento). "Sem apropriação" omite o campo. |
+| Obra com nível de apropriação "obra" | Não aceita apropriação: quando a recusa do Sienge fala de apropriação, a mensagem acrescenta o que fazer (escolher "Sem apropriação", ou um item do nível certo e não bloqueado). |
+| Observações | "Obra 360 · saída bipada por {nome} · retirado por {empreiteiro} · local {local} · {observação} · lote {8 primeiros do batchId}", até 500 caracteres. |
+| Quem pode | `canWriteStock` (papel diferente de consulta), com o módulo `estoque` e a obra liberados. |
+
+### Código
+
+- **Domínio:** `src/domain/stock-exit.ts` (`stockExitTypes`, `parseStockExitRequest`, `buildStockExitPayload`,
+  `stockExitNotes`, `stockExitRefusalMessage`, `appropriationOptions`, `searchAppropriationOptions`,
+  `normalizeStockAppropriations`, `describeAppropriations`); a chave em `src/domain/stock.ts`.
+- **Sienge:** `stock-exit.ts` (`postStockExit`, `readStockAppropriations`, `stockAppropriationOptions`),
+  `budget-shared.ts` (`sharedBudgetCache`), `stock-inventory.ts` (linhas, `typeId`, `documentId`,
+  `invalidate`), `stock-read.ts` (`stockExitSetup`, `stockExitLinesOf`).
+- **Banco:** `stock-repository.ts` (`claimStockExit`, `finishStockExit`, `stockExitsReady`).
+- **Rota:** `src/app/api/estoque/saida/route.ts`.
+- **Tela:** `scan-view.tsx` (só saída, quadro da apropriação), `scan-model.ts` (lote de saída, puro),
+  `stock-overview.tsx` (botão "Bipar saída", ajuda), `position-view.tsx` (sem `AdjustForm`).
+- **Removido:** `register_batch` e `adjust_item` (domínio, regras, rota e testes), a gravação em
+  `stock_movements`, o formulário "Ajustar contagem" e o cadastro de insumo novo na bipagem.
+- **Claudia, tour e ajuda:** seção `estoque-bipar` do manual reescrita (e trechos das outras), texto do
+  sistema (`chat.ts`) e da ferramenta do estoque (`agent-module-reports.ts`), passo "Bipar saída" no tour
+  (alvo `stock-scan`) e a ajuda do cabeçalho.
+
+### Decisões tomadas na implementação, a conferir com o usuário
+
+1. **Sem linha de saldo, a linha do lote é bloqueada** (além do aviso pedido): o Obra 360 não tem como saber
+   a unidade nem o detalhe de um insumo que não está na posição.
+2. **Apropriação inteira num item por insumo** (100%). Rateio entre itens não foi feito.
+3. **"Sem apropriação" é uma escolha explícita** por insumo, pensada para a obra de nível "obra". Sem
+   escolher nada, a linha não registra.
+4. **Itens oferecidos na busca: só as folhas do orçamento com valor** (as mesmas da visão Custos). Obra que
+   apropria num nível acima (etapa, subetapa) não acha o item na busca; a sugestão do Sienge continua valendo.
+5. **A sugestão não lê o orçamento:** enquanto ninguém buscar, ela mostra só o código do item. A primeira
+   busca de uma obra lê o orçamento inteiro (dezenas de chamadas, até cerca de um minuto) e vale 6 horas.
+6. **Data do movimento = hoje.** Não há campo para lançar em data passada.
+7. **Um insumo sai de uma linha (detalhe/marca) por lote.** Para tirar de dois detalhes, são dois lotes.
+8. **O registro do envio sai junto com a obra excluída** (cascata, como `stock_movements`), diferente do
+   histórico, que fica.
+9. **Insumo novo não é mais cadastrado na bipagem.**
+10. **Observações do movimento limitadas a 500 caracteres** (a especificação não diz o tamanho do campo).
+11. **O cache do orçamento virou um só para o processo** (antes era da rota da visão Custos).
+
+### Validações (01/12/2026)
+
+- **Testes novos e reescritos:** `tests/stock-exit.test.ts` (18 testes, sobre linhas copiadas da leitura real
+  do Atmos: linhas de detalhe, tipos de saída, o que a tela recebe, releitura depois do lançamento, pedido,
+  corpo do POST, recusas, observações, recusa do Sienge, itens do orçamento, sugestão, registro do envio),
+  `tests/stock-scan.test.ts` (15, o lote de saída), `tests/stock-commands.test.ts` (sem os comandos
+  removidos), `tests/delete-work.test.ts` (a `stock_exits` sai com a obra) e `tests/stock-inventory.test.ts`.
+- **Rotas reais no `next dev`** com Supabase falso e sem variáveis do Sienge: `GET /api/estoque` devolveu
+  `unlinked`; `POST /api/estoque/saida` devolveu 409 (obra sem ligação), 400 (`batchId` inválido) e 403 (obra
+  sem acesso); `GET /api/estoque/saida?q=` devolveu 409; `register_batch` e `adjust_item` em
+  `/api/estoque/commands` devolveram 400 "Comando desconhecido".
+- **Tela no navegador** (Playwright, `/api/estoque*` simuladas com a posição e os movimentos reais do Atmos
+  e as regras reais de `buildStockExitPayload`), em 1440×900 e 390×844, 40 passos, todos passando: botão
+  "Bipar saída" e ausência de "Ajustar contagem"; tipo "Consumo" por padrão; sugestão de apropriação; insumo
+  com dois detalhes; quantidade acima do saldo; insumo sem saldo; busca pelo nome; busca de apropriação e
+  "Aplicar a todos"; confirmação; recusa do Sienge; resposta incerta e liberação de novo envio; corpo
+  enviado; "Sem apropriação" e a recusa de nível "obra"; código desconhecido; obra sem saída; falta da 0063;
+  papel consulta. Sem rolagem lateral e console sem erro nem aviso.
+- A sequência do `ci.yml` está no relatório da entrega.
+
+**Não validado:**
+
+- do `POST /stock-movements` real, só o caminho de sucesso foi visto (o teste de 01/12/2026): formato das
+  recusas, se o Sienge aceita saída acima do saldo, tamanho aceito das observações e o comportamento com nível
+  de apropriação "obra" seguem sem conferir;
+- a rota `/api/estoque/saida` contra o Sienge e o banco reais (a `0063` não foi aplicada);
+- a leitura do orçamento inteiro pela busca de apropriação (tempo e custo em chamadas) e a sugestão em
+  insumos com mais de uma apropriação;
+- obras com outros tipos de saída além de "Consumo";
+- leitor de mão, celular real e câmera.
+
+### Pendências
+
+1. ~~Aplicar a `0063_stock_exits.sql` e publicar~~: 0063 aplicada no `takt-hub` em 01/12/2026 (tabela vazia, RLS sem
+   política, grant de `service_role`), publicação como V1.4.1.
+2. Depois de publicar, **o primeiro lançamento pela tela**, com um insumo e quantidade pequena, conferindo o
+   movimento no Sienge e a linha em `stock_exits` (`POST /api/estoque/saida?workId=…&conferir=1` devolve o
+   corpo sem gravar). O teste de 01/12/2026 foi feito fora da tela.
+3. ~~Confirmar se o usuário de API tem a gravação de movimentos~~: tem; o usuário local tem (teste de
+   01/12/2026). O usuário de API do servidor ainda não foi exercitado.
+4. Avisar os usuários do módulo e rever o modelo de UX publicado.
+5. **Entrada bipada como conferência do recebimento** (etapa futura).
+6. Uma tela com os envios registrados (`stock_exits`), hoje só consultável no banco.
 
 ## Decisões
 
@@ -230,7 +481,8 @@ Sienge (decisão do usuário): a saída bipada vira movimento de consumo, com a 
 2. **Adaptador, não tela nova:** o Sienge entra no formato `StockData`; as telas mudaram pouco.
 3. **Sem leitura, sem número:** fora do `ok` não se mostra saldo, nem na Claudia, nem no Dashboard geral.
 4. **Cadastro continua no Obra 360,** porque código de barras e mínimo são dados daqui.
-5. **Bipagem desligada, código mantido.**
+5. **Só a saída bipada é lançada no Sienge** (dono do produto, 30/11/2026); a entrada não é lançada e o
+   ajuste continua desligado. Ver a seção da saída.
 
 Decisões tomadas na implementação, **a conferir com o usuário**:
 
@@ -321,12 +573,13 @@ tela em qualquer aba.
    insumos já importados e evita cadastro em dobro por nome diferente.
 5. **Avisar os usuários** (o módulo foi apresentado por e-mail com a bipagem) e conferir se a apresentação e
    o modelo de UX publicados precisam de nova versão.
-6. **Gravar a saída no Sienge** (`POST /stock-movements`) e religar a bipagem: depende da liberação, do tipo
-   de movimento e da apropriação.
+6. ~~Gravar a saída no Sienge~~: implementado em 01/12/2026 (sem publicar). Falta aplicar a `0063`, publicar
+   e fazer o **primeiro lançamento real** pela tela (pendências da seção da saída).
 7. **Folha de etiquetas:** ela imprime (e liga o código `O360-` de) todos os insumos ativos da obra; com a
    posição do Sienge isso pode ser centenas de insumos. Avaliar imprimir só os escolhidos.
-8. **Criar insumo à mão** só existe na tela de bipar (desligada); o comando `create_item` continua na rota.
+8. **Criar insumo à mão** não existe mais em tela nenhuma (saiu da tela de bipar, porque insumo fora do
+   Sienge não tem estoque para dar saída); o comando `create_item` continua na rota.
 9. **Réplicas:** as janelas de memória são do processo; com mais de uma réplica cada uma leria o Sienge.
-10. Teste real com leitor e celular, e a câmera no iPhone, ficam para a volta da bipagem.
+10. Teste real com leitor e celular, e a câmera no iPhone: ainda não feitos.
 11. O cartão do tour (`tour-overlay.tsx`, de todo o sistema) conta com cerca de 220 px de altura: passo com
     texto longo e alvo alto pode ficar com o botão fora da tela em qualquer aba.

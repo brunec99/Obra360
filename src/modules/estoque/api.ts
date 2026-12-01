@@ -10,6 +10,7 @@ import type {
   StockResponse,
   StockSiengeState,
 } from '@/domain/stock';
+import type { StockAppropriationResponse, StockExitRequest, StockExitResponse, StockExitSetup } from '@/domain/stock-exit';
 import { applyStockMutation } from '@/application/use-cases/stock-commands';
 
 /** Aba 2.5, Estoque: acesso da tela às rotas /api/estoque. Mesmo desenho de `histograma/api.ts`. A posição
@@ -22,6 +23,8 @@ export interface StockView extends StockData {
   locals: StockLocal[];
   siengeLinked: boolean;
   sienge: StockSiengeState;
+  /** O que a tela de bipar precisa para lançar a saída no Sienge; ausente quando o Sienge não foi lido. */
+  exit?: StockExitSetup;
 }
 export type StockState =
   { status: 'loading' } | { status: 'error'; message: string } | { status: 'unavailable' } | { status: 'ready'; data: StockView };
@@ -59,6 +62,32 @@ export async function fetchStockPortfolio(): Promise<StockPortfolioResponse> {
 export async function importStockFromSienge(workId: string): Promise<StockSiengeImport> {
   return readJson(await fetch(`/api/estoque/sienge?${query(workId)}`, { method: 'POST' }));
 }
+/** Onde o saldo do insumo está apropriado no Sienge: a sugestão de apropriação da saída. */
+export async function suggestStockAppropriation(workId: string, itemId: string): Promise<StockAppropriationResponse> {
+  return readJson(await fetch(`/api/estoque/saida?${query(workId, { itemId })}`, { cache: 'no-store' }));
+}
+/** Busca nos itens do orçamento do Sienge por código ou descrição (até 40). */
+export async function searchStockAppropriation(workId: string, q: string): Promise<StockAppropriationResponse> {
+  return readJson(await fetch(`/api/estoque/saida?${query(workId, { q })}`, { cache: 'no-store' }));
+}
+
+/** O Sienge não confirmou o lançamento: conferir lá antes de qualquer novo envio. */
+export class StockExitUncertainError extends Error {}
+
+/** Lança o lote de saída NO SIENGE. Lança `StockExitUncertainError` quando o Sienge não confirmou e `Error`
+ * (com o texto do Sienge) quando recusou. */
+export async function registerStockExit(workId: string, request: StockExitRequest): Promise<StockExitResponse> {
+  const res = await fetch(`/api/estoque/saida?${query(workId)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+  const body = (await res.json().catch(() => ({}))) as { error?: string; uncertain?: boolean };
+  if (res.ok) return body as StockExitResponse;
+  const message = body.error ?? 'Falha na comunicação com o servidor.';
+  throw body.uncertain ? new StockExitUncertainError(message) : new Error(message);
+}
+
 async function sendStockCommand(command: StockCommand, workId: string): Promise<StockApplied> {
   return readJson(
     await fetch(`/api/estoque/commands?${query(workId)}`, {

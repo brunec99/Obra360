@@ -9,12 +9,12 @@ import type { TourStep } from '../tours';
  * tabela inteira (mais alta que a tela) e um texto longo, o botão "Próximo" ficava fora da tela (QA de
  * 30/11/2026). Pelo mesmo motivo o texto dos cartões é curto: no celular eles empilham e o alvo fica alto.
  * Passo com alvo fora da tela (outra visão aberta, leitura do Sienge recusada, aviso de módulo indisponível) é
- * pulado sozinho. A bipagem está desligada (`STOCK_SCAN_ENABLED`) e não tem passo; o alvo `stock-scan`
- * continua no botão para quando ela voltar. */
+ * pulado sozinho. O passo "Bipar saída" aponta para o botão do cabeçalho (`stock-scan`), que só existe para
+ * quem pode movimentar e com o Sienge lido: para os demais, é pulado. */
 export const steps: TourStep[] = [
   {
     title: 'Aba 2.5 · Estoque',
-    body: 'O almoxarifado da obra, com a posição lida do Sienge: saldo e custo médio de cada insumo são os do centro de custo da obra, e o Obra 360 não guarda saldo próprio. Entradas, saídas e acertos de contagem são lançados no Sienge. Aqui ficam o mínimo por obra, os códigos de barras e as análises.',
+    body: 'O almoxarifado da obra, com a posição lida do Sienge: saldo e custo médio de cada insumo são os do centro de custo da obra, e o Obra 360 não guarda saldo próprio. A entrada chega pela nota fiscal no Sienge; a saída pode ser bipada aqui e é lançada lá. Aqui ficam também o mínimo por obra, os códigos de barras e as análises.',
   },
   {
     target: 'stock-views',
@@ -39,6 +39,11 @@ export const steps: TourStep[] = [
   {
     target: 'stock-items',
     title: 'Insumos e etiquetas',
-    body: 'O cadastro de insumos é um só para a empresa e é ligado ao insumo do Sienge. Aqui você liga códigos de barras, imprime etiquetas com QR e traz um insumo do cadastro para acompanhar o mínimo nesta obra. A bipagem de entrada e saída volta quando a saída bipada for gravada no Sienge.',
+    body: 'O cadastro de insumos é um só para a empresa e é ligado ao insumo do Sienge. Aqui você liga códigos de barras, imprime etiquetas com QR e traz um insumo do cadastro para acompanhar o mínimo nesta obra.',
+  },
+  {
+    target: 'stock-scan',
+    title: 'Bipar saída',
+    body: 'Bipe os insumos que saem (leitor, câmera ou nome), escolha o tipo de saída e a apropriação de cada um e registre: o movimento é lançado no Sienge e não pode ser desfeito pelo Obra 360. A entrada não é bipada: chega pela nota fiscal, no Sienge.',
   },
 ];

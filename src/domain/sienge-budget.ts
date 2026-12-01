@@ -21,6 +21,10 @@ export interface SiengeSheet {
 /** Um item do orçamento (folha da árvore) como a tela Custos recebe. */
 export interface SiengeBudgetLine {
   sheetId: number;
+  /** Identificador numérico do item dentro da unidade construtiva (`id` da resposta, que vem como texto
+   * "348"). É o `sheetItemId` que a apropriação de um movimento de estoque exige (saída bipada da aba 2.5);
+   * a visão Custos não o usa. Ausente quando a resposta não o traz. */
+  itemId?: number;
   /** Código gravado no item de custo: unidade construtiva + código da EAP. */
   code: string;
   wbsCode: string;
@@ -111,7 +115,8 @@ export function compareWbs(a: string, b: string): number {
  * descrição é descartada; código repetido dentro da unidade fica com a primeira ocorrência. */
 export function normalizeSheetItems(sheet: SiengeSheet, raw: unknown): { summary: SiengeSheetSummary; lines: SiengeBudgetLine[] } {
   const groups = new Map<string, string>();
-  const leaves: { wbsCode: string; description: string; unit: string; quantity: number | null; amount: number }[] = [];
+  const leaves: { itemId: number | null; wbsCode: string; description: string; unit: string; quantity: number | null; amount: number }[] =
+    [];
   const seen = new Set<string>();
   for (const row of rows(raw)) {
     const wbsCode = clean(row.wbsCode);
@@ -126,6 +131,7 @@ export function normalizeSheetItems(sheet: SiengeSheet, raw: unknown): { summary
     if (seen.has(wbsCode)) continue;
     seen.add(wbsCode);
     leaves.push({
+      itemId: parseSiengeBuildingId(row.id),
       wbsCode,
       description,
       unit: clean(row.unitOfMeasure),
@@ -147,6 +153,7 @@ export function normalizeSheetItems(sheet: SiengeSheet, raw: unknown): { summary
     const groupDescription = groupWbs ? groups.get(groupWbs) : undefined;
     lines.push({
       sheetId: sheet.id,
+      ...(leaf.itemId !== null ? { itemId: leaf.itemId } : {}),
       code: siengeCode(sheet.id, leaf.wbsCode),
       wbsCode: leaf.wbsCode,
       description: leaf.description,

@@ -11,10 +11,10 @@ import { enviarConsumo, novoContador, type ContadorSienge } from './consumo';
  *   cada um.
  * O centro de custo da obra tem o mesmo código do empreendimento já ligado a ela (`sienge_building_id`).
  *
- * Em 30/11/2026 o Sienge responde 403 nos dois recursos para o usuário de API do Obra 360 (liberação
- * pedida ao administrador do Sienge): este arquivo foi escrito pelos campos da especificação
- * (`stock-inventories-v1`), com testes sobre amostras montadas a partir dela, e a leitura real ainda não
- * foi exercitada.
+ * Escrito pelos campos da especificação (`stock-inventories-v1`) e conferido com a leitura real do Atmos em
+ * 30/11/2026 (centro de custo 32). A saída bipada (`stock-exit.ts`) usa daqui as linhas de cada insumo
+ * (detalhe e marca, `lines`), o tipo e o documento de cada movimento (`typeId`, `documentId`) e o
+ * `invalidate`, que faz a tela reler o Sienge depois de um lançamento.
  *
  * O que tem rede é `fetchSiengeInventory` e `fetchSiengeInventoryMovements`; o resto (`normalize…`,
  * `StockInventoryReader`) é puro ou recebe as leituras por parâmetro, e tem teste. */
@@ -22,6 +22,15 @@ import { enviarConsumo, novoContador, type ContadorSienge } from './consumo';
 const PAGE = 200;
 /** Trava contra uma rota que ignore o `offset`: 250 páginas são 50 mil linhas. */
 const MAX_PAGES = 250;
+
+/** Uma linha do estoque do Sienge: a combinação insumo + detalhe + marca. É dela que uma saída sai. */
+export interface SiengeInventoryLine {
+  detailId: number | null;
+  trademarkId: number | null;
+  /** Detalhe e marca ("Tamanho G · Marca X"); vazio quando a linha não tem nenhum dos dois. */
+  label: string;
+  quantity: number;
+}
 
 /** O saldo de um insumo no centro de custo, já somadas as linhas de detalhe e marca. */
 export interface SiengeInventoryResource {
@@ -33,6 +42,8 @@ export interface SiengeInventoryResource {
   quantity: number;
   /** Custo médio ponderado pela quantidade das linhas; nulo quando o Sienge não informa custo. */
   averagePrice: number | null;
+  /** As linhas (detalhe e marca) que formam o saldo, na ordem em que o Sienge as devolve. */
+  lines: SiengeInventoryLine[];
 }
 
 /** Um movimento de estoque do Sienge. */
@@ -51,6 +62,10 @@ export interface SiengeInventoryMovement {
   value: number | null;
   /** Tipo de movimento ("COMPRA", "CONSUMO"). */
   typeLabel: string;
+  /** Código do tipo de movimento (`movementTypeId`); nulo quando o Sienge não informa. */
+  typeId: number | null;
+  /** Código do tipo de documento (`documentId`, "REQ"), sem o número. */
+  documentId: string;
   /** Documento e número ("NF 1234", com a série quando houver). */
   document: string;
   supplier: string;
@@ -82,7 +97,7 @@ const itemUnit = (value: unknown) => cleanStockText(asText(value)).slice(0, STOC
 const SIENGE_NO_PRICE = 0.0001;
 
 export function normalizeInventoryItems(raw: readonly unknown[]): SiengeInventoryResource[] {
-  const byResource = new Map<number, { name: string; unit: string; quantity: number; value: number }>();
+  const byResource = new Map<number, { name: string; unit: string; quantity: number; value: number; lines: SiengeInventoryLine[] }>();
   for (const entry of raw) {
     if (typeof entry !== 'object' || entry === null) continue;
     const row = entry as Record<string, unknown>;
@@ -98,10 +113,25 @@ export function normalizeInventoryItems(raw: readonly unknown[]): SiengeInventor
       unit: itemUnit(row.unitOfMeasure),
       quantity: 0,
       value: 0,
+      lines: [],
     };
     if (!current.name) current.name = itemName(row.resourceName ?? row.resourceDescription);
     current.quantity += quantity;
     current.value += quantity * Math.max(price, 0);
+    const detailId = asId(row.detailId);
+    const trademarkId = asId(row.trademarkId);
+    const twin = current.lines.find(line => line.detailId === detailId && line.trademarkId === trademarkId);
+    if (twin) twin.quantity = round4(twin.quantity + quantity);
+    else
+      current.lines.push({
+        detailId,
+        trademarkId,
+        label: [cleanStockText(asText(row.detailDescription)), cleanStockText(asText(row.trademarkDescription))]
+          .filter(Boolean)
+          .join(' · ')
+          .slice(0, STOCK_LIMITS.text),
+        quantity: round4(quantity),
+      });
     byResource.set(resourceId, current);
   }
   return [...byResource].map(([resourceId, row]) => {
@@ -112,6 +142,7 @@ export function normalizeInventoryItems(raw: readonly unknown[]): SiengeInventor
       unit: row.unit,
       quantity,
       averagePrice: quantity > 0 && row.value > 0 ? row.value / quantity : null,
+      lines: row.lines,
     };
   });
 }
@@ -160,6 +191,9 @@ export function normalizeInventoryMovements(raw: readonly unknown[]): SiengeInve
       quantity: round4(Math.abs(quantity)),
       value,
       typeLabel: cleanStockText(asText(row.movementTypeDescription)).slice(0, STOCK_LIMITS.text),
+      typeId: asId(row.movementTypeId),
+      // O Sienge devolve o documento com espaço no fim ("REQ ").
+      documentId: cleanStockText(asText(row.documentId)),
       document: document.slice(0, STOCK_LIMITS.text),
       supplier: cleanStockText(asText(row.supplierName)).slice(0, STOCK_LIMITS.text),
       detail: [cleanStockText(asText(row.detailDescription)), cleanStockText(asText(row.trademarkDescription))]
@@ -251,6 +285,13 @@ class TimedReads<T> {
     }
     return reading;
   }
+
+  /** Esquece a leitura guardada: o próximo pedido lê de novo. Uma leitura em andamento segue valendo para
+   * quem já a esperava, mas o resultado dela não fica guardado como atual. */
+  forget(key: number) {
+    this.last.delete(key);
+    this.pending.delete(key);
+  }
 }
 
 export interface SiengeInventoryRead {
@@ -311,6 +352,13 @@ export class StockInventoryReader {
         this.denied = { until: this.deps.now() + STOCK_DENIED_MEMO_MS, error: cause };
       throw cause;
     }
+  }
+
+  /** Depois de um lançamento no Sienge (saída bipada): a posição e os movimentos do centro de custo são
+   * relidos no próximo pedido, sem esperar as janelas de 15 e 60 minutos. */
+  invalidate(costCenterId: number) {
+    this.positions.forget(costCenterId);
+    this.movements.forget(costCenterId);
   }
 
   async read(costCenterId: number, options: { movements: boolean }): Promise<SiengeInventoryRead> {

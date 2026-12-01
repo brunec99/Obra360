@@ -14,9 +14,11 @@
  *
  * Toda conta passa por `stockLedgerOf`, o ponto único que escolhe a razão: com `balances`, a razão do
  * Sienge (`siengeStockLedger`: saldo e custo médio vêm prontos, nada é somado); sem `balances`, a razão
- * própria (`stockLedger`: soma das movimentações bipadas com custo médio ponderado), que hoje só serve aos
- * testes e à bipagem desligada (`STOCK_SCAN_ENABLED`).
+ * própria (`stockLedger`: soma de movimentações com custo médio ponderado), que hoje só serve aos testes:
+ * nada mais grava movimentação própria. A saída bipada é lançada no Sienge (`domain/stock-exit.ts`).
  * Tudo aqui é puro: as contas rodam no navegador, no servidor e nos testes. */
+
+import type { StockExitSetup } from './stock-exit';
 
 export type StockId = string;
 export type StockMovementKind = 'in' | 'out' | 'adjust';
@@ -58,7 +60,8 @@ export interface StockMinimum {
 /** Uma movimentação. `quantity` é sempre positiva em entrada e saída; no ajuste é a diferença com sinal
  * (contado − saldo), e pode ser zero quando o ajuste só define o preço. `unitPrice`: preço informado na
  * entrada (ou no ajuste); nulo na saída, que sai pelo custo médio. `batchId` junta o que foi registrado
- * de uma vez.
+ * de uma vez. Movimentação própria (sem `source`) não é mais gravada: o formato segue para a razão própria
+ * dos testes.
  *
  * Movimento lido do Sienge (`source: 'sienge'`): só entrada ou saída; `value` é o valor que o Sienge
  * informa (a tela não o recalcula) e `unitPrice` é esse valor ÷ quantidade; `typeLabel` é o tipo de
@@ -117,16 +120,22 @@ export interface StockData {
 /** Janela dos movimentos lidos do Sienge, em dias corridos até hoje: é o maior período das Análises. */
 export const STOCK_MOVEMENT_WINDOW_DAYS = 90;
 
-/** Bipagem (entrada e saída) e ajuste de contagem: DESLIGADOS enquanto a saída não for gravada no Sienge.
- * É o único ponto de troca: a rota de comandos recusa `register_batch` e `adjust_item` e a tela esconde
- * "Bipar entrada ou saída" e "Ajustar contagem". O código da bipagem (scan-view, scan-model,
- * camera-scanner e os dois comandos) fica no lugar, porque será religado na próxima etapa: a saída bipada
- * vira movimento de consumo no Sienge, com a apropriação escolhida à mão, e a "entrada" bipada vira
- * conferência do recebimento (no Sienge a entrada nasce da nota fiscal). Religar aqui, sem essa gravação,
- * só voltaria a criar movimentação que a posição não lê. */
-export const STOCK_SCAN_ENABLED = false as boolean;
-export const STOCK_SCAN_OFF_MESSAGE =
-  'A bipagem volta quando a saída estiver ligada ao Sienge. Por enquanto a posição do estoque é só a do Sienge: entradas, saídas e acertos de contagem são lançados lá.';
+/** O que a bipagem faz desde 30/11/2026 (decisão do dono do produto):
+ * - SAÍDA: LIGADA, e vira movimento de estoque no Sienge (`POST /stock-movements`, um movimento por lote,
+ *   com o tipo de saída e a apropriação escolhidos na tela). Regras e contrato em `domain/stock-exit.ts`;
+ * - ENTRADA: não é lançada pelo Obra 360. No Sienge a entrada nasce da nota fiscal de compra; a "entrada
+ *   bipada" será uma conferência do recebimento numa etapa futura;
+ * - AJUSTE DE CONTAGEM: desligado (a API do Sienge não tem ajuste); o acerto é lançado no Sienge.
+ * O Obra 360 não grava saldo próprio em lugar nenhum: os comandos `register_batch` e `adjust_item` da
+ * primeira versão foram removidos.
+ *
+ * `STOCK_EXIT_VIA_SIENGE` é a chave única da saída bipada: em `false`, a rota `/api/estoque/saida` recusa o
+ * registro e a tela esconde "Bipar saída". */
+export const STOCK_EXIT_VIA_SIENGE = true as boolean;
+export const STOCK_EXIT_OFF_MESSAGE =
+  'A saída bipada está desligada. Por enquanto as saídas são lançadas direto no Sienge: a posição do estoque é sempre a de lá.';
+/** A frase curta da tela de bipar sobre a entrada. */
+export const STOCK_ENTRY_NOTE = 'A entrada chega ao estoque pela nota fiscal de compra, no Sienge.';
 
 /** A ligação do estoque da obra com o Sienge, em cada resposta de leitura. Fora do `ok` a tela não mostra
  * saldo: mostra o motivo e "Tentar de novo".
@@ -156,16 +165,18 @@ export const STOCK_SIENGE_MESSAGES = {
 export const stockSiengeMessage = (state: StockSiengeState): string =>
   state.status === 'ok' ? '' : state.status === 'error' ? state.message : STOCK_SIENGE_MESSAGES[state.status];
 
-/** O estoque de uma obra como o servidor o lê: os dados e a situação da ligação com o Sienge. */
-export type StockRead = StockData & { sienge: StockSiengeState };
+/** O estoque de uma obra como o servidor o lê: os dados e a situação da ligação com o Sienge. `exit` (só
+ * com a leitura `ok` e os movimentos pedidos): o que a tela de bipar precisa para lançar a saída no Sienge,
+ * ou o motivo de ela estar indisponível nesta obra. */
+export type StockRead = StockData & { sienge: StockSiengeState; exit?: StockExitSetup };
 
 export interface StockLocal {
   id: string;
   name: string;
 }
 
-/** Resposta de GET /api/estoque?workId=. `canEdit`: define o mínimo, cria insumo e liga código (e bipa,
- * quando a bipagem estiver ligada); `canManage` (admin): edita o cadastro, desliga código e importa do
+/** Resposta de GET /api/estoque?workId=. `canEdit`: define o mínimo, cria insumo, liga código e bipa a
+ * saída (lançada no Sienge); `canManage` (admin): edita o cadastro, desliga código e importa do
  * Sienge. `siengeLinked`: a obra tem empreendimento do Sienge ligado. `sienge`: a situação da leitura; fora
  * do `ok` vêm só o cadastro e os mínimos da obra (sem `balances` nem movimentos). `available: false`: falta
  * aplicar a migração 0061 ou a 0062. */
@@ -218,28 +229,11 @@ export const STOCK_ADMIN_ONLY_MESSAGE = 'Só um administrador altera o cadastro 
 export const STOCK_UNITS = ['un', 'saco', 'kg', 'm', 'm²', 'm³', 'l', 'barra', 'rolo', 'par', 'cx', 'pç', 'lata', 'balde'] as const;
 export const STOCK_NO_CATEGORY = 'Sem categoria';
 
-export interface StockBatchLine {
-  itemId: StockId;
-  quantity: number;
-  /** Só na entrada; opcional. */
-  unitPrice?: number;
-}
-
-/** Comandos de POST /api/estoque/commands?workId=. A obra vem da consulta, não do corpo. */
+/** Comandos de POST /api/estoque/commands?workId=. A obra vem da consulta, não do corpo. São só os do que
+ * é do Obra 360 (cadastro, códigos e mínimo): nenhum deles mexe em saldo. A saída bipada tem rota própria
+ * (`/api/estoque/saida`), porque é gravada no Sienge. */
 export type StockCommand =
-  /** Um lote bipado: várias linhas, uma entrada ou uma saída. */
-  | {
-      type: 'register_batch';
-      kind: 'in' | 'out';
-      lines: StockBatchLine[];
-      contractor?: string;
-      localId?: string;
-      document?: string;
-      note?: string;
-    }
-  /** Ajuste de contagem: `counted` é o que há na prateleira; `unitPrice` (opcional) redefine o custo médio. */
-  | { type: 'adjust_item'; itemId: StockId; counted: number; unitPrice?: number; note?: string }
-  /** Cadastro rápido na bipagem; `code` já liga o código lido. Quem movimenta pode criar. */
+  /** Cadastro à mão; `code` já liga um código lido. Quem movimenta pode criar. */
   | { type: 'create_item'; name: string; unit: string; category?: string; code?: string }
   /** Só admin. */
   | { type: 'update_item'; itemId: StockId; name: string; unit: string; category: string; active: boolean }
@@ -254,7 +248,6 @@ export interface StockApplied {
   items: StockItem[];
   codes: { upsert: StockCode[]; delete: string[] };
   minimums: { upsert: StockMinimum[]; delete: StockId[] };
-  movements: StockMovement[];
 }
 
 // ----- Grafia e números -----

@@ -1,16 +1,11 @@
 'use client';
 import { useMemo, useState, type FormEvent } from 'react';
-import { ScanLine } from 'lucide-react';
 import {
-  STOCK_LIMITS,
   STOCK_NO_CATEGORY,
   STOCK_MOVEMENT_WINDOW_DAYS,
-  STOCK_SCAN_ENABLED,
   STOCK_STATUS_LABEL,
   cleanStockCode,
-  formatStockMoney,
   formatStockQuantity,
-  roundQuantity,
   stockKey,
   stockPosition,
   stockSummary,
@@ -35,101 +30,11 @@ import {
 
 /** Visão Posição da aba 2.5 (modelo aprovado): os quatro cartões, a tabela de saldos com os filtros e as
  * últimas movimentações. O saldo de cada linha é o do Sienge (`stockPosition` chega à razão por
- * `stockLedgerOf`); por linha, quem tem o módulo define o mínimo da obra. "Ajustar contagem" (e o
- * `AdjustForm` abaixo) só aparece com `STOCK_SCAN_ENABLED`: hoje o acerto de contagem é lançado no Sienge. */
+ * `stockLedgerOf`); por linha, quem tem o módulo define o mínimo da obra. Não existe "Ajustar contagem": a
+ * API do Sienge não tem ajuste, e o acerto de contagem é lançado no Sienge. */
 
 const STATUSES: StockStatus[] = ['ok', 'low', 'zero', 'negative'];
-type Dialog = { kind: 'adjust' | 'minimum'; itemId: string };
-
-function AdjustForm({ row, execute, onDone }: { row: StockPositionRow; execute: StockExecute; onDone: () => void }) {
-  const { busy, run } = useStockRun();
-  const [counted, setCounted] = useState('');
-  const [price, setPrice] = useState('');
-  const [note, setNote] = useState('');
-  const countedValue = parseStockNumber(counted);
-  const priceValue = parseStockNumber(price);
-  const valid = countedValue !== null && countedValue >= 0 && (priceValue === null || priceValue > 0);
-  const difference = countedValue !== null && Number.isFinite(countedValue) ? roundQuantity(countedValue - row.balance) : null;
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!valid || countedValue === null) return;
-    const ok = await run(
-      () =>
-        execute({
-          type: 'adjust_item',
-          itemId: row.item.id,
-          counted: countedValue,
-          ...(priceValue !== null ? { unitPrice: priceValue } : {}),
-          ...(note.trim() ? { note } : {}),
-        }),
-      `Contagem de ${row.item.name} ajustada`,
-    );
-    if (ok) onDone();
-  };
-  return (
-    <form onSubmit={submit} className="space-y-4">
-      <p className="text-sm text-slate-600">
-        Saldo no sistema:{' '}
-        <strong className="tabular-nums text-slate-900">
-          {formatStockQuantity(row.balance)} {row.item.unit}
-        </strong>
-        {row.averagePrice !== null && <> · custo médio {formatStockMoney(row.averagePrice)}</>}
-      </p>
-      <label className="block">
-        <span className={FIELD_LABEL}>Quantidade contada na prateleira ({row.item.unit})</span>
-        <input
-          className="field tabular-nums"
-          inputMode="decimal"
-          autoComplete="off"
-          required
-          value={counted}
-          onChange={event => setCounted(event.target.value)}
-        />
-        {difference !== null && (
-          <span className="mt-1 block text-xs tabular-nums text-slate-500">
-            {difference === 0
-              ? 'Bate com o saldo: só o preço, se informado, será gravado.'
-              : `O ajuste será de ${difference > 0 ? '+' : '−'}${formatStockQuantity(Math.abs(difference))} ${row.item.unit}.`}
-          </span>
-        )}
-        {countedValue !== null && !(countedValue >= 0) && (
-          <span className="mt-1 block text-xs text-danger">Informe zero ou um número positivo.</span>
-        )}
-      </label>
-      <label className="block">
-        <span className={FIELD_LABEL}>Preço unitário em R$ (opcional)</span>
-        <input
-          className="field tabular-nums"
-          inputMode="decimal"
-          autoComplete="off"
-          placeholder="Deixe em branco para manter o custo médio"
-          value={price}
-          onChange={event => setPrice(event.target.value)}
-        />
-        <span className="mt-1 block text-xs text-slate-500">Se informado, passa a ser o custo médio do insumo nesta obra.</span>
-        {priceValue !== null && !(priceValue > 0) && (
-          <span className="mt-1 block text-xs text-danger">Informe um valor maior que zero, ou deixe em branco.</span>
-        )}
-      </label>
-      <label className="block">
-        <span className={FIELD_LABEL}>Observação (opcional)</span>
-        <input
-          className="field"
-          maxLength={STOCK_LIMITS.text}
-          placeholder="Ex.: inventário do mês, saco rasgado"
-          value={note}
-          onChange={event => setNote(event.target.value)}
-        />
-      </label>
-      <p className="text-xs text-slate-500">
-        O ajuste entra no extrato como uma movimentação, com data e autor. As movimentações anteriores não mudam.
-      </p>
-      <button type="submit" className="button w-full" disabled={busy || !valid}>
-        {busy ? 'Gravando…' : 'Gravar ajuste'}
-      </button>
-    </form>
-  );
-}
+type Dialog = { kind: 'minimum'; itemId: string };
 
 function MinimumForm({ row, execute, onDone }: { row: StockPositionRow; execute: StockExecute; onDone: () => void }) {
   const { busy, run } = useStockRun();
@@ -169,13 +74,7 @@ function MinimumForm({ row, execute, onDone }: { row: StockPositionRow; execute:
   );
 }
 
-export function PositionView({
-  data,
-  execute,
-  today,
-  onScan,
-  onOpenMovements,
-}: StockViewProps & { onScan: () => void; onOpenMovements: () => void }) {
+export function PositionView({ data, execute, today, onOpenMovements }: StockViewProps & { onOpenMovements: () => void }) {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [status, setStatus] = useState<StockStatus | ''>('');
@@ -239,9 +138,7 @@ export function PositionView({
             {summary.negative === 1
               ? '1 insumo está com saldo negativo no Sienge: saiu mais do que entrou.'
               : `${summary.negative} insumos estão com saldo negativo no Sienge: saiu mais do que entrou.`}{' '}
-            {STOCK_SCAN_ENABLED
-              ? 'Confira a prateleira e use “Ajustar contagem” na linha de cada um.'
-              : 'Confira a prateleira e acerte a contagem no Sienge.'}
+            Confira a prateleira e acerte a contagem no Sienge.
           </Callout>
         </div>
       )}
@@ -288,12 +185,6 @@ export function PositionView({
               O Sienge não tem nenhum insumo com saldo no centro de custo desta obra. O insumo aparece aqui quando a nota fiscal de compra
               dá entrada no estoque do Sienge; insumo com mínimo definido em “Insumos e etiquetas” aparece mesmo zerado.
             </Empty>
-            {STOCK_SCAN_ENABLED && data.canEdit && (
-              <button type="button" className="button-secondary" onClick={onScan}>
-                <ScanLine size={15} aria-hidden />
-                Bipar a primeira entrada
-              </button>
-            )}
           </div>
         ) : shown.length === 0 ? (
           <div className="p-5">
@@ -342,16 +233,6 @@ export function PositionView({
                     {data.canEdit && (
                       <td>
                         <div className="flex gap-1.5">
-                          {STOCK_SCAN_ENABLED && (
-                            <button
-                              type="button"
-                              className="button-ghost whitespace-nowrap px-2.5 py-1 text-xs"
-                              aria-label={`Ajustar contagem de ${row.item.name}`}
-                              onClick={() => setDialog({ kind: 'adjust', itemId: row.item.id })}
-                            >
-                              Ajustar contagem
-                            </button>
-                          )}
                           <button
                             type="button"
                             className="button-ghost px-2.5 py-1 text-xs"
@@ -405,15 +286,7 @@ export function PositionView({
         </section>
       )}
 
-      <Drawer
-        open={!!target}
-        onClose={() => setDialog(null)}
-        title={dialog?.kind === 'minimum' ? 'Estoque mínimo' : 'Ajustar contagem'}
-        description={target?.item.name}
-      >
-        {target && dialog?.kind === 'adjust' && (
-          <AdjustForm key={target.item.id} row={target} execute={execute} onDone={() => setDialog(null)} />
-        )}
+      <Drawer open={!!target} onClose={() => setDialog(null)} title="Estoque mínimo" description={target?.item.name}>
         {target && dialog?.kind === 'minimum' && (
           <MinimumForm key={target.item.id} row={target} execute={execute} onDone={() => setDialog(null)} />
         )}
