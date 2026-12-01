@@ -1,0 +1,131 @@
+/** Versão do Obra 360 (01/12/2026, pedido do usuário, que não conseguia saber se uma publicação tinha
+ * subido). O número aparece na lateral, logo abaixo do menu, e o histórico fica em Configurações (só
+ * admin). A versão mora no CÓDIGO, e não no banco: entra na imagem junto com todo o resto, então a lateral
+ * mostra exatamente o que está rodando. Se a lateral ainda mostra o número antigo, a publicação não subiu.
+ *
+ * Nomenclatura "V A.B.C", com A, B e C inteiros a partir de 1:
+ * - A: evolução significativa, do tipo troca de domínio ou de servidor;
+ * - B: funcionalidade nova;
+ * - C: só correções e pequenas melhorias.
+ * Ao subir um número, os da direita voltam a 1: V3.3.2 → V3.4.1 → V4.1.1.
+ *
+ * Toda publicação em produção acrescenta uma entrada NO TOPO de `APP_VERSIONS`, no próprio commit que vai
+ * ser publicado, e preenche o `commit` da entrada anterior (regra em AGENTS.md). `tests/app-version.test.ts`
+ * recusa número fora da regra, data fora de ordem e entrada antiga sem commit. */
+
+/** Qual dos três números subiu: `major` = A, `feature` = B, `fix` = C. */
+export type VersionLevel = 'major' | 'feature' | 'fix';
+
+export const VERSION_LEVEL_LABEL: Record<VersionLevel, string> = {
+  major: 'Evolução',
+  feature: 'Funcionalidade nova',
+  fix: 'Correção e melhoria',
+};
+
+export interface AppVersion {
+  /** "1.3.1", sem o V. */
+  version: string;
+  /** Dia da publicação, no horário de Brasília (AAAA-MM-DD). */
+  date: string;
+  level: VersionLevel;
+  /** Uma linha, para quem usa. */
+  title: string;
+  /** O que mudou, em frases curtas. */
+  changes: string[];
+  /** Commit publicado, 12 caracteres (o que `ssh atr-publicar obra360 ver` mostra). A entrada nova vai sem:
+   * o commit só passa a existir depois dela, e é preenchido na publicação seguinte. */
+  commit?: string;
+}
+
+/** Histórico, da mais nova para a mais antiga. As quatro primeiras publicações pelo roteiro do servidor da ATR
+ * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
+export const APP_VERSIONS: readonly AppVersion[] = [
+  {
+    version: '1.3.1',
+    date: '2026-12-01',
+    level: 'feature',
+    title: 'Versão do sistema na lateral e histórico de versões',
+    changes: [
+      'A lateral mostra, logo abaixo do menu, a versão que está no ar e o dia em que ela foi publicada.',
+      'Configurações ganha a seção “Versões do sistema”, com o que mudou em cada publicação (só administradores).',
+    ],
+  },
+  {
+    version: '1.2.2',
+    date: '2026-11-30',
+    level: 'fix',
+    title: 'Estoque: leitura do Sienge corrigida pela resposta real',
+    changes: ['Nome do insumo, valor das movimentações e insumo sem preço passam a vir certos do Sienge.'],
+    commit: '2297300292af',
+  },
+  {
+    version: '1.2.1',
+    date: '2026-11-30',
+    level: 'feature',
+    title: 'Estoque: posição lida sempre do Sienge',
+    changes: [
+      'Posição, Movimentações, Análises, o quadro do Dashboard geral e a Claudia leem saldo e custo médio do Sienge.',
+      'Sem leitura do Sienge, a aba mostra o motivo em vez de um saldo próprio.',
+      'Bipagem e ajuste de contagem desligados até a saída gravar no Sienge.',
+    ],
+    commit: '4eec66e285df',
+  },
+  {
+    version: '1.1.2',
+    date: '2026-11-30',
+    level: 'fix',
+    title: 'Médio prazo: recursos em ordem alfabética e filtro “Sem recurso”',
+    changes: [
+      'Recursos da obra em ordem alfabética nas listas do médio prazo.',
+      'A escolha do recurso na célula é gravada na hora.',
+      'Filtro “Sem recurso” no cronograma.',
+    ],
+    commit: 'ed2addc1cdd5',
+  },
+  {
+    version: '1.1.1',
+    date: '2026-11-30',
+    level: 'major',
+    title: 'Primeira versão numerada: Obra 360 no domínio da ATR',
+    changes: [
+      'Sistema em obra360.atrincorporadora.com.br, no servidor da ATR, com cada publicação presa a um commit.',
+      'Novo módulo 2.5 Estoque (primeira versão).',
+      'Histograma: a Empresa passa a vir do cadastro de empreiteiros da obra.',
+    ],
+    commit: '9e9bf3cd8a59',
+  },
+];
+
+/** A versão deste código: a que está rodando. */
+export const CURRENT_VERSION: AppVersion = APP_VERSIONS[0];
+
+const VERSION_PATTERN = /^([1-9]\d*)\.([1-9]\d*)\.([1-9]\d*)$/;
+
+/** "1.3.1" → [1, 3, 1]; nulo fora do formato (zero não existe: a contagem começa em 1). */
+export function parseVersion(text: string): [number, number, number] | null {
+  const match = VERSION_PATTERN.exec(text);
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+}
+
+/** "1.3.1" → "V1.3.1". */
+export const formatVersion = (version: string) => `V${version}`;
+
+/** "2026-12-01" → "01/12/2026". */
+export const formatVersionDate = (date: string) => date.split('-').reverse().join('/');
+
+/** A próxima versão: sobe o número do nível e volta a 1 os da direita. */
+export function bumpVersion(version: string, level: VersionLevel): string {
+  const parsed = parseVersion(version);
+  if (!parsed) throw new Error(`Versão fora do formato A.B.C: ${version}`);
+  const [a, b, c] = parsed;
+  if (level === 'major') return `${a + 1}.1.1`;
+  if (level === 'feature') return `${a}.${b + 1}.1`;
+  return `${a}.${b}.${c + 1}`;
+}
+
+/** Que nível leva de `previous` a `next`, ou nulo se o salto não segue a regra (pulou número, não voltou a 1,
+ * desceu). */
+export function versionStep(previous: string, next: string): VersionLevel | null {
+  for (const level of ['major', 'feature', 'fix'] as const) if (bumpVersion(previous, level) === next) return level;
+  return null;
+}

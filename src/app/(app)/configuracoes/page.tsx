@@ -7,7 +7,9 @@ export default function ConfiguracoesPage() {
       <p className="eyebrow">Administração</p>
       <h1 className="page-title">Configurações</h1>
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-        <p className="text-sm text-slate-500">Takt de cada obra, papéis e acessos dos usuários e o estado do banco.</p>
+        <p className="text-sm text-slate-500">
+          Takt de cada obra, papéis e acessos dos usuários, o estado do banco e as versões do sistema.
+        </p>
         <div data-tour="config-ajuda" className="inline-flex">
           <HelpNote title="Como funciona: configurações" compact>
             <p>
@@ -24,6 +26,12 @@ export default function ConfiguracoesPage() {
             <p>
               <strong>Banco de dados</strong> lista as migrações conhecidas e pergunta ao banco quais já estão aplicadas. As críticas fazem
               parte da leitura do planejamento: sem elas nenhuma tela carrega. As opcionais desligam só a funcionalidade correspondente.
+            </p>
+            <p>
+              <strong>Versões do sistema</strong> lista cada publicação, da mais nova para a mais antiga, com o que mudou. A primeira linha
+              é a versão em uso, a mesma que aparece na lateral, abaixo do menu: se depois de uma publicação a lateral ainda mostra o número
+              antigo, a publicação não subiu. O número é V A.B.C: A muda em evoluções grandes (como troca de domínio), B em funcionalidade
+              nova e C em correções e pequenas melhorias; ao subir um número, os da direita voltam a 1.
             </p>
           </HelpNote>
         </div>

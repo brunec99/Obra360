@@ -8,6 +8,7 @@ import { formatTimestamp } from '@/shared/format';
 import type { Command } from '@/application/use-cases/commands';
 import { ACCESS_DOMAINS_LABEL, isExternalEmail, type AccessRequest } from '@/application/access-request';
 import { UsersTable } from './users-table';
+import { VersionHistory } from './version-history';
 import { USER_TYPE_LABELS, USER_TYPE_ORDER, typeToProfile, type UserType } from './user-list';
 
 function useCommand() {
@@ -555,6 +556,8 @@ export function SettingsManager() {
       </section>
 
       <DatabaseHealth />
+
+      <VersionHistory />
     </div>
   );
 }

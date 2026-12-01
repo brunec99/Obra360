@@ -7,6 +7,7 @@ import { SidebarWrapper } from '@/modules/layout/sidebar-wrapper';
 import { MobileDrawer } from '@/modules/layout/mobile-drawer';
 import { PortfolioLink, WorkNav, WorkTabsMobile } from '@/modules/layout/work-nav';
 import { AppMain, TopBar } from '@/modules/layout/top-bar';
+import { AppVersionBadge } from '@/modules/layout/app-version-badge';
 import { ToastProvider } from '@/modules/layout/toast';
 import { ConfirmProvider } from '@/modules/layout/confirm';
 import { ZoomToggle } from '@/modules/layout/zoom-toggle';
@@ -91,6 +92,8 @@ export default async function AppLayout({ children }: Readonly<{ children: React
           </>
         )}
       </nav>
+      {/* 01/12/2026: a versão que está rodando, para saber se uma publicação subiu. */}
+      <AppVersionBadge admin={profile?.role === 'admin'} />
       {profile && (
         <div className="m-3 flex items-center gap-3 rounded-xl border border-white/10 bg-white/6 px-3 py-2.5">
           <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-brand-300 to-brand-500 text-xs font-bold text-brand-950">

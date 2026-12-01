@@ -323,6 +323,15 @@ Persistência em PostgreSQL/Supabase e autenticação real já estão implementa
 
 Validação: testes de terminalidade, permissões, rollback, importação, normalização, vínculos, datas, dívidas e reabertura. A conectividade real foi verificada com a consulta de obras e de atividades de uma obra, sem alterar o Prevision.
 
+## Versão do sistema
+
+Desde 01/12/2026 a lateral mostra, logo abaixo do menu, a versão que está rodando ("Versão V1.3.1 · 01/12/2026"), e Configurações (só admin) tem a seção **"Versões do sistema"** com o histórico de publicações; a versão na lateral do admin leva até ela. O pedido veio da dificuldade de saber se uma publicação tinha subido: se, depois de publicar, a lateral ainda mostra o número antigo, ela não subiu.
+
+- **Onde mora:** `src/domain/app-version.ts` (`APP_VERSIONS`, da mais nova para a mais antiga). Fica no código, e não no banco, porque assim entra na imagem com o resto e a lateral mostra exatamente o que está no ar.
+- **Nomenclatura V A.B.C**, com A, B e C inteiros a partir de 1: **A** muda em evoluções significativas (troca de domínio, de servidor e afins), **B** em funcionalidade nova e **C** só em correções e pequenas melhorias. Ao subir um número, os da direita voltam a 1: V3.3.2 → V3.4.1 → V4.1.1.
+- **Toda publicação em produção** acrescenta uma entrada no topo de `APP_VERSIONS`, no próprio commit que vai ser publicado (versão, data de Brasília, nível, título e o que mudou), e preenche o `commit` (12 caracteres) da entrada anterior. Commit só de documentação, que não vai para produção, não sobe versão. `tests/app-version.test.ts` recusa número fora da regra, data fora de ordem e entrada antiga sem commit.
+- **Histórico inicial:** as quatro publicações de 30/11/2026 pelo roteiro do servidor da ATR (log do `ssh atr-publicar obra360 ver`) foram numeradas depois: V1.1.1 (`9e9bf3c`, base: Obra 360 no domínio da ATR, Estoque e histograma), V1.1.2 (`ed2addc`, médio prazo), V1.2.1 (`4eec66e`, Estoque lendo o Sienge) e V1.2.2 (`2297300`, correção da leitura). A V1.3.1 é a própria indicação de versão.
+
 ## Estado da implantação
 
 - **07/10/2026 — go-live do curto prazo (em preparação):** produção muda para um Supabase novo da ATR, e o banco antigo é abandonado. Só a aba 4 (curto prazo) e as configurações da obra ficam abertas a todos. Longo prazo, vagões, médio prazo e o grupo Apoio ficam restritos a `DEVELOPER_EMAILS`, com bloqueio no proxy, na rota de comandos e na interface. Novidades:

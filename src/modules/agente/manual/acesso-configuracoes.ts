@@ -302,9 +302,9 @@ Clique em **"Salvar"** (ou "Cancelar"). Ao salvar, a obra **já fica liberada pa
   },
   {
     id: 'configuracoes-usuarios-acessos',
-    title: 'Configurações (admin): usuários, acessos e banco de dados',
+    title: 'Configurações (admin): usuários, acessos, banco de dados e versões',
     summary:
-      'Tela do administrador: cadastrar usuário sem e-mail, pedidos de acesso, grade pessoa × obra ou × módulo, papel, TST, excluir perfil, migrações.',
+      'Tela do administrador: cadastrar usuário sem e-mail, pedidos de acesso, grade pessoa × obra ou × módulo, papel, TST, excluir perfil, migrações, versões.',
     keywords: [
       'configurações',
       'cadastrar usuário',
@@ -329,13 +329,16 @@ Clique em **"Salvar"** (ou "Cancelar"). Ao salvar, a obra **já fica liberada pa
       'pedidos de acesso',
       'banco de dados',
       'migração',
+      'versão do sistema',
+      'histórico de versões',
+      'publicação subiu',
     ],
     screen: 'configuracoes-gerais',
     body: `## A tela "Configurações" ("/configuracoes")
 
 Fica no grupo **"Administração"** da lateral e só aparece para quem tem papel **Admin**; quem não é admin vê "Acesso restrito a administradores."
 
-São três blocos: "Takt por obra" (takt padrão e início do primeiro vagão de cada sequência; assunto do módulo de vagões), "Usuários e acessos" e "Banco de dados". No mesmo grupo da lateral, o link **"Agente de IA"** mostra ao administrador o consumo e os limites da assistente Claudia (outra seção).
+São quatro blocos: "Takt por obra" (takt padrão e início do primeiro vagão de cada sequência; assunto do módulo de vagões), "Usuários e acessos", "Banco de dados" e "Versões do sistema" (desde 01/12/2026). No mesmo grupo da lateral, o link **"Agente de IA"** mostra ao administrador o consumo e os limites da assistente Claudia (outra seção).
 
 ## Usuários e acessos
 
@@ -362,7 +365,11 @@ Uma linha por pessoa (nome, e-mail e, na sua, o selo "você") e uma coluna por o
 
 ## Banco de dados
 
-Mostra "N de M migrações aplicadas · verificado em ..." e uma tabela com "Situação" ("Aplicada", "Faltando" ou "Faltando · crítica"), "Migração", "O que faz" e "Sem ela". Falta de uma **crítica** faz as telas não carregarem; falta de uma **opcional** desliga só a funcionalidade dela (por exemplo, salvar a semana 1 ou o local da obra). Quem aplica migrações é quem mantém o sistema; depois, **"Verificar de novo"** confere se entrou.`,
+Mostra "N de M migrações aplicadas · verificado em ..." e uma tabela com "Situação" ("Aplicada", "Faltando" ou "Faltando · crítica"), "Migração", "O que faz" e "Sem ela". Falta de uma **crítica** faz as telas não carregarem; falta de uma **opcional** desliga só a funcionalidade dela (por exemplo, salvar a semana 1 ou o local da obra). Quem aplica migrações é quem mantém o sistema; depois, **"Verificar de novo"** confere se entrou.
+
+## Versões do sistema
+
+Desde 01/12/2026. Lista cada publicação do Obra 360, da mais nova para a mais antiga: "Versão", "Data", "Tipo" ("Evolução", "Funcionalidade nova" ou "Correção e melhoria"), "O que mudou" e "Commit". A primeira linha, marcada **"Em uso"**, é a versão que está rodando, a mesma da lateral. O número segue **V A.B.C**: A muda em evoluções grandes (como troca de domínio ou de servidor), B em funcionalidade nova e C em correções e pequenas melhorias; ao subir um número, os da direita voltam a 1 (V3.3.2 → V3.4.1 → V4.1.1). Quem publica anota a versão; a tela só mostra.`,
   },
   {
     id: 'obra-configuracoes-equipes',
@@ -555,6 +562,7 @@ O painel mostra "Ligada ao empreendimento N" (com o nome, depois de aberta a lis
       'celular',
       'sem resposta do servidor',
       'atualizar',
+      'versão',
     ],
     screen: 'geral',
     body: `## A lateral
@@ -567,6 +575,7 @@ No computador, a barra azul à esquerda é o menu. De cima para baixo:
 - O **Planejamento de vagão** não está mais na lateral: abre pelo botão "Planejamento de vagão" dentro da aba 1.1, para quem tem o módulo Vagões.
 - Números antigos (até 12/11/2026): 1 = 1.1; 2 = 1.4 (o quadro, antes "Lista de pendência") e o botão da 1.1 (o vagão); 3 = 1.2; 4 = 1.3; 5 = 2.1; 6 = 3.1; 7 = 2.2; 8 = 2.3; 9 = 3.2.
 - **"Administração"** (só admin): **"Configurações"** e **"Agente de IA"**.
+- Logo abaixo do menu, a **versão do sistema** ("Versão V1.3.1 · 01/12/2026", desde 01/12/2026): é a versão que está no ar. Se, depois de uma publicação anunciada, ela ainda mostra o número antigo, a publicação não subiu (recarregue a página antes de concluir isso). Para o administrador, clicar leva ao histórico em Configurações → "Versões do sistema".
 - Embaixo, o cartão com suas iniciais, nome e papel e o botão **"Sair do sistema"**.
 
 **"Recolher menu"**, no canto da lateral, deixa só os ícones; "Expandir menu" a traz de volta.

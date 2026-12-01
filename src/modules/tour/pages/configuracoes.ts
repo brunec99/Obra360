@@ -3,7 +3,7 @@ import type { TourStep } from '../tours';
 export const steps: TourStep[] = [
   {
     title: 'Configurações',
-    body: 'Tela restrita a administradores: cadastro de usuários, pedidos de acesso, papéis, acesso às obras e aos módulos e o estado do banco de dados. Quem desenvolve o sistema vê também o takt de cada sequência.',
+    body: 'Tela restrita a administradores: cadastro de usuários, pedidos de acesso, papéis, acesso às obras e aos módulos, o estado do banco de dados e o histórico de versões. Quem desenvolve o sistema vê também o takt de cada sequência.',
   },
   {
     target: 'config-ajuda',
@@ -99,5 +99,10 @@ export const steps: TourStep[] = [
     target: 'config-db-refresh',
     title: 'Verificar de novo',
     body: 'Refaz a consulta ao banco. Use depois de aplicar uma migração no painel do Supabase, para conferir se ela entrou.',
+  },
+  {
+    target: 'config-versoes',
+    title: 'Versões do sistema',
+    body: 'Cada publicação do Obra 360, da mais nova para a mais antiga, com o que mudou. A primeira linha é a versão em uso, a mesma da lateral: se depois de publicar a lateral ainda mostra o número antigo, a publicação não subiu. V A.B.C: A em evolução grande, B em funcionalidade nova, C em correção.',
   },
 ];
