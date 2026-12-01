@@ -305,8 +305,9 @@ test('tipos com mais apontamentos no período, somando as obras pelo id (regra 7
 
 // ─── quadros, URL e rota ────────────────────────────────────────────────────────────────────────────────
 
-// 12/11/2026 (modelo "Dashboards completos e resumo semanal"): a aba 0 e o geral passaram a ter os mesmos onze quadros.
-test('a segurança é um dos onze quadros, do geral e da aba 0 (regra 2 de 06/11, regra 1 de 12/11)', () => {
+// 12/11/2026 (modelo "Dashboards completos e resumo semanal"): a aba 0 e o geral passaram a ter os mesmos onze quadros;
+// em 01/12/2026 entraram o Diário de Obra e o custo (treze).
+test('a segurança é um dos treze quadros, do geral e da aba 0 (regra 2 de 06/11, regra 1 de 12/11)', () => {
   assert.deepEqual(moduleInfo('seguranca'), {
     id: 'seguranca',
     number: '3.1',
@@ -314,7 +315,7 @@ test('a segurança é um dos onze quadros, do geral e da aba 0 (regra 2 de 06/11
     section: 'seguranca',
     path: 'seguranca',
   });
-  assert.equal(DASHBOARD_MODULES.length, 11);
+  assert.equal(DASHBOARD_MODULES.length, 13);
   assert.ok(DASHBOARD_MODULES.some(m => m.id === 'seguranca'));
   assert.deepEqual([...(parsePortfolioParams({ quadros: 'seguranca,curto-prazo,xyz' }).modules ?? [])], ['seguranca', 'curto-prazo']);
 });

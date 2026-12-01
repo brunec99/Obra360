@@ -15,10 +15,14 @@ import { parsePeriodParams, periodSearchEntries, weekPeriod, type DashboardPerio
 export type { Segment };
 
 /** Desde 12/11/2026 (modelo "Dashboards completos e resumo semanal") a aba 0 e o Dashboard geral têm os mesmos
- * onze quadros: os cinco de 04/11 e os seis novos (`balanco` = IDP da Linha de Balanço e Gantt de legalização). */
+ * quadros: os cinco de 04/11 e os seis de 12/11 (`balanco` = IDP da Linha de Balanço e Gantt de legalização). Em
+ * 01/12/2026 entraram o 2.4, Diário de Obra (`diario`), com a premissa do usuário (todo dado que existe no sistema
+ * aparece no Dashboard geral), e o `custo` (orçamento apropriado e valor agregado da visão Custos da aba 1.1), do
+ * pedido "prazo, custo, qualidade e SST". */
 export type DashboardModule =
   | 'longo-prazo'
   | 'balanco'
+  | 'custo'
   | 'vagoes'
   | 'medio-prazo'
   | 'curto-prazo'
@@ -26,6 +30,7 @@ export type DashboardModule =
   | 'terminalidade'
   | 'histograma'
   | 'produtividade'
+  | 'diario'
   | 'seguranca'
   | 'checklist';
 /** Os quadros do Dashboard geral: os mesmos da aba 0 (até 12/11/2026 o geral tinha a segurança a mais). */
@@ -44,6 +49,7 @@ export interface DashboardModuleInfo<M extends PortfolioModule = DashboardModule
 export const DASHBOARD_MODULES: readonly DashboardModuleInfo[] = [
   { id: 'longo-prazo', number: '1.1', label: 'Longo prazo', section: 'longo-prazo', path: 'longo-prazo' },
   { id: 'balanco', number: '1.1', label: 'Linha de Balanço e legalização', section: 'longo-prazo', path: 'longo-prazo' },
+  { id: 'custo', number: '1.1', label: 'Custo', section: 'longo-prazo', path: 'longo-prazo' },
   { id: 'vagoes', number: '1.1', label: 'Vagões', section: 'vagoes', path: 'vagoes' },
   { id: 'medio-prazo', number: '1.2', label: 'Médio prazo', section: 'medio-prazo', path: 'medio-prazo' },
   { id: 'curto-prazo', number: '1.3', label: 'Curto prazo', section: 'curto-prazo', path: 'curto-prazo' },
@@ -51,12 +57,14 @@ export const DASHBOARD_MODULES: readonly DashboardModuleInfo[] = [
   { id: 'terminalidade', number: '2.1', label: 'Terminalidade', section: 'terminalidade', path: 'terminalidade' },
   { id: 'histograma', number: '2.2', label: 'Histograma', section: 'histograma', path: 'histograma' },
   { id: 'produtividade', number: '2.3', label: 'Produtividade', section: 'produtividade', path: 'produtividade' },
+  { id: 'diario', number: '2.4', label: 'Diário de Obra', section: 'diario', path: 'diario' },
   { id: 'seguranca', number: '3.1', label: 'Segurança do trabalho', section: 'seguranca', path: 'seguranca' },
   { id: 'checklist', number: '3.2', label: 'Checklist de equipamentos', section: 'checklist', path: 'checklist' },
 ];
 export const PORTFOLIO_MODULES: readonly DashboardModuleInfo<PortfolioModule>[] = DASHBOARD_MODULES;
-/** Os seis quadros de 12/11/2026, que leem `GET /api/dashboard/extras` (e, no `balanco`, o planejamento). */
-export const EXTRA_MODULES = ['balanco', 'restricoes', 'histograma', 'produtividade', 'seguranca', 'checklist'] as const;
+/** Os seis quadros de 12/11/2026 e o Diário de Obra (01/12/2026), que leem `GET /api/dashboard/extras` (e, no
+ * `balanco`, o planejamento). */
+export const EXTRA_MODULES = ['balanco', 'custo', 'restricoes', 'histograma', 'produtividade', 'diario', 'seguranca', 'checklist'] as const;
 export type ExtraModule = (typeof EXTRA_MODULES)[number];
 export const isExtraModule = (value: unknown): value is ExtraModule => EXTRA_MODULES.includes(value as ExtraModule);
 export const isDashboardModule = (value: unknown): value is DashboardModule =>
@@ -204,7 +212,11 @@ export function parseDashboardParams(raw: Record<string, string | string[] | und
 export const pct = (value: number) => `${Math.round(value)}%`;
 export const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 /** "+4 p.p." / "−5 p.p." / "0 p.p.", com o sinal de menos tipográfico. */
-export const signedPoints = (delta: number) => `${delta > 0 ? '+' : delta < 0 ? '−' : ''}${Math.abs(Math.round(delta))} p.p.`;
+/** "+3 p.p.", "−2 p.p." ou "0 p.p.": o sinal sai do valor já arredondado, para não mostrar "−0 p.p." (01/12/2026). */
+export const signedPoints = (delta: number) => {
+  const rounded = Math.round(delta);
+  return `${rounded > 0 ? '+' : rounded < 0 ? '−' : ''}${Math.abs(rounded)} p.p.`;
+};
 export const signedDays = (days: number) => `${days > 0 ? '+' : days < 0 ? '−' : ''}${Math.abs(days)}`;
 export const dayMonth = (date: LocalDate) => formatDate(date).slice(0, 5);
 const MONTHS_SHORT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];

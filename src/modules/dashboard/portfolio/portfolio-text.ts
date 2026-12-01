@@ -1,8 +1,17 @@
+import {
+  DAILY_EQUIPMENT_STATUS,
+  DAILY_EQUIPMENT_STATUS_LABEL,
+  DAILY_SHIFT_KEYS,
+  DAILY_SHIFT_LABEL,
+  DAILY_WEATHER_KEYS,
+  DAILY_WEATHER_LABEL,
+} from '@/domain/daily-report';
 import { FREQUENCY_LABEL } from '@/domain/equipment-checklist';
 import { formatDate } from '@/shared/format';
 import { dayMonth, monthShort, pct, PORTFOLIO_MODULES, signedDays, signedPoints, type PortfolioModule } from '../model';
 import { scaleLabel } from '../period';
-import { checklistOnTime, coverageText, idpLabel, missingText } from './extras';
+import { appropriatedShare, checklistOnTime, coverageText, idpLabel, loadedBudget, missingText, reaisShort, signedReais } from './extras';
+import { PILLAR_LABEL, pillarText } from './pillars';
 import type { PortfolioData, PortfolioRow, PortfolioWork } from './types';
 
 /** O Dashboard geral em texto para a Claudia (08/11/2026, ferramenta `panorama_obras`): compacto, em pt-BR, com os
@@ -15,6 +24,12 @@ import type { PortfolioData, PortfolioRow, PortfolioWork } from './types';
  * histograma, produtividade e checklist, e o fim do texto lista os serviços medidos em mais de uma obra e os
  * responsáveis com mais cards vencidos. Desde 23/11/2026, histograma e produtividade dizem o último dia lançado e,
  * com até `DETAIL_MAX_WORKS` obras, cada obra traz o detalhe dos quadros de controles.
+ *
+ * Desde 01/12/2026 (premissa "todo dado no Dashboard geral" e pedido "prazo, custo, qualidade e SST"): cada obra traz
+ * o Diário de Obra e o custo (reais só quando a pessoa pode vê-los); o texto ganha o quadro "Prazo · Custo ·
+ * Qualidade · SST" logo depois dos cartões e, no fim, as listas somando as obras (empresas e funções do histograma,
+ * serviços medidos, empreiteiros, serviços a medir, o diário somado, ocorrências e equipamentos), cada uma com as
+ * primeiras linhas e quantas existem.
  *
  * Se o texto completo passar do limite, sai a versão curta (sem os detalhes secundários de cada quadro e com as
  * listas menores); se ainda passar, as últimas obras saem com o aviso de quantas ficaram de fora. Puro. */
@@ -30,6 +45,10 @@ const SHORT_LISTS = 5;
  * para o comparativo não estourar o limite e cair na versão curta. */
 export const DETAIL_MAX_WORKS = 3;
 const DETAIL_SERVICES = 8;
+const DETAIL_COMPANIES = 8;
+/** Quantas linhas de cada lista somando as obras o texto traz (completo / curto). */
+const LIST_FULL = 10;
+const LIST_SHORT = 4;
 
 /** O que `composePortfolio` entrega além de `PortfolioData` (opcional: o texto também sai só com os dados). */
 export interface PortfolioTextExtras {
@@ -219,13 +238,21 @@ function headcountText(row: PortfolioRow, compact: boolean, detail: boolean): st
     parts.push(`${pct(h.contractorShare * 100)} empreiteiros`, `pico ${int(h.peak)}${h.peakDay ? ` em ${dayMonth(h.peakDay)}` : ''}`);
     if (h.coverage.missingCount) parts.push(missingText(h.coverage));
   }
+  if (!compact) parts.push(`${int(h.manDays)} homens-dia`, plural(h.notes ?? 0, 'observação', 'observações'));
   if (detail) {
-    parts.push(`${int(h.manDays)} homens-dia no período`);
     if (h.companies.length)
       parts.push(
         `empresas com mais homens-dia: ${h.companies
+          .slice(0, DETAIL_COMPANIES)
           .map(c => `${c.name} ${int(c.manDays)} Hd (média de ${int(c.averagePresent)} nos dias em que esteve${c.own ? ', própria' : ''})`)
-          .join('; ')}`,
+          .join('; ')}${h.companies.length > DETAIL_COMPANIES ? ` (e mais ${h.companies.length - DETAIL_COMPANIES})` : ''}`,
+      );
+    if (h.roles?.length)
+      parts.push(
+        `funções com mais homens-dia: ${h.roles
+          .slice(0, DETAIL_COMPANIES)
+          .map(r => `${r.name} ${int(r.manDays)} Hd`)
+          .join('; ')}${h.roles.length > DETAIL_COMPANIES ? ` (e mais ${h.roles.length - DETAIL_COMPANIES})` : ''}`,
       );
   }
   return parts.join(', ');
@@ -239,7 +266,10 @@ function productionText(row: PortfolioRow, compact: boolean, detail: boolean): s
   ];
   if (p.lastDay) parts.push(lastLaunchText(p.lastDay));
   if (!compact) {
-    parts.push(`${int(p.entries)} lançamentos, ${int(p.manDays)} homens-dia`);
+    parts.push(
+      `${int(p.entries)} lançamentos, ${int(p.manDays)} homens-dia (${int(p.professionals ?? 0)} de profissionais, ${int(p.helpers ?? 0)} de ajudantes)`,
+      plural(p.notes ?? 0, 'observação', 'observações'),
+    );
     if (p.coverage.missingCount) parts.push(missingText(p.coverage));
   }
   if (detail && p.services.length) {
@@ -250,6 +280,61 @@ function productionText(row: PortfolioRow, compact: boolean, detail: boolean): s
         .join('; ')}`,
     );
   }
+  return parts.join(', ');
+}
+
+function dailyText(row: PortfolioRow, compact: boolean, detail: boolean): string {
+  const d = row.daily!;
+  const parts = [
+    `${plural(d.reports, 'diário', 'diários')} (${int(d.sent)} enviados ao Sienge, ${int(d.drafts)} rascunhos${
+      d.failed ? `, ${plural(d.failed, 'recusado', 'recusados')} pelo Sienge` : ''
+    })`,
+    `dias com diário ${coverageText(d.coverage)}`,
+  ];
+  if (d.lastDay) parts.push(`último diário em ${formatDate(d.lastDay)}`);
+  if (!compact) {
+    parts.push(d.lastSentDay ? `último enviado em ${formatDate(d.lastSentDay)}` : 'nenhum enviado');
+    if (d.coverage.missingCount) parts.push(missingText(d.coverage).replace('lançamento', 'diário'));
+    parts.push(
+      `clima: ${DAILY_WEATHER_KEYS.map(key => `${DAILY_WEATHER_LABEL[key]} ${int(d.weather[key] ?? 0)}`).join(', ')}`,
+      `chuva ${rate(d.rainfall)} mm em ${plural(d.rainfallDays, 'diário', 'diários')}`,
+      `atividades ${int(d.tasks)} (${int(d.tasksFromPlan)} do curto prazo)`,
+      `ocorrências ${int(d.events)}`,
+      `fotos ${int(d.photos)} (${int(d.photosPending)} pendentes no Sienge)`,
+    );
+  }
+  if (detail) {
+    parts.push(`turnos: ${DAILY_SHIFT_KEYS.map(key => `${DAILY_SHIFT_LABEL[key]} ${int(d.shifts[key] ?? 0)}`).join(', ')}`);
+    parts.push(
+      `equipamentos (quantidade × dias): ${DAILY_EQUIPMENT_STATUS.map(key => `${DAILY_EQUIPMENT_STATUS_LABEL[key]} ${int(d.equipment[key] ?? 0)}`).join(', ')}`,
+    );
+  }
+  return parts.join(', ');
+}
+
+/** O custo da obra: reais só quando a pessoa os recebe (`money`); o papel consulta vê percentuais e contagens. */
+function costText(row: PortfolioRow, compact: boolean): string {
+  const c = row.cost!;
+  const parts: string[] = [];
+  if (c.real !== undefined && c.planned !== undefined)
+    parts.push(
+      `físico real × plan. ${pct(c.real)} × ${pct(c.planned)} (${signedPoints(c.real - c.planned)}, ${
+        c.weighting === 'cost' ? 'peso por custo' : 'peso por duração'
+      })`,
+    );
+  else parts.push('sem medição fechada');
+  if (c.money?.earned !== undefined && c.money.plannedValue !== undefined)
+    parts.push(
+      `VA × VP ${reaisShort(c.money.earned)} × ${reaisShort(c.money.plannedValue)} (desvio ${signedReais(c.money.earned - c.money.plannedValue)})`,
+    );
+  if (c.money) {
+    const share = appropriatedShare(c.money);
+    parts.push(
+      `orçamento carregado ${reaisShort(loadedBudget(c.money))}${share !== undefined ? ` (${pct(share * 100)} apropriado aos pacotes)` : ''}`,
+    );
+  }
+  parts.push(`pacotes com custo ${int(c.servicesWithCost)}/${int(c.services)}`);
+  if (!compact) parts.push(`${int(c.unassignedItems)} itens sem pacote`, c.siengeLinked ? 'ligada ao Sienge' : 'sem ligação ao Sienge');
   return parts.join(', ');
 }
 
@@ -291,15 +376,19 @@ function moduleText(row: PortfolioRow, module: PortfolioModule, end: string, com
                 ? safetyText(row, compact)
                 : module === 'balanco' && row.balance
                   ? balanceText(row, compact, detail)
-                  : module === 'restricoes' && row.restrictions
-                    ? restrictionsText(row, compact, detail)
-                    : module === 'histograma' && row.headcount
-                      ? headcountText(row, compact, detail)
-                      : module === 'produtividade' && row.production
-                        ? productionText(row, compact, detail)
-                        : module === 'checklist' && row.checklist
-                          ? checklistText(row, compact, detail)
-                          : undefined;
+                  : module === 'custo' && row.cost
+                    ? costText(row, compact)
+                    : module === 'diario' && row.daily
+                      ? dailyText(row, compact, detail)
+                      : module === 'restricoes' && row.restrictions
+                        ? restrictionsText(row, compact, detail)
+                        : module === 'histograma' && row.headcount
+                          ? headcountText(row, compact, detail)
+                          : module === 'produtividade' && row.production
+                            ? productionText(row, compact, detail)
+                            : module === 'checklist' && row.checklist
+                              ? checklistText(row, compact, detail)
+                              : undefined;
   return `${name}: ${body ?? 'sem dado'}`;
 }
 
@@ -331,6 +420,21 @@ function compose(data: PortfolioData & PortfolioTextExtras, compact: boolean, wo
         .join(' | ')}`,
     );
   for (const item of data.unavailable ?? []) out.push(`Indisponível em ${label(item.module)}: ${item.message}`);
+  // Prazo · Custo · Qualidade · SST (01/12/2026): "Todas" sempre; uma linha por obra só na versão completa (os números
+  // de cada obra também estão nas linhas do comparativo).
+  const pillars = data.pillars;
+  if (pillars?.pillars.length) {
+    out.push(
+      `Prazo · Custo · Qualidade · SST, todas as obras: ${pillars.pillars.map(key => pillarText(key, pillars.total[key])).join(' | ')}`,
+    );
+    if (!compact)
+      for (const row of pillars.rows.slice(0, workLimit))
+        out.push(
+          `- ${row.work.code || row.work.name}: ${pillars.pillars
+            .map(key => `${PILLAR_LABEL[key]} ${row.cells[key] ? `${row.cells[key]!.main} (${toneWord(row.cells[key]!.tone)})` : '—'}`)
+            .join(' | ')}`,
+        );
+  }
 
   out.push('');
   out.push(
@@ -408,6 +512,8 @@ function compose(data: PortfolioData & PortfolioTextExtras, compact: boolean, wo
     }
   }
 
+  listsText(data, shown, compact, out);
+
   if (shown.includes('restricoes') && data.cardOwners.rows.length) {
     out.push('');
     out.push('Responsáveis com mais cards vencidos no Quadro de Restrições, somando as obras:');
@@ -419,6 +525,93 @@ function compose(data: PortfolioData & PortfolioTextExtras, compact: boolean, wo
       );
   }
   return out.join('\n');
+}
+
+const TONE_WORD = { good: 'em dia', warn: 'atenção', bad: 'crítico', neutral: 'sem faixa' } as const;
+const toneWord = (tone: keyof typeof TONE_WORD) => TONE_WORD[tone];
+
+/** As listas somando as obras (01/12/2026): as primeiras linhas de cada uma e quantas existem. */
+function listsText(data: PortfolioData, shown: readonly PortfolioModule[], compact: boolean, out: string[]) {
+  const limit = compact ? LIST_SHORT : LIST_FULL;
+  const head = (title: string, shownCount: number, totalCount: number) =>
+    `${title} (${shownCount < totalCount ? `${shownCount} de ${totalCount}` : `${totalCount}`}):`;
+  const codesOf = (works: readonly PortfolioWork[]) => works.map(work => work.code || work.name).join(', ');
+  if (shown.includes('histograma')) {
+    for (const [title, rank] of [
+      ['Empresas do histograma somando as obras, por homens-dia', data.crewCompanies],
+      ['Funções do histograma somando as obras, por homens-dia', data.crewRoles],
+    ] as const) {
+      if (!rank?.rows.length) continue;
+      const rows = rank.rows.slice(0, limit);
+      out.push('');
+      out.push(head(title, rows.length, rank.rows.length));
+      for (const row of rows)
+        out.push(
+          `- ${row.name}${title.startsWith('Empresas') ? (row.own ? ' (própria)' : ' (empreiteiro)') : ''}: ${int(row.manDays)} Hd, média de ${rate(
+            row.averagePresent,
+          )} por dia somando as obras, maior pico ${int(row.peak)} em ${row.peakWork.code || row.peakWork.name}${compact ? '' : `; obras ${codesOf(row.byWork.map(cell => cell.work))}`}`,
+        );
+    }
+  }
+  if (shown.includes('produtividade')) {
+    const services = data.serviceList?.rows ?? [];
+    if (services.length) {
+      const rows = [...services].sort((a, b) => b.manDays - a.manDays).slice(0, limit);
+      out.push('');
+      out.push(head('Serviços medidos em todas as obras, os com mais homens-dia', rows.length, services.length));
+      for (const row of rows)
+        out.push(
+          `- ${row.name} (${row.unit}) em ${row.work.code || row.work.name}: ${rate(row.perManDay)} ${row.unit}/Hd, ${rate(row.quantity)} ${row.unit} em ${int(row.manDays)} Hd${
+            compact ? '' : `; melhor ${rate(row.best)}, pior ${rate(row.worst)}, ${int(row.measured)} medidos`
+          }`,
+        );
+    }
+    const contractors = data.contractors?.rows ?? [];
+    if (contractors.length) {
+      const rows = contractors.slice(0, limit);
+      out.push('');
+      out.push(head('Empreiteiros da produtividade somando as obras, por homens-dia', rows.length, contractors.length));
+      for (const row of rows)
+        out.push(
+          `- ${row.name || 'sem empreiteiro informado'}: ${int(row.manDays)} Hd, ${int(row.entries)} lançamentos (${int(row.measured)} medidos), ${int(row.services)} serviços${
+            compact ? '' : `; obras ${codesOf(row.byWork.map(cell => cell.work))}`
+          }`,
+        );
+    }
+    const unmeasured = data.unmeasured?.rows ?? [];
+    if (unmeasured.length) {
+      const rows = unmeasured.slice(0, limit);
+      out.push('');
+      out.push(head('Serviços a medir, por homens-dia', rows.length, unmeasured.length));
+      for (const row of rows)
+        out.push(`- ${row.name} em ${row.work.code || row.work.name}: ${int(row.entries)} lançamentos, ${int(row.manDays)} Hd`);
+    }
+  }
+  if (shown.includes('diario') && data.totals.daily?.works) {
+    const t = data.totals.daily;
+    out.push('');
+    out.push(
+      `Diário de Obra somando as obras: ${plural(t.reports, 'diário', 'diários')} (${int(t.sent)} enviados, ${int(t.drafts)} rascunhos, ${int(t.failed)} recusados pelo Sienge), dias com diário ${coverageText(t)}; clima ${DAILY_WEATHER_KEYS.map(
+        key => `${DAILY_WEATHER_LABEL[key]} ${int(t.weather[key] ?? 0)}`,
+      ).join(
+        ', ',
+      )}; chuva ${rate(t.rainfall)} mm; turnos ${DAILY_SHIFT_KEYS.map(key => `${DAILY_SHIFT_LABEL[key]} ${int(t.shifts[key] ?? 0)}`).join(', ')}; atividades ${int(
+        t.tasks,
+      )} (${int(t.tasksFromPlan)} do curto prazo); ocorrências ${int(t.events)}; equipamentos ${DAILY_EQUIPMENT_STATUS.map(
+        key => `${DAILY_EQUIPMENT_STATUS_LABEL[key]} ${int(t.equipment[key] ?? 0)}`,
+      ).join(', ')}; fotos ${int(t.photos)} (${int(t.photosPending)} pendentes no Sienge).`,
+    );
+    for (const [title, list] of [
+      ['Ocorrências dos diários por tipo', (data.dailyEvents?.rows ?? []).map(row => `${row.label} ${int(row.total)}`)],
+      [
+        'Equipamentos dos diários por tipo (quantidade × dias)',
+        (data.dailyEquipment?.rows ?? []).map(
+          row => `${row.label} ${int(row.quantity)}${row.outOfOrder ? ` (${int(row.outOfOrder)} quebrados)` : ''}`,
+        ),
+      ],
+    ] as const)
+      if (list.length) out.push(`${head(title, Math.min(limit, list.length), list.length)} ${list.slice(0, limit).join('; ')}.`);
+  }
 }
 
 /** O Dashboard geral em texto, no máximo `limit` caracteres (padrão `PORTFOLIO_TEXT_LIMIT`). */

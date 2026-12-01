@@ -58,6 +58,8 @@ const headcountBlock = (dailyAverage: number, extra: Partial<HeadcountBlock> = {
   series: [],
   seriesGrain: 'semana',
   companies: [],
+  roles: [],
+  notes: 0,
   ...extra,
 });
 const productionBlock = (measuredShare: number | undefined, extra: Partial<ProductionBlock> = {}): ProductionBlock => ({
@@ -68,6 +70,11 @@ const productionBlock = (measuredShare: number | undefined, extra: Partial<Produ
   ...(measuredShare !== undefined ? { measuredShare } : {}),
   coverage: coverage(),
   services: [],
+  professionals: 80,
+  helpers: 40,
+  contractors: [],
+  unmeasured: [],
+  notes: 0,
   ...extra,
 });
 const ready = <T>(data: T): ExtrasCell<T> => ({ kind: 'ready', data });
@@ -171,7 +178,19 @@ function currentWeek(): WeeklyReportWeek {
       terminality: terminality(22, 25, 8, '90%'),
       headcount: headcountBlock(41, { peak: 45, contractorShare: 0.66 }),
       production: productionBlock(0.71, {
-        services: [{ key: 'contrapiso', name: 'Contrapiso', unit: 'm²', quantity: 0, manDays: 0, perManDay: 18.2, measured: 0 }],
+        services: [
+          {
+            key: 'contrapiso',
+            name: 'Contrapiso',
+            unit: 'm²',
+            quantity: 0,
+            manDays: 0,
+            perManDay: 18.2,
+            measured: 0,
+            best: 18.2,
+            worst: 18.2,
+          },
+        ],
       }),
       safety: safety(4, 3, 0, 6, 7),
       checklist: checklist(8, 1),
@@ -198,7 +217,19 @@ function currentWeek(): WeeklyReportWeek {
       terminality: terminality(58, 70, 12, '81%'),
       headcount: headcountBlock(96, { peak: 104, contractorShare: 0.71 }),
       production: productionBlock(0.64, {
-        services: [{ key: 'alvenaria', name: 'Alvenaria', unit: 'm²', quantity: 0, manDays: 0, perManDay: 9.38, measured: 0 }],
+        services: [
+          {
+            key: 'alvenaria',
+            name: 'Alvenaria',
+            unit: 'm²',
+            quantity: 0,
+            manDays: 0,
+            perManDay: 9.38,
+            measured: 0,
+            best: 9.38,
+            worst: 9.38,
+          },
+        ],
       }),
       safety: safety(9, 8, 2, 14, 11, 1),
       checklist: checklist(18, 1, 1),

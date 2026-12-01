@@ -7,7 +7,7 @@ import type { DashboardPeriod } from '../period';
 import { periodCompanies, periodDelta, type ShortTermPanelData } from '../short-term-panel';
 import type { TerminalityPanelData } from '../terminality-panel';
 import type { WagonsPanelData } from '../wagons-panel';
-import type { ChecklistBlock, HeadcountBlock, ProductionBlock, RestrictionsBlock } from '../extras/types';
+import type { ChecklistBlock, CostBlock, DailyBlock, HeadcountBlock, ProductionBlock, RestrictionsBlock } from '../extras/types';
 import { coveragePercent } from './extras';
 import type {
   PortfolioBalance,
@@ -53,6 +53,10 @@ export interface PortfolioWorkInput {
   headcount?: PortfolioSource<HeadcountBlock>;
   production?: PortfolioSource<ProductionBlock>;
   checklist?: PortfolioSource<ChecklistBlock>;
+  /** Diário de Obra (2.4), desde 01/12/2026, também da rota dos quadros novos. Ausente = escondido. */
+  daily?: PortfolioSource<DailyBlock>;
+  /** Custo (orçamento apropriado e valor agregado), desde 01/12/2026, da mesma rota. Ausente = escondido. */
+  cost?: PortfolioSource<CostBlock>;
   /** O motivo do "—" de um módulo ausente, quando o hook sabe mais que o padrão (`ABSENT_REASON`). */
   reasons?: Partial<Record<PortfolioModule, string>>;
 }
@@ -61,6 +65,7 @@ export interface PortfolioWorkInput {
 export const ABSENT_REASON: Record<PortfolioModule, string> = {
   'longo-prazo': 'Sem plano de longo prazo nesta obra.',
   balanco: 'Sem Linha de Balanço nem Gantt de legalização nesta obra.',
+  custo: 'Sem pacote na Linha de Balanço nem item de custo nesta obra.',
   vagoes: 'A obra não usa vagões.',
   'medio-prazo': 'Sem plano de médio prazo nesta obra.',
   'curto-prazo': 'Sem linha no curto prazo até o fim do período.',
@@ -68,6 +73,7 @@ export const ABSENT_REASON: Record<PortfolioModule, string> = {
   terminalidade: 'Sem pendências de terminalidade até o fim do período.',
   histograma: 'A obra não usa o histograma.',
   produtividade: 'A obra não usa o controle de produtividade.',
+  diario: 'A obra não usa o Diário de Obra.',
   seguranca: 'Sem apontamentos de segurança até o fim do período.',
   checklist: 'A obra não tem equipamento no checklist.',
 };
@@ -99,14 +105,15 @@ export function ppcTone(percent: number | undefined): WorkStateTone {
  * (escondido ou sem dado não puxa o estado), e a terminalidade não tem faixa, então não entra. Sem nenhum
  * indicador: "Sem apuração". Desde 12/11/2026 (regra 9 do modelo "Dashboards completos e resumo semanal") contam
  * também, como atenção, os cards vencidos do Quadro de Restrições e os dias lançados abaixo de 70% no histograma
- * e na produtividade (obra que não usa o módulo não é puxada por ele). */
+ * e na produtividade (obra que não usa o módulo não é puxada por ele). Desde 01/12/2026, também os dias úteis com
+ * Diário de Obra abaixo de 70%, do mesmo jeito: "Atenção", nunca "Crítico". */
 export const LOW_COVERAGE = 70;
 const lowCoverage = (block: { coverage: { expected: number; launched: number } }) => {
   const percent = coveragePercent(block.coverage);
   return percent !== undefined && Math.round(percent) < LOW_COVERAGE;
 };
 export function workState(
-  row: Pick<PortfolioRow, 'short' | 'longTerm' | 'wagons' | 'medium' | 'restrictions' | 'headcount' | 'production'>,
+  row: Pick<PortfolioRow, 'short' | 'longTerm' | 'wagons' | 'medium' | 'restrictions' | 'headcount' | 'production' | 'daily'>,
 ): { state: WorkStateTone; label: string } {
   const tones: WorkStateTone[] = [];
   const ppc = row.short?.current.percent;
@@ -123,6 +130,7 @@ export function workState(
   if (row.restrictions) tones.push(row.restrictions.overdue > 0 ? 'warn' : 'good');
   if (row.headcount) tones.push(lowCoverage(row.headcount) ? 'warn' : 'good');
   if (row.production) tones.push(lowCoverage(row.production) ? 'warn' : 'good');
+  if (row.daily) tones.push(lowCoverage(row.daily) ? 'warn' : 'good');
   const state = tones.reduce<WorkStateTone>((worst, tone) => (RANK[tone] > RANK[worst] ? tone : worst), 'neutral');
   return { state, label: STATE_LABEL[state] };
 }
@@ -224,9 +232,12 @@ export function extractRow(input: PortfolioWorkInput, period: DashboardPeriod): 
   const headcountSource: PortfolioSource<HeadcountBlock> = input.headcount ?? hidden;
   const productionSource: PortfolioSource<ProductionBlock> = input.production ?? hidden;
   const checklistSource: PortfolioSource<ChecklistBlock> = input.checklist ?? hidden;
+  const dailySource: PortfolioSource<DailyBlock> = input.daily ?? hidden;
+  const costSource: PortfolioSource<CostBlock> = input.cost ?? hidden;
   const status: Record<PortfolioModule, PortfolioCellStatus> = {
     'longo-prazo': cellOf(input.longTerm, reason('longo-prazo')),
     balanco: cellOf(balanceSource, reason('balanco')),
+    custo: cellOf(costSource, reason('custo')),
     vagoes: cellOf(input.wagons, reason('vagoes')),
     'medio-prazo': cellOf(input.medium, reason('medio-prazo')),
     'curto-prazo': cellOf(input.short, reason('curto-prazo')),
@@ -234,6 +245,7 @@ export function extractRow(input: PortfolioWorkInput, period: DashboardPeriod): 
     terminalidade: cellOf(input.terminality, reason('terminalidade')),
     histograma: cellOf(headcountSource, reason('histograma')),
     produtividade: cellOf(productionSource, reason('produtividade')),
+    diario: cellOf(dailySource, reason('diario')),
     seguranca: cellOf(safetySource, reason('seguranca')),
     checklist: cellOf(checklistSource, reason('checklist')),
   };
@@ -253,8 +265,12 @@ export function extractRow(input: PortfolioWorkInput, period: DashboardPeriod): 
   const headcount = readyData(headcountSource);
   const production = readyData(productionSource);
   const checklist = readyData(checklistSource);
-  // Regra 9 da segurança: o estado da obra não muda (a segurança, como a terminalidade, não entra nele).
-  const { state, label } = workState({ short, longTerm, wagons, medium, restrictions, headcount, production });
+  const daily = readyData(dailySource);
+  const cost = readyData(costSource);
+  // Regra 9 da segurança: o estado da obra não muda (a segurança, como a terminalidade, não entra nele). O custo
+  // (01/12/2026) também não: o pedido não deu faixa para ele no estado, e o quadro "Prazo · Custo · Qualidade · SST"
+  // já mostra o tom de cada pilar.
+  const { state, label } = workState({ short, longTerm, wagons, medium, restrictions, headcount, production, daily });
   return {
     work: input.work,
     ...(input.firstWeek ? { firstWeek: input.firstWeek } : {}),
@@ -272,5 +288,7 @@ export function extractRow(input: PortfolioWorkInput, period: DashboardPeriod): 
     ...(headcount ? { headcount } : {}),
     ...(production ? { production } : {}),
     ...(checklist ? { checklist } : {}),
+    ...(daily ? { daily } : {}),
+    ...(cost ? { cost } : {}),
   };
 }

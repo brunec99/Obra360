@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import type { SafetyType } from '../src/domain/safety';
 import {
   allowedExtras,
+  CostUnavailableError,
   EXTRAS_ERRORS,
+  EXTRAS_SECTIONS,
   parseExtrasQuery,
   readCell,
   safetyCells,
@@ -39,12 +41,49 @@ test('consulta: período obrigatório e válido, obra e segurança opcionais', (
 
 test('acesso: cada célula segue o módulo dela; a Linha de Balanço segue o longo prazo; a segurança só quando pedida', () => {
   const some = { developer: false, modules: ['histograma', 'longo-prazo', 'seguranca'] };
-  assert.deepEqual([...allowedExtras(some, false)], ['headcount', 'lob']);
-  assert.deepEqual([...allowedExtras(some, true)], ['headcount', 'lob', 'safety']);
+  assert.deepEqual([...allowedExtras(some, false)], ['headcount', 'lob', 'cost']);
+  assert.deepEqual([...allowedExtras(some, true)], ['headcount', 'lob', 'cost', 'safety']);
   assert.deepEqual([...allowedExtras({ developer: false, modules: [] }, true)], []);
-  assert.equal(allowedExtras({ developer: true, modules: [] }, true).size, 6);
-  assert.equal(allowedExtras('all', false).size, 5);
-  assert.equal(allowedExtras('all', true).size, 6);
+  assert.equal(allowedExtras({ developer: true, modules: [] }, true).size, 8);
+  assert.equal(allowedExtras('all', false).size, 7);
+  assert.equal(allowedExtras('all', true).size, 8);
+});
+
+test('consulta (01/12/2026): os reais do custo nunca vêm da URL', () => {
+  // `money` sai do papel da pessoa na rota; parâmetro na URL é ignorado.
+  for (const text of ['de=2026-11-09&ate=2026-11-14&money=1', 'de=2026-11-09&ate=2026-11-14&reais=1&money=true'])
+    assert.deepEqual(query(text), { ok: true, start: '2026-11-09', end: '2026-11-14', includeSafety: false });
+});
+
+test('acesso (01/12/2026): o custo segue o longo prazo, como o IDP', () => {
+  assert.equal(EXTRAS_SECTIONS.cost, 'longo-prazo');
+  assert.equal(EXTRAS_ERRORS.cost, 'Não foi possível carregar o custo da Linha de Balanço.');
+  assert.deepEqual([...allowedExtras({ developer: false, modules: ['longo-prazo'] }, false)], ['lob', 'cost']);
+  assert.equal(allowedExtras({ developer: false, modules: ['histograma', 'diario'] }, true).has('cost'), false);
+});
+
+test('célula (01/12/2026): custo sem a migração dos custos vira "indisponível", sem registro de erro', async () => {
+  const logged: unknown[] = [];
+  const cell = await readCell(
+    'cost',
+    async () => {
+      throw new CostUnavailableError();
+    },
+    CostUnavailableError,
+    cause => logged.push(cause),
+  );
+  assert.deepEqual(cell, { kind: 'unavailable' });
+  assert.equal(logged.length, 0);
+});
+
+test('acesso (01/12/2026): o Diário de Obra segue o módulo "diario" e sai na leitura do sistema', () => {
+  assert.equal(EXTRAS_SECTIONS.daily, 'diario');
+  assert.equal(EXTRAS_ERRORS.daily, 'Não foi possível carregar o Diário de Obra.');
+  assert.deepEqual([...allowedExtras({ developer: false, modules: ['diario'] }, true)], ['daily']);
+  assert.deepEqual([...allowedExtras({ developer: false, modules: ['histograma', 'diario'] }, false)], ['headcount', 'daily']);
+  assert.equal(allowedExtras({ developer: false, modules: ['histograma', 'produtividade'] }, true).has('daily'), false);
+  assert.equal(allowedExtras('all', false).has('daily'), true);
+  assert.equal(allowedExtras({ developer: true, modules: [] }, false).has('daily'), true);
 });
 
 class Missing extends Error {}

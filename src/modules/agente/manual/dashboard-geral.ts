@@ -24,7 +24,7 @@ export const sections: ManualSection[] = [
     screen: 'dashboard-geral',
     body: `## O que é o Dashboard geral
 
-É uma página **fora das obras** que mostra as obras liberadas para você lado a lado, no período escolhido. Os quadros são os mesmos da aba 0 (Dashboard da obra), agora comparando as obras: curto prazo, longo prazo, vagões, médio prazo, terminalidade e segurança do trabalho e, desde 12/11/2026, Linha de Balanço e legalização, Quadro de Restrições, histograma, produtividade e checklist de equipamentos (onze quadros, na ordem do menu). Responde a perguntas como "qual obra está cumprindo menos o que assume neste mês?", "quantas obras estão atrás no físico?", "qual empreiteiro vai mal em mais de uma obra?" e "quantos apontamentos de segurança estão abertos há mais de 7 dias?".
+É uma página **fora das obras** que mostra as obras liberadas para você lado a lado, no período escolhido. Os quadros são os mesmos da aba 0 (Dashboard da obra), agora comparando as obras: curto prazo, longo prazo, vagões, médio prazo, terminalidade e segurança do trabalho e, desde 12/11/2026, Linha de Balanço e legalização, Quadro de Restrições, histograma, produtividade e checklist de equipamentos; desde 01/12/2026, também o Custo e o Diário de Obra (treze quadros), agrupados em Prazo, Custo, Controles de obra, Qualidade e SST, com o quadro "Prazo · Custo · Qualidade · SST" no topo. A premissa do usuário (01/12/2026) é que todo dado que existe no sistema apareça aqui. Responde a perguntas como "qual obra está cumprindo menos o que assume neste mês?", "quantas obras estão atrás no físico?", "qual empreiteiro vai mal em mais de uma obra?" e "quantos apontamentos de segurança estão abertos há mais de 7 dias?".
 
 Nada aqui se edita. Clicar numa obra da tabela abre a aba 0 dela **no mesmo período e na mesma escala**; de lá, "Abrir aba N →" leva à aba de origem, onde o dado se altera.
 
@@ -48,10 +48,11 @@ A lista de obras continua sendo a página inicial do sistema.
 2. Os filtros: **"Escala"** (Semanal, Mensal, Trimestral, Anual, Personalizado), **"Período"**, **"Obras"** (seletor múltiplo, todas marcadas ao abrir), **"Empreiteiro"** (desde 05/11/2026) e **"Quadros"** (quais módulos entram; a chave "Segurança" liga e desliga a segurança do trabalho).
 3. A linha de escopo: quantas obras estão no período, as semanas que ele cobre, o sábado até o qual tudo conta, "parcial" quando o período está em andamento, e as obras que só começaram depois do período.
 4. A frase de resumo e até nove cartões, em duas linhas (seção "Comparativo das obras, frase e cartões do Dashboard geral").
-5. O **Comparativo das obras**, uma linha por obra.
-6. O curto prazo comparado: PPC do período por obra, evolução do PPC (mapa de calor), causas somando as obras e empreiteiros em mais de uma obra.
-7. Os quadros do longo prazo, da Linha de Balanço e legalização, dos vagões, do médio prazo, do Quadro de Restrições e da terminalidade; depois o histograma e a produtividade, lado a lado; a **"Segurança do trabalho"**; e o checklist de equipamentos (seção "Controles de obra, restrições, balanço e checklist no Dashboard geral").
-8. A nota final: clicar numa obra abre a aba 0 dela no mesmo período; nada se edita.
+5. Desde 01/12/2026, o quadro **"Prazo · Custo · Qualidade · SST"**, uma linha por obra e a linha "Todas" (seção "Prazo, custo, qualidade e SST e os dados completos no Dashboard geral").
+6. O **Comparativo das obras**, uma linha por obra.
+7. O curto prazo comparado: PPC do período por obra, evolução do PPC (mapa de calor), causas somando as obras e empreiteiros em mais de uma obra.
+8. Os quadros sob os títulos de grupo (desde 01/12/2026): **Prazo** (longo prazo, Linha de Balanço e legalização, vagões, médio prazo, Quadro de Restrições), **Custo**, **Controles de obra** (histograma, produtividade e Diário de Obra, um por linha), **Qualidade** (terminalidade) e **SST** ("Segurança do trabalho" e checklist de equipamentos).
+9. A nota final: clicar numa obra abre a aba 0 dela no mesmo período; nada se edita.
 
 O filtro de **Pavimento** não existe aqui, de propósito: os nomes mudam de uma obra para outra. Para recortar por pavimento, abra a aba 0 da obra. O filtro de **Empreiteiro** existe desde 05/11/2026 (seção "Dúvidas comuns do Dashboard geral"); a segurança do trabalho não se recorta por empresa, porque a vistoria não registra a empresa responsável.
 
@@ -381,6 +382,56 @@ Entraram os cartões **Efetivo médio** e **Cards vencidos**, e a frase do topo 
 Ao lado de "Gerar PDF", administradores veem o botão que envia o resumo semanal para o próprio e-mail na hora. O envio automático é o de sábado de manhã.`,
   },
   {
+    id: 'dashboard-geral-pilares-e-dados-completos',
+    title: 'Prazo, custo, qualidade e SST e os dados completos no Dashboard geral',
+    summary: 'Pilares por obra, quadro Custo, Diário de Obra e listas completas de histograma e produtividade.',
+    keywords: [
+      'prazo custo qualidade sst',
+      'pilares das obras',
+      'custo das obras',
+      'orçamento das obras',
+      'valor agregado',
+      'orçamento apropriado',
+      'diário de obra no dashboard geral',
+      'diários enviados ao sienge',
+      'clima das obras',
+      'empresas do histograma',
+      'funções do histograma',
+      'empreiteiros da produtividade',
+      'serviços a medir',
+      'todas as empresas',
+      'ver todas',
+    ],
+    screen: 'dashboard-geral',
+    body: `## O pedido (01/12/2026)
+
+O usuário pediu que o Dashboard geral mostrasse **todos os campos que existem** no sistema, como premissa, e que trouxesse **prazo, custo, qualidade e SST**. Por isso, desde 01/12/2026, o geral tem treze quadros e as listas vêm inteiras: na tela, as dez primeiras linhas e o botão "Ver todas (N)"; no PDF, todas.
+
+## "Prazo · Custo · Qualidade · SST"
+
+Logo abaixo dos cartões e antes do Comparativo: uma linha por obra e a linha "Todas", com uma coluna por pilar. Cada pilar mostra de um a três números e a cor (bom, atenção, crítico), pelas mesmas faixas dos quadros de origem:
+
+- **Prazo**: PPC do período (curto prazo), IDP da Linha de Balanço, cards vencidos do Quadro de Restrições e o atraso da entrega prevista do Gantt de legalização.
+- **Custo**: o desvio entre valor agregado e valor planejado em reais (para o papel consulta, real − planejado em pontos percentuais), o % do orçamento apropriado aos pacotes e o orçamento carregado.
+- **Qualidade**: a terminalidade (pendências em aberto e resolvidas no período). As fichas e não conformidades da FVS ainda não entram: a FVS é um sistema à parte e a leitura dela pelo Obra 360 ainda não está no ar.
+- **SST**: apontamentos de segurança em aberto, abertos há mais de 7 dias, risco de morte em aberto e checklists de equipamentos vencidos hoje.
+
+Pilar sem dado na obra mostra "—"; pilar cujo módulo a pessoa não pode abrir não aparece.
+
+## Custo
+
+Vem da visão **Custos** da Linha de Balanço (aba 1.1). Por obra: % físico real × planejado na última medição fechada (no peso vigente), orçamento carregado, % apropriado aos pacotes, pacotes com custo sobre os pacotes com blocos, itens do orçamento sem pacote e se a obra está ligada ao Sienge; e, quando o orçamento estiver apropriado e o peso for por custo, o **valor agregado** (orçamento × % real), o **valor planejado** (orçamento × % planejado) e o desvio. A linha "Todas" soma os reais. **Os reais só aparecem para quem não é do papel consulta**, a mesma regra da visão Custos; o consulta vê percentuais e contagens. Em 01/12/2026 nenhuma obra tinha o orçamento apropriado aos pacotes (o do Sienge estava carregado, todo "sem pacote"), então o quadro mostra o orçamento carregado e 0% apropriado, com o aviso de que o valor agregado aparece depois da apropriação. O custo não muda o estado da obra (Em dia, Atenção, Crítico). No Comparativo, as colunas "VA − VP" e "Apropriado".
+
+## Diário de Obra (2.4)
+
+Por obra: diários do período (enviados ao Sienge, rascunhos e recusados pelo Sienge), a pílula de dias úteis com diário sobre os esperados (mesmas regras e cores dos dias lançados do histograma), dias que faltaram, último diário e último enviado; clima por dia (o pior entre os turnos) e chuva acumulada; turnos; atividades (quantas vieram do curto prazo); ocorrências e equipamentos por tipo, somando as obras; equipamentos por situação; fotos e quantas faltam ir ao Sienge; e a linha "Todas". Diário abaixo de 70% dos dias conta como "Atenção" no estado da obra. No Comparativo, a coluna "Dias com diário".
+
+## Histograma e produtividade completos
+
+- **Histograma**: além do efetivo médio por obra, os homens-dia e as observações de cada obra; o **efetivo ao longo do período** (a série de cada obra empilhada, por semana ou por mês); e as tabelas **Empresas** e **Funções** com todas, somando as obras (pareadas pelo nome sem acento nem maiúscula): próprio ou empreiteiro, obras onde aparece, homens-dia, média por dia (soma das médias de cada obra) e o maior pico numa obra.
+- **Produtividade**: homens-dia de profissionais × ajudantes por obra; **Serviços medidos** (todos os serviços de todas as obras: unidade, obra, quantidade, homens-dia, produção por homem-dia, melhor e pior lançamento, lançamentos medidos); **Empreiteiros** somando as obras (obras, lançamentos, medidos, homens-dia, serviços); **Serviços a medir**; e, como antes, "Serviços medidos em mais de uma obra".`,
+  },
+  {
     id: 'dashboard-geral-pdf',
     title: 'PDF do Dashboard geral: até sete folhas no padrão do fechamento',
     summary:
@@ -409,15 +460,16 @@ Ao lado de "Gerar PDF", administradores veem o botão que envia o resumo semanal
 - **Papel**: A4 paisagem, no padrão do PDF do fechamento.
 - **Cabeçalho**: "DASHBOARD GERAL DAS OBRAS", com a escala e o período.
 - **Folha 1**: a frase de resumo, os cartões (até nove, em duas linhas), o Comparativo das obras (com as três colunas de segurança; as colunas de 12/11/2026 saem na folha de controles) e o PPC do período por obra.
+- **Prazo · Custo · Qualidade · SST** (desde 01/12/2026, logo depois do resumo): o quadro dos quatro pilares e o quadro Custo.
 - **Folha 2, curto prazo**: a evolução do PPC (mapa de calor), as causas somando as obras e os empreiteiros em mais de uma obra.
 - **Folha 3, longo prazo e vagões**: medido × planejado por obra, avanço no período, prazo contra a linha de base, vagões por status e restrições vencidas.
 - **Quadro de Restrições e Linha de Balanço** (desde 12/11/2026, depois da folha 3): o IDP de cada obra com real × planejado, o Gantt de legalização (marcos, atrasadas, próximo marco), os cards em aberto por coluna com vencidos e começo atrasado, e os responsáveis com mais cards vencidos.
 - **Médio prazo e terminalidade**: tarefas por situação, atrasadas e variação contra a linha de base; pendências abertas × resolvidas e responsáveis terceiros.
-- **Controles de obra e SST** (desde 12/11/2026): a segunda tabela do comparativo (efetivo médio, dias lançados no histograma e na produtividade, produção medida, cards vencidos, IDP e checklists vencidos), os serviços medidos em mais de uma obra e os quadros de histograma, produtividade e checklist.
+- **Controles de obra e SST** (desde 12/11/2026): a segunda tabela do comparativo (efetivo médio, dias lançados no histograma e na produtividade, produção medida, cards vencidos, IDP e checklists vencidos), os serviços medidos em mais de uma obra e os quadros de histograma, produtividade e checklist. Desde 01/12/2026 entram também o Diário de Obra e todas as listas (empresas, funções, serviços, empreiteiros, a medir), em quantas folhas precisar; lista longa se divide em partes "(1 de 2)".
 - **Segurança do trabalho** (desde 06/11/2026, no fim): os mesmos seis cartões da tela (feitos, finalizados, em aberto no sábado final, abertos há mais de 7 dias, média de dias para resolver e risco de morte em aberto), as colunas de feitos × finalizados por obra, as duas pizzas (por consequência e por tipo) e a tabela por obra, com o risco de morte de cada uma. O rodapé cita as obras sem apontamentos.
 - **Rodapé** de cada folha: o período, as obras, quem gerou e quando, e "Folha N de M".
 
-Só saem as folhas dos quadros presentes: sem longo prazo nem vagões (por falta de acesso, de dado ou por escolha em "Quadros"), a folha 3 não sai; com a chave "Segurança" desmarcada, a folha da segurança não sai. Com tudo presente são sete folhas. Um quadro cujo dado não chegou a tempo sai como indisponível, e o resto do PDF sai normalmente.
+Só saem as folhas dos quadros presentes: sem longo prazo nem vagões (por falta de acesso, de dado ou por escolha em "Quadros"), a folha 3 não sai; com a chave "Segurança" desmarcada, a folha da segurança não sai. Com tudo presente eram sete folhas até 01/12/2026; com os dados completos, com oito obras são cerca de 14 folhas, e mais quando as listas são longas. Um quadro cujo dado não chegou a tempo sai como indisponível, e o resto do PDF sai normalmente.
 
 ## PDF da aba 0
 

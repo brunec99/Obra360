@@ -189,7 +189,14 @@ export function createAgentDataLoader(access: LoaderAccess): AgentDataLoader {
       // calculados para o intervalo do período, como `GET /api/dashboard/extras` entrega à página.
       const range = portfolioRange({ planning, works, selection, today });
       const extras = range
-        ? await readDashboardExtras({ workIds: ids, range, access: { developer, modules }, actorId: profile.id }).catch(() => ({
+        ? await readDashboardExtras({
+            workIds: ids,
+            range,
+            access: { developer, modules },
+            // Reais do custo (01/12/2026): a mesma regra da rota e da visão Custos, nunca para o papel consulta.
+            money: profile.role !== 'viewer',
+            actorId: profile.id,
+          }).catch(() => ({
             error: 'Não foi possível carregar os quadros de controles da obra.',
           }))
         : undefined;

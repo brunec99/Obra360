@@ -1,3 +1,13 @@
+import {
+  DAILY_EQUIPMENT_STATUS,
+  DAILY_SHIFT_KEYS,
+  DAILY_WEATHER_KEYS,
+  type DailyEquipmentStatus,
+  type DailyPhoto,
+  type DailyReport,
+  type DailyShiftKey,
+  type DailyWeather,
+} from '@/domain/daily-report';
 import type { LocalDate } from '@/domain/entities';
 import { checklistBoard, checklistSummary, isSkippedRun, nonConformities, type ChecklistData } from '@/domain/equipment-checklist';
 import {
@@ -13,12 +23,15 @@ import { workdaysIn } from '@/domain/holidays';
 import type { LobData } from '@/domain/lob';
 import { lobPerformance } from '@/domain/lob-performance';
 import { isClosed, startBy, type PendingCard, type PendingPerson } from '@/domain/pending-board';
-import { productionSummary, productivityBy, type ProductionEntry } from '@/domain/production';
+import { crewSize, perManDay, productionSummary, productivityBy, type ProductionEntry } from '@/domain/production';
 import type {
   ChecklistBlock,
+  CostBlock,
+  DailyBlock,
   ExtrasRange,
   ExtrasSeriesPoint,
   HeadcountBlock,
+  HeadcountRankItem,
   LobBlock,
   ProductionBlock,
   RestrictionsBlock,
@@ -29,12 +42,14 @@ import type {
  * semanal"), um construtor por módulo, a partir dos dados crus do domínio e do intervalo. Puro: sem React e sem
  * Supabase, para rodar igual no servidor (`readDashboardExtras`), nos testes e no resumo semanal. Cada construtor
  * devolve o bloco, ou `undefined` quando a obra não tem dado do módulo até o fim do período (a célula vira
- * `absent`: "a obra não usa o módulo"). As contas são as das abas de origem, reaproveitadas do domínio. */
+ * `absent`: "a obra não usa o módulo"). As contas são as das abas de origem, reaproveitadas do domínio.
+ *
+ * Desde 01/12/2026 (premissa do usuário: todo dado que existe no sistema aparece no Dashboard geral) as listas
+ * saem inteiras, sem corte (empresas, funções, serviços, empreiteiros, tipos de ocorrência e de equipamento): a
+ * tela que mostra menos corta na hora de desenhar. Entrou também o Diário de Obra (2.4, `buildDailyBlock`). */
 
 const MISSING_LIMIT = 31;
 const WEEKLY_SERIES_MAX = 16;
-const TOP_COMPANIES = 5;
-const TOP_SERVICES = 12;
 const TOP_RESPONSIBLES = 5;
 const PENDING_LIST = 6;
 
@@ -44,6 +59,9 @@ const inRange = (day: string | undefined | null, range: Pick<ExtrasRange, 'start
 const DAY_MS = 86_400_000;
 const daysSpan = (from: LocalDate, to: LocalDate) =>
   Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS) + 1;
+/** Texto preenchido ("Observação", "Obs.", recusa do Sienge); só espaço não conta. */
+const filled = (text: string | null | undefined) => !!text?.trim();
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'pt-BR');
 
 const LOCAL_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
 /** A data civil (Brasília) de um instante ISO; data pura passa direto; inválido vira `undefined`. */
@@ -117,11 +135,22 @@ export function buildHeadcountBlock(
     lastDay,
     series,
     seriesGrain,
-    companies: headcountRanking(inPeriod, filter, 'empresa')
-      .slice(0, TOP_COMPANIES)
-      .map(row => ({ name: row.name, manDays: row.manDays, averagePresent: row.averagePresent, own: row.own ?? isOwnCompany(row.name) })),
+    // 01/12/2026 (premissa "todo dado no Dashboard geral"): todas as empresas e todas as funções, na ordem da aba
+    // (`headcountRanking`: homens-dia, depois nome). Quem mostra menos (a aba 0 mostra 5) corta na tela.
+    companies: headcountRanking(inPeriod, filter, 'empresa').map(row => rankItem(row, row.own ?? isOwnCompany(row.name))),
+    roles: headcountRanking(inPeriod, filter, 'funcao').map(row => rankItem(row, false)),
+    notes: inPeriod.filter(e => filled(e.note)).length,
   };
 }
+
+const rankItem = (row: ReturnType<typeof headcountRanking>[number], own: boolean): HeadcountRankItem => ({
+  name: row.name,
+  manDays: row.manDays,
+  daysPresent: row.daysPresent,
+  averagePresent: row.averagePresent,
+  peak: row.peak,
+  own,
+});
 
 // ─── Produtividade (2.3), regra 5 ────────────────────────────────────────────────────────────────────
 
@@ -139,6 +168,36 @@ export function buildProductionBlock(
   const filter = { from: range.start, to: range.end };
   const inPeriod = entries.filter(e => inRange(e.workedOn, range));
   const summary = productionSummary(inPeriod, filter);
+  // 01/12/2026: empreiteiros e serviços a medir, agrupados pela grafia sem acento e sem caixa (`headcountKey`),
+  // com o nome da primeira linha lida, como `productivityBy` faz com os serviços.
+  const contractors = new Map<string, ProductionBlock['contractors'][number] & { serviceKeys: Set<string> }>();
+  const unmeasured = new Map<string, ProductionBlock['unmeasured'][number]>();
+  let professionals = 0;
+  let helpers = 0;
+  for (const entry of inPeriod) {
+    const crew = crewSize(entry);
+    professionals += entry.professionals;
+    helpers += entry.helpers;
+    const contractorKey = headcountKey(entry.contractor);
+    let contractor = contractors.get(contractorKey);
+    if (!contractor) {
+      contractor = { key: contractorKey, name: entry.contractor, entries: 0, measured: 0, manDays: 0, services: 0, serviceKeys: new Set() };
+      contractors.set(contractorKey, contractor);
+    }
+    contractor.entries++;
+    // "Medida" como em `productionSummary` (produção informada, mesmo zero).
+    if (entry.quantity !== null) contractor.measured++;
+    contractor.manDays += crew;
+    contractor.serviceKeys.add(headcountKey(entry.service));
+    // "A medir" como em `productivityBy`: sem produção por homem-dia ou sem unidade (a linha fica fora do índice).
+    if (perManDay(entry) === null || entry.unit === '') {
+      const serviceKey = headcountKey(entry.service);
+      const service = unmeasured.get(serviceKey) ?? { key: serviceKey, name: entry.service, entries: 0, manDays: 0 };
+      service.entries++;
+      service.manDays += crew;
+      unmeasured.set(serviceKey, service);
+    }
+  }
   return {
     entries: summary.entries,
     measured: summary.measured,
@@ -150,9 +209,9 @@ export function buildProductionBlock(
       range,
     ),
     lastDay,
+    // 01/12/2026: todos os serviços medidos (até então, os 12 primeiros), com a melhor e a pior linha.
     services: productivityBy(inPeriod, filter, 'service')
-      .sort((a, b) => b.manDays - a.manDays || a.name.localeCompare(b.name, 'pt-BR') || a.unit.localeCompare(b.unit))
-      .slice(0, TOP_SERVICES)
+      .sort((a, b) => b.manDays - a.manDays || byName(a, b) || a.unit.localeCompare(b.unit))
       .map(row => ({
         key: headcountKey(row.name),
         name: row.name,
@@ -161,7 +220,130 @@ export function buildProductionBlock(
         manDays: row.manDays,
         perManDay: row.perManDay,
         measured: row.measured,
+        best: row.best,
+        worst: row.worst,
       })),
+    professionals,
+    helpers,
+    contractors: [...contractors.values()]
+      .map(({ serviceKeys, ...row }) => ({ ...row, services: serviceKeys.size }))
+      .sort((a, b) => b.manDays - a.manDays || byName(a, b)),
+    unmeasured: [...unmeasured.values()].sort((a, b) => b.manDays - a.manDays || byName(a, b)),
+    notes: inPeriod.filter(e => filled(e.note)).length,
+  };
+}
+
+// ─── Diário de Obra (2.4), 01/12/2026 ────────────────────────────────────────────────────────────────
+
+/** O que a leitura por intervalo do diário informa além das linhas: o último dia com diário e o último com
+ * diário enviado ao Sienge até o fim do período (`null` = nenhum; ausente = sai dos próprios diários). */
+export interface DailyBlockOptions extends BlockOptions {
+  lastSentDay?: LocalDate | null;
+}
+
+/** Só o que o quadro usa de cada foto. */
+export type DailyBlockPhoto = Pick<DailyPhoto, 'reportId' | 'siengeStatus'>;
+
+/** O índice em `DAILY_WEATHER_KEYS` cresce com a gravidade (Aberto < Chuva leve < Chuva forte < Impraticável);
+ * clima desconhecido vale -1. */
+const weatherRank = (weather: string) => DAILY_WEATHER_KEYS.indexOf(weather as DailyWeather);
+const zeroRecord = <K extends string>(keys: readonly K[]) => Object.fromEntries(keys.map(key => [key, 0])) as Record<K, number>;
+/** Nome do tipo (ocorrência ou equipamento) como o diário guardou; sem nome (o Sienge não devolveu a descrição),
+ * o código do tipo no Sienge. */
+const typeName = (label: string | null | undefined, typeId: number) => label?.replace(/\s+/g, ' ').trim() || `Tipo ${typeId} do Sienge`;
+
+/** O Diário de Obra no período: diários (enviados, rascunhos, recusados pelo Sienge), cobertura de dias úteis,
+ * clima, turnos, chuva, atividades, ocorrências, equipamentos e fotos. `reports` são os diários do período (o
+ * que estiver fora dele é ignorado) e `photos` as fotos deles. Sem diário até o fim do período, sem dado. A mão
+ * de obra do diário é o histograma, que já tem quadro próprio. */
+export function buildDailyBlock(
+  reports: readonly DailyReport[],
+  photos: readonly DailyBlockPhoto[],
+  range: ExtrasRange,
+  options?: DailyBlockOptions,
+): DailyBlock | undefined {
+  const lastDay = lastDayOf(
+    reports.map(r => r.date),
+    range,
+    options,
+  );
+  if (!lastDay) return undefined;
+  const lastSentDay =
+    options && options.lastSentDay !== undefined
+      ? (options.lastSentDay ?? undefined)
+      : lastDayOf(
+          reports.filter(r => r.status === 'sent').map(r => r.date),
+          range,
+        );
+  const inPeriod = reports.filter(r => inRange(r.date, range));
+  const weather = zeroRecord<DailyWeather>(DAILY_WEATHER_KEYS);
+  const shifts = zeroRecord<DailyShiftKey>(DAILY_SHIFT_KEYS);
+  const equipment = zeroRecord<DailyEquipmentStatus>(DAILY_EQUIPMENT_STATUS);
+  const eventTypes = new Map<string, { label: string; count: number }>();
+  const equipmentTypes = new Map<string, { label: string; quantity: number; outOfOrder: number }>();
+  let rainfall = 0;
+  let rainfallDays = 0;
+  let tasks = 0;
+  let tasksFromPlan = 0;
+  let events = 0;
+  for (const report of inPeriod) {
+    // O clima do dia é o do pior turno; turno com clima desconhecido não conta, e diário sem turno fica de fora.
+    const worst = Math.max(-1, ...report.shifts.map(shift => weatherRank(shift.weather)));
+    if (worst >= 0) weather[DAILY_WEATHER_KEYS[worst]]++;
+    for (const key of new Set(report.shifts.map(shift => shift.key))) if (key in shifts) shifts[key]++;
+    if (report.rainfall !== null && Number.isFinite(report.rainfall)) {
+      rainfall += report.rainfall;
+      rainfallDays++;
+    }
+    tasks += report.tasks.length;
+    tasksFromPlan += report.tasks.filter(task => !!task.commitmentId).length;
+    events += report.events.length;
+    for (const event of report.events) {
+      const label = typeName(event.typeLabel, event.typeId);
+      const key = label.toLocaleLowerCase('pt-BR');
+      const type = eventTypes.get(key) ?? { label, count: 0 };
+      type.count++;
+      eventTypes.set(key, type);
+    }
+    for (const row of report.equipments) {
+      const quantity = Number.isFinite(row.quantity) ? row.quantity : 0;
+      if (row.status in equipment) equipment[row.status] += quantity;
+      const label = typeName(row.typeLabel, row.typeId);
+      const key = label.toLocaleLowerCase('pt-BR');
+      const type = equipmentTypes.get(key) ?? { label, quantity: 0, outOfOrder: 0 };
+      type.quantity += quantity;
+      if (row.status === 'out_of_order') type.outOfOrder += quantity;
+      equipmentTypes.set(key, type);
+    }
+  }
+  const ids = new Set(inPeriod.map(r => r.id));
+  const ownPhotos = photos.filter(photo => ids.has(photo.reportId));
+  const drafts = inPeriod.filter(r => r.status !== 'sent');
+  const byLabel = (a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label, 'pt-BR');
+  return {
+    reports: inPeriod.length,
+    sent: inPeriod.length - drafts.length,
+    drafts: drafts.length,
+    failed: drafts.filter(r => filled(r.lastError)).length,
+    coverage: workdayCoverage(
+      inPeriod.map(r => r.date),
+      range,
+    ),
+    lastDay,
+    ...(lastSentDay ? { lastSentDay } : {}),
+    weather,
+    shifts,
+    // O pluviométrico tem duas casas: a soma é arredondada nelas para não carregar o erro do ponto flutuante.
+    rainfall: Math.round(rainfall * 100) / 100,
+    rainfallDays,
+    tasks,
+    tasksFromPlan,
+    events,
+    eventTypes: [...eventTypes.values()].sort((a, b) => b.count - a.count || byLabel(a, b)),
+    equipment,
+    equipmentTypes: [...equipmentTypes.values()].sort((a, b) => b.quantity - a.quantity || byLabel(a, b)),
+    photos: ownPhotos.length,
+    photosPending: ownPhotos.filter(photo => photo.siengeStatus !== 'sent').length,
   };
 }
 
@@ -226,17 +408,21 @@ export function buildRestrictionsBlock(
 
 // ─── Linha de Balanço (1.1), regra 7 ─────────────────────────────────────────────────────────────────
 
-/** O IDP da última medição fechada até o fim do período, no peso vigente (custo, ou duração sem custo
- * cadastrado). Só percentuais e o índice: nenhum valor em reais sai daqui. Sem bloco lançado, sem dado. */
-export function buildLobBlock(
-  // `calendar` (dias úteis da obra) segue junto no `...data` abaixo: o planejado do IDP conta por ele.
-  data: Pick<LobData, 'services' | 'activities' | 'baselines' | 'measurements' | 'items' | 'costs' | 'calendar'>,
-  range: ExtrasRange,
-): LobBlock | undefined {
-  if (!data.activities.length) return undefined;
+// `calendar` (dias úteis da obra) segue junto no `...data`: o planejado do IDP conta por ele.
+type LobBlockData = Pick<LobData, 'services' | 'activities' | 'baselines' | 'measurements' | 'items' | 'costs' | 'calendar'>;
+
+/** O desempenho da Linha de Balanço só com as medições até o fim do período (a última fechada até lá é o ponto). */
+const performanceUntil = (data: LobBlockData, range: ExtrasRange) => {
   const measurements = data.measurements.filter(m => m.date <= range.end);
   const kept = new Set(measurements.map(m => m.id));
-  const performance = lobPerformance({ ...data, measurements, items: data.items.filter(item => kept.has(item.measurementId)) });
+  return lobPerformance({ ...data, measurements, items: data.items.filter(item => kept.has(item.measurementId)) });
+};
+
+/** O IDP da última medição fechada até o fim do período, no peso vigente (custo, ou duração sem custo
+ * cadastrado). Só percentuais e o índice: nenhum valor em reais sai daqui. Sem bloco lançado, sem dado. */
+export function buildLobBlock(data: LobBlockData, range: ExtrasRange): LobBlock | undefined {
+  if (!data.activities.length) return undefined;
+  const performance = performanceUntil(data, range);
   const point = performance.point;
   return {
     status: performance.status,
@@ -244,6 +430,51 @@ export function buildLobBlock(
     ...(point ? { real: point.real, planned: point.planned, measurementDate: point.date, measurementNumber: point.number } : {}),
     weighting: performance.weights.mode,
     ...(performance.baseline ? { baselineName: performance.baseline.name } : {}),
+  };
+}
+
+// ─── Custo (1.1), 01/12/2026 ─────────────────────────────────────────────────────────────────────────
+
+const cents = (value: number) => Math.round(value * 100) / 100;
+
+/** O custo da visão Custos da aba 1.1 (pedido "prazo, custo, qualidade e SST"): pacotes com blocos e com custo,
+ * itens do orçamento sem pacote, o peso vigente e o avanço na última medição fechada até o fim do período (as
+ * mesmas contas de `buildLobBlock`, por `lobPerformance`). `siengeLinked` vem da leitura (obra ligada a um
+ * empreendimento do Sienge) e `money` diz se a pessoa vê reais: o papel consulta não vê (regra da visão Custos),
+ * e para ele o bloco sai sem `money`. Sem bloco na Linha de Balanço e sem item de custo, sem dado.
+ *
+ * Decisão de 01/12/2026: o orçamento (`budget`) é o custo dos pacotes COM blocos (`lobWeights().totalCost`), que
+ * é a base do peso por custo; só assim valor agregado = orçamento × % real é o mesmo número que o IDP pondera. O
+ * item apropriado a um pacote sem bloco não entra no avanço físico de nenhum bloco, então não entra no orçamento
+ * (nem no agregado); o item sem pacote sai à parte em `unassigned`. Agregado e planejado só no peso por custo: no
+ * peso por duração (algum pacote com blocos sem custo) o % real não é proporcional ao dinheiro. */
+export function buildCostBlock(
+  data: LobBlockData,
+  range: ExtrasRange,
+  options: { siengeLinked: boolean; money: boolean },
+): CostBlock | undefined {
+  if (!data.activities.length && !data.costs.length) return undefined;
+  const performance = performanceUntil(data, range);
+  const { weights, point } = performance;
+  const unassignedItems = data.costs.filter(item => !item.serviceId);
+  const budget = weights.totalCost;
+  const valued = point && weights.mode === 'cost';
+  return {
+    services: weights.servicesWithBlocks.length,
+    servicesWithCost: weights.servicesWithBlocks.length - weights.missingServiceIds.length,
+    unassignedItems: unassignedItems.length,
+    weighting: weights.mode,
+    ...(point ? { real: point.real, planned: point.planned, measurementDate: point.date, measurementNumber: point.number } : {}),
+    siengeLinked: options.siengeLinked,
+    ...(options.money
+      ? {
+          money: {
+            budget,
+            unassigned: cents(unassignedItems.reduce((sum, item) => sum + item.amount, 0)),
+            ...(valued ? { earned: cents((budget * point.real) / 100), plannedValue: cents((budget * point.planned) / 100) } : {}),
+          },
+        }
+      : {}),
   };
 }
 

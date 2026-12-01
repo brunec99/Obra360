@@ -21,14 +21,29 @@ import { DashboardTabs, type DashboardExtraTab } from '../dashboard-tabs';
 import {
   CardOwnersList,
   ChecklistRows,
+  ContractorsTable,
+  CostRows,
+  CrewMixRows,
+  CrewRankTable,
+  CrewSeriesChart,
+  DailyEquipmentStatusBar,
+  DailyEquipmentTable,
+  DailyEventsTable,
+  DailyRows,
+  DailyWorksTable,
   HeadcountRows,
   IdpRows,
   LegalizationRows,
+  PillarsTable,
   ProductionRows,
   RestrictionRows,
   SERVICES_NOTE,
+  ServiceListTable,
   ServicesTable,
+  UnmeasuredTable,
+  WeatherRows,
 } from './extras-charts';
+import { coverageText, LONG_LIST_SHOWN } from './extras';
 import {
   CausesPareto,
   ComparisonTable,
@@ -65,6 +80,10 @@ import {
  * obra"); o checklist de equipamentos depois da segurança. Até nove cartões, em duas linhas. Esses quadros não
  * seguem o recorte de empreiteiro, e o subtítulo de cada um diz isso. O botão do resumo semanal por e-mail fica ao
  * lado de "Gerar PDF" (ele mesmo se esconde para quem não é admin).
+ * Desde 01/12/2026 (premissa do usuário: "adicione ao dashboard geral TODOS os campos que existam"): o grupo
+ * "Controles de obra" tem histograma (2.2), produtividade (2.3) e o Diário de Obra (2.4), um quadro por linha em
+ * largura total (as tabelas completas não cabem em meia tela), cada um com blocos dois a dois; as tabelas longas
+ * mostram as dez primeiras linhas e o botão "Ver todas (N)". Nenhum cartão novo no topo.
  * Abas (15/11/2026, modelo "Aba Acessos no Dashboard geral"): para admin, "Obras" (esta tela) e "Acessos" logo
  * abaixo do cabeçalho, também enquanto carrega e no erro; `tabs` vem da página, que sabe o papel. Desde 30/11/2026
  * `tabs` é a lista das abas que a pessoa vê ("Estoque" para quem tem o módulo); vazia, a barra não aparece. */
@@ -93,9 +112,18 @@ const HELP = (
     </p>
     <p>
       <strong>Controles de obra e SST.</strong> O efetivo médio é por dia útil lançado, e “dias lançados” conta os dias úteis do período
-      (segunda a sexta, fora feriado nacional, até ontem) com lançamento no histograma e na produtividade: 90% ou mais em verde, 70% a 89%
-      em âmbar, abaixo em vermelho. Cards vencidos e o IDP da Linha de Balanço são o retrato no fim do período; os checklists vencidos são
-      sempre os de hoje. Esses quadros mostram a obra inteira, mesmo com empreiteiro escolhido.
+      (segunda a sexta, fora feriado nacional, até ontem) com lançamento no histograma e na produtividade, e com diário no Diário de Obra:
+      90% ou mais em verde, 70% a 89% em âmbar, abaixo em vermelho. Histograma, produtividade e diário trazem tudo o que foi lançado no
+      período: empresas, funções, serviços, empreiteiros, clima, ocorrências, equipamentos e fotos, somando as obras; tabela longa mostra as
+      dez primeiras linhas e “Ver todas”. Cards vencidos e o IDP da Linha de Balanço são o retrato no fim do período; os checklists vencidos
+      são sempre os de hoje. Esses quadros mostram a obra inteira, mesmo com empreiteiro escolhido.
+    </p>
+    <p>
+      <strong>Prazo · Custo · Qualidade · SST.</strong> Logo abaixo dos cartões, uma linha por obra com os quatro pilares e o tom de cada
+      um, pelas faixas dos quadros de origem: prazo (PPC, IDP, cards vencidos e atraso da entrega da legalização), custo (valor agregado −
+      valor planejado, ou o físico real − planejado, e quanto do orçamento está apropriado aos pacotes), qualidade (pendências da
+      terminalidade) e SST (apontamentos em aberto, há mais de 7 dias, risco de morte e checklists vencidos hoje). Valores em reais só
+      aparecem para quem pode vê-los na visão Custos.
     </p>
     <p>
       <strong>Só as obras liberadas para você</strong>, as mesmas da lista de obras, e só os módulos que você pode abrir. Obra que só começa
@@ -152,6 +180,24 @@ export function PortfolioOverview({ initial, tabs = [] }: { initial: PortfolioPa
 }
 
 /** O nome de cada obra no seletor; nomes repetidos levam o código, para a escolha voltar ao id certo. */
+/** Cabeçalho de um grupo de quadros (01/12/2026): Prazo, Custo, Controles de obra, Qualidade e SST, com os códigos
+ * das telas do menu. */
+function GroupHead({ id, title, range }: { id: string; title: string; range: string }) {
+  return (
+    <h2 id={`geral-grupo-${id}`} className="pf-group-h">
+      {title}
+      <small>{range}</small>
+    </h2>
+  );
+}
+
+const PILLARS_NOTE =
+  'Prazo: PPC do período, IDP, cards vencidos e atraso da entrega da legalização. Custo: VA − VP (ou o físico real − planejado) e quanto do orçamento está apropriado aos pacotes. Qualidade: pendências da terminalidade. SST: apontamentos em aberto, há mais de 7 dias, risco de morte e checklists vencidos hoje. "—" = a obra não tem dado do pilar.';
+
+/** "18/22 dias com diário" no subtítulo do Diário de Obra; sem dia útil esperado, só isso. */
+const coverageLabel = (total: { launched: number; expected: number }) =>
+  total.expected ? `${coverageText(total)} dias com diário` : 'sem dia útil no período';
+
 function workLabels(works: readonly PortfolioWork[]): Map<string, string> {
   const count = new Map<string, number>();
   for (const work of works) count.set(work.name, (count.get(work.name) ?? 0) + 1);
@@ -280,17 +326,20 @@ function Ready({
   const lastWeek = period.weeks.at(-1);
 
   const totals = data.totals;
-  const lowerBoards = (['longo-prazo', 'balanco', 'vagoes', 'medio-prazo', 'restricoes', 'terminalidade'] as const).filter(
-    m => boards[m].kind !== 'hidden',
-  );
-  const controlBoards = (['histograma', 'produtividade'] as const).filter(m => boards[m].kind !== 'hidden');
-  const extrasShown = (['balanco', 'restricoes', 'histograma', 'produtividade', 'checklist'] as const).some(
+  const lowerBoards = (['longo-prazo', 'balanco', 'vagoes', 'medio-prazo', 'restricoes'] as const).filter(m => boards[m].kind !== 'hidden');
+  // Cabeçalhos de grupo (01/12/2026, pedido "prazo, custo, qualidade e SST"): só os grupos com algum quadro.
+  const prazoShown = boards['curto-prazo'].kind !== 'hidden' || lowerBoards.length > 0;
+  const custoShown = boards.custo.kind !== 'hidden';
+  const qualidadeShown = boards.terminalidade.kind !== 'hidden';
+  const controlBoards = (['histograma', 'produtividade', 'diario'] as const).filter(m => boards[m].kind !== 'hidden');
+  const extrasShown = (['balanco', 'custo', 'restricoes', 'histograma', 'produtividade', 'diario', 'checklist'] as const).some(
     m => boards[m].kind !== 'hidden',
   );
   // Regra 3 do modelo de 12/11/2026: empreiteiro não recorta os quadros novos; cada um avisa no subtítulo.
   const whole = params.companies ? ' · obra inteira, sem recorte de empreiteiro' : '';
   const earlyWorks = data.rows.some(row => row.short?.early && row.short.current.percent !== undefined);
   const safetyShown = boards.seguranca.kind !== 'hidden';
+  const sstShown = safetyShown || boards.checklist.kind !== 'hidden';
 
   return (
     <div className="dsh">
@@ -407,7 +456,8 @@ function Ready({
                 {state.withoutCompany.length > 0 &&
                   `; não ${state.withoutCompany.length === 1 ? 'aparece' : 'aparecem'} em ${state.withoutCompany.map(work => work.name).join(', ')}`}
                 ; longo prazo, PPC geral{safetyShown ? ', segurança do trabalho' : ''}
-                {extrasShown ? ' e os quadros de balanço, restrições, histograma, produtividade e checklist' : ''} consideram a obra inteira
+                {extrasShown ? ' e os quadros de balanço, custo, restrições, histograma, produtividade, diário e checklist' : ''} consideram
+                a obra inteira
               </>
             )}
             {data.notStarted.length > 0 &&
@@ -436,6 +486,21 @@ function Ready({
       )}
 
       <div className="dsh-mods">
+        {data.pillars.pillars.length > 0 && (
+          <section data-tour="geral-pilares" className="dsh-mod" aria-labelledby="geral-pilares-titulo">
+            <div className="dsh-mod-h">
+              <h2 id="geral-pilares-titulo">
+                Prazo · Custo · Qualidade · SST
+                <span className="sub">{period.label} · o tom de cada pilar segue as faixas dos quadros de origem</span>
+              </h2>
+            </div>
+            <div className="dsh-mod-b">
+              <PillarsTable pillars={data.pillars} />
+              <p className="pf-nodata">{PILLARS_NOTE}</p>
+            </div>
+          </section>
+        )}
+
         <section data-tour="geral-comparativo" className="dsh-mod" aria-labelledby="geral-comparativo-titulo">
           <div className="dsh-mod-h">
             <h2 id="geral-comparativo-titulo">
@@ -467,6 +532,7 @@ function Ready({
           </div>
         </section>
 
+        {prazoShown && <GroupHead id="prazo" title="Prazo" range="1.1 a 1.4" />}
         {boards['curto-prazo'].kind !== 'hidden' && (
           <div data-tour="geral-curto">
             <Board
@@ -615,34 +681,38 @@ function Ready({
                 </div>
               </Board>
             )}
-            {boards.terminalidade.kind !== 'hidden' && (
-              <Board
-                module="terminalidade"
-                subtitle={`${period.label} · ${totals.terminality.open} em aberto`}
-                board={boards.terminalidade}
-              >
-                <div className="dsh-mod-b">
-                  <div className="dsh-blk">
-                    <h5>Pendências abertas × resolvidas no período</h5>
-                    <p className="dsh-d">
-                      À direita, em aberto no sábado final (e a diferença para o início), % resolvidas desde a primeira pendência e tempo
-                      médio até a correção.
-                    </p>
-                    <TerminalityRows rows={data.rows} />
-                    <NoDataNote module="terminalidade" data={data} />
-                  </div>
-                  <div className="dsh-blk">
-                    <h5>Responsáveis terceiros com mais pendências em aberto, somando as obras</h5>
-                    <ResponsiblesList responsibles={data.responsibles} />
-                  </div>
-                </div>
-              </Board>
-            )}
           </div>
         )}
 
+        {custoShown && (
+          <>
+            <GroupHead id="custo" title="Custo" range="1.1, visão Custos da Linha de Balanço" />
+            <div data-tour="geral-custo">
+              <Board
+                module="custo"
+                subtitle={`${totals.cost.withMeasurement ? `em ${end} · ` : ''}${plural(totals.cost.works, 'obra', 'obras')}${whole}`}
+                board={boards.custo}
+              >
+                <div className="dsh-mod-b">
+                  <div className="dsh-blk">
+                    <h5>Físico real × planejado e orçamento por obra</h5>
+                    <p className="dsh-d">
+                      Na última medição fechada até o sábado final, no peso vigente (custo quando todo pacote com blocos tem custo; senão,
+                      duração). Com os reais: orçamento carregado, a parte apropriada aos pacotes e, quando houver orçamento apropriado,
+                      valor agregado (VA) × valor planejado (VP). Sem permissão para ver valores, só percentuais e contagens.
+                    </p>
+                    <CostRows rows={data.rows} total={totals.cost} />
+                    <NoDataNote module="custo" data={data} />
+                  </div>
+                </div>
+              </Board>
+            </div>
+          </>
+        )}
+
+        {controlBoards.length > 0 && <GroupHead id="controles" title="Controles de obra" range="2.2 a 2.4" />}
         {controlBoards.length > 0 && (
-          <div data-tour="geral-controles" className="pf-mods-2">
+          <div data-tour="geral-controles" className="pf-ctrl">
             {boards.histograma.kind !== 'hidden' && (
               <Board
                 module="histograma"
@@ -650,15 +720,36 @@ function Ready({
                 subtitle={`${period.label} · ${Math.round(totals.headcount.dailyAverage)} por dia útil${whole}`}
                 board={boards.histograma}
               >
-                <div className="dsh-mod-b">
+                <div className="dsh-mod-b dsh-cols-21">
                   <div className="dsh-blk">
                     <h5>Efetivo médio por obra</h5>
                     <p className="dsh-d">
                       Média de pessoas por dia útil lançado no período, próprio × empreiteiros. À direita, os dias úteis com lançamento
-                      sobre os esperados; embaixo, os dias que faltaram.
+                      sobre os esperados; embaixo, homens-dia (Hd), pico, observações e os dias que faltaram.
                     </p>
                     <HeadcountRows rows={data.rows} total={totals.headcount} />
                     <NoDataNote module="histograma" data={data} />
+                  </div>
+                  <div className="dsh-blk">
+                    <h5>Efetivo ao longo do período</h5>
+                    <p className="dsh-d">
+                      Efetivo médio por dia útil de cada {data.crewSeries.grain === 'semana' ? 'semana' : 'mês'}, empilhado por obra; em
+                      cima, o total das obras.
+                    </p>
+                    <CrewSeriesChart series={data.crewSeries} variant="screen" />
+                  </div>
+                  <div className="dsh-blk">
+                    <h5>Empresas, somando as obras</h5>
+                    <p className="dsh-d">
+                      Todas as empresas do período, pelo nome sem acento. Média por dia = soma das médias de cada obra nos dias em que
+                      esteve; maior pico = o maior efetivo num dia numa obra só.
+                    </p>
+                    <CrewRankTable kind="empresa" rows={data.crewCompanies.rows} limit={LONG_LIST_SHOWN} />
+                  </div>
+                  <div className="dsh-blk">
+                    <h5>Funções, somando as obras</h5>
+                    <p className="dsh-d">Todas as funções do período (coluna Função da aba 2.2), com as mesmas contas das empresas.</p>
+                    <CrewRankTable kind="funcao" rows={data.crewRoles.rows} limit={LONG_LIST_SHOWN} />
                   </div>
                 </div>
               </Board>
@@ -670,26 +761,131 @@ function Ready({
                 subtitle={`${period.label} · ${totals.production.measuredShare === undefined ? '—' : pct(totals.production.measuredShare * 100)} medido${whole}`}
                 board={boards.produtividade}
               >
-                <div className="dsh-mod-b">
+                <div className="dsh-mod-b dsh-cols-21">
                   <div className="dsh-blk">
                     <h5>Lançamentos com produção medida × a medir</h5>
                     <p className="dsh-d">
-                      Lançamentos e homens-dia (Hd) do período. À direita, os dias úteis com lançamento sobre os esperados.
+                      Lançamentos e homens-dia (Hd) do período. À direita, os dias úteis com lançamento sobre os esperados; embaixo, as
+                      observações e os dias que faltaram.
                     </p>
                     <ProductionRows rows={data.rows} total={totals.production} />
                     <NoDataNote module="produtividade" data={data} />
+                  </div>
+                  <div className="dsh-blk">
+                    <h5>Homens-dia: profissionais × ajudantes</h5>
+                    <p className="dsh-d">Os homens-dia do período de cada obra, na mesma escala entre as obras.</p>
+                    <CrewMixRows rows={data.rows} total={totals.production} />
                   </div>
                   <div className="dsh-blk">
                     <h5>Serviços medidos em mais de uma obra</h5>
                     <p className="dsh-d">Produção por homem-dia de cada obra no período. {SERVICES_NOTE}</p>
                     <ServicesTable services={data.services} />
                   </div>
+                  <div className="dsh-blk">
+                    <h5>Empreiteiros, somando as obras</h5>
+                    <p className="dsh-d">Todos os empreiteiros com lançamento no período, pelo nome sem acento.</p>
+                    <ContractorsTable rows={data.contractors.rows} limit={LONG_LIST_SHOWN} />
+                  </div>
+                  <div className="dsh-blk pf-span2">
+                    <h5>Serviços medidos</h5>
+                    <p className="dsh-d">
+                      Todos os serviços com produção medida no período, de todas as obras, por serviço e obra. Melhor e pior: a maior e a
+                      menor produção por homem-dia num lançamento.
+                    </p>
+                    <ServiceListTable rows={data.serviceList.rows} limit={LONG_LIST_SHOWN} />
+                  </div>
+                  <div className="dsh-blk pf-span2">
+                    <h5>Serviços a medir</h5>
+                    <p className="dsh-d">
+                      Todos os serviços com lançamento ainda sem produção medida no período, do que tem mais Hd para o que tem menos.
+                    </p>
+                    <UnmeasuredTable rows={data.unmeasured.rows} limit={LONG_LIST_SHOWN} />
+                  </div>
                 </div>
               </Board>
+            )}
+            {boards.diario.kind !== 'hidden' && (
+              <div data-tour="geral-diario">
+                <Board
+                  module="diario"
+                  subtitle={`${period.label} · ${totals.daily.reports} ${totals.daily.reports === 1 ? 'diário' : 'diários'} · ${coverageLabel(
+                    totals.daily,
+                  )}${whole}`}
+                  board={boards.diario}
+                >
+                  <div className="dsh-mod-b dsh-cols-21">
+                    <div className="dsh-blk">
+                      <h5>Diários por obra</h5>
+                      <p className="dsh-d">
+                        Enviados ao Sienge × rascunhos (recusados pelo Sienge em vermelho). À direita, os dias úteis com diário sobre os
+                        esperados; embaixo, o último enviado e os dias que faltaram.
+                      </p>
+                      <DailyRows rows={data.rows} total={totals.daily} />
+                      <NoDataNote module="diario" data={data} />
+                    </div>
+                    <div className="dsh-blk">
+                      <h5>Clima dos diários e chuva acumulada</h5>
+                      <p className="dsh-d">O clima do dia é o pior entre os turnos; à direita, o índice pluviométrico somado.</p>
+                      <WeatherRows rows={data.rows} total={totals.daily} />
+                    </div>
+                    <div className="dsh-blk pf-span2">
+                      <h5>Por obra</h5>
+                      <p className="dsh-d">
+                        Diários, turnos trabalhados, atividades (quantas vieram do curto prazo), ocorrências, equipamentos (quantidade ×
+                        dias) por situação, fotos (pendentes = ainda não foram ao Sienge) e chuva do período.
+                      </p>
+                      <DailyWorksTable rows={data.rows} total={totals.daily} />
+                    </div>
+                    <div className="dsh-blk">
+                      <h5>Ocorrências por tipo, somando as obras</h5>
+                      <p className="dsh-d">Todos os tipos lançados no período, do mais frequente ao menos.</p>
+                      <DailyEventsTable rows={data.dailyEvents.rows} limit={LONG_LIST_SHOWN} />
+                    </div>
+                    <div className="dsh-blk">
+                      <h5>Equipamentos, somando as obras</h5>
+                      <p className="dsh-d">Quantidade × dias por situação e por tipo (todos), com os quebrados.</p>
+                      <DailyEquipmentStatusBar total={totals.daily} />
+                      <DailyEquipmentTable rows={data.dailyEquipment.rows} limit={LONG_LIST_SHOWN} />
+                    </div>
+                  </div>
+                </Board>
+              </div>
             )}
           </div>
         )}
 
+        {qualidadeShown && (
+          <>
+            <GroupHead id="qualidade" title="Qualidade" range="2.1" />
+            <div data-tour="geral-qualidade">
+              {boards.terminalidade.kind !== 'hidden' && (
+                <Board
+                  module="terminalidade"
+                  subtitle={`${period.label} · ${totals.terminality.open} em aberto`}
+                  board={boards.terminalidade}
+                >
+                  <div className="dsh-mod-b dsh-cols-21">
+                    <div className="dsh-blk">
+                      <h5>Pendências abertas × resolvidas no período</h5>
+                      <p className="dsh-d">
+                        À direita, em aberto no sábado final (e a diferença para o início), % resolvidas desde a primeira pendência e tempo
+                        médio até a correção.
+                      </p>
+                      <TerminalityRows rows={data.rows} />
+                      <NoDataNote module="terminalidade" data={data} />
+                    </div>
+                    <div className="dsh-blk">
+                      <h5>Responsáveis terceiros com mais pendências em aberto, somando as obras</h5>
+                      <ResponsiblesList responsibles={data.responsibles} />
+                    </div>
+                  </div>
+                </Board>
+              )}
+            </div>
+          </>
+        )}
+
+        {sstShown && <GroupHead id="sst" title="SST" range="3.1 e 3.2" />}
         {safetyShown && (
           <div data-tour="geral-seguranca">
             <Board

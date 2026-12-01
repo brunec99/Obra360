@@ -2,7 +2,17 @@ import type { LocalDate } from '@/domain/entities';
 import type { LongTermPlanDocument } from '@/domain/long-term-plan';
 import type { SafetyItem, SafetyType } from '@/domain/safety';
 import type { TerminalityData } from '@/domain/terminality';
-import type { ChecklistBlock, HeadcountBlock, LegalizationBlock, LobBlock, ProductionBlock, RestrictionsBlock } from '../extras/types';
+import type { DailyEquipmentStatus, DailyShiftKey, DailyWeather } from '@/domain/daily-report';
+import type {
+  ChecklistBlock,
+  CostBlock,
+  DailyBlock,
+  HeadcountBlock,
+  LegalizationBlock,
+  LobBlock,
+  ProductionBlock,
+  RestrictionsBlock,
+} from '../extras/types';
 import type { KpiCard, PortfolioModule, Segment, Tone } from '../model';
 import type { DashboardPeriod, PeriodContext, PeriodSelection } from '../period';
 import type { BucketPpc } from '../period-views';
@@ -155,6 +165,11 @@ export interface PortfolioRow {
   headcount?: HeadcountBlock;
   production?: ProductionBlock;
   checklist?: ChecklistBlock;
+  /** Diário de Obra (2.4), desde 01/12/2026 (premissa do usuário: todo dado no Dashboard geral). */
+  daily?: DailyBlock;
+  /** Custo (1.1, visão Custos da Linha de Balanço), desde 01/12/2026 (pedido "prazo, custo, qualidade e SST"). Os
+   * reais (`money`) não vêm para o papel consulta. */
+  cost?: CostBlock;
 }
 
 export interface PortfolioTotals {
@@ -211,6 +226,8 @@ export interface PortfolioTotals {
     expected: number;
     /** Obras que lançaram em todos os dias úteis esperados (e tinham algum dia esperado). */
     worksComplete: number;
+    /** Linhas do período com "Observação" preenchida, somando as obras (01/12/2026). */
+    notes: number;
   };
   /** Produtividade (2.3): a parcela medida é ponderada pelas linhas (Σ medidas ÷ Σ linhas). */
   production: {
@@ -222,6 +239,10 @@ export interface PortfolioTotals {
     launched: number;
     expected: number;
     worksComplete: number;
+    /** Homens-dia de profissionais e de ajudantes e linhas com "Obs.", somando as obras (01/12/2026). */
+    professionals: number;
+    helpers: number;
+    notes: number;
   };
   /** Quadro de Restrições (1.4). */
   restrictions: {
@@ -257,6 +278,48 @@ export interface PortfolioTotals {
     runsWithNonConformity: number;
     nonConformities: number;
   };
+  /** Custo (01/12/2026): os reais só somam as obras que os trazem (`money`; o papel consulta não recebe nenhum). */
+  cost: {
+    works: number;
+    /** Obras com os reais e, delas, as que têm valor agregado e planejado (medição fechada e peso por custo). */
+    withMoney: number;
+    budget: number;
+    unassigned: number;
+    withEarned: number;
+    earned: number;
+    plannedValue: number;
+    /** Obras com % real e planejado (medição fechada) e, delas, quantas atrás do planejado. */
+    withMeasurement: number;
+    behind: number;
+    services: number;
+    servicesWithCost: number;
+    unassignedItems: number;
+    siengeLinked: number;
+    /** Obras com o bloco e nenhum pacote com custo apropriado. */
+    withoutCost: PortfolioWork[];
+  };
+  /** Diário de Obra (2.4), 01/12/2026: tudo somado entre as obras; os dias com diário são Σ/Σ, como no histograma. */
+  daily: {
+    works: number;
+    reports: number;
+    sent: number;
+    drafts: number;
+    failed: number;
+    launched: number;
+    expected: number;
+    /** Obras com diário em todos os dias úteis esperados (e com algum dia esperado). */
+    worksComplete: number;
+    weather: Record<DailyWeather, number>;
+    shifts: Record<DailyShiftKey, number>;
+    rainfall: number;
+    rainfallDays: number;
+    tasks: number;
+    tasksFromPlan: number;
+    events: number;
+    equipment: Record<DailyEquipmentStatus, number>;
+    photos: number;
+    photosPending: number;
+  };
 }
 
 /** "Serviços medidos em mais de uma obra" (regra 5): o mesmo serviço (nome sem acento nem caixa) na mesma
@@ -274,6 +337,98 @@ export interface PortfolioServices {
     byWork: Record<string, { perManDay: number; manDays: number; quantity: number }>;
   }[];
 }
+/** Empresas ou funções do histograma somando as obras (01/12/2026, premissa "todo dado no Dashboard geral"):
+ * TODAS, pareadas pelo nome sem acento nem caixa (`headcountKey`); a grafia exibida é a da obra com mais
+ * homens-dia. Da que tem mais homens-dia para a que tem menos. */
+export interface PortfolioCrewRank {
+  rows: {
+    key: string;
+    name: string;
+    /** Só nas empresas: próprio (ATR/Takt) ou empreiteiro; nas funções, sempre `false`. */
+    own: boolean;
+    manDays: number;
+    /** Soma, entre as obras, da média de pessoas nos dias em que a empresa (ou função) esteve na obra. */
+    averagePresent: number;
+    /** O maior efetivo num dia numa obra só, e a obra (empate: a primeira pelo nome). */
+    peak: number;
+    peakWork: PortfolioWork;
+    byWork: { work: PortfolioWork; manDays: number; daysPresent: number; averagePresent: number; peak: number }[];
+  }[];
+}
+/** "Efetivo ao longo do período" (01/12/2026): a série de cada obra (`HeadcountBlock.series`, efetivo médio por
+ * dia útil da semana ou do mês) empilhada, com o total de cada ponto. */
+export interface PortfolioCrewSeries {
+  grain: 'semana' | 'mes';
+  /** As obras com algum ponto acima de zero, na ordem do comparativo. */
+  works: PortfolioWork[];
+  points: { key: string; label: string; total: number; byWork: Record<string, number> }[];
+}
+/** "Serviços medidos" (01/12/2026): TODOS os serviços medidos de todas as obras, uma linha por serviço e obra, em
+ * ordem de serviço e obra. */
+export interface PortfolioServiceList {
+  rows: {
+    key: string;
+    name: string;
+    unit: string;
+    work: PortfolioWork;
+    quantity: number;
+    manDays: number;
+    perManDay: number;
+    best: number;
+    worst: number;
+    measured: number;
+  }[];
+}
+/** Empreiteiros da produtividade somando as obras (01/12/2026): TODOS, pareados pelo nome sem acento nem caixa. */
+export interface PortfolioContractors {
+  rows: {
+    key: string;
+    name: string;
+    entries: number;
+    measured: number;
+    manDays: number;
+    /** Soma dos serviços distintos de cada obra. */
+    services: number;
+    byWork: { work: PortfolioWork; entries: number; measured: number; manDays: number; services: number }[];
+  }[];
+}
+/** "Serviços a medir" (01/12/2026): TODOS os serviços com lançamento ainda sem produção medida, por obra. */
+export interface PortfolioUnmeasured {
+  rows: { key: string; name: string; work: PortfolioWork; entries: number; manDays: number }[];
+}
+/** Ocorrências do Diário de Obra por tipo, somando as obras (01/12/2026): TODOS os tipos. */
+export interface PortfolioDailyEvents {
+  rows: { key: string; label: string; total: number; byWork: { work: PortfolioWork; count: number }[] }[];
+}
+/** Equipamentos do Diário de Obra por tipo, somando as obras (01/12/2026): TODOS, quantidade × dias e quebrados. */
+export interface PortfolioDailyEquipment {
+  rows: {
+    key: string;
+    label: string;
+    quantity: number;
+    outOfOrder: number;
+    byWork: { work: PortfolioWork; quantity: number; outOfOrder: number }[];
+  }[];
+}
+
+/** Um pilar do quadro "Prazo · Custo · Qualidade · SST" numa obra (ou em "Todas"): o número principal, até dois
+ * números de apoio e o tom (bom, atenção, crítico ou neutro sem faixa), sempre com texto. */
+export interface PillarCell {
+  tone: Extract<Tone, 'good' | 'warn' | 'bad' | 'neutral'>;
+  main: string;
+  details: string[];
+  /** Explicação completa ao passar o mouse. */
+  title: string;
+}
+export type PillarKey = 'prazo' | 'custo' | 'qualidade' | 'sst';
+/** Quadro "Prazo · Custo · Qualidade · SST" (01/12/2026, pedido do usuário): uma linha por obra e "Todas". Pilar
+ * sem nenhum módulo mostrado fica fora de `pillars`; pilar sem dado na obra fica ausente na célula ("—"). */
+export interface PortfolioPillars {
+  pillars: PillarKey[];
+  rows: { work: PortfolioWork; cells: Partial<Record<PillarKey, PillarCell>> }[];
+  total: Partial<Record<PillarKey, PillarCell>>;
+}
+
 /** Responsáveis com mais cards vencidos no Quadro de Restrições, somando as obras (nome sem acento nem caixa). */
 export interface PortfolioCardOwners {
   rows: { name: string; overdue: number; open: number; byWork: { work: PortfolioWork; overdue: number; open: number }[] }[];
@@ -337,6 +492,18 @@ export interface PortfolioData {
   safetyTypes: PortfolioSafetyTypes;
   services: PortfolioServices;
   cardOwners: PortfolioCardOwners;
+  /** Desde 01/12/2026 (premissa do usuário: todo dado no Dashboard geral): histograma, produtividade e Diário de
+   * Obra com tudo o que os blocos trazem, somando as obras. */
+  /** Quadro "Prazo · Custo · Qualidade · SST" logo depois dos cartões (01/12/2026). */
+  pillars: PortfolioPillars;
+  crewSeries: PortfolioCrewSeries;
+  crewCompanies: PortfolioCrewRank;
+  crewRoles: PortfolioCrewRank;
+  serviceList: PortfolioServiceList;
+  contractors: PortfolioContractors;
+  unmeasured: PortfolioUnmeasured;
+  dailyEvents: PortfolioDailyEvents;
+  dailyEquipment: PortfolioDailyEquipment;
   /** Por módulo, as obras do período sem dado dele ("Sem plano de longo prazo: …"). */
   noData: Record<PortfolioModule, PortfolioWork[]>;
 }

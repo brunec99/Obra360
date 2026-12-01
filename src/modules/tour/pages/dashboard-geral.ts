@@ -7,6 +7,9 @@ import type { TourStep } from '../tours';
  * Desde 12/11/2026 (modelo "Dashboards completos e resumo semanal"): Linha de Balanço e Quadro de Restrições
  * entram em `geral-modulos`; histograma e produtividade têm o alvo `geral-controles` e o checklist de
  * equipamentos, `geral-checklist`.
+ * Desde 01/12/2026 (pedidos "todo dado no Dashboard geral" e "prazo, custo, qualidade e SST"): o quadro dos pilares
+ * (`geral-pilares`), o custo (`geral-custo`), o Diário de Obra (`geral-diario`) e a terminalidade num grupo próprio,
+ * Qualidade (`geral-qualidade`); os quadros ficam sob os cabeçalhos Prazo, Custo, Controles de obra, Qualidade e SST.
  * Desde 15/11/2026 o admin vê duas abas no topo, Obras (esta página) e Acessos (tour próprio, `pages/acessos.ts`);
  * o alvo `acessos-abas` é o mesmo nos dois tours e, para quem não é admin, não existe e o passo é pulado.
  * A página só lê: nenhum passo descreve edição. Passo cujo alvo não está na tela (quadro escondido, módulo sem
@@ -54,12 +57,12 @@ export const steps: TourStep[] = [
   {
     target: 'geral-empreiteiro',
     title: 'Empreiteiro',
-    body: 'As empresas de todas as obras escolhidas, com o nome comparado sem acento nem maiúscula. Com um recorte, saem as obras onde nenhuma delas aparece, e os quadros passam a contar só as linhas, tarefas e pendências dessas empresas. Longo prazo, PPC geral, segurança, Linha de Balanço, Quadro de Restrições, histograma, produtividade e checklist continuam considerando a obra inteira.',
+    body: 'As empresas de todas as obras escolhidas, com o nome comparado sem acento nem maiúscula. Com um recorte, saem as obras onde nenhuma delas aparece, e os quadros passam a contar só as linhas, tarefas e pendências dessas empresas. Longo prazo, PPC geral, segurança, Linha de Balanço, custo, Quadro de Restrições, histograma, produtividade, Diário de Obra e checklist continuam considerando a obra inteira.',
   },
   {
     target: 'geral-quadros',
     title: 'Quadros',
-    body: 'Escolhe quais módulos entram na tela e no PDF: as colunas da tabela, os cartões e os quadros de cada módulo seguem a escolha. São onze, na ordem do menu (1.1 a 3.2), e só aparecem os módulos que você pode abrir: todos dependem da liberação do admin (a Linha de Balanço e a legalização seguem o longo prazo).',
+    body: 'Escolhe quais módulos entram na tela e no PDF: as colunas da tabela, os cartões e os quadros de cada módulo seguem a escolha. São treze, na ordem do menu (1.1 a 3.2), e só aparecem os módulos que você pode abrir: todos dependem da liberação do admin (a Linha de Balanço, a legalização e o custo seguem o longo prazo).',
   },
   {
     target: 'geral-escopo',
@@ -77,9 +80,14 @@ export const steps: TourStep[] = [
     body: 'Até nove números consolidados, em duas linhas: PPC das obras, obras abaixo de 70%, obras atrás no físico, takt vencido, restrições vencidas, pendências em aberto, apontamentos de segurança em aberto, efetivo médio (a soma das obras, com quantas lançaram todos os dias úteis) e cards vencidos do Quadro de Restrições. Cada cartão diz de que aba vem, quantas obras entram na conta e se é o que aconteceu no período ou o retrato do sábado final.',
   },
   {
+    target: 'geral-pilares',
+    title: 'Prazo · Custo · Qualidade · SST',
+    body: 'Uma linha por obra e a linha “Todas”, com os quatro pilares lado a lado e o tom de cada um (em dia, atenção ou crítico, sempre escrito): prazo (PPC do período, IDP, cards vencidos e atraso da entrega da legalização), custo (valor agregado − valor planejado, ou o físico real − planejado, e quanto do orçamento está apropriado aos pacotes), qualidade (pendências da terminalidade) e SST (apontamentos em aberto, há mais de 7 dias, risco de morte e checklists vencidos hoje). “—” é obra sem dado do pilar; valores em reais só para quem pode vê-los.',
+  },
+  {
     target: 'geral-comparativo',
     title: 'Comparativo das obras',
-    body: 'Uma linha por obra e uma coluna por indicador, com cor e texto em cada célula; a última linha é o consolidado, que soma as obras. Clique no título de uma coluna para ordenar e numa obra para abrir a aba 0 dela no mesmo período. “—” é obra sem dado daquele módulo; o motivo aparece ao passar o mouse. As colunas novas mostram o efetivo médio, os dias lançados no histograma e na produtividade (90% ou mais em verde, 70% a 89% em âmbar, abaixo em vermelho), a produção medida, os cards vencidos, o IDP e os checklists vencidos. O estado é o pior entre os indicadores da obra.',
+    body: 'Uma linha por obra e uma coluna por indicador, com cor e texto em cada célula; a última linha é o consolidado, que soma as obras. Clique no título de uma coluna para ordenar e numa obra para abrir a aba 0 dela no mesmo período. “—” é obra sem dado daquele módulo; o motivo aparece ao passar o mouse. As colunas novas mostram o efetivo médio, os dias lançados no histograma e na produtividade e os dias com Diário de Obra (90% ou mais em verde, 70% a 89% em âmbar, abaixo em vermelho), a produção medida, os cards vencidos, o IDP, o custo (VA − VP e o orçamento apropriado) e os checklists vencidos. O estado é o pior entre os indicadores da obra.',
   },
   {
     target: 'geral-curto',
@@ -98,13 +106,28 @@ export const steps: TourStep[] = [
   },
   {
     target: 'geral-modulos',
-    title: 'Longo prazo, balanço, vagões, médio prazo, restrições e terminalidade',
-    body: 'Um quadro por módulo comparando as obras: medido × planejado e o avanço no período; o IDP da Linha de Balanço e o Gantt de legalização (marcos, atrasadas e próximo marco, sem valores em reais); vagões por status, takt e restrições vencidas; tarefas do plano do mês e atrasadas; os cards do Quadro de Restrições (em aberto, vencidos, começo atrasado) e os responsáveis com mais vencidos; pendências abertas × resolvidas e os responsáveis terceiros. Cada quadro aparece quando o dado dele chega e lista embaixo as obras sem dado dele.',
+    title: 'Prazo: longo prazo, balanço, vagões, médio prazo e restrições',
+    body: 'Sob o cabeçalho Prazo, um quadro por módulo comparando as obras: medido × planejado e o avanço no período; o IDP da Linha de Balanço e o Gantt de legalização (marcos, atrasadas e próximo marco, sem valores em reais); vagões por status, takt e restrições vencidas; tarefas do plano do mês e atrasadas; os cards do Quadro de Restrições (em aberto, vencidos, começo atrasado) e os responsáveis com mais vencidos. Cada quadro aparece quando o dado dele chega e lista embaixo as obras sem dado dele.',
+  },
+  {
+    target: 'geral-custo',
+    title: 'Custo',
+    body: 'A visão Custos da Linha de Balanço (aba 1.1) comparando as obras: o físico real × planejado na última medição fechada, no peso vigente; para quem pode ver valores, o orçamento carregado, a parte apropriada aos pacotes e, quando houver orçamento apropriado, valor agregado × valor planejado e o desvio; para os demais, pacotes com custo e itens sem pacote. A linha “Todas” soma os reais, e embaixo saem as obras sem custo apropriado.',
   },
   {
     target: 'geral-controles',
-    title: 'Histograma e produtividade',
-    body: 'Os controles de obra comparados. No histograma (aba 2.2), o efetivo médio por dia útil lançado de cada obra, próprio × empreiteiros, e os dias úteis com lançamento sobre os esperados, com os dias que faltaram. Na produtividade (aba 2.3), os lançamentos com produção medida × a medir, os dias lançados e “Serviços medidos em mais de uma obra”: a produção por homem-dia de cada obra para o mesmo serviço e a mesma unidade. Dia útil é de segunda a sexta, fora feriado nacional, e o dia de hoje ainda não conta como falta.',
+    title: 'Controles de obra: histograma e produtividade',
+    body: 'No histograma (aba 2.2), o efetivo médio por dia útil lançado de cada obra, próprio × empreiteiros, homens-dia, pico, observações e os dias úteis com lançamento sobre os esperados; o efetivo ao longo do período empilhado por obra; e todas as empresas e funções somando as obras. Na produtividade (aba 2.3), lançamentos medidos × a medir, homens-dia de profissionais × ajudantes, “Serviços medidos em mais de uma obra”, todos os serviços medidos (com o melhor e o pior lançamento), os empreiteiros e os serviços a medir. Tabela longa mostra as dez primeiras linhas e “Ver todas”. Dia útil é de segunda a sexta, fora feriado nacional, e o dia de hoje ainda não conta como falta.',
+  },
+  {
+    target: 'geral-diario',
+    title: 'Diário de Obra',
+    body: 'O Diário de Obra (aba 2.4) comparando as obras: diários enviados ao Sienge × rascunhos (os recusados pelo Sienge em vermelho), os dias úteis com diário sobre os esperados, o último diário e o último enviado; o clima de cada obra e a chuva acumulada; a tabela por obra com turnos, atividades (quantas vieram do curto prazo), ocorrências, equipamentos por situação, fotos pendentes no Sienge e chuva; e as ocorrências e os equipamentos por tipo, somando as obras.',
+  },
+  {
+    target: 'geral-qualidade',
+    title: 'Qualidade: terminalidade',
+    body: 'Sob o cabeçalho Qualidade, a terminalidade (aba 2.1): pendências abertas × resolvidas no período, o em aberto no sábado final e os responsáveis terceiros com mais pendências.',
   },
   {
     target: 'geral-seguranca',
@@ -119,7 +142,7 @@ export const steps: TourStep[] = [
   {
     target: 'geral-pdf',
     title: 'Gerar PDF',
-    body: 'Abre a impressão numa aba nova, com escala, período, obras e quadros de agora, e chama o “Salvar como PDF” do navegador. A4 paisagem, até sete folhas: resumo e comparativo; curto prazo; longo prazo e vagões; Quadro de Restrições e Linha de Balanço; médio prazo e terminalidade; controles de obra e SST (histograma, produtividade e checklist, com a segunda tabela do comparativo); segurança do trabalho. Só saem as folhas dos quadros presentes. O PDF sai pelo computador.',
+    body: 'Abre a impressão numa aba nova, com escala, período, obras e quadros de agora, e chama o “Salvar como PDF” do navegador. A4 paisagem: resumo e comparativo; prazo, custo, qualidade e SST (com o quadro do custo); curto prazo; longo prazo e vagões; Quadro de Restrições e Linha de Balanço; médio prazo e terminalidade; controles de obra e SST (histograma, produtividade, Diário de Obra e checklist, com a segunda tabela do comparativo e todas as listas, em quantas folhas precisar); segurança do trabalho. Só saem as folhas dos quadros presentes, e nada é cortado. O PDF sai pelo computador.',
   },
   {
     target: 'geral-rodape',

@@ -33,6 +33,9 @@ const PHOTOS = 'daily_report_photos';
 const LINKS = 'sienge_crew_links';
 const SIGNED_URL_SECONDS = 60 * 60;
 const SIGN_BATCH = 200;
+/** Leitura por intervalo dos dashboards (`loadDailyRange`): página do PostgREST e lote de ids no filtro de fotos. */
+const RANGE_PAGE = 1000;
+const PHOTO_ID_BATCH = 100;
 
 /** Migração 0059 não aplicada: o módulo responde "indisponível" em vez de erro. */
 export class DailyReportUnavailableError extends Error {
@@ -345,6 +348,72 @@ export async function loadDailyDays(workId: string, untilDate: string, days = 60
     photos: count.get(row.id)?.photos ?? 0,
     photosPending: count.get(row.id)?.pending ?? 0,
   }));
+}
+
+/** Dashboards (01/12/2026, Diário de Obra no Dashboard geral): os diários com data de `from` a `to`, as fotos
+ * deles (só o diário e a situação no Sienge) e, em consultas de uma linha, o último dia com diário e o último com
+ * diário enviado até `to` (`null` = nenhum), sem trazer a obra inteira. Sem a migração 0059, lança
+ * `DailyReportUnavailableError`. */
+export async function loadDailyRange(
+  workId: string,
+  from: string,
+  to: string,
+): Promise<{
+  reports: DailyReport[];
+  photos: Pick<DailyPhoto, 'reportId' | 'siengeStatus'>[];
+  lastDay: string | null;
+  lastSentDay: string | null;
+}> {
+  const db = getServiceClient();
+  const lastOf = async (sentOnly: boolean): Promise<string | null> => {
+    let query = db.from(REPORTS).select('report_date').eq('work_id', workId).lte('report_date', to);
+    if (sentOnly) query = query.eq('status', 'sent');
+    const { data, error } = await query.order('report_date', { ascending: false }).limit(1);
+    check(error, 'ler os diários da obra');
+    return ((data ?? []) as { report_date: string }[])[0]?.report_date ?? null;
+  };
+  const [lastDay, lastSentDay] = await Promise.all([lastOf(false), lastOf(true)]);
+  if (!lastDay || lastDay < from) return { reports: [], photos: [], lastDay, lastSentDay };
+  // Um diário por dia: um ano de obra são uns 365. A página de 1000 é a mesma dos outros leitores por intervalo.
+  const rows: ReportRow[] = [];
+  for (let at = 0; ; at += RANGE_PAGE) {
+    const { data, error } = await db
+      .from(REPORTS)
+      .select(REPORT_COLUMNS)
+      .eq('work_id', workId)
+      .gte('report_date', from)
+      .lte('report_date', to)
+      .order('report_date')
+      .order('id')
+      .range(at, at + RANGE_PAGE - 1);
+    check(error, 'ler os diários da obra');
+    rows.push(...((data ?? []) as ReportRow[]));
+    if ((data ?? []).length < RANGE_PAGE) break;
+  }
+  const reports = rows.map(dailyReportFromRow);
+  // Fotos em lotes de ids (o filtro `in` vai na URL) e, dentro de cada lote, paginadas: até 30 por diário.
+  const photos: Pick<DailyPhoto, 'reportId' | 'siengeStatus'>[] = [];
+  const ids = reports.map(report => report.id);
+  const batches: string[][] = [];
+  for (let i = 0; i < ids.length; i += PHOTO_ID_BATCH) batches.push(ids.slice(i, i + PHOTO_ID_BATCH));
+  const loadBatch = async (batch: string[]) => {
+    const found: { report_id: string; sienge_status: DailyPhotoSiengeStatus }[] = [];
+    for (let at = 0; ; at += RANGE_PAGE) {
+      const { data, error } = await db
+        .from(PHOTOS)
+        .select('report_id,sienge_status')
+        .in('report_id', batch)
+        .order('id')
+        .range(at, at + RANGE_PAGE - 1);
+      check(error, 'ler as fotos dos diários');
+      found.push(...((data ?? []) as typeof found));
+      if ((data ?? []).length < RANGE_PAGE) break;
+    }
+    return found;
+  };
+  for (const batch of await Promise.all(batches.map(loadBatch)))
+    for (const row of batch) photos.push({ reportId: row.report_id, siengeStatus: row.sienge_status });
+  return { reports, photos, lastDay, lastSentDay };
 }
 
 /** As ligações empresa → tipo de equipe do Sienge (valem para todas as obras). */

@@ -78,7 +78,9 @@ const headcount = (dailyAverage: number, launched: number, over: Partial<Headcou
   lastDay: '2026-10-30',
   series: [],
   seriesGrain: 'semana',
-  companies: [{ name: 'Alfa Estruturas', manDays: 440, averagePresent: 22, own: false }],
+  companies: [{ name: 'Alfa Estruturas', manDays: 440, daysPresent: 20, averagePresent: 22, peak: 30, own: false }],
+  roles: [],
+  notes: 0,
   ...over,
 });
 const production = (entries: number, measured: number, launched: number, over: Partial<ProductionBlock> = {}): ProductionBlock => ({
@@ -89,6 +91,11 @@ const production = (entries: number, measured: number, launched: number, over: P
   ...(entries ? { measuredShare: measured / entries } : {}),
   coverage: coverage(launched),
   services: [],
+  professionals: entries * 3,
+  helpers: entries,
+  contractors: [],
+  unmeasured: [],
+  notes: 0,
   ...over,
 });
 const restrictions = (open: number, overdue: number, over: Partial<RestrictionsBlock> = {}): RestrictionsBlock => ({
@@ -172,8 +179,20 @@ const rows = (): PortfolioRow[] => [
           manDays: 100,
           perManDay: 8.4,
           measured: 20,
+          best: 10,
+          worst: 6,
         },
-        { key: 'reboco interno', name: 'Reboco interno', unit: 'm²', quantity: 610, manDays: 50, perManDay: 12.2, measured: 9 },
+        {
+          key: 'reboco interno',
+          name: 'Reboco interno',
+          unit: 'm²',
+          quantity: 610,
+          manDays: 50,
+          perManDay: 12.2,
+          measured: 9,
+          best: 14,
+          worst: 9,
+        },
       ],
     }),
     restrictions: restrictions(23, 4, {
@@ -189,8 +208,28 @@ const rows = (): PortfolioRow[] => [
     headcount: headcount(61, 22),
     production: production(50, 19, 12, {
       services: [
-        { key: 'alvenaria de vedacao', name: 'ALVENARIA DE VEDAÇÃO', unit: 'm²', quantity: 300, manDays: 50, perManDay: 6, measured: 8 },
-        { key: 'reboco interno', name: 'Reboco interno', unit: 'm', quantity: 90, manDays: 30, perManDay: 3, measured: 4 },
+        {
+          key: 'alvenaria de vedacao',
+          name: 'ALVENARIA DE VEDAÇÃO',
+          unit: 'm²',
+          quantity: 300,
+          manDays: 50,
+          perManDay: 6,
+          measured: 8,
+          best: 7,
+          worst: 5,
+        },
+        {
+          key: 'reboco interno',
+          name: 'Reboco interno',
+          unit: 'm',
+          quantity: 90,
+          manDays: 30,
+          perManDay: 3,
+          measured: 4,
+          best: 4,
+          worst: 2,
+        },
       ],
     }),
     restrictions: restrictions(5, 0),
@@ -281,7 +320,7 @@ test('estado de cada quadro novo na obra: célula ausente esconde, sem dado vira
   });
   // A rota não devolveu a obra: sem dado.
   assert.deepEqual(extraSources({ state, inPeriod: true, shown: ALL }).headcount, { status: 'absent' });
-  assert.deepEqual(EXTRA_ROUTE_MODULES, ['balanco', 'restricoes', 'histograma', 'produtividade', 'checklist']);
+  assert.deepEqual(EXTRA_ROUTE_MODULES, ['balanco', 'custo', 'restricoes', 'histograma', 'produtividade', 'diario', 'checklist']);
   assert.equal(extrasUrl(october), '/api/dashboard/extras?de=2026-10-05&ate=2026-10-31');
 });
 

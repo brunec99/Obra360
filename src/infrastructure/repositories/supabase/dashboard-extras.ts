@@ -2,6 +2,8 @@ import { hasSectionAccess, type ModuleAccess } from '../../../application/module
 import { CHECKLIST_WINDOW_DAYS, shiftDay } from '../../../domain/equipment-checklist';
 import {
   buildChecklistBlock,
+  buildCostBlock,
+  buildDailyBlock,
   buildHeadcountBlock,
   buildLobBlock,
   buildProductionBlock,
@@ -12,34 +14,41 @@ import { buildSafetyBlock } from '../../../modules/dashboard/portfolio/safety';
 import type { PortfolioSafetyItem } from '../../../modules/dashboard/portfolio/types';
 import { logRouteError } from '../../log';
 import { ChecklistUnavailableError, loadChecklist } from './checklist-repository';
+import { DailyReportUnavailableError, loadDailyRange, loadSiengeBuildingId } from './daily-report-repository';
 import { HeadcountUnavailableError, loadHeadcountRange } from './headcount-repository';
-import { loadLob, LobUnavailableError } from './lob-repository';
+import { loadLobWithCosts, LobUnavailableError } from './lob-repository';
 import { listPeople, loadPendingCards, PendingUnavailableError } from './pending-repository';
 import { mapLimited } from './portfolio-sources';
 import { loadProductionRange, ProductionUnavailableError } from './production-repository';
 import { loadSafetyOverview, SafetyUnavailableError } from './safety-repository';
 
 /** Quadros novos dos dashboards (12/11/2026, modelo aprovado "Dashboards completos e resumo semanal", regra 11):
- * histograma, produtividade, Quadro de Restrições, Linha de Balanço (IDP), checklist de equipamentos e, quando
- * pedida, a segurança, já calculados para o intervalo, de todas as obras pedidas numa leitura. Serve a rota
- * `GET /api/dashboard/extras` (aba 0 e Dashboard geral), a Claudia e o resumo semanal por e-mail (`access:
- * 'all'`). Sem migração.
+ * histograma, produtividade, Quadro de Restrições, Linha de Balanço (IDP), checklist de equipamentos, Diário de
+ * Obra e custo (os dois desde 01/12/2026) e, quando pedida, a segurança, já calculados para o intervalo, de todas
+ * as obras pedidas numa leitura. Serve a rota `GET /api/dashboard/extras` (aba 0 e Dashboard geral), a Claudia e o resumo
+ * semanal por e-mail (`access: 'all'`). Sem migração.
  *
- * Custo: o efetivo e a produtividade leem só as linhas do intervalo (mais uma consulta de uma linha para o
- * último dia lançado), no máximo `WORK_CONCURRENCY` obras ao mesmo tempo; a segurança vem numa leitura para
- * todas as obras. Cada célula devolve a própria falha: migração ausente vira `unavailable` (e as obras seguintes
- * nem consultam), outra falha vira `error` só nela. Nada aqui lança por causa de uma obra. */
+ * Custo: o efetivo, a produtividade e o diário leem só as linhas do intervalo (mais consultas de uma linha para o
+ * último dia lançado e, no diário, o último enviado), no máximo `WORK_CONCURRENCY` obras ao mesmo tempo; a
+ * Linha de Balanço é lida uma vez por obra e serve o IDP e o custo; a segurança vem numa leitura para todas as
+ * obras. Cada célula devolve a própria falha: migração ausente vira
+ * `unavailable` (e as obras seguintes nem consultam), outra falha vira `error` só nela. Nada aqui lança por causa
+ * de uma obra. */
 
 const ROUTE = 'GET /api/dashboard/extras';
-/** Quantas obras são lidas ao mesmo tempo (cada uma faz até cinco leituras em paralelo). */
-export const WORK_CONCURRENCY = 3;
+/** Quantas obras são lidas ao mesmo tempo (cada uma faz até sete leituras em paralelo). Em 01/12/2026, com o
+ * diário, subiu de 3 para 5: medido contra produção (10 obras, 02/11 a 05/12), o leitor caiu de 1,3–2,1 s para
+ * 0,9–1,1 s; são até 30 consultas curtas ao mesmo tempo, que o PostgREST enfileira no próprio pool. */
+export const WORK_CONCURRENCY = 5;
 
 export const EXTRAS_ERRORS: Record<ExtrasKey, string> = {
   headcount: 'Não foi possível carregar o histograma.',
   production: 'Não foi possível carregar o controle de produtividade.',
   restrictions: 'Não foi possível carregar o Quadro de Restrições.',
   lob: 'Não foi possível carregar a Linha de Balanço.',
+  cost: 'Não foi possível carregar o custo da Linha de Balanço.',
   checklist: 'Não foi possível carregar os checklists de equipamentos.',
+  daily: 'Não foi possível carregar o Diário de Obra.',
   safety: 'Não foi possível carregar os apontamentos de segurança.',
 };
 /** A seção de `module-access` que libera cada célula. */
@@ -48,7 +57,10 @@ export const EXTRAS_SECTIONS: Record<ExtrasKey, string> = {
   production: 'produtividade',
   restrictions: 'restricoes',
   lob: 'longo-prazo',
+  // O custo é a visão Custos da aba 1.1: segue o longo prazo, como o IDP.
+  cost: 'longo-prazo',
   checklist: 'checklist',
+  daily: 'diario',
   safety: 'seguranca',
 };
 const EXTRAS_KEYS = Object.keys(EXTRAS_SECTIONS) as ExtrasKey[];
@@ -61,6 +73,13 @@ export function allowedExtras(access: ModuleAccess | 'all', includeSafety: boole
 }
 
 type Unavailable = abstract new (...args: never[]) => Error;
+/** Custo sem a Linha de Balanço (migração 0038) ou sem os custos dela (0044): a célula `cost` vira `unavailable`. */
+export class CostUnavailableError extends Error {
+  constructor() {
+    super('Aplique as migrações 0038 e 0044 no Supabase para ver o custo da Linha de Balanço.');
+    this.name = 'CostUnavailableError';
+  }
+}
 /** Lê uma célula: o bloco pronto, `absent` (o construtor não achou dado), `unavailable` (a migração do módulo
  * não foi aplicada) ou `error` (qualquer outra falha, que vai para o log). Nunca lança. */
 export async function readCell<T>(
@@ -108,6 +127,9 @@ export interface DashboardExtrasRequest {
   access: ModuleAccess | 'all';
   /** Traz também a segurança (a aba 0 pede; o Dashboard geral já a recebe por `GET /api/dashboard/obras`). */
   includeSafety?: boolean;
+  /** Põe os reais no bloco de custo (`CostBlock.money`). A rota passa `role !== 'viewer'`, a regra da visão Custos
+   * (`GET /api/lob`); sem o campo, o bloco sai só com percentuais e contagens. */
+  money?: boolean;
   /** Quem pede, para os registros de erro. */
   actorId: string;
   label?: string;
@@ -119,6 +141,7 @@ export async function readDashboardExtras(request: DashboardExtrasRequest): Prom
   const { range, actorId, durations, label = ROUTE } = request;
   const workIds = [...new Set(request.workIds)];
   const allowed = allowedExtras(request.access, request.includeSafety === true);
+  const money = request.money === true;
   // A primeira obra sem a migração de um módulo dispensa a consulta nas seguintes.
   const missing = new Set<ExtrasKey>();
   const checklistSince = (() => {
@@ -143,7 +166,20 @@ export async function readDashboardExtras(request: DashboardExtrasRequest): Prom
   };
 
   const readWork = async (workId: string): Promise<WorkExtras> => {
-    const [headcount, production, restrictions, lob, checklist] = await Promise.all([
+    // Uma leitura da Linha de Balanço (com os custos) serve o IDP e o custo; só acontece se uma das duas células
+    // for pedida.
+    let lobRead: ReturnType<typeof loadLobWithCosts> | undefined;
+    const readLob = () => (lobRead ??= loadLobWithCosts(workId));
+    const readLobWithCosts = async () => {
+      try {
+        const read = await readLob();
+        if (!read.costsAvailable) throw new CostUnavailableError();
+        return read.data;
+      } catch (cause) {
+        throw cause instanceof LobUnavailableError ? new CostUnavailableError() : cause;
+      }
+    };
+    const [headcount, production, restrictions, lob, cost, checklist, daily] = await Promise.all([
       cell('headcount', workId, HeadcountUnavailableError, async () => {
         const { entries, lastDay } = await loadHeadcountRange(workId, range.start, range.end);
         return buildHeadcountBlock(entries, range, { lastDay });
@@ -156,10 +192,18 @@ export async function readDashboardExtras(request: DashboardExtrasRequest): Prom
         const cards = await loadPendingCards(workId);
         return cards.length ? buildRestrictionsBlock(cards, await listPeople(workId), range) : undefined;
       }),
-      cell('lob', workId, LobUnavailableError, async () => buildLobBlock(await loadLob(workId), range)),
+      cell('lob', workId, LobUnavailableError, async () => buildLobBlock((await readLob()).data, range)),
+      cell('cost', workId, CostUnavailableError, async () => {
+        const [data, buildingId] = await Promise.all([readLobWithCosts(), loadSiengeBuildingId(workId)]);
+        return buildCostBlock(data, range, { siengeLinked: buildingId !== null, money });
+      }),
       cell('checklist', workId, ChecklistUnavailableError, async () =>
         buildChecklistBlock(await loadChecklist(workId, checklistSince), range),
       ),
+      cell('daily', workId, DailyReportUnavailableError, async () => {
+        const { reports, photos, lastDay, lastSentDay } = await loadDailyRange(workId, range.start, range.end);
+        return buildDailyBlock(reports, photos, range, { lastDay, lastSentDay });
+      }),
     ]);
     return {
       workId,
@@ -167,7 +211,9 @@ export async function readDashboardExtras(request: DashboardExtrasRequest): Prom
       ...(production ? { production } : {}),
       ...(restrictions ? { restrictions } : {}),
       ...(lob ? { lob } : {}),
+      ...(cost ? { cost } : {}),
       ...(checklist ? { checklist } : {}),
+      ...(daily ? { daily } : {}),
     };
   };
   const readSafety = async (): Promise<Map<string, NonNullable<WorkExtras['safety']>> | undefined> => {

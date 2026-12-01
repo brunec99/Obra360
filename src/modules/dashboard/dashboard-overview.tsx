@@ -27,16 +27,18 @@ import {
   type PanelState,
   type Segment,
 } from './model';
-import { PANEL_MODULE, PANEL_ORDER, useDashboard, type DashboardPanels, type DashboardReady } from './use-dashboard-data';
+import { PANEL_GROUPS, PANEL_MODULE, useDashboard, type DashboardPanels, type DashboardReady } from './use-dashboard-data';
 import { LongTermPanel } from './panels/long-term';
 import { WagonsPanel } from './panels/wagons';
 import { MediumTermPanel } from './panels/medium-term';
 import { ShortTermPanel } from './panels/short-term';
 import { TerminalityPanel } from './panels/terminality';
-import { coverageValue, idpView, periodIn } from './extras/extras-summary';
+import { coverageValue, idpView, periodIn, weightingText } from './extras/extras-summary';
 import {
   BalancePanel,
   ChecklistPanel,
+  CostPanel,
+  DailyPanel,
   HeadcountPanel,
   ProductionPanel,
   RestrictionsPanel,
@@ -52,7 +54,11 @@ import {
  * trimestral, anual, personalizado) e período; a escala semanal mostra o que a aba mostrava antes.
  * 12/11/2026 (modelo "Dashboards completos e resumo semanal"): onze quadros, na ordem do menu. Os seis novos
  * (Linha de Balanço e legalização, Quadro de Restrições, histograma, produtividade, segurança e checklist)
- * ficam em `extras/panels.tsx` e não seguem o recorte de empreiteiro nem de pavimento. */
+ * ficam em `extras/panels.tsx` e não seguem o recorte de empreiteiro nem de pavimento.
+ * 01/12/2026 (premissa do usuário: todo dado que existe aparece): doze quadros, com o 2.4, Diário de Obra, e as
+ * listas inteiras do histograma e da produtividade (5 itens e "Ver todas (N)"). No mesmo dia, pedido "prazo, custo,
+ * qualidade e SST": o quadro Custo (orçamento e valor agregado da visão Custos da 1.1) e os quadros em grupos,
+ * com um título por grupo (Prazo, Custo, Controles de obra, Qualidade, SST; `PANEL_GROUPS`). */
 
 export function Text({ segments }: { segments: Segment[] }) {
   return (
@@ -86,8 +92,9 @@ export function KpiCards({ kpis, paper = false }: { kpis: KpiCard[]; paper?: boo
   );
 }
 
-const MODULE_ORDER = PANEL_ORDER;
 const MODULE_OF = PANEL_MODULE;
+/** O link "Abrir aba" que vai a uma visão da aba, e não à tela inicial dela (01/12/2026). */
+const MODULE_VIEW: Partial<Record<DashboardModule, string>> = { custo: '?visao=custos' };
 
 /** O que os quadros novos precisam saber do período e do recorte (que eles não seguem). */
 export const extrasContext = (dash: Pick<DashboardReady, 'ref' | 'filters'>): ExtrasPanelContext => ({
@@ -167,6 +174,15 @@ function subtitleOf(key: keyof DashboardPanels, panels: DashboardPanels, dash: D
       ].filter(Boolean);
       return `em ${dayMonth(dash.ref.weekEnd)} · ${parts.join(' · ')}`;
     }
+    case 'cost': {
+      const d = panels.cost.status === 'ready' ? panels.cost.data : undefined;
+      if (!d) return '';
+      const measurement =
+        d.measurementNumber !== undefined
+          ? `medição nº ${d.measurementNumber}${d.measurementDate ? ` em ${dayMonth(d.measurementDate)}` : ''}`
+          : 'sem medição fechada até a data';
+      return `Visão Custos · ${weightingText(d)} · ${measurement} · ${d.servicesWithCost} de ${plural(d.services, 'pacote', 'pacotes')} com custo · Sienge ${d.siengeLinked ? 'ligado' : 'não ligado'}`;
+    }
     case 'restrictions': {
       const d = panels.restrictions.status === 'ready' ? panels.restrictions.data : undefined;
       if (!d) return '';
@@ -181,6 +197,11 @@ function subtitleOf(key: keyof DashboardPanels, panels: DashboardPanels, dash: D
       const d = panels.production.status === 'ready' ? panels.production.data : undefined;
       if (!d) return '';
       return `${periodIn(dash.ref)} (${periodName(dash.ref)}) · ${plural(d.entries, 'lançamento', 'lançamentos')} · ${coverageValue(d.coverage)} dias úteis lançados`;
+    }
+    case 'daily': {
+      const d = panels.daily.status === 'ready' ? panels.daily.data : undefined;
+      if (!d) return '';
+      return `${periodIn(dash.ref)} (${periodName(dash.ref)}) · ${plural(d.reports, 'diário', 'diários')} · ${d.sent} enviados ao Sienge · ${coverageValue(d.coverage)} dias úteis com diário`;
     }
     case 'safety': {
       const d = panels.safety.status === 'ready' ? panels.safety.data : undefined;
@@ -199,6 +220,8 @@ function panelBody(key: keyof DashboardPanels, panels: DashboardPanels, workId: 
   switch (key) {
     case 'balance':
       return panels.balance.status === 'ready' ? <BalancePanel data={panels.balance.data} variant="screen" ctx={ctx} /> : null;
+    case 'cost':
+      return panels.cost.status === 'ready' ? <CostPanel data={panels.cost.data} variant="screen" ctx={ctx} /> : null;
     case 'restrictions':
       return panels.restrictions.status === 'ready' ? (
         <RestrictionsPanel data={panels.restrictions.data} variant="screen" ctx={ctx} />
@@ -207,6 +230,8 @@ function panelBody(key: keyof DashboardPanels, panels: DashboardPanels, workId: 
       return panels.headcount.status === 'ready' ? <HeadcountPanel data={panels.headcount.data} variant="screen" ctx={ctx} /> : null;
     case 'production':
       return panels.production.status === 'ready' ? <ProductionPanel data={panels.production.data} variant="screen" ctx={ctx} /> : null;
+    case 'daily':
+      return panels.daily.status === 'ready' ? <DailyPanel data={panels.daily.data} variant="screen" ctx={ctx} /> : null;
     case 'safety':
       return panels.safety.status === 'ready' ? <SafetyPanel data={panels.safety.data} variant="screen" ctx={ctx} /> : null;
     case 'checklist':
@@ -245,16 +270,17 @@ function ModuleCard({
   return (
     <section className="dsh-mod" aria-labelledby={`dash-${module}`}>
       <div className="dsh-mod-h">
-        <h2 id={`dash-${module}`}>
+        {/* h3 desde 01/12/2026: o h2 é o título do grupo (Prazo, Custo, Controles de obra, Qualidade, SST). */}
+        <h3 id={`dash-${module}`}>
           <span className="n" aria-hidden>
             {info.number}
           </span>
           {info.label}
           {subtitle && <span className="sub">{subtitle}</span>}
-        </h2>
+        </h3>
         {/* O tour marca só o primeiro quadro; `TourMark` escreve o alvo literal que o teste dos tours procura. */}
         <TourMark tourId="dash-abrir-aba" when={first}>
-          <Link href={workPath(workId, info.path)}>Abrir aba {info.number} →</Link>
+          <Link href={`${workPath(workId, info.path)}${MODULE_VIEW[module] ?? ''}`}>Abrir aba {info.number} →</Link>
         </TourMark>
       </div>
       {state.status === 'loading' && (
@@ -284,8 +310,8 @@ const HELP = (
       <strong>No período e no sábado final.</strong> PPC, causas, pendências abertas e resolvidas e o avanço físico do período somam o que
       aconteceu dentro dele (o PPC soma as linhas das semanas apuradas, não faz média). Status dos vagões, restrições vencidas, tarefas
       atrasadas e pendências em aberto são o retrato do sábado final. Nos quadros de 12/11/2026 vale a mesma regra: efetivo, produtividade,
-      apontamentos de segurança, cards concluídos e inspeções de checklist somam o período; cards em aberto e vencidos, IDP e legalização
-      são o retrato da data. Os checklists vencidos são sempre os de hoje.
+      diários, apontamentos de segurança, cards concluídos e inspeções de checklist somam o período; cards em aberto e vencidos, IDP e
+      legalização são o retrato da data. Os checklists vencidos são sempre os de hoje.
     </p>
     <p>
       <strong>Só o que existe nesta obra.</strong> Aparecem os módulos que você pode abrir e que têm dado na obra; os demais não ocupam
@@ -294,12 +320,24 @@ const HELP = (
     <p>
       <strong>Filtros.</strong> Empreiteiro vale no curto prazo (coluna Empresa), na terminalidade (Responsável terceiro), no médio prazo e
       nos vagões (empresa da equipe). Pavimento vale na terminalidade e no longo prazo. O ranking das obras e o avanço físico consideram
-      sempre a obra inteira, e os quadros da Linha de Balanço e legalização, do Quadro de Restrições, do histograma, da produtividade, da
-      segurança e do checklist também: eles não seguem o recorte.
+      sempre a obra inteira, e os quadros da Linha de Balanço e legalização, do Quadro de Restrições, do histograma, da produtividade, do
+      Diário de Obra, da segurança, do checklist e do Custo também: eles não seguem o recorte.
     </p>
     <p>
       <strong>Dias lançados.</strong> No histograma e na produtividade, "dias lançados" compara os dias úteis com lançamento com os dias
       úteis do período até ontem (segunda a sexta, sem feriado nacional): 90% ou mais em verde, de 70% a 89% em âmbar, abaixo em vermelho.
+      No Diário de Obra, "dias com diário" segue a mesma conta e as mesmas cores.
+    </p>
+    <p>
+      <strong>Grupos e custo.</strong> Os quadros aparecem em cinco grupos: Prazo (longo prazo, Linha de Balanço, vagões, médio e curto
+      prazo, Quadro de Restrições), Custo, Controles de obra (histograma, produtividade, Diário de Obra), Qualidade (terminalidade) e SST
+      (segurança e checklist). O Custo mostra o orçamento apropriado nos pacotes da visão Custos da aba 1.1 e o valor agregado na última
+      medição fechada até o sábado final; quem tem o papel Consulta vê só os percentuais e as contagens, sem reais, como na própria visão.
+    </p>
+    <p>
+      <strong>Todos os dados.</strong> O histograma mostra todas as empresas e funções do período, a produtividade todos os serviços
+      medidos, empreiteiros e serviços a medir, e o Diário de Obra todas as ocorrências e equipamentos. Na tela cada lista mostra as 5
+      primeiras linhas e &quot;Ver todas&quot; abre o resto; no PDF elas saem inteiras, nas folhas &quot;Listas completas&quot;.
     </p>
     <p>
       <strong>Nada se edita aqui.</strong> Os números saem das abas de origem; "Abrir aba" leva até elas. "Gerar PDF" imprime a página com
@@ -357,10 +395,13 @@ export function DashboardOverview({
   const generate = () => window.open(printDashboardPath(workId, dash.filters), '_blank', 'noopener');
   const missing = [...dash.noData.map(m => moduleInfo(m).label.toLowerCase())];
   const hiddenByChoice = modulesChosen ? available.filter(m => !modulesChosen.has(m.id)).map(m => m.label.toLowerCase()) : [];
-  const shownKeys = MODULE_ORDER.filter(key => {
+  const visible = (key: keyof DashboardPanels) => {
     const id = MODULE_OF[key];
     return access[id] && (!modulesChosen || modulesChosen.has(id)) && panels[key].status !== 'absent';
-  });
+  };
+  // Os grupos com algum quadro na tela; grupo sem quadro não mostra o título.
+  const groups = PANEL_GROUPS.map(group => ({ label: group.label, keys: group.keys.filter(visible) })).filter(group => group.keys.length);
+  const shownKeys = groups.flatMap(group => group.keys);
 
   return (
     <div className="dsh">
@@ -494,28 +535,34 @@ export function DashboardOverview({
       )}
 
       <div className="dsh-mods">
-        {shownKeys.map((key, index) => {
-          const card = (
-            <ModuleCard
-              key={key}
-              module={MODULE_OF[key]}
-              subtitle={subtitleOf(key, panels, dash)}
-              state={panels[key]}
-              first={index === 0}
-              workId={workId}
-            >
-              {panelBody(key, panels, workId, extrasContext(dash))}
-            </ModuleCard>
-          );
-          // O primeiro quadro é o alvo do tour; o envoltório só existe nele.
-          return index === 0 ? (
-            <div key={key} data-tour="dash-quadro">
-              {card}
-            </div>
-          ) : (
-            card
-          );
-        })}
+        {groups.map(group => [
+          <h2 key={`grupo-${group.label}`} className="dsh-group">
+            {group.label}
+          </h2>,
+          ...group.keys.map(key => {
+            const first = key === shownKeys[0];
+            const card = (
+              <ModuleCard
+                key={key}
+                module={MODULE_OF[key]}
+                subtitle={subtitleOf(key, panels, dash)}
+                state={panels[key]}
+                first={first}
+                workId={workId}
+              >
+                {panelBody(key, panels, workId, extrasContext(dash))}
+              </ModuleCard>
+            );
+            // O primeiro quadro é o alvo do tour; o envoltório só existe nele.
+            return first ? (
+              <div key={key} data-tour="dash-quadro">
+                {card}
+              </div>
+            ) : (
+              card
+            );
+          }),
+        ])}
         {!shownKeys.length && (
           <div className="panel p-6 text-sm text-slate-500">
             Nenhum quadro para mostrar:{' '}
@@ -524,8 +571,9 @@ export function DashboardOverview({
         )}
       </div>
       <p data-tour="dash-rodape" className="dsh-foot-note">
-        Ranking das obras, avanço físico e os quadros 1.1 (Linha de Balanço e legalização), 1.4, 2.2, 2.3, 3.1 e 3.2 consideram sempre a
-        obra inteira; o recorte por empreiteiro e pavimento vale nos demais quadros. Nada aqui se edita: os links levam à aba de origem.{' '}
+        Ranking das obras, avanço físico e os quadros 1.1 (Linha de Balanço e legalização, Custo), 1.4, 2.2, 2.3, 2.4, 3.1 e 3.2 consideram
+        sempre a obra inteira; o recorte por empreiteiro e pavimento vale nos demais quadros. Nada aqui se edita: os links levam à aba de
+        origem.{' '}
         {dash.unavailable.length > 0 && (
           <button type="button" className="text-link inline-flex items-center gap-1" onClick={() => window.location.reload()}>
             <RefreshCw size={12} aria-hidden /> Recarregar a página

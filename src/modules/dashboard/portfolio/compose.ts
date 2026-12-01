@@ -48,7 +48,7 @@ export { portfolioText, PORTFOLIO_TEXT_LIMIT } from './portfolio-text';
  * ausente equivale ao 403 da tela (os quadros remotos somem). Puro: quem chama lê o planejamento e as fontes.
  *
  * Quadros de 12/11/2026 (Linha de Balanço e legalização, Quadro de Restrições, histograma, produtividade e
- * checklist): os blocos vêm de `readDashboardExtras`, que precisa do intervalo do período. Por isso quem chama
+ * checklist) e, desde 01/12/2026, o Diário de Obra: os blocos vêm de `readDashboardExtras`, que precisa do intervalo do período. Por isso quem chama
  * resolve primeiro o período com `portfolioRange` (os mesmos passos 1 a 4), lê os quadros e passa a resposta em
  * `extras`; sem ela, esses quadros somem, como os remotos. A legalização sai do planejamento. */
 
@@ -257,6 +257,8 @@ export function composePortfolio(input: ComposePortfolioInput): ComposedPortfoli
         headcount: fromExtra.headcount,
         production: fromExtra.production,
         checklist: fromExtra.checklist,
+        daily: fromExtra.daily,
+        cost: fromExtra.cost,
         reasons: { ...fromRemote.reasons, ...fromExtra.reasons },
       },
       period,

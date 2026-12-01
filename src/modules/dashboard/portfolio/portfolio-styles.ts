@@ -23,7 +23,15 @@
  *   aberta ou recolhida.
  * - Quadros de 12/11/2026: `.dsh-kpis.k9` oito ou nove cartões em duas linhas (cinco por linha na tela larga e
  *   no papel, três na média, dois no celular); `table.pf-svc` "Serviços medidos em mais de uma obra" (o mapa de
- *   calor sem a rampa de cor: `.strong` a melhor obra da linha, `.tot` a coluna "Todas"). */
+ *   calor sem a rampa de cor: `.strong` a melhor obra da linha, `.tot` a coluna "Todas").
+ * - Listas completas de 01/12/2026 (premissa "todo dado no Dashboard geral"): `table.pf-list` as tabelas longas
+ *   (sobre `pf-cmp`; `.l` coluna de texto à esquerda, que quebra linha), `.pf-more` o botão "Ver todas (N)",
+ *   `.pf-eqs` a barra dos equipamentos por situação, `table.pf-diary` a tabela do Diário de Obra por obra (sobre
+ *   `pf-sstt`), `.pf-span2` bloco em largura total dentro de `.dsh-cols-21`; no papel, `.pf-flow`/`.pf-band` as
+ *   faixas de painéis da folha "Controles de obra e SST" (três colunas; cada painel ocupa uma, duas ou três).
+ * - "Prazo · Custo · Qualidade · SST" (01/12/2026): `table.pf-pil` (sobre `pf-cmp`; `td.pc` a célula de um pilar,
+ *   com `.v` o número principal, `.pf-state` o tom e `.s` os números de apoio) e `.pf-group-h` o cabeçalho de cada
+ *   grupo de quadros (Prazo, Custo, Controles de obra, Qualidade, SST). */
 export const PORTFOLIO_STYLE = `
 .pf-mods-2 { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
 .pf-xscroll { overflow-x: auto; max-width: 100%; }
@@ -122,6 +130,28 @@ table.pf-svc td.tot { background: #eaf4fa; color: #0a364d; }
 table.pf-svc th.rowh { max-width: 220px; }
 .pf-rowx .dsh-tag { vertical-align: 1px; }
 
+/* Listas completas (01/12/2026) */
+table.pf-list td.l, table.pf-list th.l { text-align: left; }
+table.pf-list td.l { white-space: normal; min-width: 64px; max-width: 280px; overflow-wrap: anywhere; }
+table.pf-list td:first-child { min-width: 140px; }
+table.pf-list th { padding-top: 0; }
+.pf-more { all: unset; cursor: pointer; display: inline-block; margin-top: 6px; font-size: 12px; font-weight: 700; color: #1a719f; border-radius: 4px; }
+.pf-more:hover { text-decoration: underline; }
+.pf-more:focus-visible { outline: 2px solid #2a8cc0; outline-offset: 2px; }
+.pf-eqs { margin: 2px 0 8px; }
+.pf-eqs .pf-stackb { height: 14px; }
+.dsh-cols-21 > .pf-span2 { grid-column: 1 / -1; }
+.pf-ctrl { display: grid; gap: 16px; min-width: 0; }
+.pf-group-h { margin: 10px 0 -6px; display: flex; align-items: baseline; gap: 8px; font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #1a719f; border-bottom: 2px solid #c9e0ee; padding-bottom: 4px; }
+.pf-group-h small { font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; color: #59738a; }
+table.pf-pil th, table.pf-pil td.pc { text-align: left; }
+table.pf-pil td { vertical-align: top; }
+table.pf-pil td.pc { white-space: normal; min-width: 170px; }
+table.pf-pil td.pc .v { font-weight: 700; }
+table.pf-pil td.pc .s { display: block; margin-top: 2px; font-size: 11px; font-weight: 500; color: #59738a; }
+table.pf-pil .pf-state { font-size: 10px; padding: 0 7px; vertical-align: 1px; }
+.pf-diary th:not(:first-child) { min-width: 56px; }
+
 /* Segurança do trabalho (quadro redesenhado em 23/11/2026) */
 .pf-sst-box { container-type: inline-size; }
 .pf-sst-cols { grid-template-columns: minmax(0, 1fr); }
@@ -193,6 +223,27 @@ table.pf-svc th.rowh { max-width: 220px; }
 .dsh-paper .pf-nodata { font-size: 9.5px; }
 .dsh-paper .pf-sst > .pf-rowx { grid-template-columns: 74px minmax(0, 1fr) auto; }
 .dsh-paper .pf-rowx.total { padding-top: 5px; }
+/* Listas completas no papel (01/12/2026): linhas baixas e texto que quebra, para a estimativa de altura da
+   impressão (portfolio-print.tsx) valer; as faixas de painéis empilham com o mesmo espaço da folha. */
+.dsh-paper table.pf-list { font-size: 9.5px; }
+.dsh-paper .pf-list th { font-size: 7.5px; padding: 0 4px 3px; }
+.dsh-paper .pf-list td { padding: 2px 4px; line-height: 12px; }
+.dsh-paper .pf-list td:first-child { min-width: 0; }
+.dsh-paper .pf-list td.l { max-width: none; }
+.dsh-paper .pf-flow { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 9px; }
+.dsh-paper .pf-band { display: grid; gap: 9px; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: none; }
+.dsh-paper table.pf-list.pf-fixed { table-layout: fixed; width: 100%; }
+.dsh-paper table.pf-list.pf-fixed td, .dsh-paper table.pf-list.pf-fixed th { white-space: normal; overflow-wrap: anywhere; }
+.dsh-paper table.pf-diary { font-size: 8.5px; }
+.dsh-paper table.pf-diary th:not(:first-child) { min-width: 0; max-width: none; }
+.dsh-paper table.pf-diary th .grp { width: 0; overflow: visible; white-space: nowrap; }
+.dsh-paper .pf-diary td { padding: 3px 3px; }
+.dsh-paper .pf-diary td.ob { white-space: normal; }
+.dsh-paper .pf-eqs { margin: 2px 0 4px; }
+.dsh-paper .pf-eqs .pf-stackb { height: 10px; }
+.dsh-paper table.pf-pil td.pc { min-width: 0; padding: 3px 5px; }
+.dsh-paper table.pf-pil td.pc .s { font-size: 8.5px; }
+.dsh-paper table.pf-pil .pf-state { font-size: 8px; padding: 0 5px; }
 /* Folha "Controles de obra e SST" com dois ou três quadros lado a lado: os números descem para a linha de baixo, senão a coluna do gráfico some. */
 .dsh-paper .pf-narrow .pf-rowx { grid-template-columns: 92px minmax(0, 1fr); }
 .dsh-paper .pf-narrow .pf-rowx .meta { grid-column: 2; text-align: left; white-space: normal; }

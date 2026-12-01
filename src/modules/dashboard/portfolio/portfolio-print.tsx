@@ -6,13 +6,14 @@ import { KpiCards, Text } from '../dashboard-overview';
 import { dayMonth, pct, plural, PORTFOLIO_MODULES, type PortfolioModule } from '../model';
 import { GROUPING_NOUN, scaleLabel } from '../period';
 import type { PortfolioParams } from './params';
-import type { PortfolioReady } from './types';
+import type { PortfolioData, PortfolioReady, PortfolioRow } from './types';
 import { usePortfolio } from './use-portfolio-data';
 import { PORTFOLIO_STYLE } from './portfolio-styles';
 import {
   CausesPareto,
   ComparisonTable,
   CompaniesHeat,
+  DEFAULT_SORT,
   HeatRamp,
   LongTermRows,
   MediumRows,
@@ -23,20 +24,44 @@ import {
   TerminalityRows,
   WagonRows,
   comparisonModules,
+  extraColumnCount,
   hasExtraColumns,
+  hasNoDataNote,
   moduleBoard,
+  sortRows,
   type ModuleBoard,
 } from './portfolio-charts';
 import { SafetyColumns, SafetyConsequencePie, SafetyKpis, SafetyTypePie, SafetyWorksTable } from './safety-charts';
 import {
   CardOwnersList,
   ChecklistRows,
+  contractorColumns,
+  ContractorsTable,
+  CostRows,
+  CrewMixRows,
+  crewRankColumns,
+  CrewRankTable,
+  CrewSeriesChart,
+  DailyEquipmentStatusBar,
+  dailyEquipmentColumns,
+  DailyEquipmentTable,
+  dailyEventColumns,
+  DailyEventsTable,
+  DailyRows,
+  DailyWorksTable,
   HeadcountRows,
   IdpRows,
   LegalizationRows,
+  paperRowHeights,
+  PillarsTable,
   ProductionRows,
   RestrictionRows,
+  serviceListColumns,
+  ServiceListTable,
   ServicesTable,
+  unmeasuredColumns,
+  UnmeasuredTable,
+  WeatherRows,
 } from './extras-charts';
 
 /** O PDF do Dashboard geral (04/11/2026, regra 14 do modelo aprovado): A4 paisagem, no padrão do PDF da aba 0 e
@@ -49,7 +74,10 @@ import {
  * E LINHA DE BALANÇO" sai numa folha própria depois da do longo prazo e vagões (os quatro quadros não cabem numa
  * folha sem cortar); e a folha "CONTROLES DE OBRA E SST" traz a segunda tabela do comparativo (efetivo, dias
  * lançados, produção medida, cards vencidos, IDP e checklists vencidos), os serviços medidos em mais de uma obra e
- * os quadros de histograma, produtividade e checklist. Saem só as folhas dos quadros presentes. Abre numa aba própria com escala,
+ * os quadros de histograma, produtividade e checklist. Desde 01/12/2026 (premissa "todo dado no Dashboard geral") a
+ * folha "Controles de obra e SST" leva também o Diário de Obra (2.4) e as listas completas (série do efetivo,
+ * empresas, funções, serviços medidos, empreiteiros, serviços a medir, ocorrências e equipamentos) e continua em
+ * quantas folhas precisar, sem cortar nada (`flowSheets`, no fim do arquivo). Saem só as folhas dos quadros presentes. Abre numa aba própria com escala,
  * período, obras e quadros na URL (os mesmos parâmetros da tela) e chama a impressão do navegador quando os dados
  * chegam, ou passado o limite de espera. */
 
@@ -177,10 +205,11 @@ export function PortfolioPrint({ params }: { params: PortfolioParams }) {
       </div>
     );
   if (state.status !== 'ready' || !ready) return <p className="p-6 text-sm text-slate-500">Preparando o PDF…</p>;
-  return <Sheets ready={state} params={params} />;
+  return <PortfolioSheets ready={state} params={params} />;
 }
 
-function Sheets({ ready, params }: { ready: PortfolioReady; params: PortfolioParams }) {
+/** As folhas do PDF, já com os dados prontos (exportada para os testes conferirem o que sai no papel). */
+export function PortfolioSheets({ ready, params }: { ready: PortfolioReady; params: PortfolioParams }) {
   const { data, works, access } = ready;
   const period = data.period;
   const end = dayMonth(period.end);
@@ -227,8 +256,9 @@ function Sheets({ ready, params }: { ready: PortfolioReady; params: PortfolioPar
   const consolidated =
     shown('curto-prazo') && data.totals.short.percent !== undefined ? `consolidado ${pct(data.totals.short.percent)}` : undefined;
 
-  // As folhas presentes, na ordem: resumo; curto prazo; longo prazo e vagões; restrições e balanço; médio prazo e
-  // terminalidade; controles de obra e SST; segurança.
+  // As folhas presentes, na ordem: resumo; prazo · custo · qualidade · SST (01/12/2026, com o quadro do custo);
+  // curto prazo; longo prazo e vagões; restrições e balanço; médio prazo e terminalidade; controles de obra e SST;
+  // segurança.
   const sheets: { title: string; aside?: string; body: ReactNode }[] = [];
   sheets.push({
     title: 'RESUMO E COMPARATIVO DAS OBRAS',
@@ -275,6 +305,16 @@ function Sheets({ ready, params }: { ready: PortfolioReady; params: PortfolioPar
       </>
     ),
   });
+  // Prazo · Custo · Qualidade · SST e o quadro do custo (01/12/2026), logo depois do resumo, em quantas folhas precisar.
+  const pillarItems = pillarFlowItems(data, shown);
+  if (pillarItems.length)
+    flowSheets(pillarItems).forEach((bands, index) =>
+      sheets.push({
+        title: index === 0 ? 'PRAZO · CUSTO · QUALIDADE · SST' : 'PRAZO · CUSTO · QUALIDADE · SST (CONTINUAÇÃO)',
+        aside: `fluxo no período, retrato em ${end}${params.companies ? ' · custo pela obra inteira' : ''}`,
+        body: <FlowBody bands={bands} />,
+      }),
+    );
   if (shown('curto-prazo'))
     sheets.push({
       title: 'CURTO PRAZO · AS OBRAS COMPARADAS',
@@ -407,70 +447,18 @@ function Sheets({ ready, params }: { ready: PortfolioReady; params: PortfolioPar
       ),
     });
   }
-  const controls = (['histograma', 'produtividade', 'checklist'] as const).filter(shown);
-  if (controls.length || hasExtraColumns(columns)) {
-    const table = hasExtraColumns(columns) && data.rows.length > 0;
-    const services = shown('produtividade');
-    sheets.push({
-      title: 'CONTROLES DE OBRA E SST',
-      aside: `fluxo no período · checklists de hoje${params.companies ? ' · obra inteira, sem recorte de empreiteiro' : ''}`,
-      body: (
-        <div
-          className="dsh-row"
-          style={{
-            gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
-            gridTemplateRows: table || services ? 'auto minmax(0, 1fr)' : undefined,
-          }}
-        >
-          {table && (
-            <div className="dsh-panel" style={{ gridColumn: services ? 'span 4' : '1 / -1' }}>
-              <h3>Comparativo das obras · controles, restrições e balanço</h3>
-              <p className="dsh-desc">
-                Dias lançados: dias úteis com lançamento sobre os esperados (90% ou mais em verde, 70% a 89% em âmbar, abaixo em vermelho).
-              </p>
-              <ComparisonTable data={data} modules={columns} variant="paper" subset="extras" />
-            </div>
-          )}
-          {services && (
-            <div className="dsh-panel" style={{ gridColumn: table ? 'span 2' : '1 / -1' }}>
-              <h3>Serviços medidos em mais de uma obra</h3>
-              <p className="dsh-desc">Produção por homem-dia no período; mesmo nome (sem acento) e mesma unidade.</p>
-              <ServicesTable services={data.services} />
-            </div>
-          )}
-          {controls.map(module => (
-            <div
-              key={module}
-              className={`dsh-panel${controls.length > 1 ? ' pf-narrow' : ''}`}
-              style={{ gridColumn: `span ${6 / controls.length}` }}
-            >
-              {module === 'histograma' && (
-                <>
-                  <h3>Histograma · efetivo médio por dia útil</h3>
-                  <p className="dsh-desc">Próprio × empreiteiros. À direita, dias lançados; embaixo, os dias que faltaram.</p>
-                  <HeadcountRows rows={data.rows} total={data.totals.headcount} />
-                </>
-              )}
-              {module === 'produtividade' && (
-                <>
-                  <h3>Produtividade · medido × a medir</h3>
-                  <p className="dsh-desc">Lançamentos e homens-dia (Hd) do período. À direita, dias lançados.</p>
-                  <ProductionRows rows={data.rows} total={data.totals.production} />
-                </>
-              )}
-              {module === 'checklist' && (
-                <>
-                  <h3>Checklist de equipamentos · hoje e no período</h3>
-                  <p className="dsh-desc">Em dia × vencidos hoje; inspeções e itens não conformes (NC) do período.</p>
-                  <ChecklistRows rows={data.rows} total={data.totals.checklist} />
-                </>
-              )}
-              <NoDataNote module={module} data={data} />
-            </div>
-          ))}
-        </div>
-      ),
-    });
+  // Controles de obra e SST: desde 01/12/2026 (premissa "todo dado no Dashboard geral") com as listas completas,
+  // distribuídas em quantas folhas precisar (`flowSheets`), sem cortar nada.
+  const controlItems = controlFlowItems(data, columns, shown);
+  if (controlItems.length) {
+    const aside = `fluxo no período · checklists de hoje${params.companies ? ' · obra inteira, sem recorte de empreiteiro' : ''}`;
+    flowSheets(controlItems).forEach((bands, index) =>
+      sheets.push({
+        title: index === 0 ? 'CONTROLES DE OBRA E SST' : 'CONTROLES DE OBRA E SST (CONTINUAÇÃO)',
+        aside,
+        body: <FlowBody bands={bands} />,
+      }),
+    );
   }
   if (shown('seguranca')) {
     const safety = data.totals.safety;
@@ -528,7 +516,7 @@ function Sheets({ ready, params }: { ready: PortfolioReady; params: PortfolioPar
       </div>
       {sheets.map((sheet, index) => (
         <Sheet
-          key={sheet.title}
+          key={`${index}-${sheet.title}`}
           info={{ ready, title: sheet.title, consolidated, aside: sheet.aside, page: index + 1, total: sheets.length, footer, generated }}
         >
           {sheet.body}
@@ -536,4 +524,459 @@ function Sheets({ ready, params }: { ready: PortfolioReady; params: PortfolioPar
       ))}
     </div>
   );
+}
+
+// ─── Folhas "Controles de obra e SST" (01/12/2026): painéis em faixas, quantas folhas precisar ─────────────
+//
+// A folha tem altura fixa (A4 paisagem) e o painel esconde o que transborda, então as listas completas (todas as
+// empresas, funções, serviços, empreiteiros, ocorrências e equipamentos) não podem confiar no navegador para
+// quebrar a página. Cada painel declara a largura (uma, duas ou três das três colunas da folha) e a altura estimada
+// de cada linha; o que não cabe numa folha vira pedaços "(1 de 2)", e os painéis se empilham em faixas, folha a
+// folha. As alturas são estimativas generosas (no pior caso sobra espaço embaixo, nunca falta).
+
+/** Altura útil das faixas numa folha, em px: 732 da folha − cabeçalho (69) − rodapé de até duas linhas (26) − os dois
+ * espaços entre eles (18) = 619, com folga para a estimativa. */
+const FLOW_HEIGHT = 595;
+const FLOW_GAP = 9;
+type FlowSpan = 1 | 2 | 3;
+/** Largura útil de um painel que ocupa 1, 2 ou 3 colunas (folha de 1069 px, espaço de 9 px, 22 px de moldura). */
+const FLOW_INNER: Record<FlowSpan, number> = { 1: 328, 2: 687, 3: 1025 };
+// Alturas (px) no papel, medidas sobre o estilo de `portfolio-styles.ts` com folga.
+const ROWX_BASE = 31; // nome em duas linhas + espaços de uma linha por obra
+const SUB2_LINE = 11;
+const ROWX_TOTAL = 44;
+const LEGEND_LINE = 16;
+const NODATA = 26;
+const LIST_HEAD = 30;
+const CMP_HEAD = 30;
+const CMP_ROW = 31;
+const HEAT_HEAD = 16;
+const HEAT_ROW = 23;
+
+interface FlowItem {
+  key: string;
+  span: FlowSpan;
+  title: string;
+  desc?: string;
+  /** O que não se divide: cabeçalho da tabela, linha "Todas", legenda, gráfico. */
+  base: number;
+  /** A altura de cada linha que pode ir para o pedaço seguinte. */
+  rows: readonly number[];
+  /** O conteúdo de um pedaço, linhas `from` a `to` (exclusive); `last` = o último pedaço. */
+  render: (from: number, to: number, last: boolean) => ReactNode;
+  /** Começa numa faixa nova (o primeiro painel de cada módulo, para os pares do mesmo módulo ficarem juntos). */
+  newBand?: boolean;
+}
+export interface FlowPanel {
+  key: string;
+  span: FlowSpan;
+  title: string;
+  desc?: string;
+  /** Altura estimada do painel inteiro. */
+  height: number;
+  body: ReactNode;
+}
+
+const linesOf = (text: string, perLine: number) => Math.max(1, Math.ceil(text.length / Math.max(1, Math.floor(perLine))));
+const total = (heights: readonly number[]) => heights.reduce((sum, height) => sum + height, 0);
+/** Moldura do painel: bordas e respiro (17), título (15 por linha) e descrição (12 por linha). */
+const chromeOf = (title: string, desc: string | undefined, span: FlowSpan) =>
+  17 + 15 * linesOf(title, FLOW_INNER[span] / 7) + (desc ? 1 + 12 * linesOf(desc, FLOW_INNER[span] / 5) : 0);
+
+/** As linhas em pedaços: o primeiro com `first` px de linhas, os seguintes com `room` px; as linhas entram em ordem. */
+function pieceRanges(rows: readonly number[], first: number, room: number): [number, number][] {
+  const pieces: [number, number][] = [];
+  let from = 0;
+  let used = 0;
+  let limit = first;
+  rows.forEach((height, index) => {
+    if (index > from && used + height > limit) {
+      pieces.push([from, index]);
+      from = index;
+      used = 0;
+      limit = room;
+    }
+    used += height;
+  });
+  pieces.push([from, rows.length]);
+  return pieces;
+}
+
+/** Os painéis de um item, um por pedaço; o título dos pedaços ganha "(1 de 2)" e só o primeiro leva a descrição. */
+function panelsOf(item: FlowItem, first?: number): FlowPanel[] {
+  const chrome = chromeOf(`${item.title} (1 de 2)`, item.desc, item.span);
+  const room = FLOW_HEIGHT - chrome - item.base;
+  let pieces = pieceRanges(item.rows, first ?? room, room);
+  // Tabela estreita em mais de um pedaço: as linhas se dividem por igual em três pedaços por faixa, para a última
+  // faixa não ficar com um pedaço sozinho.
+  if (item.span === 1 && pieces.length > 1 && pieces.length % 3) {
+    const count = Math.ceil(pieces.length / 3) * 3;
+    // Com a maior linha de folga, o corte guloso nunca passa de `count` pedaços.
+    const target = total(item.rows) / count + Math.max(...item.rows);
+    if (target <= room) pieces = pieceRanges(item.rows, target, target);
+  }
+  return pieces.map(([start, end], index) => ({
+    key: `${item.key}-${index}`,
+    span: item.span,
+    title: pieces.length > 1 ? `${item.title} (${index + 1} de ${pieces.length})` : item.title,
+    ...(index === 0 && item.desc ? { desc: item.desc } : {}),
+    height: chrome + item.base + total(item.rows.slice(start, end)),
+    body: item.render(start, end, index === pieces.length - 1),
+  }));
+}
+
+/** Os painéis em faixas (as três colunas da folha, na ordem dos itens) e as faixas em folhas. O item de largura
+ * total começa no espaço que sobrou na folha (se couberem ao menos três linhas); os mais estreitos dividem a faixa
+ * com os vizinhos, em pedaços de uma folha inteira. */
+export function flowSheets(items: readonly FlowItem[]): FlowPanel[][][] {
+  const sheets: FlowPanel[][][] = [];
+  let sheet: FlowPanel[][] = [];
+  let used = 0;
+  let band: { panels: FlowPanel[]; height: number } | undefined;
+  const left = () => FLOW_HEIGHT - used - (sheet.length ? FLOW_GAP : 0);
+  const place = (panels: FlowPanel[], height: number) => {
+    if (sheet.length && height > left()) {
+      sheets.push(sheet);
+      sheet = [];
+      used = 0;
+    }
+    used += (sheet.length ? FLOW_GAP : 0) + height;
+    sheet.push(panels);
+  };
+  const close = () => {
+    if (band) place(band.panels, band.height);
+    band = undefined;
+  };
+  for (const item of items) {
+    if (item.span === 3) {
+      close();
+      const chrome = chromeOf(`${item.title} (1 de 2)`, item.desc, item.span);
+      const first = left() - chrome - item.base;
+      const needed = total(item.rows.slice(0, 3));
+      // Só divide no fim da folha o que não caberia inteiro numa folha nova; o que cabe vai inteiro para a próxima.
+      const whole = chrome + item.base + total(item.rows) <= FLOW_HEIGHT;
+      for (const panel of panelsOf(item, sheet.length && !whole && first >= needed ? first : undefined)) place([panel], panel.height);
+      continue;
+    }
+    if (item.newBand) close();
+    for (const panel of panelsOf(item)) {
+      const spans = band ? band.panels.reduce((sum, other) => sum + other.span, 0) : 3;
+      if (!band || spans + panel.span > 3) {
+        close();
+        band = { panels: [panel], height: panel.height };
+      } else {
+        band.panels.push(panel);
+        band.height = Math.max(band.height, panel.height);
+      }
+    }
+  }
+  close();
+  if (sheet.length) sheets.push(sheet);
+  return sheets;
+}
+
+function FlowBody({ bands }: { bands: FlowPanel[][] }) {
+  return (
+    <div className="pf-flow">
+      {bands.map((band, index) => (
+        <div key={index} className="pf-band">
+          {band.map(panel => (
+            <div key={panel.key} className="dsh-panel" style={{ gridColumn: `span ${panel.span}` }}>
+              <h3>{panel.title}</h3>
+              {panel.desc && <p className="dsh-desc">{panel.desc}</p>}
+              {panel.body}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Altura de uma linha por obra (`.pf-rowx`) com a linha de baixo de `chars` caracteres numa coluna de `span`. */
+const rowxRow = (chars: number, span: FlowSpan) =>
+  ROWX_BASE + SUB2_LINE * Math.max(1, Math.ceil(chars / Math.floor((FLOW_INNER[span] - 134) / 4.7)));
+
+const LIST_KEYS = new Set([
+  'crew-companies',
+  'crew-roles',
+  'prod-services',
+  'prod-contractors',
+  'prod-unmeasured',
+  'daily-events',
+  'daily-equipment',
+]);
+
+/** Os painéis da folha "Controles de obra e SST", na ordem da tela: o comparativo dos controles e os serviços em
+ * mais de uma obra; o histograma (por obra, série, empresas, funções); a produtividade (por obra, profissionais ×
+ * ajudantes, serviços medidos, empreiteiros, a medir); o Diário de Obra (por obra, clima, tabela, ocorrências,
+ * equipamentos); o checklist. */
+export function controlFlowItems(
+  data: PortfolioData,
+  columns: ReadonlySet<PortfolioModule>,
+  shown: (module: PortfolioModule) => boolean,
+): FlowItem[] {
+  const items: FlowItem[] = [];
+  const t = data.totals;
+  const note = (module: PortfolioModule) => (hasNoDataNote(module, data) ? NODATA : 0);
+  const rowsWith = (field: (row: PortfolioRow) => unknown) => data.rows.filter(row => field(row) !== undefined);
+
+  const table = hasExtraColumns(columns) && data.rows.length > 0;
+  const services = shown('produtividade');
+  // "Serviços medidos em mais de uma obra" precisa de uma coluna por obra: a largura decide quantas colunas da folha.
+  const servicesWidth = 180 + (data.services.works.length + 1) * 52;
+  const servicesSpan: FlowSpan = servicesWidth <= FLOW_INNER[1] ? 1 : servicesWidth <= FLOW_INNER[2] ? 2 : 3;
+  if (table) {
+    const ordered = sortRows(data.rows, DEFAULT_SORT);
+    items.push({
+      key: 'cmp',
+      // A obra e uma coluna de uns 64 px por indicador: cabe em duas colunas da folha até umas oito colunas.
+      span: services && servicesSpan === 1 && 140 + extraColumnCount(columns) * 64 <= FLOW_INNER[2] ? 2 : 3,
+      title: 'Comparativo das obras · controles, restrições e balanço',
+      desc: 'Dias lançados e dias com diário: dias úteis com lançamento sobre os esperados (90% ou mais em verde, 70% a 89% em âmbar, abaixo em vermelho).',
+      base: CMP_HEAD + CMP_ROW,
+      rows: ordered.map(() => CMP_ROW),
+      render: (from, to) => (
+        <ComparisonTable data={{ ...data, rows: ordered.slice(from, to) }} modules={columns} variant="paper" subset="extras" />
+      ),
+    });
+  }
+  if (services)
+    items.push({
+      key: 'svc',
+      span: servicesSpan,
+      title: 'Serviços medidos em mais de uma obra',
+      desc: 'Produção por homem-dia no período; mesmo nome (sem acento) e mesma unidade.',
+      base: HEAT_HEAD + (data.services.rows.length ? 0 : NODATA),
+      rows: data.services.rows.map(() => HEAT_ROW),
+      render: (from, to) => <ServicesTable services={{ ...data.services, rows: data.services.rows.slice(from, to) }} />,
+    });
+
+  if (shown('histograma')) {
+    const list = rowsWith(row => row.headcount);
+    const scale = Math.max(1, ...list.map(row => row.headcount!.dailyAverage));
+    items.push({
+      key: 'crew',
+      newBand: true,
+      span: 2,
+      title: 'Histograma · efetivo médio por dia útil',
+      desc: 'Próprio × empreiteiros. À direita, dias lançados; embaixo, homens-dia (Hd), pico, observações e os dias que faltaram.',
+      base: ROWX_TOTAL + LEGEND_LINE + note('histograma'),
+      rows: list.map(row => rowxRow(70 + 7 * Math.min(4, row.headcount!.coverage.missingCount), 2)),
+      render: (from, to, last) => (
+        <>
+          <HeadcountRows rows={list.slice(from, to)} total={t.headcount} withTotal={last} scale={scale} />
+          {last && <NoDataNote module="histograma" data={data} />}
+        </>
+      ),
+    });
+    items.push({
+      key: 'crew-series',
+      span: 1,
+      title: 'Efetivo ao longo do período',
+      desc: `Efetivo médio por dia útil de cada ${data.crewSeries.grain === 'semana' ? 'semana' : 'mês'}, empilhado por obra; em cima, o total.`,
+      base: 180 + LEGEND_LINE * Math.max(1, Math.ceil(data.crewSeries.works.length / 6)),
+      rows: [],
+      render: () => <CrewSeriesChart series={data.crewSeries} variant="paper" />,
+    });
+    items.push({
+      key: 'crew-companies',
+      span: 3,
+      title: 'Empresas, somando as obras',
+      desc: 'Todas. Média por dia = soma das médias de cada obra; maior pico = o maior efetivo num dia numa obra só.',
+      base: LIST_HEAD,
+      rows: paperRowHeights(crewRankColumns('empresa'), data.crewCompanies.rows, FLOW_INNER[3]),
+      render: (from, to) => <CrewRankTable kind="empresa" rows={data.crewCompanies.rows.slice(from, to)} paper />,
+    });
+    items.push({
+      key: 'crew-roles',
+      span: 3,
+      title: 'Funções, somando as obras',
+      desc: 'Todas as funções do período, com as mesmas contas das empresas.',
+      base: LIST_HEAD,
+      rows: paperRowHeights(crewRankColumns('funcao'), data.crewRoles.rows, FLOW_INNER[3]),
+      render: (from, to) => <CrewRankTable kind="funcao" rows={data.crewRoles.rows.slice(from, to)} paper />,
+    });
+  }
+
+  if (shown('produtividade')) {
+    const list = rowsWith(row => row.production);
+    const scale = Math.max(1, ...list.map(row => row.production!.manDays));
+    items.push({
+      key: 'prod',
+      newBand: true,
+      span: 2,
+      title: 'Produtividade · medido × a medir',
+      desc: 'Lançamentos e homens-dia (Hd) do período. À direita, dias lançados; embaixo, observações e os dias que faltaram.',
+      base: ROWX_TOTAL + LEGEND_LINE + note('produtividade'),
+      rows: list.map(row => rowxRow(30 + 7 * Math.min(4, row.production!.coverage.missingCount), 2)),
+      render: (from, to, last) => (
+        <>
+          <ProductionRows rows={list.slice(from, to)} total={t.production} withTotal={last} />
+          {last && <NoDataNote module="produtividade" data={data} />}
+        </>
+      ),
+    });
+    items.push({
+      key: 'prod-mix',
+      span: 1,
+      title: 'Homens-dia: profissionais × ajudantes',
+      desc: 'Na mesma escala entre as obras.',
+      base: ROWX_TOTAL + LEGEND_LINE,
+      rows: list.map(() => ROWX_BASE + 2),
+      render: (from, to, last) => <CrewMixRows rows={list.slice(from, to)} total={t.production} withTotal={last} scale={scale} />,
+    });
+    items.push({
+      key: 'prod-services',
+      span: 3,
+      title: 'Serviços medidos',
+      desc: 'Todos os serviços medidos no período, por serviço e obra. Melhor e pior: a maior e a menor produção por homem-dia num lançamento.',
+      base: LIST_HEAD,
+      rows: paperRowHeights(serviceListColumns, data.serviceList.rows, FLOW_INNER[3]),
+      render: (from, to) => <ServiceListTable rows={data.serviceList.rows.slice(from, to)} paper />,
+    });
+    items.push({
+      key: 'prod-contractors',
+      span: 3,
+      title: 'Empreiteiros, somando as obras',
+      desc: 'Todos os empreiteiros com lançamento no período.',
+      base: LIST_HEAD,
+      rows: paperRowHeights(contractorColumns, data.contractors.rows, FLOW_INNER[3]),
+      render: (from, to) => <ContractorsTable rows={data.contractors.rows.slice(from, to)} paper />,
+    });
+    items.push({
+      key: 'prod-unmeasured',
+      span: 1,
+      title: 'Serviços a medir',
+      desc: 'Todos os serviços com lançamento ainda sem produção medida.',
+      base: LIST_HEAD,
+      rows: paperRowHeights(unmeasuredColumns, data.unmeasured.rows, FLOW_INNER[1]),
+      render: (from, to) => <UnmeasuredTable rows={data.unmeasured.rows.slice(from, to)} paper />,
+    });
+  }
+
+  if (shown('diario')) {
+    const list = rowsWith(row => row.daily);
+    items.push({
+      key: 'daily',
+      newBand: true,
+      span: 2,
+      title: 'Diário de Obra · diários por obra',
+      desc: 'Enviados ao Sienge × rascunhos (recusados em vermelho). À direita, dias úteis com diário sobre os esperados; embaixo, o último enviado e as faltas.',
+      base: ROWX_TOTAL + LEGEND_LINE + note('diario'),
+      rows: list.map(row => rowxRow(95 + 7 * Math.min(4, row.daily!.coverage.missingCount), 2)),
+      render: (from, to, last) => (
+        <>
+          <DailyRows rows={list.slice(from, to)} total={t.daily} withTotal={last} />
+          {last && <NoDataNote module="diario" data={data} />}
+        </>
+      ),
+    });
+    items.push({
+      key: 'daily-weather',
+      span: 1,
+      title: 'Clima dos diários e chuva acumulada',
+      desc: 'O pior turno do dia; à direita, o índice pluviométrico somado.',
+      base: ROWX_TOTAL + LEGEND_LINE * 2,
+      rows: list.map(() => ROWX_BASE + 2),
+      render: (from, to, last) => <WeatherRows rows={list.slice(from, to)} total={t.daily} withTotal={last} />,
+    });
+    items.push({
+      key: 'daily-works',
+      span: 3,
+      title: 'Diário de Obra por obra',
+      desc: 'Diários, turnos, atividades (do curto prazo), ocorrências, equipamentos (quantidade × dias) por situação, fotos (pendentes no Sienge) e chuva do período.',
+      base: CMP_HEAD + 4 + CMP_ROW,
+      rows: list.map(() => CMP_ROW),
+      render: (from, to, last) => <DailyWorksTable rows={list.slice(from, to)} total={t.daily} withTotal={last} />,
+    });
+    items.push({
+      key: 'daily-events',
+      span: 1,
+      title: 'Ocorrências por tipo, somando as obras',
+      desc: 'Todos os tipos lançados no período.',
+      base: LIST_HEAD,
+      rows: paperRowHeights(dailyEventColumns, data.dailyEvents.rows, FLOW_INNER[1]),
+      render: (from, to) => <DailyEventsTable rows={data.dailyEvents.rows.slice(from, to)} paper />,
+    });
+    items.push({
+      key: 'daily-equipment',
+      span: 1,
+      title: 'Equipamentos, somando as obras',
+      desc: 'Quantidade × dias por situação e por tipo (todos), com os quebrados.',
+      base: LIST_HEAD + 40,
+      rows: paperRowHeights(dailyEquipmentColumns, data.dailyEquipment.rows, FLOW_INNER[1]),
+      render: (from, to) => (
+        <>
+          {from === 0 && <DailyEquipmentStatusBar total={t.daily} />}
+          <DailyEquipmentTable rows={data.dailyEquipment.rows.slice(from, to)} paper />
+        </>
+      ),
+    });
+  }
+
+  if (shown('checklist')) {
+    const list = rowsWith(row => row.checklist);
+    items.push({
+      key: 'checklist',
+      newBand: true,
+      span: 2,
+      title: 'Checklist de equipamentos · hoje e no período',
+      desc: 'Em dia × vencidos hoje; inspeções e itens não conformes (NC) do período.',
+      base: ROWX_TOTAL + LEGEND_LINE + note('checklist'),
+      rows: list.map(row => rowxRow(60 + row.checklist!.pendingList.reduce((sum, item) => sum + item.equipment.length + 12, 0), 2)),
+      render: (from, to, last) => (
+        <>
+          <ChecklistRows rows={list.slice(from, to)} total={t.checklist} withTotal={last} />
+          {last && <NoDataNote module="checklist" data={data} />}
+        </>
+      ),
+    });
+  }
+  // No papel, lista vazia não ocupa painel (a tela diz "nenhum no período"): em 01/12/2026 ocorrências e equipamentos
+  // dos diários estavam zerados em todas as obras.
+  return items.filter(item => !LIST_KEYS.has(item.key) || item.rows.length > 0);
+}
+
+/** Altura de uma linha do quadro "Prazo · Custo · Qualidade · SST" no papel: o número com o tom numa linha e os números
+ * de apoio, que quebram em colunas de uns 215 px. */
+function pillarRow(cells: readonly ({ main: string; details: string[] } | undefined)[]): number {
+  const lines = Math.max(1, ...cells.map(cell => (cell?.details.length ? linesOf(cell.details.join(' · '), 50) : 0)));
+  return 34 + 11 * (lines - 1) + (cells.some(cell => cell && cell.main.length > 26) ? 12 : 0);
+}
+
+/** Os painéis da folha "Prazo · Custo · Qualidade · SST": o quadro dos pilares e o custo por obra. */
+export function pillarFlowItems(data: PortfolioData, shown: (module: PortfolioModule) => boolean): FlowItem[] {
+  const items: FlowItem[] = [];
+  const pillars = data.pillars;
+  if (pillars.pillars.length) {
+    const cellsOf = (cells: (typeof pillars.rows)[number]['cells']) => pillars.pillars.map(key => cells[key]);
+    items.push({
+      key: 'pillars',
+      span: 3,
+      title: 'Prazo · Custo · Qualidade · SST por obra',
+      desc: 'Prazo: PPC do período, IDP, cards vencidos e atraso da entrega da legalização. Custo: VA − VP (ou físico real − planejado) e o orçamento apropriado aos pacotes. Qualidade: pendências da terminalidade. SST: apontamentos em aberto, há mais de 7 dias, risco de morte e checklists vencidos hoje. O tom segue as faixas dos quadros de origem.',
+      base: 18 + (pillars.rows.length > 1 ? pillarRow(cellsOf(pillars.total)) : 0),
+      rows: pillars.rows.map(row => pillarRow(cellsOf(row.cells))),
+      render: (from, to, last) => <PillarsTable pillars={pillars} rows={pillars.rows.slice(from, to)} withTotal={last} />,
+    });
+  }
+  if (shown('custo')) {
+    const list = data.rows.filter(row => row.cost);
+    items.push({
+      key: 'cost',
+      span: 3,
+      title: 'Custo · físico real × planejado e orçamento por obra',
+      desc: 'Na última medição fechada até o sábado final, no peso vigente. Com os reais: orçamento carregado, parte apropriada aos pacotes e, com orçamento apropriado, valor agregado (VA) × valor planejado (VP).',
+      base: ROWX_TOTAL + LEGEND_LINE + NODATA * 2,
+      rows: list.map(() => rowxRow(150, 3)),
+      render: (from, to, last) => (
+        <>
+          <CostRows rows={list.slice(from, to)} total={data.totals.cost} withTotal={last} />
+          {last && <NoDataNote module="custo" data={data} />}
+        </>
+      ),
+    });
+  }
+  return items;
 }

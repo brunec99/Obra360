@@ -15,7 +15,11 @@
  *   `.t-good .t-warn .t-bad` cor do texto;
  * - `.dsh-wag` lista de vagões; `.dsh-marks` lista de marcos; `.dsh-donut` rosca com legenda;
  * - `.dsh-xp` painel de papel dos quadros de 12/11/2026 (`extras/panels.tsx`), com os blocos em `.dsh-xp-b`;
- *   `.dsh-kpis.kw` os sete a nove cartões da folha 1 numa linha só. */
+ *   `.dsh-kpis.kw` os sete a nove cartões da folha 1 numa linha só;
+ * - `.dsh-more` botão "Ver todas (N)" das listas da tela (01/12/2026); `.dsh-group` título de grupo dos quadros
+ *   (Prazo, Custo, Controles de obra, Qualidade, SST; 01/12/2026), com os títulos dos quadros em `h3`;
+ * - `.dsh-xd` coluna das folhas "Listas completas" do PDF (01/12/2026): tudo em linhas de 17 px, a conta de
+ *   `flowColumns` (`extras/extras-summary.ts`); mudar uma altura aqui exige mudar a conta lá. */
 export const DASHBOARD_STYLE = `
 .dsh, .dsh-paper { color: #0d1f2b; font-variant-numeric: tabular-nums; }
 .dsh-blk { min-width: 0; overflow: hidden; }
@@ -85,6 +89,9 @@ export const DASHBOARD_STYLE = `
 .dsh-donut-leg .pc { text-align: right; color: #59738a; }
 .dsh-donut-leg .txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dsh-empty { margin: 8px 0 0; font-size: 12px; color: #59738a; line-height: 1.45; }
+.dsh-more { margin-top: 6px; padding: 2px 0; border: 0; background: none; font-size: 12px; font-weight: 600; color: #1a719f; cursor: pointer; }
+.dsh-more:hover { text-decoration: underline; }
+.dsh-more:focus-visible { outline: 2px solid #2a8cc0; outline-offset: 2px; border-radius: 4px; }
 
 /* ── Tela ─────────────────────────────────────────────────────────────────────────────────────── */
 .dsh-summary { margin: 0 0 16px; font-size: 14px; line-height: 1.55; color: #1b3348; background: #fff; border: 1px solid #dce6ee; border-left: 4px solid #2a8cc0; border-radius: 10px; padding: 10px 14px; }
@@ -99,9 +106,12 @@ export const DASHBOARD_STYLE = `
 .dsh-stat.main .v { color: #1f5fae; }
 .dsh-stat .h { margin-top: 4px; font-size: 11.5px; color: #59738a; line-height: 1.35; }
 .dsh-mods { display: grid; gap: 16px; }
+.dsh-group { margin: 6px 0 -6px; display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #59738a; }
+.dsh-group::after { content: ''; flex: 1; height: 1px; background: #dce6ee; }
+.dsh-group:first-child { margin-top: 0; }
 .dsh-mod { background: #fff; border: 1px solid #dce6ee; border-radius: 16px; box-shadow: 0 1px 2px rgba(13,31,43,.05); overflow: hidden; min-width: 0; }
 .dsh-mod-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 11px 16px; border-bottom: 1px solid #ebf1f6; background: linear-gradient(90deg, rgba(242,248,252,.9), transparent); }
-.dsh-mod-h h2 { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; font-weight: 700; color: #0a364d; }
+.dsh-mod-h h2, .dsh-mod-h h3 { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; font-weight: 700; color: #0a364d; }
 .dsh-mod-h .n { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #2a8cc0, #135a82); flex: none; }
 .dsh-mod-h .sub { font-size: 12px; font-weight: 500; color: #59738a; }
 .dsh-mod-h a { font-size: 12.5px; font-weight: 600; color: #1a719f; text-decoration: none; white-space: nowrap; }
@@ -171,6 +181,15 @@ export const DASHBOARD_STYLE = `
 .dsh-xp .dsh-hb { gap: 4px; }
 .dsh-xp .dsh-grid > div { padding: 2px 0; }
 .dsh-xp .dsh-callout { margin-top: 5px; padding: 4px 8px; }
+/* Listas completas no papel (01/12/2026): linhas de altura fixa, que flowColumns conta para quebrar as listas
+   entre colunas e folhas sem cortar nada. Cabeçalho da lista = 3 linhas (51 px), cada linha da tabela = 17 px. */
+.dsh-xd .dsh-xd-p + .dsh-xd-p { margin-top: 17px; }
+.dsh-xd .dsh-xd-h { height: 51px; overflow: hidden; flex: none; }
+.dsh-xd .dsh-xd-h h5 { margin: 0; height: 17px; line-height: 17px; font-size: 10.5px; font-weight: 700; color: #1b3348; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dsh-xd .dsh-xd-h p { margin: 0; max-height: 34px; line-height: 17px; font-size: 9.5px; color: #59738a; overflow: hidden; }
+.dsh-xd .dsh-grid { margin-top: 0; }
+.dsh-xd .dsh-grid > div { box-sizing: border-box; height: 17px; padding: 0; white-space: nowrap; }
+.dsh-xd .dsh-grid > .thd { padding: 0; }
 .dsh-foot { display: flex; justify-content: space-between; gap: 16px; font-size: 8.5px; color: #59738a; border-top: 1px solid #c4d3df; padding-top: 5px; flex: none; }
 .dsh-foot span:last-child { white-space: nowrap; }
 .dsh-toolbar { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; font-size: 13px; font-family: system-ui, sans-serif; }

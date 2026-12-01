@@ -23,7 +23,20 @@ import { WagonsPanel } from './panels/wagons';
 import { MediumTermPanel } from './panels/medium-term';
 import { ShortTermPanel } from './panels/short-term';
 import { TerminalityPanel } from './panels/terminality';
-import { BalancePanel, ChecklistPanel, HeadcountPanel, ProductionPanel, RestrictionsPanel, SafetyPanel } from './extras/panels';
+import {
+  BalancePanel,
+  ChecklistPanel,
+  controlDetailItems,
+  CostPanel,
+  DailyPanel,
+  DetailColumn,
+  detailFlowItem,
+  HeadcountPanel,
+  ProductionPanel,
+  RestrictionsPanel,
+  SafetyPanel,
+} from './extras/panels';
+import { flowSheets } from './extras/extras-summary';
 
 /** O PDF da aba 0 (regra 11 do modelo aprovado): A4 paisagem, cabeçalho igual ao do painel do fechamento
  * (logos, nome da obra, semana analisada e atual; fora da escala semanal, a escala e o período — escalas de
@@ -35,7 +48,14 @@ import { BalancePanel, ChecklistPanel, HeadcountPanel, ProductionPanel, Restrict
  * 12/11/2026 (modelo "Dashboards completos e resumo semanal", regra 10): duas folhas a mais, só quando há o que
  * mostrar. "Linha de Balanço e Quadro de Restrições" vem logo depois da folha do longo prazo e dos vagões (os
  * dois quadros não cabem naquela folha, de altura fixa, sem cortar nada); "Controles de obra e SST" (histograma,
- * produtividade, segurança e checklist) fecha o PDF. A folha 1 leva até nove cartões numa linha só. */
+ * produtividade, segurança e checklist) vem depois da terminalidade. A folha 1 leva até nove cartões numa linha só.
+ *
+ * 01/12/2026 (premissa do usuário: todo dado que existe aparece): depois de "Controles de obra e SST", a folha
+ * "Diário de Obra" (quadro 2.4) e as folhas "Listas completas", com as listas inteiras do histograma, da
+ * produtividade e, quando longas, do diário, em duas colunas por folha e quantas folhas forem precisas
+ * (`controlDetailItems` + `flowSheets`). Os quadros da folha "Controles de obra e SST" ficam do tamanho de antes.
+ * No mesmo dia (pedido "prazo, custo, qualidade e SST"), o quadro Custo entra na folha da Linha de Balanço e do
+ * Quadro de Restrições. */
 
 /** Espera máxima pelos quadros (plano de longo prazo, terminalidade, ranking) antes de imprimir assim mesmo. */
 const PANELS_TIMEOUT_MS = 10000;
@@ -86,7 +106,7 @@ function Foot({ dash, page, total, generated }: { dash: DashboardReady; page: nu
       <span>
         Todos os quadros contam até sáb {formatDate(dash.ref.weekEnd)}; nada depois{' '}
         {isWeekly(dash.ref) ? 'da semana analisada' : `do período (${dash.ref.period.label})`}. Ranking das obras e avanço físico consideram
-        a obra inteira, assim como os quadros de 12/11/2026 (1.1 Linha de Balanço, 1.4, 2.2, 2.3, 3.1 e 3.2). Gerado em {generated}
+        a obra inteira, assim como os quadros 1.1 (Linha de Balanço e Custo), 1.4, 2.2, 2.3, 2.4, 3.1 e 3.2. Gerado em {generated}
         {dash.actorName ? ` por ${dash.actorName}` : ''}.
       </span>
       <span>
@@ -164,8 +184,10 @@ export function DashboardPrint({ workId, filters }: { workId: string; filters: P
     .replace(', ', ' às ');
   const balance = panels.balance.status === 'ready' ? panels.balance.data : undefined;
   const restrictions = panels.restrictions.status === 'ready' ? panels.restrictions.data : undefined;
+  const cost = panels.cost.status === 'ready' ? panels.cost.data : undefined;
   const headcount = panels.headcount.status === 'ready' ? panels.headcount.data : undefined;
   const production = panels.production.status === 'ready' ? panels.production.data : undefined;
+  const daily = panels.daily.status === 'ready' ? panels.daily.data : undefined;
   const safety = panels.safety.status === 'ready' ? panels.safety.data : undefined;
   const checklist = panels.checklist.status === 'ready' ? panels.checklist.data : undefined;
   const ctx = extrasContext(dash);
@@ -173,7 +195,7 @@ export function DashboardPrint({ workId, filters }: { workId: string; filters: P
   const unavailable = dash.unavailable.map(m => moduleInfo(m).label.toLowerCase());
 
   // As folhas presentes, na ordem: resumo (+ curto prazo), longo prazo e vagões, Linha de Balanço e Quadro de
-  // Restrições, médio prazo, terminalidade, controles de obra e SST.
+  // Restrições, médio prazo, terminalidade, controles de obra e SST, Diário de Obra e listas completas.
   const sheets: ((page: number, total: number) => ReactNode)[] = [];
   sheets.push((page, total) => (
     <Sheet key="resumo">
@@ -256,23 +278,35 @@ export function DashboardPrint({ workId, filters }: { workId: string; filters: P
       </Sheet>
     ));
   }
-  if (balance || restrictions) {
+  if (balance || restrictions || cost) {
+    // 01/12/2026: o Custo entra nesta folha (mesma origem do IDP, a Linha de Balanço). Com os três, Custo ocupa a
+    // linha de baixo inteira; com dois ou um, ficam lado a lado.
+    const count = [balance, restrictions, cost].filter(Boolean).length;
+    const names = [balance ? 'LINHA DE BALANÇO E LEGALIZAÇÃO' : '', cost ? 'CUSTO' : '', restrictions ? 'QUADRO DE RESTRIÇÕES' : ''].filter(
+      Boolean,
+    );
     sheets.push((page, total) => (
       <Sheet key="balanco-restricoes">
         <Head
           dash={dash}
-          title={
-            balance && restrictions
-              ? 'LINHA DE BALANÇO, LEGALIZAÇÃO E QUADRO DE RESTRIÇÕES'
-              : balance
-                ? 'LINHA DE BALANÇO E LEGALIZAÇÃO'
-                : 'QUADRO DE RESTRIÇÕES'
-          }
+          title={names.length > 1 ? `${names.slice(0, -1).join(', ')} E ${names.at(-1)}` : names[0]}
           filters={filtersLine}
         />
-        <div className="dsh-row" style={{ gridTemplateColumns: balance && restrictions ? '1fr 1fr' : '1fr' }}>
+        <div
+          className="dsh-row"
+          style={
+            count === 3
+              ? { gridTemplateColumns: '1fr 1fr', gridTemplateRows: 'minmax(0, 1fr) minmax(0, 1fr)' }
+              : { gridTemplateColumns: count === 2 ? '1fr 1fr' : '1fr' }
+          }
+        >
           {balance && <BalancePanel data={balance} variant="paper" ctx={ctx} />}
           {restrictions && <RestrictionsPanel data={restrictions} variant="paper" ctx={ctx} />}
+          {cost && (
+            <div style={{ display: 'grid', minHeight: 0, minWidth: 0, ...(count === 3 ? { gridColumn: '1 / -1' } : {}) }}>
+              <CostPanel data={cost} variant="paper" ctx={ctx} />
+            </div>
+          )}
         </div>
         <Foot dash={dash} page={page} total={total} generated={generated} />
       </Sheet>
@@ -407,6 +441,38 @@ export function DashboardPrint({ workId, filters }: { workId: string; filters: P
       </Sheet>
     ));
   }
+  if (daily) {
+    sheets.push((page, total) => (
+      <Sheet key="diario">
+        <Head dash={dash} title="DIÁRIO DE OBRA" filters={filtersLine} />
+        <div className="dsh-row" style={{ gridTemplateColumns: '1fr' }}>
+          <DailyPanel data={daily} variant="paper" ctx={ctx} />
+        </div>
+        <Foot dash={dash} page={page} total={total} generated={generated} />
+      </Sheet>
+    ));
+  }
+  // As listas inteiras quebram entre colunas e folhas por altura fixa de linha; a coluna da última folha pode ficar
+  // sozinha, na mesma largura, para as tabelas não mudarem de forma.
+  const details = controlDetailItems({ headcount, production, daily }, ctx);
+  const detailSheets = flowSheets(details.map(detailFlowItem));
+  detailSheets.forEach((columns, index) => {
+    sheets.push((page, total) => (
+      <Sheet key={`listas-${index}`}>
+        <Head
+          dash={dash}
+          title={`CONTROLES DE OBRA · LISTAS COMPLETAS${detailSheets.length > 1 ? ` (${index + 1} DE ${detailSheets.length})` : ''}`}
+          filters={filtersLine}
+        />
+        <div className="dsh-row" style={{ gridTemplateColumns: '1fr 1fr' }}>
+          {columns.map((pieces, column) => (
+            <DetailColumn key={column} items={details} pieces={pieces} />
+          ))}
+        </div>
+        <Foot dash={dash} page={page} total={total} generated={generated} />
+      </Sheet>
+    ));
+  });
 
   return (
     <div className="dsh-paper">

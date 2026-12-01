@@ -42,6 +42,8 @@ import { dashboardExtrasPath } from './extras/blocks';
 import { buildLegalizationBlock } from './extras/legalization';
 import type {
   ChecklistBlock,
+  CostBlock,
+  DailyBlock,
   DashboardExtrasResponse,
   ExtrasCell,
   HeadcountBlock,
@@ -60,7 +62,12 @@ import type {
  * de `GET /api/dashboard/extras`, numa leitura só por período (`de` = segunda-feira inicial, `ate` = sábado
  * final): Quadro de Restrições, histograma, produtividade, segurança e checklist, mais o IDP da Linha de
  * Balanço. A legalização sai do planejamento já carregado (`buildLegalizationBlock`). O acesso de cada quadro
- * segue a seção de `module-access` (`section`), que no `balanco` é a do longo prazo. */
+ * segue a seção de `module-access` (`section`), que no `balanco` é a do longo prazo.
+ *
+ * 01/12/2026: o Diário de Obra (2.4, `daily`) e o Custo (`cost`, orçamento e valor agregado da visão Custos da aba
+ * 1.1) vêm na mesma leitura (células `WorkExtras.daily` e `WorkExtras.cost`; acesso pelas seções `diario` e
+ * `longo-prazo`), com as mesmas regras de célula ausente, sem dado, migração ausente e erro. Os quadros passam a
+ * ser mostrados em grupos (pedido "prazo, custo, qualidade e SST"): `PANEL_GROUPS`. */
 
 type Fetched<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'absent' } | { status: 'ready'; data: T };
 
@@ -150,26 +157,29 @@ export interface DashboardPanels {
   terminality: PanelState<TerminalityPanelData>;
   /** Quadros de 12/11/2026. */
   balance: PanelState<BalancePanelData>;
+  /** Custo (aba 1.1, visão Custos), desde 01/12/2026. */
+  cost: PanelState<CostBlock>;
   restrictions: PanelState<RestrictionsBlock>;
   headcount: PanelState<HeadcountBlock>;
   production: PanelState<ProductionBlock>;
+  /** Diário de Obra (2.4), desde 01/12/2026. */
+  daily: PanelState<DailyBlock>;
   safety: PanelState<PortfolioSafety>;
   checklist: PanelState<ChecklistBlock>;
 }
-/** Os quadros na ordem da tela, a de `DASHBOARD_MODULES` (a ordem do menu). */
-export const PANEL_ORDER: (keyof DashboardPanels)[] = [
-  'longTerm',
-  'balance',
-  'wagons',
-  'medium',
-  'short',
-  'restrictions',
-  'terminality',
-  'headcount',
-  'production',
-  'safety',
-  'checklist',
+/** Os grupos da tela (01/12/2026, pedido do usuário "prazo, custo, qualidade e SST"), cada um com os quadros na
+ * ordem do menu: Prazo (1.1 a 1.4), Custo (visão Custos da 1.1), Controles de obra (2.2 a 2.4), Qualidade (2.1,
+ * terminalidade) e SST (3.1 e 3.2). Até então a tela seguia só a ordem do menu, com a terminalidade antes do
+ * histograma. */
+export const PANEL_GROUPS: { label: string; keys: (keyof DashboardPanels)[] }[] = [
+  { label: 'Prazo', keys: ['longTerm', 'balance', 'wagons', 'medium', 'short', 'restrictions'] },
+  { label: 'Custo', keys: ['cost'] },
+  { label: 'Controles de obra', keys: ['headcount', 'production', 'daily'] },
+  { label: 'Qualidade', keys: ['terminality'] },
+  { label: 'SST', keys: ['safety', 'checklist'] },
 ];
+/** Os quadros na ordem da tela, a dos grupos. */
+export const PANEL_ORDER: (keyof DashboardPanels)[] = PANEL_GROUPS.flatMap(group => group.keys);
 export interface DashboardReady {
   work: Work;
   actorName: string;
@@ -202,6 +212,7 @@ export type DashboardState =
 export const PANEL_MODULE: Record<keyof DashboardPanels, DashboardModule> = {
   longTerm: 'longo-prazo',
   balance: 'balanco',
+  cost: 'custo',
   wagons: 'vagoes',
   medium: 'medio-prazo',
   short: 'curto-prazo',
@@ -209,6 +220,7 @@ export const PANEL_MODULE: Record<keyof DashboardPanels, DashboardModule> = {
   terminality: 'terminalidade',
   headcount: 'histograma',
   production: 'produtividade',
+  daily: 'diario',
   safety: 'seguranca',
   checklist: 'checklist',
 };
@@ -365,9 +377,11 @@ export function useDashboard(input: DashboardInput): DashboardState {
           ? buildLegalizationBlock(data, workId, { start: ref.period.start, end: ref.weekEnd, today: ref.today })
           : undefined,
       ),
+      cost: fromCell(shown('custo'), extras, e => e.cost),
       restrictions: fromCell(shown('restricoes'), extras, e => e.restrictions),
       headcount: fromCell(shown('histograma'), extras, e => e.headcount),
       production: fromCell(shown('produtividade'), extras, e => e.production),
+      daily: fromCell(shown('diario'), extras, e => e.daily),
       safety: fromCell(shown('seguranca'), extras, e => e.safety),
       checklist: fromCell(shown('checklist'), extras, e => e.checklist),
     };

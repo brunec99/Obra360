@@ -3,7 +3,22 @@ import { SAFETY_CONSEQUENCES } from '@/domain/safety';
 import { dayMonth, pct, PORTFOLIO_MODULES, signedPoints, type KpiCard, type PortfolioModule, type Segment } from '../model';
 import type { DashboardPeriod } from '../period';
 import type { BucketPpc } from '../period-views';
-import { cardOwnersOf, extraKpisOf, extraSentenceOf, extraTotalsOf, servicesOf } from './extras';
+import {
+  cardOwnersOf,
+  contractorsOf,
+  crewCompaniesOf,
+  crewRolesOf,
+  crewSeriesOf,
+  dailyEquipmentOf,
+  dailyEventsOf,
+  extraKpisOf,
+  extraSentenceOf,
+  extraTotalsOf,
+  serviceListOf,
+  servicesOf,
+  unmeasuredOf,
+} from './extras';
+import { pillarsOf } from './pillars';
 import type {
   PortfolioCompanies,
   PortfolioData,
@@ -33,6 +48,9 @@ import type {
  *   da frase iguais aos dos cartões já arredondados.
  * - Segurança do trabalho (modelo aprovado em 06/11/2026): os totais somando as obras, o 7º cartão
  *   (regra 8), o trecho da frase e os tipos com mais apontamentos no período (regra 7).
+ * - Desde 01/12/2026 (premissa "todo dado no Dashboard geral"): o Diário de Obra nos totais e as listas
+ *   completas do histograma, da produtividade e do diário somando as obras (`extras.ts`); o custo nos totais e o
+ *   quadro "Prazo · Custo · Qualidade · SST" (`pillars.ts`). Nenhum cartão novo.
  *
  * Tudo puro e determinístico. */
 
@@ -683,6 +701,15 @@ export function aggregatePortfolio({ period, rows, shown }: PortfolioAggregateIn
     safetyTypes: safetyTypesOf(started),
     services: servicesOf(started),
     cardOwners: cardOwnersOf(started),
+    pillars: pillarsOf(started, totals, shown),
+    crewSeries: crewSeriesOf(started),
+    crewCompanies: crewCompaniesOf(started),
+    crewRoles: crewRolesOf(started),
+    serviceList: serviceListOf(started),
+    contractors: contractorsOf(started),
+    unmeasured: unmeasuredOf(started),
+    dailyEvents: dailyEventsOf(started),
+    dailyEquipment: dailyEquipmentOf(started),
     noData: noDataOf(started),
   };
 }

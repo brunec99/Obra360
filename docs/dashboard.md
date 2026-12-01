@@ -603,3 +603,75 @@ Seis quadros novos, os mesmos nas duas telas (o geral já tinha a segurança), n
 # Aba "Acessos" no Dashboard geral (15/11/2026)
 
 O Dashboard geral passou a ter duas abas para admin: "Obras" (tudo o que está acima, sem mudança) e "Acessos" (`/dashboard/acessos`), com quem entrou no Obra 360, em quais módulos e por quanto tempo. As abas ficam logo abaixo do cabeçalho, também enquanto a aba Obras carrega e no erro; para quem não é admin a tela segue sem abas. Regras, arquitetura, migração 0051 e pendências em [Acessos ao Obra 360](acessos.md).
+
+# Dashboards com todos os dados e os quatro pilares (01/12/2026)
+
+Quinta parte do documento. Em 01/12/2026 o usuário pediu: "adicione ao dashboard geral TODOS os campos que existam e considere isso como premissa. Não tem nada de histograma e produtividade" e, na mesma conversa, "junto a esses pontos, adicione prazo, custo, qualidade e sst". Depois: "siga e publique quando terminar". Não houve modelo de UX antes: o pedido foi de implementar e publicar direto.
+
+**Premissa (vale daqui para a frente):** todo campo que existe no Obra 360 aparece no Dashboard geral, e também na aba 0, que tem os mesmos quadros, no PDF dos dois e no texto que a Claudia lê do geral. Módulo ou campo novo já entra nos dashboards no mesmo trabalho.
+
+## O que se viu antes de mexer
+
+Os quadros de histograma (2.2) e produtividade (2.3) existiam no geral desde 12/11/2026, mas resumidos: o efetivo médio por obra, os dias lançados e a parcela medida. A rota `GET /api/dashboard/extras` devolvia só as 5 empresas e os 12 serviços com mais homens-dia, sem funções nem empreiteiros. Abrindo o geral local contra o banco de produção (só leitura, `next dev` com o perfil do usuário), os dois quadros ficavam em "Carregando…" até a rota responder (cerca de 9 s para 10 obras, mais os 5 s do planejamento). O Diário de Obra (2.4) não entrava em nenhum dashboard, e não havia custo.
+
+## O que mudou no contrato (`src/modules/dashboard/extras/types.ts` e `model.ts`)
+
+- **Histograma (`HeadcountBlock`):** `companies` traz TODAS as empresas do período (antes, 5), com `daysPresent` e `peak`; `roles` (novo) traz todas as funções; `notes` conta as linhas com "Observação".
+- **Produtividade (`ProductionBlock`):** `services` traz TODOS os serviços medidos (antes, 12), com `best`/`worst` (maior e menor produção por homem-dia num lançamento); entram `professionals` e `helpers` (somam os homens-dia), `contractors` (todo empreiteiro com lançamento: lançamentos, medidos, homens-dia, serviços), `unmeasured` (serviços com lançamento a medir) e `notes`.
+- **Diário de Obra (`DailyBlock`, módulo `diario`, 2.4):** diários do período (enviados, rascunhos, recusados pelo Sienge), dias úteis com diário sobre os esperados (mesma regra do histograma), último diário e último enviado, clima do dia (o pior entre os turnos), turnos, chuva acumulada, atividades (quantas do curto prazo), ocorrências por tipo, equipamentos por situação e por tipo, fotos e quantas faltam ir ao Sienge.
+- **Custo (`CostBlock`, módulo `custo`, 1.1):** pacotes com blocos e com custo, itens do orçamento sem pacote, peso do avanço (custo ou duração), % físico real e planejado na última medição fechada, ligação com o Sienge e, só para quem não é do papel consulta (`viewer`, a regra da visão Custos), os reais: orçamento apropriado, valor sem pacote, valor agregado e valor planejado.
+
+Listas inteiras, ordenadas por homens-dia (decrescente) e depois pelo nome; listas de ocorrências e equipamentos, pela contagem.
+
+## Servidor
+
+| Peça | Arquivo |
+| --- | --- |
+| Construtores (`buildHeadcountBlock`, `buildProductionBlock`, `buildDailyBlock`, `buildCostBlock`) | `src/modules/dashboard/extras/blocks.ts` |
+| Leitura do diário por intervalo (`loadDailyRange`: diários do intervalo paginados, fotos só com `report_id` e `sienge_status`, último dia e último enviado em consultas de uma linha) | `src/infrastructure/repositories/supabase/daily-report-repository.ts` |
+| Células `daily` e `cost`; uma leitura da Linha de Balanço com custos (`loadLobWithCosts`) serve o IDP e o custo; `WORK_CONCURRENCY` de 3 para 5 | `src/infrastructure/repositories/supabase/dashboard-extras.ts` |
+| Rota: `money: profile.role !== 'viewer'` (os reais nunca vêm de parâmetro da URL) | `src/app/api/dashboard/extras/route.ts` |
+
+Decisões do servidor:
+
+- **Orçamento do custo** = custo dos pacotes com blocos (`lobWeights().totalCost`), a mesma base do peso por custo e do IDP; item de pacote sem bloco não entra, para não inflar o valor agregado. Valor agregado = orçamento × % real; planejado = orçamento × % planejado; só saem com medição fechada até o fim do período e peso por custo.
+- **Clima:** diário sem turno não entra na contagem por clima, então a soma pode ser menor que o número de diários. Tipos de ocorrência ou equipamento sem nome aparecem como "Tipo N do Sienge".
+- **Sem `money`** (Claudia geral e resumo semanal não passam o campo), o bloco de custo vem sem reais.
+
+Medido contra produção (só leitura, 10 obras, 02/11 a 05/12/2026): o leitor `readDashboardExtras` passou a 0,9–1,0 s com a concorrência 5 (antes 1,4–1,8 s, com picos de rede de 15 s numa rodada); a resposta foi de 16 KB para 52 KB. Os 9 s vistos na tela vêm em boa parte de fora do leitor (sessão, rede).
+
+## Estado dos dados em produção (01/12/2026)
+
+- **Diário:** 5 obras com diário no período (Atmos, Blentt, Brizz, Essenza, Mozine); só a Mozine tem diário enviado ao Sienge. Ocorrências, equipamentos e índice pluviométrico estão zerados em todas.
+- **Custo:** nenhuma obra tem orçamento apropriado a pacote. O orçamento do Sienge está carregado e todo "sem pacote" (Atmos R$ 48,40 mi, Brizz 32,03 mi, Blentt 28,07 mi, Essenza 26,43 mi, Mozine 18,24 mi, Bioma 6,83 mi, Nova Sede 1,03 mi); Tauá não está ligada ao Sienge. Por isso o peso segue a duração e ainda não há valor agregado: ele aparece quando o orçamento for apropriado na visão Custos (aba 1.1).
+- **Qualidade:** o Obra 360 tem a terminalidade. A FVS (fichas, não conformidades, PQT) é um sistema à parte; a leitura dela pela Claudia existe em outro ramo (`fvs-claudia`) e espera a variável `FVS_OBRA360_TOKEN` no servidor. Os números da FVS entram nos dashboards quando essa leitura estiver no ar.
+
+## Telas
+
+**Dashboard geral** (`src/modules/dashboard/portfolio/`; novo `pillars.ts`):
+
+- **"Prazo · Custo · Qualidade · SST"**, logo abaixo dos cartões e antes do Comparativo: uma linha por obra e "Todas", uma coluna por pilar com até três números e o tom (bom, atenção, crítico), pelas faixas dos quadros de origem. Prazo = PPC do período, IDP, cards vencidos e atraso da entrega da legalização; Custo = VA − VP em reais (ou real − planejado em pontos, sem reais ou sem orçamento apropriado), % apropriado aos pacotes e orçamento carregado; Qualidade = pendências da terminalidade (abertas e resolvidas no período); SST = apontamentos em aberto, há mais de 7 dias, risco de morte e checklists vencidos hoje. O número em destaque é o que dá a cor. Pilar sem dado na obra mostra "—"; pilar sem módulo mostrado some. A FVS não tem marcador na tela.
+- **Cabeçalhos de grupo:** Prazo (1.1 a 1.4), Custo, Controles de obra (2.2 a 2.4), Qualidade (2.1) e SST (3.1, 3.2).
+- **Custo:** por obra, físico real × planejado, orçamento carregado, % apropriado, pacotes com custo, itens sem pacote, ligação ao Sienge; VA × VP quando houver; "Todas" e as obras sem custo apropriado com o aviso.
+- **Histograma, produtividade e Diário:** um quadro por linha, em largura total, com tudo da seção "O que mudou no contrato"; tabelas longas mostram 10 linhas e "Ver todas (N)".
+- **Comparativo:** colunas "Dias com diário", "VA − VP" e "Apropriado". **Estado da obra:** diário abaixo de 70% conta como "Atenção"; o custo não entra.
+- **PDF:** folhas "Prazo · Custo · Qualidade · SST" depois do resumo; "Controles de obra e SST" em quantas folhas precisar, com listas divididas em "(1 de 2)". Com 8 obras, cerca de 14 folhas.
+- **Claudia:** `portfolio-text.ts` leva os pilares, o diário, o custo (reais só com `money`) e as listas somando as obras; a Claudia geral lê com `money: profile.role !== 'viewer'` (`global-data.ts`). A descrição de `panorama_obras` cita os dados novos.
+
+**Aba 0** (`src/modules/dashboard/extras/panels.tsx`, `use-dashboard-data.ts`, `dashboard-overview.tsx`, `dashboard-print.tsx`): os mesmos grupos; quadros Custo e 2.4 Diário de Obra; histograma com Empresas e Funções inteiras e produtividade com serviços, empreiteiros, a medir e profissionais × ajudantes (5 linhas e "Ver todas" na tela); no PDF, o Custo na folha da Linha de Balanço, a folha "Diário de Obra" e as folhas "Listas completas". Nenhum cartão novo no topo nas duas telas.
+
+Tours (`src/modules/tour/pages/dashboard.ts`, `dashboard-geral.ts`) e o manual da Claudia (`src/modules/agente/manual/dashboard.ts`, `dashboard-geral.ts`) atualizados.
+
+## Validação (01/12/2026)
+
+- **CI na máquina:** tipos sem erro, lint sem erro (só avisos antigos), Prettier, 2.023 testes; build e e2e antes do commit publicado.
+- **Na tela, local contra o banco de produção** (só leitura, perfil do usuário, registro de acesso bloqueado): o Dashboard geral abriu sem erro de console, com os cinco grupos, os treze quadros e os números reais; o histograma ficou pronto em 5 a 7,5 s (antes, cerca de 15 s). Três textos acertados depois de ver a tela: o número em destaque do pilar passou a ser o que dá a cor, "0 p.p." sem sinal e "1 aberta e 76 resolvidas no período".
+- **PDF:** medido no Chromium pelos agentes com dados fictícios (1 a 12 obras, listas de até 47 empresas e 61 serviços), sem corte. Não impresso de verdade.
+
+## Pendências
+
+- Uso real logado em produção, PDF salvo de fato e um celular real.
+- Apropriar o orçamento aos pacotes na visão Custos (aba 1.1) para o custo ganhar valor agregado e o peso por custo.
+- Qualidade da FVS (fichas, NCs, PQT) nos pilares quando a leitura da FVS estiver no servidor.
+- Corte antigo de cerca de 21 px no quadro 2.2 do PDF da aba 0 (folha "Controles de obra e SST"), que já existia antes desta mudança.
+- "Serviços medidos em mais de uma obra" pode cortar no PDF com mais de umas 17 obras.

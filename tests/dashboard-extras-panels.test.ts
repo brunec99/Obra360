@@ -7,25 +7,39 @@ import { composeSummary, MAX_KPIS } from '../src/modules/dashboard/summary';
 import {
   coverageLabel,
   coverageTone,
+  DETAIL_FLOW,
+  flowColumns,
+  flowSheets,
   headcountSummary,
   missingText,
   periodIn,
   restrictionsSummary,
   safetySummary,
+  type FlowItem,
 } from '../src/modules/dashboard/extras/extras-summary';
 import {
   BalancePanel,
   ChecklistPanel,
+  controlDetailItems,
+  CostPanel,
+  DailyPanel,
+  DAILY_PAPER_ROWS,
+  DetailColumn,
+  detailFlowItem,
   HeadcountPanel,
   ProductionPanel,
   RestrictionsPanel,
   SafetyPanel,
+  SCREEN_ROWS,
   type ExtrasPanelContext,
 } from '../src/modules/dashboard/extras/panels';
 import type { PortfolioSafety } from '../src/modules/dashboard/portfolio/types';
 import type {
   ChecklistBlock,
+  CostBlock,
+  DailyBlock,
   HeadcountBlock,
+  HeadcountRankItem,
   LegalizationBlock,
   LobBlock,
   ProductionBlock,
@@ -34,7 +48,9 @@ import type {
 } from '../src/modules/dashboard/extras/types';
 
 /** Quadros de 12/11/2026 na aba 0: as faixas dos dias lançados, os três cartões novos do resumo e a
- * renderização dos seis quadros, na tela e no papel, com dados de exemplo (os do modelo aprovado). */
+ * renderização dos seis quadros, na tela e no papel, com dados de exemplo (os do modelo aprovado).
+ * 01/12/2026: o quadro 2.4 (Diário de Obra), as listas inteiras do histograma e da produtividade ("Ver todas" na
+ * tela) e as folhas "Listas completas" do PDF, com a quebra por altura fixa de linha (`flowColumns`). */
 
 const coverage = (launched: number, expected: number, missing: string[] = []): WorkdayCoverage => ({
   expected,
@@ -61,10 +77,25 @@ const headcount: HeadcountBlock = {
   ],
   seriesGrain: 'semana',
   companies: [
-    { name: 'Alfa Estruturas', manDays: 440, averagePresent: 22, own: false },
-    { name: 'ATR', manDays: 380, averagePresent: 19, own: true },
+    { name: 'Alfa Estruturas', manDays: 440, daysPresent: 20, averagePresent: 22, peak: 31, own: false },
+    { name: 'ATR', manDays: 380, daysPresent: 20, averagePresent: 19, peak: 24, own: true },
   ],
+  roles: [
+    { name: 'Pedreiro', manDays: 620, daysPresent: 20, averagePresent: 31, peak: 40, own: false },
+    { name: 'Servente', manDays: 510, daysPresent: 19, averagePresent: 26.8, peak: 33, own: false },
+  ],
+  notes: 7,
 };
+/** Sete empresas: a tela mostra 5 e "Ver todas (7)"; o papel do quadro continua com as 5 maiores. */
+const company = (index: number): HeadcountRankItem => ({
+  name: `Empreiteira ${String.fromCharCode(65 + index)}`,
+  manDays: 300 - index * 30,
+  daysPresent: 18,
+  averagePresent: 15 - index,
+  peak: 20 - index,
+  own: false,
+});
+const manyCompanies: HeadcountBlock = { ...headcount, companies: Array.from({ length: 7 }, (_, index) => company(index)) };
 const production: ProductionBlock = {
   entries: 146,
   measured: 90,
@@ -74,9 +105,64 @@ const production: ProductionBlock = {
   coverage: coverage(19, 22, ['2026-10-09', '2026-10-16', '2026-10-30']),
   lastDay: '2026-10-29',
   services: [
-    { key: 'alvenaria de vedacao', name: 'Alvenaria de vedação', unit: 'm²', quantity: 2100, manDays: 250, perManDay: 8.4, measured: 30 },
-    { key: 'reboco interno', name: 'Reboco interno', unit: 'm²', quantity: 1830, manDays: 150, perManDay: 12.2, measured: 22 },
+    {
+      key: 'alvenaria de vedacao',
+      name: 'Alvenaria de vedação',
+      unit: 'm²',
+      quantity: 2100,
+      manDays: 250,
+      perManDay: 8.4,
+      measured: 30,
+      best: 11.5,
+      worst: 5.2,
+    },
+    {
+      key: 'reboco interno',
+      name: 'Reboco interno',
+      unit: 'm²',
+      quantity: 1830,
+      manDays: 150,
+      perManDay: 12.2,
+      measured: 22,
+      best: 15,
+      worst: 9.1,
+    },
   ],
+  professionals: 400,
+  helpers: 212,
+  contractors: [
+    { key: 'gama', name: 'Gama Acabamentos', entries: 80, measured: 52, manDays: 330, services: 4 },
+    { key: 'delta', name: 'Delta Alvenaria', entries: 66, measured: 38, manDays: 282, services: 3 },
+  ],
+  unmeasured: [{ key: 'contrapiso', name: 'Contrapiso', entries: 20, manDays: 96 }],
+  notes: 9,
+};
+const daily: DailyBlock = {
+  reports: 20,
+  sent: 17,
+  drafts: 3,
+  failed: 1,
+  coverage: coverage(19, 22, ['2026-10-09', '2026-10-16', '2026-10-30']),
+  lastDay: '2026-10-30',
+  lastSentDay: '2026-10-28',
+  weather: { fine: 12, light_rain: 4, heavy_rain: 2, unworkable: 1 },
+  shifts: { morning: 19, afternoon: 18, night: 0 },
+  rainfall: 46.5,
+  rainfallDays: 7,
+  tasks: 85,
+  tasksFromPlan: 61,
+  events: 6,
+  eventTypes: [
+    { label: 'Visita técnica', count: 4 },
+    { label: 'Acidente sem afastamento', count: 2 },
+  ],
+  equipment: { in_use: 120, idle: 30, out_of_order: 6 },
+  equipmentTypes: [
+    { label: 'Betoneira', quantity: 60, outOfOrder: 4 },
+    { label: 'Grua', quantity: 40, outOfOrder: 0 },
+  ],
+  photos: 48,
+  photosPending: 5,
 };
 const restrictions: RestrictionsBlock = {
   asOf: '2026-10-31',
@@ -260,4 +346,291 @@ test('quadros com recorte ativo avisam que mostram a obra inteira; sem dado, diz
 
   const clean = render(createElement(ChecklistPanel, { data: { ...checklist, pending: 0, pendingList: [] }, variant: 'screen', ctx }));
   assert.match(clean, /Nenhum checklist vencido hoje/);
+});
+
+test('2.4 Diário de Obra: todos os campos, na tela e no papel', () => {
+  for (const variant of ['screen', 'paper'] as const) {
+    const html = render(createElement(DailyPanel, { data: daily, variant, ctx }));
+    assert.match(html, variant === 'paper' ? /^<div class="dsh-panel dsh-xp">/ : /^<div class="dsh-mod-b /);
+    assert.match(html, /Diários da semana/);
+    if (variant === 'paper') assert.match(html, /<h3>Aba 2\.4 · Diário de Obra<\/h3>/);
+    // Diários do período: enviados, rascunhos e recusados.
+    assert.match(html, /17 enviados · 3 em rascunho/);
+    assert.match(html, /Enviados ao Sienge/);
+    assert.match(html, /Recusados pelo Sienge/);
+    assert.match(html, /rascunhos com a última tentativa recusada/);
+    // Dias com diário: a mesma pílula do histograma (19 de 22 = 86%, âmbar) e os dias que faltaram.
+    assert.match(html, /Dias com diário/);
+    assert.match(html, /19\/22 <span class="dsh-tag warn">atenção<\/span>/);
+    assert.match(html, /Sem diário: faltaram 09\/10, 16\/10 e 30\/10/);
+    assert.match(html, /último enviado: 28\/10\/2026/);
+    // Clima por dia, com os rótulos do domínio; o diário sem turno é avisado.
+    for (const label of ['Aberto <b>12</b>', 'Chuva leve <b>4</b>', 'Chuva forte <b>2</b>', 'Impraticável <b>1</b>'])
+      assert.ok(html.includes(label), label);
+    assert.match(html, /1 diário sem turno não entra no clima/);
+    // Turnos, chuva, atividades, ocorrências, equipamentos e fotos.
+    assert.match(html, /Manhã/);
+    assert.match(html, /Noite/);
+    assert.match(html, /46,5 mm/);
+    assert.match(html, /em 7 diários/);
+    assert.match(html, /61 do curto prazo/);
+    assert.match(html, /Visita técnica/);
+    assert.match(html, /Acidente sem afastamento/);
+    for (const label of ['Em uso <b>120</b>', 'Parado <b>30</b>', 'Quebrado <b>6</b>']) assert.ok(html.includes(label), label);
+    assert.match(html, /Betoneira/);
+    assert.match(
+      html,
+      /Betoneira<\/span><span role="cell" class="num">60<\/span><span role="cell" class="num plain"><span class="t-bad">4<\/span>/,
+    );
+    assert.match(html, /5 ainda não foram ao Sienge/);
+  }
+  const quiet = render(
+    createElement(DailyPanel, {
+      data: {
+        ...daily,
+        reports: 0,
+        sent: 0,
+        drafts: 0,
+        failed: 0,
+        weather: { fine: 0, light_rain: 0, heavy_rain: 0, unworkable: 0 },
+        rainfallDays: 0,
+        eventTypes: [],
+        equipment: { in_use: 0, idle: 0, out_of_order: 0 },
+        equipmentTypes: [],
+        photos: 0,
+        photosPending: 0,
+      },
+      variant: 'screen',
+      ctx,
+    }),
+  );
+  assert.match(quiet, /Nenhum diário com turno na semana/);
+  assert.match(quiet, /Nenhuma ocorrência nem equipamento nos diários na semana/);
+  assert.match(quiet, /índice não informado/);
+  assert.match(quiet, /nenhuma recusa/);
+});
+
+test('2.4 no papel: ocorrências e equipamentos até o limite da folha, o resto nas listas completas', () => {
+  const many = {
+    ...daily,
+    eventTypes: Array.from({ length: DAILY_PAPER_ROWS + 3 }, (_, index) => ({ label: `Ocorrência ${index + 1}`, count: 30 - index })),
+  };
+  const paper = render(createElement(DailyPanel, { data: many, variant: 'paper', ctx }));
+  assert.match(paper, new RegExp(`Ocorrência ${DAILY_PAPER_ROWS}<`));
+  assert.doesNotMatch(paper, new RegExp(`Ocorrência ${DAILY_PAPER_ROWS + 1}<`));
+  assert.match(paper, /E mais 3: a lista inteira está na folha &quot;Listas completas&quot;/);
+  const screen = render(createElement(DailyPanel, { data: many, variant: 'screen', ctx }));
+  assert.match(screen, new RegExp(`Ver todas \\(${DAILY_PAPER_ROWS + 3}\\)`));
+  assert.doesNotMatch(screen, /Ocorrência 6</);
+  const items = controlDetailItems({ daily: many }, ctx);
+  assert.deepEqual(
+    items.map(item => item.key),
+    ['ocorrencias'],
+  );
+  // Listas curtas cabem na folha do diário e não se repetem.
+  assert.deepEqual(controlDetailItems({ daily }, ctx), []);
+});
+
+test('2.2 histograma: todas as empresas e funções com as contas, observações e "Ver todas" na tela', () => {
+  const screen = render(createElement(HeadcountPanel, { data: headcount, variant: 'screen', ctx }));
+  assert.match(screen, /role="table" aria-label="Empresas do histograma"/);
+  assert.match(screen, /role="table" aria-label="Funções do histograma"/);
+  assert.match(screen, /Alfa Estruturas<\/span><span role="cell" class="muted">empreiteiro/);
+  assert.match(screen, /ATR<\/span><span role="cell" class="muted">próprio/);
+  // Pedreiro: 620 homens-dia, 20 dias, média 31, pico 40; Servente com média de uma casa.
+  assert.match(
+    screen,
+    /Pedreiro<\/span><span role="cell" class="num">620<\/span><span role="cell" class="num plain">20<\/span><span role="cell" class="num plain">31<\/span><span role="cell" class="num plain">40</,
+  );
+  assert.match(screen, /26,8/);
+  assert.match(screen, /Observações/);
+  assert.match(screen, /linhas com falta, atestado ou day off/);
+  assert.doesNotMatch(screen, /Ver todas/);
+
+  const long = render(createElement(HeadcountPanel, { data: manyCompanies, variant: 'screen', ctx }));
+  assert.match(long, /Ver todas \(7\)/);
+  assert.match(long, /aria-expanded="false"/);
+  assert.match(long, /Empreiteira E/);
+  assert.doesNotMatch(long, /Empreiteira F/);
+
+  // O papel do quadro fica do tamanho de antes: as 5 maiores no gráfico, sem as tabelas nem as observações.
+  const paper = render(createElement(HeadcountPanel, { data: manyCompanies, variant: 'paper', ctx }));
+  assert.match(paper, /Empreiteira E/);
+  assert.doesNotMatch(paper, /Empreiteira F/);
+  assert.doesNotMatch(paper, /Pedreiro|Observações|Ver todas/);
+  assert.equal(SCREEN_ROWS, 5);
+});
+
+test('2.3 produtividade: serviços com melhor e pior, profissionais × ajudantes, empreiteiros e a medir', () => {
+  const screen = render(createElement(ProductionPanel, { data: production, variant: 'screen', ctx }));
+  assert.match(screen, /role="table" aria-label="Serviços medidos"/);
+  assert.match(screen, /2\.100 m²/);
+  assert.match(screen, /8,4 m²\/Hd<\/span><span role="cell" class="num plain">11,5<\/span><span role="cell" class="num plain">5,2</);
+  assert.match(screen, /400 × 212/);
+  assert.match(
+    screen,
+    /Gama Acabamentos<\/span><span role="cell" class="num plain">80<\/span><span role="cell" class="num plain">52<\/span><span role="cell" class="num">330<\/span><span role="cell" class="num plain">4</,
+  );
+  assert.match(screen, /Contrapiso<\/span><span role="cell" class="num plain">20<\/span><span role="cell" class="num">96</);
+  assert.match(screen, /linhas com Obs\./);
+
+  const paper = render(createElement(ProductionPanel, { data: production, variant: 'paper', ctx }));
+  assert.match(paper, /8,4 m²\/Hd/);
+  assert.match(paper, /400 × 212/);
+  assert.doesNotMatch(paper, /Gama Acabamentos|Contrapiso|Melhor/);
+});
+
+test('listas completas: as listas de cada módulo, na ordem do menu, com as observações', () => {
+  const items = controlDetailItems({ headcount, production, daily }, ctx);
+  assert.deepEqual(
+    items.map(item => item.key),
+    ['empresas', 'funcoes', 'histograma-obs', 'produtividade-obs', 'servicos', 'empreiteiros', 'a-medir'],
+  );
+  const notes = items.filter(item => item.kind === 'note').map(item => (item.kind === 'note' ? item.text : ''));
+  assert.match(notes[0], /7 linhas do histograma na semana com "Observação"/);
+  assert.match(notes[1], /9 linhas da produtividade na semana com "Obs\."/);
+  // Módulo sem nenhuma lista nem observação não entra.
+  const empty = { ...production, services: [], contractors: [], unmeasured: [], notes: 0 };
+  assert.deepEqual(controlDetailItems({ production: empty }, ctx), []);
+});
+
+test('flowColumns: quebra as listas entre colunas sem passar da altura, cobrindo cada linha uma vez', () => {
+  const table = (rows: number): FlowItem => ({ rows, overhead: 4, split: true });
+  const note: FlowItem = { rows: 0, overhead: 3, split: false };
+  // Tudo cabe numa coluna.
+  assert.deepEqual(flowColumns([table(2), note]), [
+    [
+      { item: 0, from: 0, to: 2 },
+      { item: 1, from: 0, to: 0 },
+    ],
+  ]);
+  // Uma lista longa continua nas colunas seguintes (33 linhas − 4 do cabeçalho = 29 por coluna).
+  assert.deepEqual(flowColumns([table(70)]), [
+    [{ item: 0, from: 0, to: 29 }],
+    [{ item: 0, from: 29, to: 58 }],
+    [{ item: 0, from: 58, to: 70 }],
+  ]);
+  // Menos de 3 linhas livres não começam uma lista; a nota não quebra.
+  assert.deepEqual(flowColumns([table(24), table(10)]), [[{ item: 0, from: 0, to: 24 }], [{ item: 1, from: 0, to: 10 }]]);
+  assert.deepEqual(flowColumns([table(27), note]), [[{ item: 0, from: 0, to: 27 }], [{ item: 1, from: 0, to: 0 }]]);
+
+  const sizes = [table(42), note, table(61), note, table(8), table(1), table(130), table(0), table(29)];
+  const columns = flowColumns(sizes);
+  for (const column of columns) {
+    const used = column.reduce(
+      (sum, piece, index) => sum + (index ? DETAIL_FLOW.gap : 0) + sizes[piece.item].overhead + piece.to - piece.from,
+      0,
+    );
+    assert.ok(used <= DETAIL_FLOW.capacity, `coluna com ${used} linhas`);
+  }
+  sizes.forEach((size, index) => {
+    const pieces = columns.flat().filter(piece => piece.item === index);
+    assert.ok(pieces.length >= 1);
+    assert.equal(pieces[0].from, 0);
+    assert.equal(pieces.at(-1)!.to, size.rows);
+    for (let i = 1; i < pieces.length; i++) assert.equal(pieces[i].from, pieces[i - 1].to);
+  });
+  const sheets = flowSheets(sizes);
+  assert.equal(sheets.length, Math.ceil(columns.length / 2));
+  assert.ok(sheets.every(sheet => sheet.length >= 1 && sheet.length <= DETAIL_FLOW.columnsPerSheet));
+});
+
+test('listas completas no papel: a continuação repete o título e o cabeçalho, com as linhas certas', () => {
+  const items = controlDetailItems({ headcount: { ...manyCompanies, roles: [], notes: 0 } }, ctx);
+  const [first, second] = flowColumns(items.map(detailFlowItem), { ...DETAIL_FLOW, capacity: 8 });
+  const html1 = render(createElement(DetailColumn, { items, pieces: first }));
+  assert.match(html1, /^<div class="dsh-panel dsh-xd">/);
+  assert.match(html1, /2\.2 Histograma · 7 empresas<\/h5>/);
+  assert.match(html1, /Empreiteira D/);
+  assert.doesNotMatch(html1, /Empreiteira E/);
+  const html2 = render(createElement(DetailColumn, { items, pieces: second }));
+  assert.match(html2, /2\.2 Histograma · 7 empresas \(continuação\)<\/h5>/);
+  assert.match(html2, /role="columnheader"/);
+  assert.match(html2, /Empreiteira E/);
+  assert.match(html2, /Empreiteira G/);
+  assert.doesNotMatch(html2, /Empreiteira D/);
+});
+
+/** Custo como estava em produção em 01/12/2026: orçamento do Sienge todo em itens sem pacote, peso por duração. */
+const costToday: CostBlock = {
+  services: 42,
+  servicesWithCost: 0,
+  unassignedItems: 318,
+  weighting: 'duration',
+  real: 41,
+  planned: 44,
+  measurementDate: '2026-10-28',
+  measurementNumber: 7,
+  siengeLinked: true,
+  money: { budget: 0, unassigned: 48_400_000 },
+};
+const costReady: CostBlock = {
+  ...costToday,
+  servicesWithCost: 42,
+  unassignedItems: 0,
+  weighting: 'cost',
+  money: { budget: 10_000_000, unassigned: 0, earned: 4_100_000, plannedValue: 4_400_000 },
+};
+
+test('1.1 Custo: orçamento carregado e % apropriado antes do valor agregado; com ele, o desvio em reais', () => {
+  for (const variant of ['screen', 'paper'] as const) {
+    const today = render(createElement(CostPanel, { data: costToday, variant, ctx }));
+    assert.match(today, /41% × 44%/);
+    assert.match(today, /peso por duração/);
+    assert.match(today, /Orçamento carregado<\/span><span role="cell" class="num">R\$\s48\.400\.000,00/);
+    assert.match(today, /Apropriado aos pacotes/);
+    assert.match(today, />0%</);
+    assert.match(today, /0\/42/);
+    assert.match(today, /318/);
+    assert.match(today, /nº 7/);
+    assert.match(today, /Ligado/);
+    assert.match(today, /O valor agregado aparece quando o orçamento for apropriado aos pacotes na visão Custos/);
+    assert.doesNotMatch(today, /Valor agregado \(|Desvio \(/);
+
+    const ready = render(createElement(CostPanel, { data: costReady, variant, ctx }));
+    assert.match(ready, /peso por custo/);
+    assert.match(ready, />100%</);
+    assert.match(ready, /Valor agregado \(apropriado × % real\)<\/span><span role="cell" class="num">R\$\s4\.100\.000,00/);
+    // Desvio = 4,1 mi − 4,4 mi; agregado ÷ planejado = 0,93, a faixa "atenção" do IDP.
+    assert.match(ready, /<span class="t-warn">−R\$\s300\.000,00<\/span>/);
+    assert.doesNotMatch(ready, /O valor agregado aparece/);
+  }
+  // Papel Consulta: sem reais, só percentuais e contagens.
+  const viewer = render(createElement(CostPanel, { data: { ...costReady, money: undefined }, variant: 'screen', ctx }));
+  assert.doesNotMatch(viewer, /R\$/);
+  assert.doesNotMatch(viewer, /Apropriado aos pacotes/);
+  assert.match(viewer, /42\/42/);
+  assert.match(viewer, /não aparecem para o papel Consulta/);
+  // Pacotes com custo, mas ainda algum sem: o peso segue por duração e o quadro diz quantos faltam.
+  const partial = render(
+    createElement(CostPanel, {
+      data: { ...costToday, servicesWithCost: 30, money: { budget: 30_000_000, unassigned: 18_400_000 } },
+      variant: 'screen',
+      ctx,
+    }),
+  );
+  assert.match(partial, /62%/);
+  assert.match(partial, /hoje 30 de 42/);
+});
+
+test('2.4 sem ocorrência nem equipamento no período: a faixa some e o quadro diz isso numa linha', () => {
+  const html = render(
+    createElement(DailyPanel, {
+      data: {
+        ...daily,
+        events: 0,
+        eventTypes: [],
+        equipment: { in_use: 0, idle: 0, out_of_order: 0 },
+        equipmentTypes: [],
+        rainfall: 0,
+        rainfallDays: 0,
+      },
+      variant: 'screen',
+      ctx,
+    }),
+  );
+  assert.equal(html.match(/class="dsh-mod-b /g)?.length, 1);
+  assert.doesNotMatch(html, /Ocorrências por tipo|Equipamentos por tipo/);
+  assert.match(html, /Nenhuma ocorrência nem equipamento nos diários na semana/);
+  assert.match(html, /nenhuma na semana/);
 });

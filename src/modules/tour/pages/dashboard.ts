@@ -5,11 +5,12 @@ import type { TourStep } from '../tours';
  * ocorrência. A aba só lê: nenhum passo descreve edição. Passo cujo alvo não está na tela (obra sem nenhum
  * módulo com dado, celular) é pulado sozinho. Escalas de tempo (04/11/2026, modelo "Dashboard geral e escalas
  * de tempo"): o passo da "Semana analisada" (`dash-semana`) virou dois, a escala (`dash-escala`) e o período
- * (`dash-periodo`). */
+ * (`dash-periodo`). 01/12/2026: o 2.4, Diário de Obra, o Custo, os grupos de quadros, as listas inteiras ("Ver
+ * todas") e as folhas "Listas completas" do PDF. */
 export const steps: TourStep[] = [
   {
     title: 'Aba 0 · Dashboard da obra',
-    body: 'A obra numa página só, em até onze quadros na ordem do menu: longo prazo, Linha de Balanço e legalização, vagões, médio prazo, curto prazo, Quadro de Restrições, terminalidade, histograma, produtividade, segurança e checklist de equipamentos, no período escolhido (uma semana, um mês, um trimestre, um ano ou um intervalo). Só entram os módulos que você pode abrir e que têm dado nesta obra. Aqui nada se edita: cada quadro leva à aba de origem.',
+    body: 'A obra numa página só, em até treze quadros e cinco grupos: Prazo (longo prazo, Linha de Balanço e legalização, vagões, médio prazo, curto prazo, Quadro de Restrições), Custo, Controles de obra (histograma, produtividade, Diário de Obra), Qualidade (terminalidade) e SST (segurança e checklist de equipamentos), no período escolhido (uma semana, um mês, um trimestre, um ano ou um intervalo). Só entram os módulos que você pode abrir e que têm dado nesta obra. Aqui nada se edita: cada quadro leva à aba de origem.',
   },
   {
     target: 'tab-header',
@@ -69,21 +70,21 @@ export const steps: TourStep[] = [
   {
     target: 'dash-quadro',
     title: 'Um quadro por módulo',
-    body: 'Os mesmos números da aba de origem, contados até o sábado final do período e com os filtros de agora. Fora da escala semanal, cada quadro soma também o que aconteceu dentro do período: no longo prazo, o “Avanço no mês” e a faixa “Período analisado” na curva S; na terminalidade, as abertas e resolvidas no mês. Cada quadro aparece quando o dado dele chega; se um falhar, só ele fica “indisponível” e os outros continuam.',
+    body: 'Os mesmos números da aba de origem, contados até o sábado final do período e com os filtros de agora. Fora da escala semanal, cada quadro soma também o que aconteceu dentro do período: no longo prazo, o “Avanço no mês” e a faixa “Período analisado” na curva S; na terminalidade, as abertas e resolvidas no mês. Cada quadro aparece quando o dado dele chega; se um falhar, só ele fica “indisponível” e os outros continuam. Cada grupo tem um título acima dos seus quadros. O Custo mostra o orçamento da visão Custos da aba 1.1, quanto dele está apropriado aos pacotes e o valor agregado na última medição; quem tem o papel Consulta vê só os percentuais. No histograma, na produtividade e no Diário de Obra as listas trazem todas as empresas, funções, serviços, empreiteiros, ocorrências e equipamentos: a tela mostra as 5 primeiras linhas e “Ver todas” abre o resto.',
   },
   {
     target: 'dash-abrir-aba',
     title: 'Abrir aba N →',
-    body: 'Leva à aba de origem do quadro, onde o dado se consulta no detalhe e se edita. No dashboard nada se altera.',
+    body: 'Leva à aba de origem do quadro, onde o dado se consulta no detalhe e se edita (no Custo, direto à visão Custos da aba 1.1). No dashboard nada se altera.',
   },
   {
     target: 'dash-pdf',
     title: 'Gerar PDF',
-    body: 'Abre a página de impressão numa aba nova, com a escala, o período e os filtros de agora, e chama o “Salvar como PDF” do navegador, como os PDFs das outras abas. A4 paisagem, com a escala e o período no cabeçalho: folha 1 com o resumo e o curto prazo, depois uma folha por módulo presente (a última, “Controles de obra e SST”, traz o histograma, a produtividade, a segurança e o checklist). O PDF sai pelo computador.',
+    body: 'Abre a página de impressão numa aba nova, com a escala, o período e os filtros de agora, e chama o “Salvar como PDF” do navegador, como os PDFs das outras abas. A4 paisagem, com a escala e o período no cabeçalho: folha 1 com o resumo e o curto prazo, depois uma folha por módulo presente (o Custo sai na folha da Linha de Balanço e do Quadro de Restrições; “Controles de obra e SST” traz o histograma, a produtividade, a segurança e o checklist; depois vêm a folha do Diário de Obra e as “Listas completas”, com as listas inteiras em quantas folhas forem precisas). O PDF sai pelo computador.',
   },
   {
     target: 'dash-rodape',
     title: 'Nota final',
-    body: 'Lembra que o ranking das obras, o avanço físico e os quadros 1.1 (Linha de Balanço e legalização), 1.4, 2.2, 2.3, 3.1 e 3.2 consideram a obra inteira, sem recorte de empreiteiro ou pavimento, e que nesta aba nada se edita.',
+    body: 'Lembra que o ranking das obras, o avanço físico e os quadros 1.1 (Linha de Balanço e legalização, Custo), 1.4, 2.2, 2.3, 2.4, 3.1 e 3.2 consideram a obra inteira, sem recorte de empreiteiro ou pavimento, e que nesta aba nada se edita.',
   },
 ];

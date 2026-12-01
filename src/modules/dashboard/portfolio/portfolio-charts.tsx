@@ -6,7 +6,22 @@ import { formatDate } from '@/shared/format';
 import { Legend } from '../charts';
 import { PORTFOLIO_MODULES, monthShort, pct, plural, signedDays, signedPoints, type PortfolioModule, type Tone } from '../model';
 import type { BucketPpc } from '../period-views';
-import { checklistOnTime, COVERAGE_LABEL, coveragePercent, coverageText, coverageTone, idpLabel, idpToneOf, missingText } from './extras';
+import {
+  checklistOnTime,
+  costDeviationTone,
+  COVERAGE_LABEL,
+  coveragePercent,
+  coverageText,
+  coverageTone,
+  idpLabel,
+  idpToneOf,
+  appropriatedShare,
+  loadedBudget,
+  missingText,
+  reais,
+  reaisShort,
+  signedReais,
+} from './extras';
 import type { WorkdayCoverage } from '../extras/types';
 import type {
   PortfolioCellStatus,
@@ -89,6 +104,7 @@ function Arrow({ delta, title }: { delta: number; title?: string }) {
 export const MODULE_FIELD: Record<PortfolioModule, (row: PortfolioRow) => unknown> = {
   'longo-prazo': row => row.longTerm,
   balanco: row => row.balance,
+  custo: row => row.cost,
   vagoes: row => row.wagons,
   'medio-prazo': row => row.medium,
   'curto-prazo': row => row.short,
@@ -96,6 +112,7 @@ export const MODULE_FIELD: Record<PortfolioModule, (row: PortfolioRow) => unknow
   terminalidade: row => row.terminality,
   histograma: row => row.headcount,
   produtividade: row => row.production,
+  diario: row => row.daily,
   seguranca: row => row.safety,
   checklist: row => row.checklist,
 };
@@ -103,6 +120,7 @@ export const MODULE_FIELD: Record<PortfolioModule, (row: PortfolioRow) => unknow
 export const NO_DATA_LABEL: Record<PortfolioModule, string> = {
   'longo-prazo': 'plano de longo prazo',
   balanco: 'Linha de Balanço nem Gantt de legalização',
+  custo: 'pacote na Linha de Balanço nem item de custo',
   vagoes: 'vagões',
   'medio-prazo': 'plano de médio prazo',
   'curto-prazo': 'linhas no curto prazo',
@@ -110,6 +128,7 @@ export const NO_DATA_LABEL: Record<PortfolioModule, string> = {
   terminalidade: 'pendências de terminalidade',
   histograma: 'lançamento no histograma',
   produtividade: 'lançamento na produtividade',
+  diario: 'Diário de Obra',
   seguranca: 'apontamentos de segurança',
   checklist: 'equipamento no checklist',
 };
@@ -182,8 +201,11 @@ export type ColumnKey =
   | 'crewDays'
   | 'prodDays'
   | 'prodMeasured'
+  | 'diaryDays'
   | 'cards'
   | 'idp'
+  | 'costDev'
+  | 'costPkg'
   | 'checklist';
 export interface ComparisonSort {
   column: ColumnKey;
@@ -691,6 +713,29 @@ const COLUMNS: Column[] = [
       );
     },
   },
+  // Diário de Obra (2.4), 01/12/2026: dias úteis com diário (enviado ou rascunho) sobre os esperados, com as
+  // faixas do histograma.
+  {
+    key: 'diaryDays',
+    group: 'Diário de Obra',
+    label: 'Dias com diário',
+    module: 'diario',
+    sortValue: row => (row.daily ? (coveragePercent(row.daily.coverage) ?? -1) : undefined),
+    cell: row =>
+      row.daily ? (
+        <CoverageCell coverage={row.daily.coverage} what="Diário de Obra" />
+      ) : (
+        <Dash reason={statusReason(row.status.diario, NOT_USED)} />
+      ),
+    total: data =>
+      data.totals.daily.works ? (
+        <span title={`${int(data.totals.daily.sent)} enviados ao Sienge e ${int(data.totals.daily.drafts)} rascunhos, somando as obras`}>
+          {coverageText(data.totals.daily)}
+        </span>
+      ) : (
+        '—'
+      ),
+  },
   {
     key: 'cards',
     group: 'Restrições',
@@ -767,6 +812,124 @@ const COLUMNS: Column[] = [
       </span>
     ),
   },
+  // Custo (01/12/2026, pedido "prazo, custo, qualidade e SST"): VA − VP em reais (ou, sem os reais, a diferença em
+  // pontos entre o % real e o planejado), com a faixa do físico; e os pacotes com custo apropriado.
+  {
+    key: 'costDev',
+    group: 'Custo',
+    label: 'VA − VP',
+    module: 'custo',
+    sortValue: row =>
+      row.cost ? (row.cost.real !== undefined && row.cost.planned !== undefined ? row.cost.real - row.cost.planned : -1e9) : undefined,
+    cell: row => {
+      const c = row.cost;
+      if (!c) return <Dash reason={statusReason(row.status.custo, 'Sem custo nesta obra.')} />;
+      if (c.real === undefined || c.planned === undefined) return <Dash reason="Nenhuma medição fechada até o fim do período." />;
+      const points = c.real - c.planned;
+      const tone = costDeviationTone(points);
+      const earned = c.money?.earned;
+      const plannedValue = c.money?.plannedValue;
+      const money = earned !== undefined && plannedValue !== undefined;
+      return (
+        <>
+          <span
+            className={`v ${toneText(tone)}`}
+            title={`${
+              money
+                ? `Valor agregado ${reais(earned)} × valor planejado ${reais(plannedValue)}
+`
+                : ''
+            }% físico real ${pct(
+              c.real,
+            )} × planejado ${pct(c.planned)} (${c.weighting === 'cost' ? 'peso por custo' : 'peso por duração'})`}
+          >
+            {money ? signedReais(earned - plannedValue) : signedPoints(points)}
+          </span>
+          {money && <span className="s t-mut">{signedPoints(points)}</span>}
+        </>
+      );
+    },
+    total: data => {
+      const t = data.totals.cost;
+      if (!t.works) return '—';
+      if (t.withEarned)
+        return (
+          <span title={`Somando ${plural(t.withEarned, 'obra', 'obras')} com valor agregado`}>
+            {signedReais(t.earned - t.plannedValue)}
+          </span>
+        );
+      return t.withMeasurement ? (
+        <span title="Obras atrás do planejado no físico do custo">
+          {int(t.behind)} de {int(t.withMeasurement)}
+          <span className="s t-mut">atrás</span>
+        </span>
+      ) : (
+        '—'
+      );
+    },
+  },
+  {
+    key: 'costPkg',
+    group: 'Custo',
+    label: 'Apropriado',
+    module: 'custo',
+    // Com os reais, a parte do orçamento carregado apropriada aos pacotes; sem os reais (papel consulta), a parte dos
+    // pacotes com custo.
+    sortValue: row => {
+      const c = row.cost;
+      if (!c) return undefined;
+      const share = c.money ? appropriatedShare(c.money) : c.services ? c.servicesWithCost / c.services : undefined;
+      return share ?? -1;
+    },
+    cell: row => {
+      const c = row.cost;
+      if (!c) return <Dash reason={statusReason(row.status.custo, 'Sem custo nesta obra.')} />;
+      const packages = `${int(c.servicesWithCost)} de ${plural(c.services, 'pacote', 'pacotes')} com custo · ${plural(
+        c.unassignedItems,
+        'item sem pacote',
+        'itens sem pacote',
+      )}`;
+      if (c.money) {
+        const share = appropriatedShare(c.money);
+        return (
+          <>
+            <span className="v" title={`Do orçamento carregado (${reais(loadedBudget(c.money))}), apropriado aos pacotes\n${packages}`}>
+              {share === undefined ? '—' : pct(share * 100)}
+            </span>
+            <span className="s t-mut">de {reaisShort(loadedBudget(c.money))}</span>
+          </>
+        );
+      }
+      return (
+        <>
+          <span className="v" title={packages}>
+            {int(c.servicesWithCost)}/{int(c.services)}
+          </span>
+          <span className={`s ${c.unassignedItems ? 't-warn' : 't-mut'}`}>
+            {plural(c.unassignedItems, 'item sem pacote', 'itens sem pacote')}
+          </span>
+        </>
+      );
+    },
+    total: data => {
+      const t = data.totals.cost;
+      if (!t.works) return '—';
+      const loaded = t.budget + t.unassigned;
+      if (t.withMoney)
+        return (
+          <span title={`Somando ${plural(t.withMoney, 'obra', 'obras')}: ${reais(t.budget)} apropriados de ${reais(loaded)} carregados`}>
+            {loaded > 0 ? pct((t.budget / loaded) * 100) : '—'}
+            <span className="s t-mut">de {reaisShort(loaded)}</span>
+          </span>
+        );
+      return (
+        <span>
+          {int(t.servicesWithCost)}/{int(t.services)}
+          <span className="s t-mut">{plural(t.unassignedItems, 'item sem pacote', 'itens sem pacote')}</span>
+        </span>
+      );
+    },
+  },
   {
     key: 'checklist',
     group: 'Checklist',
@@ -821,13 +984,27 @@ export function sortRows(rows: readonly PortfolioRow[], sort: ComparisonSort): P
   });
 }
 
-/** As colunas de 12/11/2026 (histograma, produtividade, restrições, IDP e checklist): no PDF saem numa segunda
- * tabela, porque as dezenove colunas não cabem numa folha. */
-const EXTRA_COLUMN_KEYS: ReadonlySet<ColumnKey> = new Set(['crew', 'crewDays', 'prodDays', 'prodMeasured', 'cards', 'idp', 'checklist']);
+/** As colunas de 12/11/2026 (histograma, produtividade, restrições, IDP e checklist) e a do Diário de Obra
+ * (01/12/2026): no PDF saem numa segunda tabela, porque as vinte colunas não cabem numa folha. */
+const EXTRA_COLUMN_KEYS: ReadonlySet<ColumnKey> = new Set([
+  'crew',
+  'crewDays',
+  'prodDays',
+  'prodMeasured',
+  'diaryDays',
+  'cards',
+  'idp',
+  'costDev',
+  'costPkg',
+  'checklist',
+]);
 export type ComparisonSubset = 'all' | 'base' | 'extras';
 /** A segunda tabela tem coluna? (Algum dos módulos novos com coluna no comparativo.) */
 export const hasExtraColumns = (modules: ReadonlySet<PortfolioModule>) =>
   COLUMNS.some(column => EXTRA_COLUMN_KEYS.has(column.key) && column.module && modules.has(column.module));
+/** Quantas colunas a segunda tabela tem (a impressão decide a largura do painel por ela). */
+export const extraColumnCount = (modules: ReadonlySet<PortfolioModule>) =>
+  COLUMNS.filter(column => EXTRA_COLUMN_KEYS.has(column.key) && column.module && modules.has(column.module)).length;
 
 export function ComparisonTable({
   data,

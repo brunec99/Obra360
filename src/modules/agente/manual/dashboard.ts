@@ -325,9 +325,22 @@ Os filtros "Empreiteiro" (Responsável terceiro) e "Pavimento" (Local) recortam 
       'checklist no dashboard',
       'checklists vencidos hoje',
       'começo atrasado',
+      'diário de obra no dashboard',
+      'custo no dashboard',
+      'orçamento no dashboard',
+      'valor agregado',
+      'empresas do histograma',
+      'funções do histograma',
+      'empreiteiros da produtividade',
+      'serviços a medir',
+      'prazo custo qualidade sst',
     ],
     screen: 'dashboard',
-    body: `## O que entrou em 12/11/2026
+    body: `## Grupos da página (01/12/2026)
+
+Desde 01/12/2026 os quadros aparecem sob cinco títulos: **Prazo** (1.1 a 1.4), **Custo**, **Controles de obra** (2.2 histograma, 2.3 produtividade e 2.4 Diário de Obra), **Qualidade** (2.1 terminalidade) e **SST** (3.1 e 3.2). A premissa do usuário é que todo dado que existe no sistema apareça nos dashboards; por isso as listas vêm inteiras: na tela, as cinco primeiras linhas e o botão "Ver todas (N)"; no PDF, todas, nas folhas "Listas completas".
+
+## O que entrou em 12/11/2026
 
 A aba 0 ganhou seis quadros, na ordem do menu, cada um com o link "Abrir aba N →" para a tela de origem. Como os demais, só aparecem para quem tem o módulo liberado e quando a obra tem dado dele. Nenhum deles segue os filtros "Empreiteiro" e "Pavimento": mostram a obra inteira, e o quadro avisa quando há recorte.
 
@@ -335,7 +348,7 @@ A regra do período é a mesma: o que é fluxo soma o período escolhido; o que 
 
 ## Linha de Balanço e legalização (aba 1.1)
 
-- **IDP**: o índice de desempenho de prazo da última medição fechada até a data, avanço real ÷ planejado, ponderado por custo (sem custo cadastrado, por duração). 1,00 ou mais é "em dia"; de 0,90 a 0,99, "atenção"; abaixo, "atrasado". O quadro mostra também o real × planejado, a linha de base e a medição usada. Nunca mostra valores em reais.
+- **IDP**: o índice de desempenho de prazo da última medição fechada até a data, avanço real ÷ planejado, ponderado por custo (sem custo cadastrado, por duração). 1,00 ou mais é "em dia"; de 0,90 a 0,99, "atenção"; abaixo, "atrasado". O quadro mostra também o real × planejado, a linha de base e a medição usada. Este quadro não mostra reais; os valores ficam no quadro Custo (desde 01/12/2026).
 - **Gantt de legalização**: marcos concluídos sobre o total, tarefas atrasadas na data, a entrega prevista contra a contratual e o próximo marco.
 - Quem vê: quem tem o longo prazo. O quadro aparece se a obra tem Linha de Balanço **ou** Gantt de legalização.
 
@@ -347,9 +360,19 @@ Retrato dos cards do Kanban na data: em aberto (A fazer, Fazendo e Pausado, porq
 
 Efetivo médio por dia útil lançado, pico, parcela de empreiteiros nos homens-dia e **dias lançados**: os dias úteis com lançamento sobre os dias úteis do período até ontem (segunda a sexta, sem feriado nacional; o dia de hoje ainda pode ser lançado e não conta como falta). 90% ou mais sai em verde, de 70% a 89% em âmbar, abaixo em vermelho, e o quadro lista os dias que faltaram. Mostra também o efetivo médio por semana (ou por mês, em períodos longos) e as cinco maiores equipes.
 
+Desde 01/12/2026, também as tabelas **Empresas** e **Funções** com todas do período: homens-dia, dias presentes, média nos dias presentes, pico e, nas empresas, próprio (ATR/Takt) ou empreiteiro; e as **observações** lançadas (falta, atestado, day off).
+
 ## Produtividade (aba 2.3)
 
-Lançamentos e homens-dia do período, a parcela com produção medida (o resto está "a medir", que não é zero), os dias lançados (mesma regra do histograma) e os cinco serviços medidos com mais homens-dia, com a produção por homem-dia e a unidade.
+Lançamentos e homens-dia do período, a parcela com produção medida (o resto está "a medir", que não é zero) e os dias lançados (mesma regra do histograma). Desde 01/12/2026: **todos** os serviços medidos (quantidade, unidade, lançamentos medidos, homens-dia, produção por homem-dia e o melhor e o pior lançamento), homens-dia de **profissionais × ajudantes**, a tabela de **empreiteiros** (lançamentos, medidos, homens-dia, serviços), os **serviços a medir** e as observações.
+
+## Diário de Obra (aba 2.4, desde 01/12/2026)
+
+Diários do período: enviados ao Sienge, rascunhos e recusados pelo Sienge (rascunho com a última tentativa recusada); dias úteis com diário sobre os esperados (mesma regra e cores dos dias lançados do histograma, com os dias que faltaram); último diário e último enviado; clima por dia (o pior entre os turnos: Aberto, Chuva leve, Chuva forte, Impraticável; diário sem turno não conta), turnos trabalhados, chuva acumulada em mm, atividades (quantas vieram do curto prazo), ocorrências por tipo, equipamentos por situação e por tipo (quantidade × dias) e fotos, com quantas ainda não foram ao Sienge. A mão de obra do diário é o histograma, que tem quadro próprio.
+
+## Custo (visão Custos da aba 1.1, desde 01/12/2026)
+
+O orçamento apropriado nos pacotes da Linha de Balanço: % físico real × planejado na última medição fechada (no peso vigente: custo, quando todo pacote com blocos tem custo; senão, duração), % do orçamento apropriado aos pacotes, pacotes com custo, itens do orçamento sem pacote, medição usada e se a obra está ligada ao Sienge. Em reais (orçamento carregado, apropriado, sem pacote e, quando houver, **valor agregado** = orçamento × % real, **valor planejado** = orçamento × % planejado e o desvio entre os dois) só para quem não é do papel consulta, a mesma regra da visão Custos. Em 01/12/2026 nenhuma obra tinha o orçamento apropriado aos pacotes (o do Sienge estava carregado, todo "sem pacote"), então ainda não há valor agregado: ele aparece quando o orçamento for apropriado na visão Custos. "Abrir aba 1.1 →" leva direto à visão Custos.
 
 ## Segurança do trabalho (aba 3.1)
 
@@ -394,7 +417,7 @@ Equipamentos ativos, checklists em dia sobre os devidos **hoje** (o diário de h
 - **Papel**: A4 paisagem, cores fixas (é papel), cada seção numa folha.
 - **Cabeçalho**, igual ao do PDF do fechamento: os logos da ATR e da Takt, o título "DASHBOARD DA OBRA <NOME DA OBRA>", a escala e o período (no Semanal, a semana analisada) e a semana atual.
 - **Folha 1**: a frase de resumo, os cartões e o quadro do curto prazo (a série ou o PPC do período com as barras, a nota do ranking, o Pareto da obra e o histórico desde a semana 1). As causas da semana ou do período ficam só na tela.
-- **Depois, uma folha por módulo presente**: longo prazo e vagões juntos numa folha; "Linha de Balanço, legalização e Quadro de Restrições"; médio prazo; terminalidade; e, por último, "Controles de obra e SST", com o histograma, a produtividade, a segurança e o checklist de equipamentos. Módulo sem dado, sem permissão ou desmarcado em "Quadros" não gera folha.
+- **Depois, uma folha por módulo presente**: longo prazo e vagões juntos numa folha; "Linha de Balanço, legalização e Quadro de Restrições" (com o Custo, desde 01/12/2026); médio prazo; terminalidade; "Controles de obra e SST", com o histograma, a produtividade, a segurança e o checklist de equipamentos; e, desde 01/12/2026, a folha "Diário de Obra" e as folhas "Listas completas" (todas as empresas, funções, serviços, empreiteiros e serviços a medir, em duas colunas, com "(continuação)" quando não cabem numa folha). Módulo sem dado, sem permissão ou desmarcado em "Quadros" não gera folha.
 - **Rodapé** de cada folha: a data de referência ("Dados até sáb dd/mm"), os filtros ativos, quem gerou e quando, e "Folha N de M".
 
 Um quadro cujo dado não chegou a tempo sai como "indisponível" naquela folha, e o resto do PDF sai normalmente; gere de novo em instantes.

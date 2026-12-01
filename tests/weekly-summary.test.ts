@@ -55,6 +55,8 @@ const headcount = (missing: string[] = [], dailyAverage = 84): ExtrasCell<Headco
     series: [],
     seriesGrain: 'semana',
     companies: [],
+    roles: [],
+    notes: 0,
   },
 });
 const production = (missing: string[] = [], measuredShare: number | undefined = 0.62): ExtrasCell<ProductionBlock> => ({
@@ -67,6 +69,11 @@ const production = (missing: string[] = [], measuredShare: number | undefined = 
     ...(measuredShare !== undefined ? { measuredShare } : {}),
     coverage: coverage(missing),
     services: [],
+    professionals: 80,
+    helpers: 40,
+    contractors: [],
+    unmeasured: [],
+    notes: 0,
   },
 });
 const safety = (openOver7: number): ExtrasCell<PortfolioSafety> => ({

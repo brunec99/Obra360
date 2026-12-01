@@ -41,6 +41,20 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.8.1',
+    date: '2026-12-01',
+    level: 'feature',
+    title: 'Dashboards com todos os dados: prazo, custo, qualidade e SST, histograma, produtividade e Diário de Obra',
+    changes: [
+      'Novo quadro “Prazo · Custo · Qualidade · SST” no Dashboard geral: uma linha por obra com os números e a cor de cada pilar.',
+      'Novo quadro Custo: orçamento apropriado na Linha de Balanço, valor agregado × planejado e desvio (em reais só para quem não é do papel consulta).',
+      'Histograma no Dashboard geral e na aba 0: efetivo ao longo do período, todas as empresas e todas as funções, com homens-dia, média, pico e observações.',
+      'Produtividade: todos os serviços medidos (quantidade, produção por homem-dia, melhor e pior lançamento), profissionais × ajudantes, empreiteiros e serviços a medir.',
+      'Novo quadro 2.4 Diário de Obra: diários enviados ao Sienge, rascunhos e recusas, dias úteis com diário, clima, chuva, turnos, atividades, ocorrências, equipamentos e fotos.',
+      'Tudo também no PDF dos dois dashboards e no que a Claudia lê do Dashboard geral.',
+    ],
+  },
+  {
     version: '1.7.1',
     date: '2026-12-01',
     level: 'feature',
@@ -52,6 +66,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Se o servidor estiver fora do ar no sábado, o envio tenta de novo até segunda às 08:00, sem mandar duas vezes.',
       'Em Configurações → Usuários, embaixo da chave “Resumo semanal”, aparece quando saiu o último relatório automático ou se o do sábado não saiu.',
     ],
+    commit: 'a13b2a25c09d',
   },
   {
     version: '1.6.1',

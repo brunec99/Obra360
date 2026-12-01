@@ -39,7 +39,8 @@ import type { PortfolioInput, PortfolioRow, PortfolioSourcesResponse, PortfolioS
  * `aggregate.ts` fazem o resto.
  *
  * Quadros de 12/11/2026 (modelo "Dashboards completos e resumo semanal"): Linha de Balanço, Quadro de Restrições,
- * histograma, produtividade e checklist chegam já calculados para o período de `GET /api/dashboard/extras?de=&ate=`
+ * histograma, produtividade, checklist e, desde 01/12/2026, o Diário de Obra chegam já calculados para o período de
+ * `GET /api/dashboard/extras?de=&ate=`
  * (uma leitura por período, para todas as obras); a legalização sai do planejamento já carregado. Sem recorte de
  * empreiteiro: esses quadros mostram sempre a obra inteira.
  *
@@ -280,7 +281,7 @@ export function usePortfolio(input: PortfolioInput): PortfolioState {
     return map;
   }, [sources, included, refs, shown, companies, today]);
 
-  // Linha de Balanço, restrições, histograma, produtividade e checklist: da rota dos quadros novos; a legalização,
+  // Linha de Balanço, restrições, histograma, produtividade, diário e checklist: da rota dos quadros novos; a legalização,
   // do planejamento.
   const extra = useMemo(() => {
     const map = new Map<string, ExtraSources>();
@@ -329,6 +330,8 @@ export function usePortfolio(input: PortfolioInput): PortfolioState {
           headcount: fromExtra.headcount,
           production: fromExtra.production,
           checklist: fromExtra.checklist,
+          daily: fromExtra.daily,
+          cost: fromExtra.cost,
           reasons: { ...fromRemote.reasons, ...fromExtra.reasons },
         },
         period,

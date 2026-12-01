@@ -1,3 +1,4 @@
+import type { DailyEquipmentStatus, DailyShiftKey, DailyWeather } from '@/domain/daily-report';
 import type { LocalDate } from '@/domain/entities';
 import type { ChecklistFrequency } from '@/domain/equipment-checklist';
 import type { LobPerformanceStatus } from '@/domain/lob-performance';
@@ -53,8 +54,27 @@ export interface HeadcountBlock {
   /** Efetivo médio por dia útil, por semana (períodos de até 16 semanas) ou por mês. */
   series: ExtrasSeriesPoint[];
   seriesGrain: 'semana' | 'mes';
-  /** As 5 empresas com mais homens-dia no período. */
-  companies: { name: string; manDays: number; averagePresent: number; own: boolean }[];
+  /** Desde 01/12/2026 (premissa "todo dado no Dashboard geral"): TODAS as empresas do período, da que tem mais
+   * homens-dia para a que tem menos (até então, só as 5 primeiras; a aba 0 continua mostrando 5). */
+  companies: HeadcountRankItem[];
+  /** 01/12/2026: TODAS as funções do período (coluna Função da aba 2.2), na mesma ordem. */
+  roles: HeadcountRankItem[];
+  /** 01/12/2026: linhas do período com "Observação" preenchida (falta, atestado, day off). */
+  notes: number;
+}
+
+/** Uma empresa ou função do histograma no período (`headcountRanking` do domínio). */
+export interface HeadcountRankItem {
+  name: string;
+  manDays: number;
+  /** Dias com a empresa (ou função) presente no período. */
+  daysPresent: number;
+  /** Média de pessoas nos dias presentes. */
+  averagePresent: number;
+  /** Maior efetivo num dia. */
+  peak: number;
+  /** Só nas empresas: próprio (ATR/Takt) ou empreiteiro. Nas funções, sempre `false`. */
+  own: boolean;
 }
 
 /** Produtividade (2.3), regra 5. */
@@ -67,8 +87,66 @@ export interface ProductionBlock {
   measuredShare?: number;
   coverage: WorkdayCoverage;
   lastDay?: LocalDate;
-  /** Até 12 serviços medidos com mais homens-dia no período (a aba 0 mostra 5; o geral pareia por `key` + `unit`). */
-  services: { key: string; name: string; unit: string; quantity: number; manDays: number; perManDay: number; measured: number }[];
+  /** Desde 01/12/2026: TODOS os serviços medidos do período, por homens-dia (até então, os 12 primeiros; a aba 0
+   * mostra 5; o geral pareia por `key` + `unit`). `best`/`worst` = maior e menor produção por homem-dia num
+   * lançamento. */
+  services: {
+    key: string;
+    name: string;
+    unit: string;
+    quantity: number;
+    manDays: number;
+    perManDay: number;
+    measured: number;
+    best: number;
+    worst: number;
+  }[];
+  /** 01/12/2026: homens-dia de profissionais e de ajudantes (somam `manDays`). */
+  professionals: number;
+  helpers: number;
+  /** 01/12/2026: TODOS os empreiteiros (coluna Empreiteiro da aba 2.3) com lançamento no período, por homens-dia. */
+  contractors: { key: string; name: string; entries: number; measured: number; manDays: number; services: number }[];
+  /** 01/12/2026: TODOS os serviços com lançamento ainda a medir no período, por homens-dia. */
+  unmeasured: { key: string; name: string; entries: number; manDays: number }[];
+  /** 01/12/2026: linhas do período com "Obs." preenchida (trecho, pavimento, motivo de parada). */
+  notes: number;
+}
+
+/** Diário de Obra (2.4), 01/12/2026 (premissa do usuário: todo dado no Dashboard geral). Fluxo do período: um
+ * diário por obra e dia (`daily_reports`); a mão de obra do diário é o histograma, que tem quadro próprio. */
+export interface DailyBlock {
+  /** Diários com data no período, enviados ao Sienge e ainda em rascunho (somam `reports`). */
+  reports: number;
+  sent: number;
+  drafts: number;
+  /** Rascunhos cuja última tentativa de envio o Sienge recusou (`lastError` preenchido). */
+  failed: number;
+  /** Dias úteis com diário (enviado ou rascunho) sobre os esperados, com as mesmas regras do histograma. */
+  coverage: WorkdayCoverage;
+  /** Último dia com diário até o fim do período. */
+  lastDay?: LocalDate;
+  /** Último dia com diário ENVIADO ao Sienge até o fim do período. */
+  lastSentDay?: LocalDate;
+  /** Diários por clima do dia: o pior entre os turnos (Aberto < Chuva leve < Chuva forte < Impraticável); diário
+   * sem turno não entra. */
+  weather: Record<DailyWeather, number>;
+  /** Turnos trabalhados no período, por turno (manhã, tarde, noite). */
+  shifts: Record<DailyShiftKey, number>;
+  /** Índice pluviométrico somado (mm) e em quantos diários ele foi informado. */
+  rainfall: number;
+  rainfallDays: number;
+  /** Atividades lançadas no período; quantas vieram do curto prazo (`commitmentId`). */
+  tasks: number;
+  tasksFromPlan: number;
+  /** Ocorrências do período e TODOS os tipos, do mais frequente ao menos. */
+  events: number;
+  eventTypes: { label: string; count: number }[];
+  /** Equipamentos: quantidade × dias somada por situação, e TODOS os tipos, do mais usado ao menos. */
+  equipment: Record<DailyEquipmentStatus, number>;
+  equipmentTypes: { label: string; quantity: number; outOfOrder: number }[];
+  /** Fotos dos diários do período e quantas ainda não foram ao Sienge (pendentes ou com erro). */
+  photos: number;
+  photosPending: number;
 }
 
 /** Quadro de Restrições (1.4), regra 6. O retrato é no menor entre o fim do período e hoje (`asOf`): card em
@@ -101,6 +179,39 @@ export interface LobBlock {
   measurementNumber?: number;
   weighting: 'cost' | 'duration';
   baselineName?: string;
+}
+
+/** Custo (01/12/2026, pedido do usuário "prazo, custo, qualidade e SST"): o orçamento apropriado nos pacotes da
+ * visão Custos da Linha de Balanço (`lob_cost_items`) e o valor agregado na última medição fechada até o fim do
+ * período. Os reais seguem a regra da visão Custos: o papel consulta (`viewer`) nunca os recebe, e para ele
+ * `money` não vem (só percentuais e contagens). A obra sem bloco na Linha de Balanço e sem item de custo não tem
+ * o bloco (`absent`). */
+export interface CostBlock {
+  /** Pacotes com blocos na Linha de Balanço e quantos deles têm custo apropriado. */
+  services: number;
+  servicesWithCost: number;
+  /** Itens do orçamento ainda sem pacote (não apropriados). */
+  unassignedItems: number;
+  /** Peso do avanço físico: custo quando todo pacote com blocos tem custo; senão, duração. */
+  weighting: 'cost' | 'duration';
+  /** % físico real e planejado (0–100) na última medição fechada até o fim do período, no peso vigente; ausentes
+   * sem medição fechada. */
+  real?: number;
+  planned?: number;
+  measurementDate?: LocalDate;
+  measurementNumber?: number;
+  /** Obra ligada a um empreendimento do Sienge (Configurações da obra → Orçamento do Sienge). */
+  siengeLinked: boolean;
+  /** Em reais; ausente para o papel consulta. */
+  money?: {
+    /** Orçamento apropriado nos pacotes com blocos e o valor dos itens sem pacote. */
+    budget: number;
+    unassigned: number;
+    /** Valor agregado = orçamento × % real; valor planejado = orçamento × % planejado (só com medição e peso por
+     * custo). Desvio = agregado − planejado. */
+    earned?: number;
+    plannedValue?: number;
+  };
 }
 
 /** Gantt de legalização (1.1), regra 7. Calculado no cliente (e no servidor da Claudia) a partir do planejamento
@@ -143,7 +254,11 @@ export interface WorkExtras {
   production?: ExtrasCell<ProductionBlock>;
   restrictions?: ExtrasCell<RestrictionsBlock>;
   lob?: ExtrasCell<LobBlock>;
+  /** Custo (orçamento e valor agregado), desde 01/12/2026. */
+  cost?: ExtrasCell<CostBlock>;
   checklist?: ExtrasCell<ChecklistBlock>;
+  /** Diário de Obra (2.4), desde 01/12/2026. */
+  daily?: ExtrasCell<DailyBlock>;
   /** Só quando a leitura pede (`includeSafety`): a aba 0 pede; o Dashboard geral já recebe a segurança pela
    * rota `GET /api/dashboard/obras`. */
   safety?: ExtrasCell<PortfolioSafety>;
@@ -157,4 +272,4 @@ export interface DashboardExtrasResponse {
 }
 
 /** O que cada módulo novo precisa em `WorkExtras` (o módulo `balanco` junta `lob` e a legalização do cliente). */
-export type ExtrasKey = 'headcount' | 'production' | 'restrictions' | 'lob' | 'checklist' | 'safety';
+export type ExtrasKey = 'headcount' | 'production' | 'restrictions' | 'lob' | 'cost' | 'checklist' | 'daily' | 'safety';
