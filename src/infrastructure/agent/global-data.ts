@@ -17,6 +17,9 @@ import { loadLob, LobUnavailableError } from '../repositories/supabase/lob-repos
 import { listLobHistory } from '../repositories/supabase/lob-history-repository';
 import { StockUnavailableError } from '../repositories/supabase/stock-repository';
 import { readStock } from '../integrations/sienge/stock-read';
+import { loadSiengeBuildingId } from '../repositories/supabase/daily-report-repository';
+import { createFvsReader } from '../integrations/fvs/client';
+import type { FvsRequest } from '../../domain/fvs';
 import { readDashboardExtras } from '../repositories/supabase/dashboard-extras';
 import { readPortfolioSources } from '../repositories/supabase/portfolio-sources';
 import { createRestrictionLoader } from './restrictions';
@@ -131,6 +134,19 @@ export function createAgentDataLoader(access: LoaderAccess): AgentDataLoader {
     return error ? [] : ((data ?? []) as { id: string; name: string }[]);
   });
 
+  // FVS (01/12/2026): um leitor por pergunta, com a chave do servidor. A obra da FVS sai da obra do Obra 360 (nome,
+  // sigla e empreendimento do Sienge), já conferida contra as obras da pessoa por `guard`.
+  const readFvs = createFvsReader();
+  const fvsKey = memo(async (workId: string) => {
+    const [{ data, error }, siengeBuildingId] = await Promise.all([
+      getServiceClient().from('works').select('name, code').eq('id', workId).maybeSingle(),
+      loadSiengeBuildingId(workId).catch(() => null),
+    ]);
+    if (error || !data) throw new Error(`Obra ${workId} não encontrada para ler a FVS.`);
+    const row = data as { name: string | null; code: string | null };
+    return { name: row.name ?? '', code: row.code ?? '', siengeBuildingId };
+  });
+
   const planningOf = memo(async (key: string): Promise<Planning> => getPlanning(readOnly(await snapshot(key)), today));
 
   return {
@@ -172,6 +188,10 @@ export function createAgentDataLoader(access: LoaderAccess): AgentDataLoader {
       if (!hasSectionAccess('estoque', { developer, modules })) return null;
       return orUnavailable(() => readStock(workId, { actorId: profile.id }), StockUnavailableError);
     }),
+    fvs: async (workId: string, request: FvsRequest) => {
+      guard(workId);
+      return readFvs(await fvsKey(workId), request);
+    },
     workSettings: async (workId: string) => {
       guard(workId);
       return settings(workId);

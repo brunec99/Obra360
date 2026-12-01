@@ -3,6 +3,7 @@ import { nameKey, type AgentBriefing } from '../../domain/agent-briefing';
 import type { TerminalityData } from '../../domain/terminality';
 import type { SafetyData } from '../../domain/safety';
 import type { StockRead } from '../../domain/stock';
+import type { FvsRead, FvsRequest } from '../../domain/fvs';
 import {
   closedMeasurements,
   delayDays,
@@ -42,6 +43,7 @@ import {
   terminalityReport,
   type ModuleReportEntry,
 } from './agent-module-reports';
+import { FVS_TOOL_SPEC, fvsReport, parseFvsInput } from './agent-fvs-report';
 import type { LobHistoryItem } from './lob-history';
 import { selectWorkPlanning, type Planning } from './get-planning';
 
@@ -91,6 +93,10 @@ export interface AgentDataLoader {
   /** Estoque da obra (aba 2.5, 30/11/2026); null = indisponível (migração 0061 ou 0062 não aplicada) ou módulo não liberado à
    * pessoa. Opcional: sem ele (carregadores de teste e do smoke), `consultar_estoque` responde que não está disponível. */
   stock?: (workId: string) => Promise<StockRead | null>;
+  /** FVS da obra (01/12/2026), o sistema de fichas de verificação à parte, lido pela consulta do Thiago com a chave do
+   * servidor. Os estados sem dado (chave ausente, obra sem correspondente, FVS fora) voltam como `FvsRead`, não como
+   * exceção. Opcional: sem ele (carregadores de teste e do smoke), `consultar_fvs` responde que não está disponível. */
+  fvs?: (workId: string, request: FvsRequest) => Promise<FvsRead>;
   /** As `limit` alterações mais recentes da Linha de Balanço (25/11/2026), da mais nova para a mais antiga; null =
    * histórico indisponível. Opcional: sem ele (carregadores de teste e do smoke), `consultar_lob` não traz o histórico. */
   lobHistory?: (workId: string, limit: number) => Promise<LobHistoryItem[] | null>;
@@ -350,6 +356,7 @@ export const GLOBAL_TOOL_SPECS: AgentToolSpec[] = [
   TERMINALITY_TOOL_SPEC,
   SAFETY_TOOL_SPEC,
   STOCK_TOOL_SPEC,
+  FVS_TOOL_SPEC,
 ];
 
 // ─── Ferramentas antigas, por obra ──────────────────────────────────────────────
@@ -944,6 +951,26 @@ async function dispatch(name: string, args: Record<string, unknown>, ctx: Global
         args,
         ctx,
       );
+    case FVS_TOOL_SPEC.name: {
+      // A entrada é conferida antes de ler: a FVS só é chamada com foco, situação e período válidos.
+      const parsed = parseFvsInput(withoutObra(args), ctx.today);
+      if (!parsed.ok) return failure(parsed.error);
+      // "Todas" as obras: o resumo de cada uma (painel e PQT), com o período pedido quando é de dias.
+      const asked = parsed.value.request;
+      const period = asked.foco !== 'evolucao' && asked.de && asked.ate ? { de: asked.de, ate: asked.ate } : {};
+      const request: FvsRequest = isAllWorks(args.obra) ? { foco: 'resumo', light: true, ...period } : asked;
+      return runModuleTool<FvsRead>(
+        {
+          tool: name,
+          label: 'FVS',
+          what: 'a FVS',
+          load: async id => (ctx.loader.fvs ? ctx.loader.fvs(id, request) : null),
+          report: fvsReport,
+        },
+        args,
+        ctx,
+      );
+    }
     default:
       return failure(`Ferramenta "${name}" não existe.`);
   }
