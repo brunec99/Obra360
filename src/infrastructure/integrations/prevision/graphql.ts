@@ -7,6 +7,7 @@
  * que o GraphQL funciona até 17/01/2028; depois disso a leitura precisa migrar para a REST
  * (`/activities`, `/activities/dependencies` e `/floors`). */
 import type { PrevisionApiProject } from '../../../domain/lob-prevision-import';
+import type { PrevisionBudget } from '../../../domain/lob-prevision-costs';
 
 const ENDPOINT = 'https://api.prevision.com.br/graphql';
 /** Pausa entre consultas: o Prevision pede moderação e cargas grandes fora do horário comercial. */
@@ -181,5 +182,76 @@ export async function fetchPrevisionGraphqlProject(projectId: string): Promise<P
         delay: p.delay,
       })),
     })),
+  };
+}
+
+// Orçamento e pesos (02/12/2026, `scripts/import-lob-costs-prevision.ts`). `budgetItemsPage` sem filtro
+// devolve só o primeiro nível da planilha; os demais saem pedindo nível a nível, até um nível vir vazio
+// ou sem item novo.
+const BUDGET_REPORTS = `query BudgetReports($id: ID!) { me { project(id: $id) { budgetReports { id name } } } }`;
+const BUDGET_ITEMS = `query BudgetItems($id: ID!, $report: ID!, $after: String, $level: Int) { me { project(id: $id) {
+  budgetReport(id: $report) { page: budgetItemsPage(first: 50, after: $after, budgetFilter: { level: $level }) {
+    totalCount pageInfo { hasNextPage endCursor } nodes { id code description totalCost } } } } } }`;
+const BUDGET_WEIGHTS = `query BudgetWeights($id: ID!, $after: String) { me { project(id: $id) {
+  page: activitiesPage(first: 50, after: $after) { totalCount pageInfo { hasNextPage endCursor }
+    nodes { id budgetCost service { name } budgetWeights { percentage budgetItem { id } } } } } } }`;
+
+type BudgetItemNode = PrevisionBudget['reports'][number]['items'][number];
+
+async function budgetItemsAtLevel(projectId: string, reportId: string, level: number): Promise<BudgetItemNode[]> {
+  const items: BudgetItemNode[] = [];
+  for (let after = ''; ;) {
+    const page = (
+      await graphql<{ me: { project: { budgetReport: { page: Page<BudgetItemNode> } | null } | null } }>(BUDGET_ITEMS, {
+        id: projectId,
+        report: reportId,
+        after,
+        level,
+      })
+    ).me.project?.budgetReport?.page;
+    if (!page) throw new Error('O Prevision não devolveu os itens do orçamento.');
+    items.push(...page.nodes);
+    if (!page.pageInfo?.hasNextPage || !page.nodes.length) {
+      if (items.length !== page.totalCount)
+        throw new Error(`O Prevision devolveu ${items.length} de ${page.totalCount} itens do orçamento.`);
+      return items;
+    }
+    after = page.pageInfo.endCursor;
+  }
+}
+
+/** O orçamento de uma obra no Prevision (todas as planilhas, todos os níveis) e os pesos de cada
+ * atividade. Falha se alguma lista vier cortada. */
+export async function fetchPrevisionGraphqlBudget(projectId: string): Promise<PrevisionBudget> {
+  if (!/^\d+$/.test(projectId)) throw new Error('Identificador de obra do Prevision inválido.');
+  const project = (
+    await graphql<{ me: { project: { budgetReports: { id: string; name: string }[] | null } | null } }>(BUDGET_REPORTS, { id: projectId })
+  ).me.project;
+  if (!project) throw new Error(`Obra ${projectId} não encontrada no Prevision.`);
+  const reports: PrevisionBudget['reports'] = [];
+  for (const report of project.budgetReports ?? []) {
+    const items = new Map<string, BudgetItemNode>();
+    for (let level = 1; level <= 10; level++) {
+      const found = await budgetItemsAtLevel(projectId, report.id, level);
+      const before = items.size;
+      for (const item of found) items.set(item.id, item);
+      if (!found.length || items.size === before) break;
+    }
+    reports.push({ id: report.id, name: report.name, items: [...items.values()] });
+  }
+  const activities = await allPages<{
+    id: string;
+    budgetCost?: number | null;
+    service?: { name: string } | null;
+    budgetWeights?: { percentage: number | string; budgetItem?: { id: string } | null }[] | null;
+  }>(BUDGET_WEIGHTS, projectId, 'atividades');
+  return {
+    reports,
+    weights: activities.flatMap(a =>
+      (a.budgetWeights ?? [])
+        .filter(w => w.budgetItem && a.service)
+        .map(w => ({ serviceName: a.service!.name, itemId: w.budgetItem!.id, percentage: Number(w.percentage) })),
+    ),
+    activityCosts: activities.map(a => a.budgetCost ?? 0),
   };
 }

@@ -186,8 +186,61 @@ test('troca de nível de detalhe: a linha nova herda o pacote do mesmo ramo e a 
   const same = mergeSiengeBudget(toItems.draft, [line('UC7 03.001.003', 150)], [7], context());
   assert.equal(same.draft.length, 1);
   assert.equal(same.draft[0].serviceId, 's-alvenaria');
+  // Itens do grupo em pacotes diferentes: o grupo entra repartido na mesma proporção (02/12/2026).
   const mixed = [item('a1', 'UC7 03.001.003.002', 50, 's-a'), item('a2', 'UC7 03.001.003.010', 100, 's-b')];
-  assert.equal(mergeSiengeBudget(mixed, [line('UC7 03.001.003', 150)], [7], context()).draft[0].serviceId, undefined);
+  assert.deepEqual(
+    mergeSiengeBudget(mixed, [line('UC7 03.001.003', 300)], [7], context()).draft.map(i => [i.code, i.serviceId, i.amount]),
+    [
+      ['UC7 03.001.003', 's-a', 100],
+      ['UC7 03.001.003', 's-b', 200],
+    ],
+  );
   const partial = [item('a1', 'UC7 03.001.003.002', 50, 's-a'), item('a2', 'UC7 03.001.003.010', 100)];
   assert.equal(mergeSiengeBudget(partial, [line('UC7 03.001.003', 150)], [7], context()).draft[0].serviceId, undefined);
+});
+
+test('item repartido entre pacotes (pesos do Prevision): a busca trata as linhas como um item só', () => {
+  const draft = [
+    item('p1', 'UC3 01.001.001', 60, 's-a', 'CANTEIRO'),
+    item('p2', 'UC3 01.001.001', 30, 's-b', 'CANTEIRO'),
+    item('p3', 'UC3 01.001.001', 10, undefined, 'CANTEIRO'),
+    item('q1', 'UC3 01.001.002', 50, 's-a', 'CONSUMOS'),
+  ];
+  // Mesmo valor e descrição: nada muda e nenhuma linha sai.
+  const same = mergeSiengeBudget(
+    draft,
+    [line('UC3 01.001.001', 100, 'CANTEIRO', 3), line('UC3 01.001.002', 50, 'CONSUMOS', 3)],
+    [3],
+    context(),
+  );
+  assert.deepEqual(same.summary, { added: 0, inherited: 0, updated: 0, unchanged: 2, removed: 0, total: 150 });
+  assert.deepEqual(same.draft, draft);
+  // Valor novo: repartido na proporção de antes, a parte não apropriada inclusive.
+  const changed = mergeSiengeBudget(draft, [line('UC3 01.001.001', 200.01, 'CANTEIRO GERAL', 3)], [3], context());
+  assert.deepEqual(changed.summary, { added: 0, inherited: 0, updated: 1, unchanged: 0, removed: 1, total: 200.01 });
+  assert.deepEqual(
+    changed.draft.map(i => [i.id, i.serviceId, i.amount, i.description]),
+    [
+      ['p1', 's-a', 120.01, 'CANTEIRO GERAL'],
+      ['p2', 's-b', 60, 'CANTEIRO GERAL'],
+      ['p3', undefined, 20, 'CANTEIRO GERAL'],
+    ],
+  );
+  // Troca para item a item: cada item novo entra repartido como o grupo, só se o grupo todo estiver
+  // apropriado.
+  const apportioned = draft.filter(i => i.id !== 'p3');
+  const detailed = mergeSiengeBudget(apportioned, [line('UC3 01.001.001.001', 9, 'Container', 3)], [3], context());
+  assert.deepEqual(
+    detailed.draft.map(i => [i.code, i.serviceId, i.amount]),
+    [
+      ['UC3 01.001.001.001', 's-a', 6],
+      ['UC3 01.001.001.001', 's-b', 3],
+    ],
+  );
+  assert.equal(detailed.summary.inherited, 1);
+  const partial = mergeSiengeBudget(draft, [line('UC3 01.001.001.001', 9, 'Container', 3)], [3], context());
+  assert.deepEqual(
+    partial.draft.map(i => [i.code, i.serviceId, i.amount]),
+    [['UC3 01.001.001.001', undefined, 9]],
+  );
 });

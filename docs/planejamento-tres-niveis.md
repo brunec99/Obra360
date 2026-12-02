@@ -2459,3 +2459,51 @@ Terceiro pedido do Gabriel Andrade na mesma conversa, à noite de 01/12/2026: "n
 - Uso real logado pelo Gabriel e pelo Jorge (Atmos e Tauá têm a linha de base "Prevision").
 - O "Término previsto" compara só com a linha de base escolhida no seletor, enquanto o IDP e a linha nova usam a manual mais recente quando o seletor está vazio; alinhar se for pedido.
 
+## Longo prazo: custos pelos pesos do Prevision (02/12/2026)
+
+Pedido do usuário, com a tela Custos do Atmos aberta ("0 de 50" pacotes com custo, IDP pelo peso por duração): "vc não consegue puxar do Prevision os pesos das tarefas (custos)? se sim, puxe e já adicione lá".
+
+### O que a consulta ao Prevision mostrou
+
+- A API GraphQL do Prevision (a mesma chave de 24 caracteres da leitura da Linha de Balanço, `PREVISION_GRAPHQL_TOKEN`) expõe o orçamento da obra: `project.budgetReports` (uma planilha por unidade construtiva do Sienge, "7 - Edificação"), os itens de cada planilha em `budgetItemsPage` e, em cada atividade, `budgetCost` (custo da atividade) e `budgetWeights` (item do orçamento e porcentagem, de 0 a 1).
+- `budgetItemsPage` sem filtro devolve só o primeiro nível da planilha; os demais saem com `budgetFilter: { level: N }`.
+- O custo da atividade é exatamente a soma de porcentagem × valor do item (conferido nas 606 atividades do Atmos). Itens diretos vão inteiros para uma atividade (1 = 100%); os indiretos (instalações provisórias, equipe local, engenharia, equipamentos) são rateados por todas as atividades, com uma pequena sobra que o Prevision não distribui.
+- O Prevision encurta o código da EAP ("07.08.01" na planilha 7); o Sienge da visão Custos usa "UC7 07.008.001". Com essa conversão, no Atmos e no Essenza todo item que o Prevision distribui casa com os itens do Sienge já carregados (mesmos valores por unidade construtiva, salvo itens atualizados no Sienge depois da importação no Prevision).
+- Obras do Prevision com pesos de orçamento: Atmos, Essenza, Brizz, e outras sem obra no sistema (Terrazzo Tomio, Arandá, Lummi, My Sunset). Tauá não tem pesos; Blentt e Mozine não estão no Prevision.
+- No Brizz o orçamento importado no Prevision tem outra EAP (capítulo "00" para fundações, itens "criados automaticamente devido ausência de nível", hidrossanitárias e acabamentos em códigos que não existem no orçamento atual do Sienge): parte relevante dos pesos não casa com nenhum item, e 21 pacotes ficariam zerados, alguns com custo real no Prevision.
+
+### Comportamento entregue
+
+- **Domínio** `src/domain/lob-prevision-costs.ts` (funções puras): conversão do código do Prevision para o do Sienge, frações de cada item por pacote (serviço do Prevision casado com o pacote da Linha de Balanço pelo nome, sem diferença de caixa e espaços), frações de um item do Sienge pelo item distribuído mais próximo acima dele ou pela soma dos filhos distribuídos, plano de repartição (`planPrevisionCosts`) e as gravações do `save_costs` (`previsionCostChanges`).
+- **Repartição.** Cada item do Sienge que o Prevision distribui vira uma linha por pacote, com o mesmo código e a mesma descrição; o valor é repartido em centavos pelo maior resto, e a soma das partes é sempre o valor do item. O que o Prevision não distribui (sobra dos rateios) fica numa linha não apropriada do mesmo código. A maior parte reaproveita a linha de hoje; as outras são criadas.
+- **Itens que o Prevision não distribui** (projetos, plantão de vendas, contingências, personalizações, itens digitados ou colados) ficam como estão.
+- **Pacote com peso zero no Prevision** (atividades sem item de orçamento ligado: grua, cremalheiras, andaimes, piso do subsolo e duas etapas de drywall no Atmos) ganha o item "Sem custo no Prevision (peso zero)", de R$ 0,00, sem código. Sem ele a regra do IDP (peso por custo só com todo pacote com blocos apropriado; zero conta) manteria o peso por duração. O pacote com um item só continua editável na linha.
+- **Script** `scripts/import-lob-costs-prevision.ts --prevision <id> --obra <código> --actor <perfil>`: simulação por padrão (totais, pacotes, peso de cada um, itens que ficam de fora); com `--apply` guarda os itens de hoje em `--backup` e grava pelo `save_costs` da tela, em lotes de 3.000. Pode ser rodado de novo: as linhas de mesmo código são somadas e repartidas outra vez, e rodar duas vezes seguidas não grava nada. A leitura do Prevision está em `fetchPrevisionGraphqlBudget` (`src/infrastructure/integrations/prevision/graphql.ts`).
+- **"Buscar do Sienge" com item repartido** (`costs-sienge.ts`): as linhas de mesmo código são um item só. Valor novo no Sienge é repartido entre elas na proporção de antes (a parte não apropriada inclusive); igual, nada muda. Ao trocar o nível de detalhe, a linha nova herda a repartição do ramo (grupo acima ou itens abaixo) quando o ramo está todo apropriado; antes herdava só quando o ramo estava num pacote só, e itens em pacotes diferentes viravam um grupo não apropriado.
+
+### Decisões
+
+- Fiel ao Prevision: o peso de cada pacote é o do Prevision, indiretos rateados como lá, e a sobra não distribuída fica não apropriada (não é redistribuída). O valor de cada item continua o do Sienge; o Prevision dá só a proporção.
+- A apropriação feita à mão nos itens que o Prevision distribui é substituída pela do Prevision (nenhuma obra tinha apropriação feita: eram todos não apropriados).
+- Sem botão na tela nesta etapa: a chave do GraphQL não está no servidor da ATR, e a carga é rara (quando o planejamento muda os pesos no Prevision).
+- Brizz fica de fora até o orçamento do Prevision e o do Sienge terem a mesma EAP (ou até haver um de-para): carregar só a parte que casa distorceria o peso dos pacotes.
+
+### Carga feita em produção (`takt-hub`, 02/12/2026)
+
+- Atmos (Prevision 29875): 216 itens do Sienge repartidos, 1.730 linhas gravadas, nenhuma apagada; 42 pacotes com custo e 8 com o item de R$ 0; obra com 1.755 itens. O total da obra não mudou. Cada pacote bate com a soma das atividades dele no Prevision (diferença máxima de R$ 0,14, arredondamento). O IDP passou ao peso por custo: 0,98 na medição 3 (antes 0,95 pelo peso por duração).
+- Essenza (Prevision 22268): 211 itens repartidos, 328 linhas gravadas; 49 pacotes com custo e 11 com o item de R$ 0; obra com 373 itens; total sem mudança. IDP pelo peso por custo: 1,00 na medição 1.
+- Cópias dos itens de antes: `~/Applications/Obra360-backups/custos-ATM-antes-prevision-2026-12-02.json` e `custos-ESZ-antes-prevision-2026-12-02.json` (fora do repositório).
+- Comando usado (simulação antes): `node --import tsx scripts/import-lob-costs-prevision.ts --prevision 29875 --obra ATM --actor <perfil admin> --env-file <env do takt-hub> --apply`.
+
+### Validação
+
+- Testes novos em `tests/lob-prevision-costs.test.ts` (código, centavos, frações, plano, gravação, nova rodada sem mudança, peso que mudou, pacote de peso zero) e em `tests/sienge-budget.test.ts` (item repartido na nova busca, troca de nível com ramo repartido).
+- `npm run typecheck`, `npm run lint`, `npm run format:check` e `npm test` verdes.
+- Conferido no banco depois da carga: total de cada obra igual ao de antes, peso por custo valendo (`lobWeights` em modo `cost`, nenhum pacote faltando).
+
+### Pendências
+
+- Código (domínio, script, "Buscar do Sienge" com item repartido, manual da Claudia) ainda não publicado: até publicar, um "Buscar do Sienge" salvo no Atmos ou no Essenza juntaria cada item repartido numa linha só (o diálogo mostra quantos itens saem antes de salvar).
+- Conferir a tela Custos logado no Atmos e no Essenza.
+- Brizz: alinhar a EAP do orçamento no Prevision com a do Sienge, ou montar um de-para, e rodar o script.
+

@@ -706,10 +706,41 @@ Na visão Custos, o botão "Buscar do Sienge" aparece para quem pode editar (pla
 - **Unidades construtivas**: a tabela lista as unidades do orçamento no Sienge (Projetos, Edificação, Máquinas e equipamentos…) com linhas e valor; desmarque as que não devem vir, por exemplo as de custo indireto. Itens com valor zero no Sienge ficam de fora.
 - **Prévia**: uma linha diz quantas linhas vêm, o total, quantas são novas, atualizadas e iguais, e quantos itens saem da tela.
 - **"Trazer N linhas"** põe as linhas na tela, sem gravar: as novas entram como não apropriadas, para apontar ao pacote à mão ou com "Sugerir com a Claudia". Só "Salvar" grava.
-- **Nova busca**: cada linha é reconhecida pelo código, que leva a unidade construtiva na frente ("UC7 03.001.004"). O item que já estava apropriado mantém o pacote e só atualiza a descrição e o valor. Os itens do Sienge das unidades marcadas que não vieram na busca (saíram do orçamento, zeraram ou estavam em outro nível de detalhe) saem da tela, para o custo não contar duas vezes. Ao trocar o nível de detalhe, a linha nova herda o pacote quando os itens do mesmo ramo estavam todos no mesmo pacote.
+- **Nova busca**: cada linha é reconhecida pelo código, que leva a unidade construtiva na frente ("UC7 03.001.004"). O item que já estava apropriado mantém o pacote e só atualiza a descrição e o valor. Os itens do Sienge das unidades marcadas que não vieram na busca (saíram do orçamento, zeraram ou estavam em outro nível de detalhe) saem da tela, para o custo não contar duas vezes. Ao trocar o nível de detalhe, a linha nova herda a apropriação do mesmo ramo quando ele estava todo apropriado: num pacote só, ou repartida entre pacotes na mesma proporção; com alguma parte do ramo sem pacote, a linha entra como não apropriada.
+- **Item repartido entre pacotes**: o mesmo código pode aparecer em vários pacotes, uma linha em cada (é assim nos pesos do Prevision, abaixo). A busca trata essas linhas como um item só: se o valor mudou no Sienge, o valor novo é repartido entre elas na mesma proporção de antes, e a repartição continua.
 - Itens digitados ou colados da planilha (código sem "UC") nunca são mexidos pela busca. Se o mesmo orçamento já tinha sido colado da planilha, exclua esses itens para o custo não contar duas vezes.
 - Mensagens: "O usuário de API do Sienge não tem esta consulta liberada" pede liberar as "Planilhas de Orçamento" no Painel de Integrações do Sienge; "Sienge não configurado" indica que faltam as variáveis do Sienge no servidor (é com quem administra o servidor); "Limite de consultas ao Sienge atingido" pede esperar um minuto.
 - Se o avanço físico ou o IDP não batem com o Prevision: o Prevision pesa pelo financeiro; aqui o peso só vira custo quando todos os pacotes com blocos têm custo apropriado. Até lá vale a duração, e os números ficam diferentes.`,
+  },
+  {
+    id: 'longo-prazo-custos-pesos-prevision',
+    title: 'Custos pelos pesos do Prevision: itens do Sienge repartidos entre os pacotes',
+    summary: 'Como os custos do Atmos e do Essenza foram apropriados pelos pesos de orçamento do Prevision, e o que fica de fora.',
+    keywords: [
+      'pesos do prevision',
+      'peso do prevision',
+      'custos do prevision',
+      'orçamento do prevision',
+      'rateio dos indiretos',
+      'sem custo no prevision',
+      'item repartido',
+      'peso zero',
+    ],
+    screen: 'longo-prazo',
+    body: `## O que foi feito
+Desde 02/12/2026, no Atmos e no Essenza, os itens do Sienge da visão Custos estão apropriados pelos pesos de orçamento do Prevision, os mesmos que o Prevision usa no avanço financeiro. Por isso essas obras já estão no peso por custo.
+- No Prevision, cada item do orçamento é ligado às atividades com uma porcentagem: o item inteiro numa atividade, ou espalhado por várias. Aqui cada item foi repartido entre os pacotes de serviço na mesma proporção das atividades de cada pacote no Prevision. O custo de cada pacote bate com a soma das atividades dele no Prevision.
+- Custos indiretos (instalações provisórias, equipe local, engenharia, equipamentos) aparecem repartidos por todos os pacotes, porque é assim que o Prevision os rateia. O mesmo código aparece em vários pacotes, cada um com a sua parte.
+- O que o Prevision não distribui fica "não apropriado": unidades que ele não liga a nenhuma atividade (projetos, plantão de vendas, contingências, personalizações) e a pequena sobra dos rateios.
+- Pacotes que no Prevision não têm item de orçamento ligado (peso zero lá, por exemplo grua, cremalheiras e andaimes no Atmos) ganharam o item "Sem custo no Prevision (peso zero)", de R$ 0,00, para o peso por custo valer. Digitar um valor na linha do pacote troca esse zero.
+- Não há botão para isso na tela: a carga é feita pelo administrador do sistema (script import-lob-costs-prevision) e pode ser repetida quando os pesos mudarem no Prevision; a apropriação feita à mão nos itens que o Prevision distribui é substituída, e os demais itens não mudam.
+- No Brizz a carga não foi feita: o orçamento importado no Prevision tem códigos diferentes do orçamento atual do Sienge, e parte dos pesos não casa com os itens. Tauá não tem pesos de orçamento no Prevision; Blentt e Mozine não estão no Prevision.
+
+## Item repartido e o "Buscar do Sienge"
+O "Buscar do Sienge" trata as linhas de mesmo código como um item só: se o valor mudou no Sienge, o valor novo é repartido entre os pacotes na mesma proporção de antes, e a repartição do Prevision continua. A soma das linhas de um item é sempre o valor dele no Sienge.
+
+## Por que o IDP mudou
+Com o custo de todos os pacotes com blocos apropriado, o avanço físico, o previsto até hoje, as Medições e o IDP passam para o peso por custo. Por isso, nessas obras, o IDP deixou de ser o do peso por duração e ficou mais perto do que o Prevision mostra no avanço financeiro.`,
   },
   {
     id: 'longo-prazo-bloco-linhas-restricoes-detalhes',

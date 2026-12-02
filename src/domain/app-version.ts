@@ -41,10 +41,23 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.12.2',
+    date: '2026-12-02',
+    level: 'fix',
+    title: 'Custos do longo prazo pelos pesos do Prevision (Atmos e Essenza)',
+    changes: [
+      'Atmos e Essenza: os itens do orçamento do Sienge na visão Custos estão apropriados pelos pesos do Prevision. Cada item é repartido entre os pacotes de serviço na mesma proporção que no Prevision, e os indiretos (canteiro, equipe local, engenharia, equipamentos) aparecem repartidos por todos os pacotes. Com todos os pacotes com custo, o avanço físico e o IDP passam a ser pesados por custo.',
+      'Pacote que não tem custo no Prevision ganhou o item “Sem custo no Prevision (peso zero)”, de R$ 0,00; digitar um valor na linha do pacote troca esse zero.',
+      '“Buscar do Sienge”: o item repartido entre vários pacotes continua repartido numa nova busca; se o valor mudou no Sienge, o valor novo é dividido na mesma proporção de antes. Ao trocar o nível de detalhe, a linha nova herda a repartição do grupo.',
+      'A Claudia explica a carga dos pesos do Prevision, o que ficou não apropriado e por que o IDP mudou.',
+    ],
+  },
+  {
     version: '1.12.1',
     date: '2026-12-01',
     level: 'feature',
     title: 'Claudia lê a FVS e correções da entrada pelo Portal',
+    commit: 'da6c289311a1',
     changes: [
       'A Claudia geral (administradores) passa a consultar a FVS de qualquer obra: painel de fichas e NCs, cada ficha, cada NC, as datas de liberação do cronograma da FVS, a evolução mês a mês e a auditoria PQT. Só lê: fichas, NCs e datas continuam sendo lançadas na própria FVS.',
       'Entrada pelo Portal: depois de entrar, o sistema só leva a pessoa de volta a uma página do próprio Obra 360; um link montado para mandar a outro site cai na lista de obras.',
