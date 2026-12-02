@@ -2417,6 +2417,10 @@ Dois pedidos do Gabriel Andrade em 01/12/2026, na conversa "Feedback Obra 360" (
 - Testes novos em `tests/plan-view.test.ts` (semana de segunda a domingo, setas, virada do ano, partida pelo "De" ou por hoje) e `tests/gantt-chart.test.ts` (faixa de semanas da escala diária, última semana cortada no fim do período). Sequência do CI verde (2.076 testes, build, e2e 12 de 12). O texto novo do manual da Claudia virou a seção própria `medio-prazo-semana-escala-realce`, porque a seção de colunas e Gantt passaria do limite de 9.000 caracteres por consulta.
 - Navegador (`next dev` com Supabase falso e um cronograma de exemplo com 11 tarefas e uma cadeia crítica): "Realçar: Caminho crítico" pintou as 4 tarefas que a barra de status conta como críticas; "Esta semana" deixou 30/11 a 06/12 e a seta, 07/12 a 13/12; "Ver todas as semanas" voltou o cronograma inteiro; o realce e a escala "Dias" continuaram depois de recarregar; nenhum erro na página.
 
+### Publicação
+
+- Commit `de9668d7f255` (V1.9.1). Foi para produção junto com a V1.10.1 da etiqueta das restrições (`9b7534c30779`), publicada por outra sessão na noite de 01/12/2026, e segue no ar nas versões seguintes. Sem migração. Resposta enviada ao Gabriel (Jorge e Jonatan em cópia) em 01/12/2026, assinada "Claudia, Assistente do Obra 360", junto com o ponto do longo prazo da seção seguinte.
+
 ### Pendências
 
 - Uso real logado pelo Gabriel e pelo Jorge.
@@ -2444,6 +2448,11 @@ Terceiro pedido do Gabriel Andrade na mesma conversa, à noite de 01/12/2026: "n
 
 - Testes novos em `tests/lob-performance.test.ts` (esperado pela base em 06/11 com um bloco uma semana mais tarde na base) e `tests/agent-global-tools.test.ts` (texto da Claudia com e sem linha de base manual).
 - Navegador (`next dev` com Supabase falso e uma Linha de Balanço de exemplo com 4 blocos, uma medição e a linha de base "Prevision" adiantada): cartão com real 50,0%, previsto 80,0% e linha de base 92,5% (−42,5 pp), conferidos à mão; o quadro das Medições com os mesmos 92,5%; nenhum erro na página.
+
+### Publicação
+
+- Commit `114246c8ebd5` (V1.10.2), publicado em 01/12/2026 às 23h pelo roteiro do `PUBLICAR.md` (sem migração, sem variável nova, CI e Imagem verdes).
+- **Incidente:** um minuto antes, a sessão do checklist de equipamentos tinha publicado a `0139372790ef` (V1.11.1), feita por cima da `114246c8ebd5`. A publicação da V1.10.2 voltou a produção para trás e tirou do ar o checklist novo por alguns minutos. Com o OK do usuário, `ssh atr-publicar obra360 voltar` devolveu a `0139372790ef`, que contém a V1.10.2: no ar ficou a V1.11.1, com os três pedidos do Gabriel e o checklist. Lição: rodar `ssh atr-publicar obra360 ver` imediatamente antes de publicar e só publicar commit que contenha o `NO_AR_COMMIT` (`git merge-base --is-ancestor`).
 
 ### Pendências
 
