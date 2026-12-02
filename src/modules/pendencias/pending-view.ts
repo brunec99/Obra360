@@ -1,7 +1,10 @@
 import {
+  NO_TAG_LABEL,
   PENDING_ORIGINS,
   PENDING_ORIGIN_LABELS,
   PENDING_STATUSES,
+  PENDING_TAGS,
+  PENDING_TAG_LABELS,
   checklistProgress,
   isClosed,
   pendingSignal,
@@ -15,6 +18,7 @@ import {
   type PendingPerson,
   type PendingSignal,
   type PendingStatus,
+  type PendingTag,
 } from '@/domain/pending-board';
 import type { LocalDate } from '@/domain/long-term-plan';
 
@@ -50,18 +54,48 @@ export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 
 
 // ─── Filtros e colunas ──────────────────────────────────────────────────────────────────────────
 
-/** Vazio = todos. */
+/** Uma opção do filtro de etiqueta: as quatro etiquetas e `none`, o card antigo sem etiqueta. */
+export type TagFilter = PendingTag | 'none';
+export const tagOf = (card: Pick<PendingCard, 'tag'>): TagFilter => card.tag ?? 'none';
+export const tagFilterLabel = (tag: TagFilter) => (tag === 'none' ? NO_TAG_LABEL : PENDING_TAG_LABELS[tag]);
+
+/** Vazio = todos. `tags` (01/12/2026) aceita várias: o card passa quando a etiqueta dele está entre as
+ * marcadas. */
 export interface PendingFilters {
   responsibleId: string;
   origin: PendingOrigin | '';
+  tags: readonly TagFilter[];
 }
-export const NO_FILTERS: PendingFilters = { responsibleId: '', origin: '' };
-export const hasFilters = (filters: PendingFilters) => !!filters.responsibleId || !!filters.origin;
+export const NO_FILTERS: PendingFilters = { responsibleId: '', origin: '', tags: [] };
+export const hasFilters = (filters: PendingFilters) => !!filters.responsibleId || !!filters.origin || filters.tags.length > 0;
 
 export function filterCards(cards: readonly PendingCard[], filters: PendingFilters): PendingCard[] {
   return cards.filter(
-    card => (!filters.responsibleId || card.responsibleId === filters.responsibleId) && (!filters.origin || card.origin === filters.origin),
+    card =>
+      (!filters.responsibleId || card.responsibleId === filters.responsibleId) &&
+      (!filters.origin || card.origin === filters.origin) &&
+      (!filters.tags.length || filters.tags.includes(tagOf(card))),
   );
+}
+
+/** Marca ou desmarca uma etiqueta do filtro, mantendo a ordem do quadro (MAT, MO, SST, Método, Sem
+ * etiqueta). */
+export function toggleTag(tags: readonly TagFilter[], tag: TagFilter): TagFilter[] {
+  const next = new Set(tags);
+  if (next.has(tag)) next.delete(tag);
+  else next.add(tag);
+  return [...PENDING_TAGS, 'none' as const].filter(t => next.has(t));
+}
+
+/** As opções do filtro de etiqueta, com quantos cards de cada uma passam pelos OUTROS filtros (responsável
+ * e origem). As quatro etiquetas aparecem sempre; "Sem etiqueta" só enquanto houver card antigo sem ela, ou
+ * se estiver marcada (para dar para desmarcar). */
+export function tagOptions(cards: readonly PendingCard[], filters: PendingFilters): { tag: TagFilter; count: number }[] {
+  const pool = filterCards(cards, { ...filters, tags: [] });
+  const count = (tag: TagFilter) => pool.filter(card => tagOf(card) === tag).length;
+  const options: { tag: TagFilter; count: number }[] = PENDING_TAGS.map(tag => ({ tag, count: count(tag) }));
+  if (cards.some(card => !card.tag) || filters.tags.includes('none')) options.push({ tag: 'none', count: count('none') });
+  return options;
 }
 
 const byPosition = (a: PendingCard, b: PendingCard) =>

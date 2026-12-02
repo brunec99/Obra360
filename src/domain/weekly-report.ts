@@ -1,5 +1,6 @@
 import type { LocalDate } from './entities';
 import { formatIdp } from './lob-performance';
+import { NO_TAG_LABEL, PENDING_TAG_LABELS, PENDING_TAGS, type PendingTag } from './pending-board';
 import { addDays, startOfWeek } from './validation';
 import { joinList, PLAN_OK_PERCENT, PLAN_PARTIAL_PERCENT, type WeeklyCell, type WeeklyRow, type WeeklyVerdict } from './weekly-summary';
 import type {
@@ -36,7 +37,11 @@ import type { PortfolioRow, PortfolioShort } from '../modules/dashboard/portfoli
  * - Efetivo médio: sem seta (mais gente não é melhor nem pior) e sem pico (o pico de cada obra cai em dia
  *   diferente; somá-los não seria o pico do total).
  * - Terminalidade e segurança: a seta compara com o em aberto na véspera da semana (`openAtStart`).
- * - Coluna sem dado em nenhuma obra some (regra 3); obra sem dado nas colunas que ficaram vai para "Sem dado de…". */
+ * - Coluna sem dado em nenhuma obra some (regra 3); obra sem dado nas colunas que ficaram vai para "Sem dado de…".
+ * - Etiqueta da restrição (01/12/2026, MAT, MO, SST, Método): a célula "Restrições" lista, depois de "de N em aberto",
+ *   as etiquetas com card em aberto e os vencidos de cada uma ("de 12 em aberto: MAT 5 (2 vencidas), Método 7"); as
+ *   zeradas ficam de fora para caber na célula (nos dashboards as quatro aparecem sempre). O ponto de atenção das
+ *   restrições vencidas diz as etiquetas dos vencidos, somando as obras ("6 restrições vencidas (MAT 4, SST 2); …"). */
 
 /** Mais de 10 p.p. atrás do planejado fica vermelho (faixas do Dashboard geral, regra 7). */
 export const PHYSICAL_BAD_PP = 10;
@@ -93,6 +98,21 @@ const byWorkList = (items: { name: string; count: number }[]) =>
   items.length === 1 ? `(${items[0].name})` : `(${items.map(item => `${item.name} ${formatInt(item.count)}`).join(', ')})`;
 const ranked = (items: { name: string; count: number }[]) =>
   items.filter(item => item.count > 0).sort((a, b) => b.count - a.count || byName(a.name, b.name));
+/** Etiquetas do Quadro de Restrições com algum card na conta pedida, na ordem do bloco (MAT, MO, SST, Método e "Sem
+ * etiqueta"), como "MAT 5 (2 vencidas), SST 1" (01/12/2026). `withOverdue` põe os vencidos entre parênteses. Bloco
+ * antigo, sem `byTag`, devolve vazio. */
+const tagList = (
+  tags: readonly { label: string; open: number; overdue: number }[] | undefined,
+  pick: 'open' | 'overdue',
+  withOverdue = false,
+) =>
+  (tags ?? [])
+    .filter(item => item[pick] > 0)
+    .map(
+      item =>
+        `${item.label} ${formatInt(item[pick])}${withOverdue && item.overdue ? ` (${count(item.overdue, 'vencida', 'vencidas')})` : ''}`,
+    )
+    .join(', ');
 
 // ─── Obras ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -510,8 +530,10 @@ const restrictionsColumn: Column = {
   fill: work => {
     const block = work.row?.restrictions;
     if (!block) return empty();
+    // Desde 01/12/2026, as etiquetas com card em aberto (as zeradas ficam de fora, para caber na célula).
+    const tags = tagList(block.byTag, 'open', true);
     return filled(count(block.overdue, 'vencida', 'vencidas'), {
-      detail: `de ${formatInt(block.open)} em aberto`,
+      detail: `de ${formatInt(block.open)} em aberto${tags ? `: ${tags}` : ''}`,
       tone: block.overdue > 0 ? 'bad' : undefined,
     });
   },
@@ -694,6 +716,23 @@ function sectionsOf(list: readonly WorkContext[], usage: UsageWeek | undefined):
 
 // ─── Pontos de atenção (regra 9) ────────────────────────────────────────────────────────────────────
 
+/** Os cards do Quadro de Restrições por etiqueta somando as obras da semana (01/12/2026), na ordem do bloco: MAT, MO,
+ * SST, Método e "Sem etiqueta". */
+function restrictionTagsOf(list: readonly WorkContext[]): { label: string; open: number; overdue: number }[] {
+  const totals = new Map<PendingTag | null, { label: string; open: number; overdue: number }>([
+    ...PENDING_TAGS.map(tag => [tag, { label: PENDING_TAG_LABELS[tag], open: 0, overdue: 0 }] as const),
+    [null, { label: NO_TAG_LABEL, open: 0, overdue: 0 }],
+  ]);
+  for (const work of list)
+    for (const item of work.row?.restrictions?.byTag ?? []) {
+      const total = totals.get(item.tag);
+      if (!total) continue;
+      total.open += item.open;
+      total.overdue += item.overdue;
+    }
+  return [...totals.values()];
+}
+
 function attentionOf(list: readonly WorkContext[], sources: WeeklyReportSources, now: WeekMetrics): string[] {
   const out: string[] = [];
   const { summary } = sources.current;
@@ -735,11 +774,12 @@ function attentionOf(list: readonly WorkContext[], sources: WeeklyReportSources,
     );
   }
 
-  // 4. Restrições vencidas e a obra com mais.
+  // 4. Restrições vencidas (com as etiquetas, desde 01/12/2026) e a obra com mais.
   const overdue = ranked(list.map(work => ({ name: work.name, count: work.row?.restrictions?.overdue ?? 0 })));
   if (overdue.length) {
     const total = sum(overdue, item => item.count);
-    const label = count(total, 'restrição vencida', 'restrições vencidas');
+    const tags = tagList(restrictionTagsOf(list), 'overdue');
+    const label = `${count(total, 'restrição vencida', 'restrições vencidas')}${tags ? ` (${tags})` : ''}`;
     out.push(
       overdue.length === 1
         ? `${label}, ${total === 1 ? 'da' : 'todas da'} obra ${overdue[0].name}.`

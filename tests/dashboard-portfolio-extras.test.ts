@@ -30,11 +30,13 @@ import {
   extrasUrl,
   EXTRA_ROUTE_MODULES,
   missingText,
+  restrictionTagsOf,
   servicesOf,
   type ExtrasState,
 } from '../src/modules/dashboard/portfolio/extras';
 import {
   CardOwnersList,
+  CardTagsList,
   ChecklistRows,
   HeadcountRows,
   IdpRows,
@@ -98,6 +100,19 @@ const production = (entries: number, measured: number, launched: number, over: P
   notes: 0,
   ...over,
 });
+/** Abertos e vencidos por etiqueta, na ordem do bloco: as quatro sempre, "Sem etiqueta" só quando passada. */
+const tags = (
+  counts: Partial<Record<'mat' | 'mo' | 'sst' | 'metodo', [number, number]>>,
+  untagged?: [number, number],
+): RestrictionsBlock['byTag'] => [
+  ...(['mat', 'mo', 'sst', 'metodo'] as const).map(tag => ({
+    tag,
+    label: { mat: 'MAT', mo: 'MO', sst: 'SST', metodo: 'Método' }[tag],
+    open: counts[tag]?.[0] ?? 0,
+    overdue: counts[tag]?.[1] ?? 0,
+  })),
+  ...(untagged ? [{ tag: null, label: 'Sem etiqueta', open: untagged[0], overdue: untagged[1] }] : []),
+];
 const restrictions = (open: number, overdue: number, over: Partial<RestrictionsBlock> = {}): RestrictionsBlock => ({
   asOf: '2026-10-31',
   open,
@@ -108,6 +123,8 @@ const restrictions = (open: number, overdue: number, over: Partial<RestrictionsB
   cancelledInPeriod: 0,
   createdInPeriod: 9,
   byResponsible: [],
+  // Sem etiqueta informada, tudo em MAT (a quebra sempre soma os abertos e os vencidos).
+  byTag: tags({ mat: [open, overdue] }),
   ...over,
 });
 const lob = (idp: number | undefined, over: Partial<LobBlock> = {}): LobBlock => ({
@@ -200,6 +217,7 @@ const rows = (): PortfolioRow[] => [
         { name: 'Carla', open: 8, overdue: 3 },
         { name: 'Diego', open: 6, overdue: 1 },
       ],
+      byTag: tags({ mat: [10, 2], mo: [6, 1], metodo: [4, 0] }, [3, 1]),
     }),
     balance: { lob: lob(0.93), legalization },
     checklist: checklist(4, 21),
@@ -239,7 +257,7 @@ const rows = (): PortfolioRow[] => [
   row(jardins, {
     headcount: headcount(47, 18),
     production: production(100, 71, 21),
-    restrictions: restrictions(6, 1, { byResponsible: [{ name: 'CARLA', open: 2, overdue: 1 }] }),
+    restrictions: restrictions(6, 1, { byResponsible: [{ name: 'CARLA', open: 2, overdue: 1 }], byTag: tags({ sst: [6, 1] }) }),
     checklist: checklist(1, 9),
   }),
   row(aurora, {
@@ -336,6 +354,50 @@ test('totais: efetivo somado, dias lançados Σ/Σ, parcela medida ponderada pel
   assert.equal(Math.round(t.production.measuredShare! * 100), 61);
   assert.equal(t.production.entries, 296);
   assert.deepEqual([t.restrictions.open, t.restrictions.overdue, t.restrictions.overdueWorks], [49, 12, 3]);
+  // Etiquetas (01/12/2026): somadas entre as obras, as quatro sempre e "Sem etiqueta" porque Horizonte tem; cada
+  // etiqueta com as obras que têm card aberto nela, da que tem mais vencidos para a que tem menos.
+  assert.deepEqual(
+    t.restrictions.byTag.map(item => [
+      item.label,
+      item.open,
+      item.overdue,
+      item.byWork.map(cell => `${cell.work.code} ${cell.overdue}/${cell.open}`),
+    ]),
+    [
+      ['MAT', 30, 9, ['AUR 7/15', 'HRZ 2/10', 'MRT 0/5']],
+      ['MO', 6, 1, ['HRZ 1/6']],
+      ['SST', 6, 1, ['JRD 1/6']],
+      ['Método', 4, 0, ['HRZ 0/4']],
+      ['Sem etiqueta', 3, 1, ['HRZ 1/3']],
+    ],
+  );
+  assert.equal(
+    t.restrictions.byTag.reduce((total, item) => total + item.open, 0),
+    t.restrictions.open,
+  );
+  // Sem card antigo em nenhuma obra, "Sem etiqueta" some; sem obra com o quadro, nada.
+  const tagged = rows().map(r =>
+    r.work.id === horizonte.id ? { ...r, restrictions: { ...r.restrictions!, byTag: tags({ mat: [10, 2] }) } } : r,
+  );
+  assert.deepEqual(
+    restrictionTagsOf(tagged).map(item => item.label),
+    ['MAT', 'MO', 'SST', 'Método'],
+  );
+  assert.deepEqual(restrictionTagsOf(rows().map(r => ({ ...r, restrictions: undefined }))), []);
+  // Bloco antigo (sem a quebra) não soma, mas as quatro etiquetas aparecem zeradas.
+  const old = rows().map(r => ({
+    ...r,
+    ...(r.restrictions ? { restrictions: { ...r.restrictions, byTag: undefined } as unknown as RestrictionsBlock } : {}),
+  }));
+  assert.deepEqual(
+    restrictionTagsOf(old).map(item => [item.label, item.open]),
+    [
+      ['MAT', 0],
+      ['MO', 0],
+      ['SST', 0],
+      ['Método', 0],
+    ],
+  );
   assert.deepEqual([t.balance.withIdp, t.balance.behind, t.balance.worst?.work.code], [3, 2, 'AUR']);
   assert.deepEqual([t.balance.legalizationWorks, t.balance.legalizationLate], [1, 2]);
   assert.deepEqual([t.checklist.works, t.checklist.pending, t.checklist.due, t.checklist.pendingWorks], [3, 5, 42, 2]);
@@ -495,9 +557,26 @@ test('quadros por módulo renderizam com os números de exemplo', () => {
   assert.match(cards, /<b>3<\/b> começo atrasado/);
   assert.match(cards, /11 concluídos, 9 criados/);
   assert.match(cards, /<b>12<\/b> vencidos/);
+  // A linha "Por etiqueta" de cada obra e de "Todas" (01/12/2026): abertos e, em vermelho, os vencidos.
+  assert.match(cards, /Por etiqueta: <span title="Material">MAT <b>10<\/b><span class="t-bad"> \(2 venc\.\)<\/span><\/span>/);
+  assert.match(cards, / · <span class="muted">Sem etiqueta <b>3<\/b><span class="t-bad"> \(1 venc\.\)<\/span><\/span>/);
+  assert.match(cards, / · <span title="Segurança do trabalho">SST <b>0<\/b><\/span>/);
+  assert.match(cards, /title="Material">MAT <b>30<\/b><span class="t-bad"> \(9 venc\.\)/);
+  assert.equal(cards.match(/Por etiqueta:/g)?.length, 5);
+  assert.doesNotMatch(cards, /grid-template-columns/);
+  // Em duas colunas (PDF com muitas obras), "Todas" ocupa a largura inteira.
+  const twoColumns = render(createElement(RestrictionRows, { rows: data.rows, total: t.restrictions, columns: 2 }));
+  assert.match(twoColumns, /class="pf-rows" style="grid-template-columns:repeat\(2, minmax\(0, 1fr\)\);column-gap:24px"/);
+  assert.match(twoColumns, /class="pf-rowx total" style="grid-column:1 \/ -1"/);
   const owners = render(createElement(CardOwnersList, { owners: data.cardOwners }));
   assert.match(owners, /Carla/);
   assert.match(owners, /HRZ 3\/8 · JRD 1\/2/);
+  const byTag = render(createElement(CardTagsList, { tags: t.restrictions.byTag }));
+  assert.match(byTag, /title="Material">MAT<\/span><span class="num">30<\/span><span class="num t-bad">9<\/span>/);
+  assert.match(byTag, /AUR 7\/15 · HRZ 2\/10 · MRT 0\/5/);
+  assert.match(byTag, />Método<\/span><span class="num">4<\/span><span class="num t-good">0<\/span>/);
+  assert.match(byTag, /class="txt muted"[^>]*>Sem etiqueta</);
+  assert.match(render(createElement(CardTagsList, { tags: [] })), /Nenhuma obra com cards no Quadro de Restrições/);
 
   const idp = render(createElement(IdpRows, { rows: data.rows }));
   assert.match(idp, /<b>41%<\/b> × 44%/);
@@ -553,6 +632,11 @@ test('servidor (Claudia): composePortfolio com a resposta da rota dos quadros no
   // 23/11/2026: a data do último lançamento sai no texto (a Claudia respondia que não tinha esse dado).
   assert.match(said, /Histograma: [^·]*último lançamento em 30\/10\/2026/);
   assert.match(said, /Quadro de Restrições: em aberto 23, vencidos 4, começo atrasado 3/);
+  // 01/12/2026: os cards por etiqueta somando as obras, com os vencidos e, na versão completa, cada obra.
+  assert.match(said, /Cards em aberto por etiqueta no Quadro de Restrições, somando as obras/);
+  assert.match(said, new RegExp(`- MAT: 23 em aberto, 4 vencidos \\(${works[0].code || works[0].name} 4/23\\)`));
+  assert.match(said, /- SST: 0 em aberto, 0 vencidos\n/);
+  assert.doesNotMatch(said, /- Sem etiqueta:/);
   assert.match(said, /IDP 0,93 \(atenção\)/);
   assert.match(said, /Checklist de equipamentos: vencidos hoje 4 de 21 \(17 em dia\)/);
   assert.doesNotMatch(said, /R\$/);
@@ -562,10 +646,12 @@ test('servidor (Claudia): composePortfolio com a resposta da rota dos quadros no
   assert.match(one, /empresas com mais homens-dia: Alfa Estruturas 440 Hd \(média de 22 nos dias em que esteve\)/);
   assert.match(one, /faltam hoje \(1 de 4\): Betoneira 02 — Diário · Betoneira diário/);
   assert.match(one, /por coluna: A fazer 21, Fazendo 1, Pausado 1/);
+  assert.match(one, /por etiqueta, em aberto \(vencidos\): MAT 23 \(4\); MO 0 \(0\); SST 0 \(0\); Método 0 \(0\)/);
+  assert.ok(GLOBAL_TOOL_SPECS.find(spec => spec.name === 'panorama_obras')!.description.includes('por etiqueta (MAT, MO, SST, Método)'));
   assert.doesNotMatch(one, /R\$/);
   assert.ok(GLOBAL_TOOL_SPECS.find(spec => spec.name === 'panorama_obras')!.description.includes(`Com até ${DETAIL_MAX_WORKS} obras`));
   const four = portfolioText({ ...composed, rows: [first, first, first, first] });
-  assert.doesNotMatch(four, /empresas com mais homens-dia|faltam hoje|por coluna/);
+  assert.doesNotMatch(four, /empresas com mais homens-dia|faltam hoje|por coluna|por etiqueta, em aberto/);
   assert.match(four, /último lançamento em 30\/10\/2026/);
 
   // Leitura falhou: os cinco quadros ficam indisponíveis, com a mensagem; sem leitura, somem.

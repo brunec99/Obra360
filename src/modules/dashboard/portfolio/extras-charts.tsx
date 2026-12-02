@@ -11,6 +11,7 @@ import {
   type DailyWeather,
 } from '@/domain/daily-report';
 import { FREQUENCY_LABEL } from '@/domain/equipment-checklist';
+import { PENDING_TAG_NAMES } from '@/domain/pending-board';
 import { formatDate } from '@/shared/format';
 import { seriesColor } from '@/shared/palette';
 import { Legend } from '../charts';
@@ -32,7 +33,7 @@ import {
 } from './extras';
 import { PILLAR_LABEL, PILLAR_TONE_LABEL } from './pillars';
 import { Dash, Name, toneText, type ChartVariant } from './portfolio-charts';
-import type { WorkdayCoverage } from '../extras/types';
+import type { RestrictionTagCount, WorkdayCoverage } from '../extras/types';
 import type {
   PillarCell,
   PortfolioCardOwners,
@@ -42,6 +43,7 @@ import type {
   PortfolioDailyEquipment,
   PortfolioDailyEvents,
   PortfolioPillars,
+  PortfolioRestrictionTag,
   PortfolioRow,
   PortfolioServiceList,
   PortfolioServices,
@@ -52,7 +54,8 @@ import type {
 
 /** Os quadros de 12/11/2026 no Dashboard geral (modelo aprovado "Dashboards completos e resumo semanal", regras 4
  * a 8), na tela e no papel: uma linha por obra em cada módulo, como os quadros de 04/11 (`.pf-rows`), mais
- * "Serviços medidos em mais de uma obra" e os responsáveis com mais cards vencidos. Só leem `PortfolioData`;
+ * "Serviços medidos em mais de uma obra", os responsáveis com mais cards vencidos e, desde 01/12/2026, os cards em
+ * aberto por etiqueta (MAT, MO, SST, Método). Só leem `PortfolioData`;
  * nada se calcula aqui além de escalar barras. Estado sempre com cor e texto. Nenhum valor em reais.
  *
  * Desde 01/12/2026 (premissa do usuário: "adicione ao dashboard geral TODOS os campos que existam"): homens-dia e
@@ -310,12 +313,40 @@ export const SERVICES_NOTE = `Até ${SERVICES_SHOWN} serviços, pelos homens-dia
 
 // ─── Quadro de Restrições (1.4), regra 6 ────────────────────────────────────────────────────────────────
 
-export function RestrictionRows({ rows, total }: { rows: readonly PortfolioRow[]; total: PortfolioTotals['restrictions'] }) {
+/** A linha "Por etiqueta" de cada obra e de "Todas" (01/12/2026): os abertos de cada etiqueta e, em vermelho, os
+ * vencidos; "Sem etiqueta" em cinza. É a forma compacta da quebra, uma linha por obra, que cabe no PDF (a tabela
+ * por etiqueta, com a coluna por obra, fica só na tela). Sem a quebra (bloco antigo), nada. */
+function TagLine({ tags }: { tags: readonly RestrictionTagCount[] | undefined }) {
+  if (!tags?.length) return null;
+  return (
+    <span className="sub2">
+      Por etiqueta:{' '}
+      {tags.map((item, index) => [
+        index ? ' · ' : null,
+        <span key={item.label} className={item.tag ? undefined : 'muted'} title={item.tag ? PENDING_TAG_NAMES[item.tag] : undefined}>
+          {item.label} <b>{item.open}</b>
+          {item.overdue ? <span className="t-bad"> ({item.overdue} venc.)</span> : null}
+        </span>,
+      ])}
+    </span>
+  );
+}
+
+/** `columns={2}` (01/12/2026) põe as obras em duas colunas: é o PDF do geral com muitas obras, em folha própria. */
+export function RestrictionRows({
+  rows,
+  total,
+  columns = 1,
+}: {
+  rows: readonly PortfolioRow[];
+  total: PortfolioTotals['restrictions'];
+  columns?: 1 | 2;
+}) {
   const list = rows.filter(row => row.restrictions);
   if (!list.length) return <p className="dsh-empty">Nenhuma obra com cards no Quadro de Restrições.</p>;
   return (
     <>
-      <div className="pf-rows">
+      <div className="pf-rows" style={columns === 2 ? { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', columnGap: 24 } : undefined}>
         {list.map(row => {
           const r = row.restrictions!;
           const counts = `${r.byStatus.todo} a fazer · ${r.byStatus.doing} fazendo · ${r.byStatus.paused} pausados`;
@@ -344,11 +375,12 @@ export function RestrictionRows({ rows, total }: { rows: readonly PortfolioRow[]
                 No período: {plural(r.doneInPeriod, 'concluído', 'concluídos')}, {plural(r.createdInPeriod, 'criado', 'criados')}
                 {r.cancelledInPeriod ? `, ${plural(r.cancelledInPeriod, 'cancelado', 'cancelados')}` : ''}
               </span>
+              <TagLine tags={r.byTag} />
             </div>
           );
         })}
         {list.length > 1 && (
-          <div className="pf-rowx total">
+          <div className="pf-rowx total" style={columns === 2 ? { gridColumn: '1 / -1' } : undefined}>
             <span className="nm">
               Todas<small>{plural(total.open, 'card em aberto', 'cards em aberto')}</small>
             </span>
@@ -361,6 +393,7 @@ export function RestrictionRows({ rows, total }: { rows: readonly PortfolioRow[]
               </span>{' '}
               · <b>{total.startOverdue}</b> começo atrasado
             </span>
+            <TagLine tags={total.byTag} />
           </div>
         )}
       </div>
@@ -372,6 +405,42 @@ export function RestrictionRows({ rows, total }: { rows: readonly PortfolioRow[]
         ]}
       />
     </>
+  );
+}
+
+/** Os cards em aberto por etiqueta somando as obras (01/12/2026): MAT, MO, SST e Método sempre, "Sem etiqueta" (os
+ * cards anteriores à etiqueta obrigatória) quando houver; à direita, cada obra com vencidos / abertos. */
+export function CardTagsList({ tags }: { tags: readonly PortfolioRestrictionTag[] }) {
+  if (!tags.length) return <p className="dsh-empty">Nenhuma obra com cards no Quadro de Restrições.</p>;
+  return (
+    <div className="dsh-grid pf-g4">
+      <div className="thd">
+        <span>Etiqueta</span>
+        <span className="num">Abertos</span>
+        <span className="num">Vencidos</span>
+        <span>Por obra (vencidos / abertos)</span>
+      </div>
+      {tags.map(row => (
+        <div key={row.label}>
+          <span
+            className={`txt${row.tag ? '' : ' muted'}`}
+            title={row.tag ? PENDING_TAG_NAMES[row.tag] : 'Cards criados antes de a etiqueta ser obrigatória'}
+          >
+            {row.label}
+          </span>
+          <span className="num">{row.open}</span>
+          <span className={`num ${row.overdue ? 't-bad' : 't-good'}`}>{row.overdue}</span>
+          <span
+            className="muted txt"
+            title={row.byWork.map(item => `${item.work.name}: ${item.overdue} vencidos de ${item.open} em aberto`).join('\n')}
+          >
+            {row.byWork.length
+              ? row.byWork.map(item => `${item.work.code || item.work.name} ${item.overdue}/${item.open}`).join(' · ')
+              : '—'}
+          </span>
+        </div>
+      ))}
+    </div>
   );
 }
 

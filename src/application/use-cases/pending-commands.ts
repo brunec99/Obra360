@@ -2,8 +2,10 @@ import {
   dueDateFromStart,
   isClosed,
   isPendingStatus,
+  isPendingTag,
   PENDING_LIMITS,
   PENDING_STATUS_LABELS,
+  PENDING_TAG_LABELS,
   statusNeedsReason,
   type PendingCard,
   type PendingChecklist,
@@ -129,6 +131,8 @@ function validLeadTime(value: unknown) {
     return fail(`O tempo de execução vai de 0 a ${PENDING_LIMITS.leadTime} dias úteis.`);
   return value;
 }
+/** Etiqueta obrigatória (01/12/2026): uma das quatro, sem "nenhuma". */
+const validTag = (value: unknown) => (isPendingTag(value) ? value : fail('Escolha a etiqueta: MAT, MO, SST ou Método.'));
 function validResponsible(value: unknown, people: readonly PendingPerson[]) {
   const id = requiredId(value, 'Informe o responsável.');
   if (!people.some(p => p.id === id)) fail('O responsável precisa ter acesso a esta obra.');
@@ -224,6 +228,7 @@ export function planPendingCommand(current: PendingData, command: PendingCommand
     case 'create_card': {
       const workId = requiredId(command.workId, 'Obra não informada.');
       const title = line(command.title, 'o título', PENDING_LIMITS.title);
+      const tag = validTag(command.tag);
       let description = block(command.description, 'A descrição', PENDING_LIMITS.description);
       const origin = command.origin;
       if (origin !== 'manual' && origin !== 'medio_prazo' && origin !== 'longo_prazo') return fail('Origem do card inválida.');
@@ -252,6 +257,7 @@ export function planPendingCommand(current: PendingData, command: PendingCommand
         id: ctx.newId(),
         workId,
         title,
+        tag,
         ...(description ? { description } : {}),
         status: 'todo',
         origin,
@@ -276,6 +282,19 @@ export function planPendingCommand(current: PendingData, command: PendingCommand
       const messages: PendingMessage[] = [];
       const notifications: PendingNotification[] = [];
       if (command.title !== undefined) next.title = line(command.title, 'o título', PENDING_LIMITS.title);
+      // `null` também chega aqui e é recusado: a etiqueta troca, mas não sai.
+      if (command.tag !== undefined) {
+        next.tag = validTag(command.tag);
+        if (next.tag !== card.tag)
+          messages.push(
+            system(
+              card,
+              card.tag
+                ? `mudou a etiqueta de ${PENDING_TAG_LABELS[card.tag]} para ${PENDING_TAG_LABELS[next.tag]}`
+                : `colocou a etiqueta ${PENDING_TAG_LABELS[next.tag]}`,
+            ),
+          );
+      }
       if (command.description !== undefined) {
         const description = block(command.description, 'A descrição', PENDING_LIMITS.description);
         if (description) next.description = description;
@@ -299,7 +318,7 @@ export function planPendingCommand(current: PendingData, command: PendingCommand
         messages.push(system(card, `passou a responsabilidade de ${from} para ${nameOf(people, next.responsibleId, '')}`));
         if (next.responsibleId !== actorId) notifications.push(notify('atribuicao', next.responsibleId, next));
       }
-      const changed = (['title', 'description', 'dueDate', 'leadTimeDays', 'responsibleId'] as const).some(k => next[k] !== card[k]);
+      const changed = (['title', 'tag', 'description', 'dueDate', 'leadTimeDays', 'responsibleId'] as const).some(k => next[k] !== card[k]);
       if (!changed) return mutation(card.workId);
       next.updatedAt = now;
       return mutation(card.workId, { update: rows({ cards: [next] }), insert: rows({ messages }), notifications });

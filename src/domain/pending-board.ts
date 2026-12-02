@@ -34,10 +34,29 @@ export const PENDING_ORIGIN_LABELS: Record<PendingOrigin, string> = {
   restricao: 'Restrição de vagão (antiga)',
 };
 
+/** Etiqueta da restrição (01/12/2026, pedido do usuário): toda restrição nova nasce com UMA delas, na
+ * ordem em que aparecem. A chave é a gravada no banco (migração 0064); `PENDING_TAG_LABELS` é o texto curto
+ * do chip e do filtro, e `PENDING_TAG_NAMES`, o nome por extenso da dica. Os cards criados antes da etiqueta
+ * ficam sem ela até alguém escolher no card aberto: o filtro oferece "Sem etiqueta" para achá-los. */
+export const PENDING_TAGS = ['mat', 'mo', 'sst', 'metodo'] as const;
+export type PendingTag = (typeof PENDING_TAGS)[number];
+export const PENDING_TAG_LABELS: Record<PendingTag, string> = { mat: 'MAT', mo: 'MO', sst: 'SST', metodo: 'Método' };
+export const PENDING_TAG_NAMES: Record<PendingTag, string> = {
+  mat: 'Material',
+  mo: 'Mão de obra',
+  sst: 'Segurança do trabalho',
+  metodo: 'Método',
+};
+export const isPendingTag = (value: unknown): value is PendingTag => PENDING_TAGS.includes(value as PendingTag);
+/** Texto do card sem etiqueta (os anteriores a 01/12/2026), no chip, no filtro e nos quadros do Dashboard. */
+export const NO_TAG_LABEL = 'Sem etiqueta';
+
 export interface PendingCard {
   id: PendingId;
   workId: string;
   title: string;
+  /** Ausente só nos cards criados antes de 01/12/2026; todo card novo tem. */
+  tag?: PendingTag;
   description?: string;
   status: PendingStatus;
   /** Motivo da pausa ou do cancelamento; some quando o card sai dessas colunas. */
@@ -164,6 +183,8 @@ export type PendingCommand =
       type: 'create_card';
       workId: string;
       title: string;
+      /** Obrigatória (01/12/2026). */
+      tag: PendingTag;
       description?: string;
       origin: 'manual' | 'medio_prazo' | 'longo_prazo';
       /** Obrigatório fora do manual. */
@@ -178,6 +199,8 @@ export type PendingCommand =
       type: 'update_card';
       cardId: string;
       title?: string;
+      /** Troca a etiqueta; não dá para tirar (a restrição sempre tem uma). */
+      tag?: PendingTag;
       description?: string;
       /** Só nos cards manuais e nos de restrição; nos ligados a tarefa ou serviço a data vem da origem. */
       dueDate?: LocalDate;

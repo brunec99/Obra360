@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   isRestrictionTool,
+  NO_TAG_FILTER,
   RESTRICTION_TOOL_SPECS,
   runRestrictionTool,
   SIMILARITY_THRESHOLD,
@@ -11,11 +12,13 @@ import {
   type RestrictionToolContext,
 } from '../src/application/use-cases/agent-restriction-tools';
 import { AGENT_TOOL_SPECS, runAgentToolAsync, type ToolContext } from '../src/application/use-cases/agent-tools';
+import { GLOBAL_TOOL_SPECS } from '../src/application/use-cases/agent-global-tools';
 import { parsePendingCommand, planPendingCommand } from '../src/application/use-cases/pending-commands';
-import type { PendingCard, PendingCommand } from '../src/domain/pending-board';
+import { PENDING_TAGS, type PendingCard, type PendingCommand } from '../src/domain/pending-board';
 import { TODAY, WORK, fixture } from './fixtures/agent-planning';
 
-/** Restrições pelo chat da Claudia (24/11/2026): listar o quadro, propor cards e não duplicar. */
+/** Restrições pelo chat da Claudia (24/11/2026): listar o quadro, propor cards e não duplicar. Desde
+ * 01/12/2026, com a etiqueta (MAT, MO, SST ou Método) obrigatória na proposta e mostrada e filtrada na lista. */
 
 const card = (id: string, title: string, over: Partial<PendingCard> = {}): PendingCard => ({
   id,
@@ -34,9 +37,9 @@ const card = (id: string, title: string, over: Partial<PendingCard> = {}): Pendi
 });
 const snapshot = (over: Partial<RestrictionSnapshot> = {}): RestrictionSnapshot => ({
   cards: [
-    card('aaaa1111-0000', 'Aprovar projeto de fachada', { dueDate: '2026-12-10', leadTimeDays: 5 }),
-    card('bbbb2222-0000', 'Comprar esquadrias de alumínio da torre 2', { status: 'doing', responsibleId: 'u-ana' }),
-    card('cccc3333-0000', 'Contratar empreiteiro de gesso', { status: 'done', closedAt: '2026-10-20T12:00:00.000Z' }),
+    card('aaaa1111-0000', 'Aprovar projeto de fachada', { dueDate: '2026-12-10', leadTimeDays: 5, tag: 'metodo' }),
+    card('bbbb2222-0000', 'Comprar esquadrias de alumínio da torre 2', { status: 'doing', responsibleId: 'u-ana', tag: 'mat' }),
+    card('cccc3333-0000', 'Contratar empreiteiro de gesso', { status: 'done', closedAt: '2026-10-20T12:00:00.000Z', tag: 'mo' }),
     card('dddd4444-0000', 'Liberar frente do 5º pavimento', {
       origin: 'medio_prazo',
       sourceId: 'task-alvenaria-5',
@@ -88,6 +91,22 @@ test('especificações: as duas ferramentas entram na Claudia da obra, antes do 
   assert.ok(RESTRICTION_TOOL_SPECS[1].description.includes('listar_restricoes'), 'a descrição manda consultar antes');
 });
 
+test('especificações: etiqueta obrigatória em propor_restricoes e filtro opcional em listar_restricoes (01/12/2026)', () => {
+  type Schema = { properties: Record<string, { enum?: string[]; description?: string; items?: Schema }>; required?: string[] };
+  const [list, propose] = RESTRICTION_TOOL_SPECS.map(s => s.input_schema as unknown as Schema);
+  const item = propose.properties.itens.items!;
+  assert.deepEqual(item.required, ['titulo', 'etiqueta']);
+  assert.deepEqual(item.properties.etiqueta.enum, [...PENDING_TAGS]);
+  for (const word of ['mat = material', 'mo = mão de obra', 'sst = segurança do trabalho', 'metodo = método', 'pergunte'])
+    assert.ok(item.properties.etiqueta.description!.includes(word), `descrição da etiqueta sem "${word}"`);
+  assert.ok(RESTRICTION_TOOL_SPECS[1].description.includes('etiqueta obrigatória'));
+  assert.deepEqual(list.properties.etiqueta.enum, [...PENDING_TAGS, NO_TAG_FILTER]);
+  assert.ok(RESTRICTION_TOOL_SPECS[0].description.includes('sem etiqueta'));
+  // A Claudia geral reaproveita as mesmas especificações, só com a obra na frente.
+  const global = GLOBAL_TOOL_SPECS.find(s => s.name === 'propor_restricoes')!.input_schema as unknown as Schema;
+  assert.deepEqual(global.properties.itens.items!.required, ['titulo', 'etiqueta']);
+});
+
 test('titleSimilarity: igual sem acento/caixa/artigos, parecido por radical, número diferente é outro lugar', () => {
   assert.equal(titleSimilarity('Aprovar projeto de fachada', 'aprovar o projeto da FACHADA'), 1);
   assert.ok(titleSimilarity('Aprovação do projeto de fachada', 'Aprovar projeto de fachada') >= SIMILARITY_THRESHOLD);
@@ -101,18 +120,25 @@ test('titleSimilarity: igual sem acento/caixa/artigos, parecido por radical, nú
 test('listar_restricoes: só os abertos por padrão, com apelido, coluna, origem, entrega, responsável e sinal', async () => {
   const out = await runRestrictionTool('listar_restricoes', {}, ctx());
   assert.ok(!out.error);
-  assert.ok(out.result.startsWith('Quadro de Restrições: 4 cards, 3 em aberto.'));
   assert.ok(
-    out.result.includes(
-      'r:aaaa1111 | Aprovar projeto de fachada | A fazer | avulsa | 10/12/2026 | 03/12/2026 | Paula Planejadora | no prazo',
+    out.result.startsWith(
+      'Quadro de Restrições: 4 cards, 3 em aberto (por etiqueta: MAT 1, MO 0, SST 0, Método 1, sem etiqueta 1). Abaixo, os em aberto.',
     ),
   );
-  assert.ok(out.result.includes('r:bbbb2222 | Comprar esquadrias de alumínio da torre 2 | Fazendo | avulsa | 20/11/2026'));
+  assert.ok(out.result.includes('apelido | título | etiqueta | coluna | origem | entrega | começar até | responsável | sinal'));
+  assert.ok(
+    out.result.includes(
+      'r:aaaa1111 | Aprovar projeto de fachada | Método | A fazer | avulsa | 10/12/2026 | 03/12/2026 | Paula Planejadora | no prazo',
+    ),
+  );
+  assert.ok(out.result.includes('r:bbbb2222 | Comprar esquadrias de alumínio da torre 2 | MAT | Fazendo | avulsa | 20/11/2026'));
   assert.ok(out.result.includes('Ana Souza | atrasada'));
-  assert.ok(out.result.includes('Médio prazo: Alvenaria 5º pavimento'));
+  assert.ok(
+    out.result.includes('r:dddd4444 | Liberar frente do 5º pavimento | sem etiqueta | A fazer | Médio prazo: Alvenaria 5º pavimento'),
+  );
   assert.ok(!out.result.includes('gesso'), 'concluído fica de fora');
   const all = await runRestrictionTool('listar_restricoes', { situacao: 'todas' }, ctx());
-  assert.ok(all.result.includes('Contratar empreiteiro de gesso | Concluído'));
+  assert.ok(all.result.includes('Contratar empreiteiro de gesso | MO | Concluído'));
 });
 
 test('listar_restricoes com busca: só os parecidos, do mais parecido ao menos; sem nada, diz que não há', async () => {
@@ -125,6 +151,45 @@ test('listar_restricoes com busca: só os parecidos, do mais parecido ao menos; 
   const none = await runRestrictionTool('listar_restricoes', { busca: 'elevador cremalheira' }, ctx());
   assert.ok(none.result.includes('Nenhum card em aberto parecido com "elevador cremalheira"'));
   assert.ok(!none.error);
+});
+
+test('listar_restricoes com etiqueta: só os da etiqueta, "sem" para os antigos, junto com busca e situação', async () => {
+  const rows = (result: string) => result.split('\n').filter(l => l.startsWith('r:'));
+  const mat = await runRestrictionTool('listar_restricoes', { etiqueta: 'mat' }, ctx());
+  assert.ok(!mat.error);
+  assert.ok(mat.result.includes('Abaixo, os em aberto com a etiqueta MAT.'));
+  assert.deepEqual(
+    rows(mat.result).map(r => r.slice(0, 10)),
+    ['r:bbbb2222'],
+  );
+  const untagged = await runRestrictionTool('listar_restricoes', { etiqueta: NO_TAG_FILTER }, ctx());
+  assert.ok(untagged.result.includes('Abaixo, os em aberto sem etiqueta.'));
+  assert.deepEqual(
+    rows(untagged.result).map(r => r.slice(0, 10)),
+    ['r:dddd4444'],
+  );
+  // Concluído só entra com "todas"; a etiqueta vale também para elas.
+  const mo = await runRestrictionTool('listar_restricoes', { etiqueta: 'mo' }, ctx());
+  assert.ok(mo.result.includes('Nenhum card em aberto com a etiqueta MO.') && !mo.error);
+  const moAll = await runRestrictionTool('listar_restricoes', { etiqueta: 'mo', situacao: 'todas' }, ctx());
+  assert.ok(moAll.result.includes('Abaixo, todos com a etiqueta MO.') && moAll.result.includes('r:cccc3333'));
+  // Com busca: os parecidos dentro da etiqueta.
+  const search = await runRestrictionTool('listar_restricoes', { busca: 'fachada', etiqueta: 'metodo' }, ctx());
+  assert.ok(search.result.includes('1 parecidos com "fachada" em aberto com a etiqueta Método.'));
+  const searchOther = await runRestrictionTool('listar_restricoes', { busca: 'fachada', etiqueta: 'sst' }, ctx());
+  assert.ok(searchOther.result.includes('Nenhum card em aberto com a etiqueta SST parecido com "fachada".'));
+  // O rótulo da tela também vale ("Método", "MAT"); valor desconhecido é erro explicado.
+  const label = await runRestrictionTool('listar_restricoes', { etiqueta: 'Método' }, ctx());
+  assert.deepEqual(
+    rows(label.result).map(r => r.slice(0, 10)),
+    ['r:aaaa1111'],
+  );
+  const wrong = await runRestrictionTool('listar_restricoes', { etiqueta: 'equipamento' }, ctx());
+  assert.ok(
+    wrong.error &&
+      wrong.result.includes('Etiqueta "equipamento" inválida') &&
+      wrong.result.endsWith('use mat (MAT), mo (MO), sst (SST), metodo (Método) ou sem (sem etiqueta).'),
+  );
 });
 
 test('sem o quadro liberado, sem a migração ou sem carregador: erro explicado, nenhuma proposta', async () => {
@@ -145,7 +210,13 @@ test('propor_restricoes: avulsa com entrega, responsável padrão = quem pediu, 
     'propor_restricoes',
     {
       itens: [
-        { titulo: '  Contratar   pintor da fachada ', descricao: 'Sem proposta fechada.', entrega: '2026-12-15', tempo_execucao: 10 },
+        {
+          titulo: '  Contratar   pintor da fachada ',
+          etiqueta: 'mo',
+          descricao: 'Sem proposta fechada.',
+          entrega: '2026-12-15',
+          tempo_execucao: 10,
+        },
       ],
     },
     ctx(),
@@ -161,6 +232,7 @@ test('propor_restricoes: avulsa com entrega, responsável padrão = quem pediu, 
       type: 'create_card',
       workId: WORK,
       title: 'Contratar pintor da fachada',
+      tag: 'mo',
       description: 'Sem proposta fechada.',
       origin: 'manual',
       dueDate: '2026-12-15',
@@ -170,7 +242,7 @@ test('propor_restricoes: avulsa com entrega, responsável padrão = quem pediu, 
   ]);
   assert.equal(
     p.lines[0],
-    'Contratar pintor da fachada: entrega 15/12/2026, 10 dias úteis de execução (começar até 01/12/2026), responsável Paula Planejadora',
+    '[MO] Contratar pintor da fachada: entrega 15/12/2026, 10 dias úteis de execução (começar até 01/12/2026), responsável Paula Planejadora',
   );
   assert.ok(out.result.includes('nada foi gravado ainda') && out.result.includes('Conferido com os 3 cards em aberto'));
   // O comando é o do quadro: passa pelo parser da rota e pelo planejador sem ajuste.
@@ -188,13 +260,69 @@ test('propor_restricoes: avulsa com entrega, responsável padrão = quem pediu, 
     },
   );
   assert.equal(mutation.insert.cards[0].title, 'Contratar pintor da fachada');
+  assert.equal(mutation.insert.cards[0].tag, 'mo');
   assert.equal(mutation.insert.cards[0].status, 'todo');
+});
+
+test('propor_restricoes: etiqueta obrigatória; sem ela ou inválida fica de fora, e o rótulo da tela também vale', async () => {
+  const out = await runRestrictionTool(
+    'propor_restricoes',
+    {
+      itens: [
+        { titulo: 'Comprar bloco cerâmico', entrega: '2026-12-11' },
+        { titulo: 'Locar plataforma elevatória', etiqueta: 'equipamento', entrega: '2026-12-11' },
+        { titulo: 'Treinar equipe em NR-35', etiqueta: 'SST', entrega: '2026-12-11' },
+        { titulo: 'Definir sequência da fachada', etiqueta: 'Método', entrega: '2026-12-11' },
+        { titulo: 'Mobilizar equipe de gesso', etiqueta: 'mão de obra', entrega: '2026-12-11' },
+      ],
+    },
+    ctx(),
+  );
+  const p = out.proposal!;
+  assert.deepEqual(
+    created(p.pendingCommands).map(c => [c.title, c.tag]),
+    [
+      ['Treinar equipe em NR-35', 'sst'],
+      ['Definir sequência da fachada', 'metodo'],
+      ['Mobilizar equipe de gesso', 'mo'],
+    ],
+  );
+  assert.deepEqual(p.skipped, [
+    '"Comprar bloco cerâmico": falta a etiqueta (MAT, MO, SST ou Método); pergunte à pessoa qual é, se o relato não deixar claro',
+    '"Locar plataforma elevatória": etiqueta "equipamento" inválida (use mat (MAT), mo (MO), sst (SST) ou metodo (Método))',
+  ]);
+  assert.deepEqual(
+    p.lines.map(line => line.slice(0, line.indexOf(':'))),
+    ['[SST] Treinar equipe em NR-35', '[Método] Definir sequência da fachada', '[MO] Mobilizar equipe de gesso'],
+  );
+  assert.ok(out.result.includes('- [SST] Treinar equipe em NR-35: entrega 11/12/2026, responsável Paula Planejadora'));
+  assert.ok(out.result.includes('Ficaram de fora: "Comprar bloco cerâmico": falta a etiqueta'));
+  // Todos sem etiqueta: nenhuma proposta, e o motivo volta ao modelo para ele perguntar.
+  const none = await runRestrictionTool(
+    'propor_restricoes',
+    { itens: [{ titulo: 'Comprar bloco cerâmico', entrega: '2026-12-11' }] },
+    ctx(),
+  );
+  assert.ok(none.error && !none.proposal && none.result.includes('falta a etiqueta'));
+  // Cada comando passa pelo planejador do quadro, que exige a etiqueta.
+  const data = snapshot();
+  for (const command of p.pendingCommands) {
+    const mutation = planPendingCommand({ cards: data.cards, checklists: [], items: [], messages: [] }, command, {
+      actorId: 'u-planner',
+      now: '2026-11-24T12:00:00.000Z',
+      today: '2026-11-24',
+      newId: () => `id-${++seq}`,
+      admin: false,
+      people: data.people,
+    });
+    assert.equal(mutation.insert.cards[0].tag, command.type === 'create_card' ? command.tag : undefined);
+  }
 });
 
 test('propor_restricoes: título igual a card em aberto nunca entra; parecido só com confirmação', async () => {
   const same = await runRestrictionTool(
     'propor_restricoes',
-    { itens: [{ titulo: 'aprovar o projeto da fachada', entrega: '2026-12-15', criar_mesmo_parecida: true }] },
+    { itens: [{ titulo: 'aprovar o projeto da fachada', etiqueta: 'metodo', entrega: '2026-12-15', criar_mesmo_parecida: true }] },
     ctx(),
   );
   assert.ok(same.error && !same.proposal);
@@ -204,7 +332,7 @@ test('propor_restricoes: título igual a card em aberto nunca entra; parecido s�
     ),
   );
 
-  const similar = { titulo: 'Compra das esquadrias de alumínio', entrega: '2026-12-15' };
+  const similar = { titulo: 'Compra das esquadrias de alumínio', etiqueta: 'mat', entrega: '2026-12-15' };
   const blocked = await runRestrictionTool('propor_restricoes', { itens: [similar] }, ctx());
   assert.ok(blocked.error && !blocked.proposal);
   assert.ok(blocked.result.includes('parece a mesma restrição de r:bbbb2222') && blocked.result.includes('criar_mesmo_parecida'));
@@ -214,7 +342,7 @@ test('propor_restricoes: título igual a card em aberto nunca entra; parecido s�
   // Card concluído não bloqueia: a restrição pode ter voltado.
   const reopened = await runRestrictionTool(
     'propor_restricoes',
-    { itens: [{ titulo: 'Contratar empreiteiro de gesso', entrega: '2026-12-15' }] },
+    { itens: [{ titulo: 'Contratar empreiteiro de gesso', etiqueta: 'mo', entrega: '2026-12-15' }] },
     ctx(),
   );
   assert.equal(created(reopened.proposal?.pendingCommands).length, 1);
@@ -225,11 +353,11 @@ test('propor_restricoes: itens repetidos na mesma proposta e mistura de aceitos 
     'propor_restricoes',
     {
       itens: [
-        { titulo: 'Definir cor do porcelanato com o cliente', entrega: '2026-12-01' },
-        { titulo: 'Definir a cor do porcelanato com cliente', entrega: '2026-12-02' },
-        { titulo: 'Aprovar projeto de fachada', entrega: '2026-12-01' },
-        { titulo: 'Locar guindaste', entrega: '31/12/2026' },
-        { titulo: 'Sem data' },
+        { titulo: 'Definir cor do porcelanato com o cliente', etiqueta: 'metodo', entrega: '2026-12-01' },
+        { titulo: 'Definir a cor do porcelanato com cliente', etiqueta: 'metodo', entrega: '2026-12-02' },
+        { titulo: 'Aprovar projeto de fachada', etiqueta: 'metodo', entrega: '2026-12-01' },
+        { titulo: 'Locar guindaste', etiqueta: 'mat', entrega: '31/12/2026' },
+        { titulo: 'Sem data', etiqueta: 'mat' },
         { titulo: '' },
       ],
     },
@@ -253,8 +381,14 @@ test('propor_restricoes ligada: tarefa pelo apelido e serviço pelo nome; entreg
     'propor_restricoes',
     {
       itens: [
-        { titulo: 'Receber projeto elétrico revisado', tarefa: 't:tk9f8e7d', entrega: '2030-01-01', responsavel: 'joão paulo' },
-        { titulo: 'Fechar contrato de ACM', servico: 'fachada', tempo_execucao: 15 },
+        {
+          titulo: 'Receber projeto elétrico revisado',
+          etiqueta: 'metodo',
+          tarefa: 't:tk9f8e7d',
+          entrega: '2030-01-01',
+          responsavel: 'joão paulo',
+        },
+        { titulo: 'Fechar contrato de ACM', etiqueta: 'mat', servico: 'fachada', tempo_execucao: 15 },
       ],
     },
     ctx(),
@@ -263,6 +397,7 @@ test('propor_restricoes ligada: tarefa pelo apelido e serviço pelo nome; entreg
   // Início 07/12/2026 (segunda) → entrega 04/12 (sexta); a data digitada é ignorada.
   assert.deepEqual(
     {
+      tag: task.tag,
       origin: task.origin,
       sourceId: task.sourceId,
       sourceLabel: task.sourceLabel,
@@ -270,6 +405,7 @@ test('propor_restricoes ligada: tarefa pelo apelido e serviço pelo nome; entreg
       responsibleId: task.responsibleId,
     },
     {
+      tag: 'metodo',
       origin: 'medio_prazo',
       sourceId: 'tk9f8e7d-inst',
       sourceLabel: 'Instalações elétricas 3º pavimento',
@@ -281,8 +417,10 @@ test('propor_restricoes ligada: tarefa pelo apelido e serviço pelo nome; entreg
     { origin: service.origin, sourceId: service.sourceId, dueDate: service.dueDate, leadTimeDays: service.leadTimeDays },
     { origin: 'longo_prazo', sourceId: 's-fach', dueDate: '2027-01-08', leadTimeDays: 15 },
   );
-  assert.ok(out.proposal!.lines[0].includes('trava a tarefa "Instalações elétricas 3º pavimento"'));
-  assert.ok(out.proposal!.lines[1].includes('trava o serviço "Fachada"'));
+  assert.ok(
+    out.proposal!.lines[0].startsWith('[Método] Receber projeto elétrico revisado — trava a tarefa "Instalações elétricas 3º pavimento"'),
+  );
+  assert.ok(out.proposal!.lines[1].startsWith('[MAT] Fechar contrato de ACM — trava o serviço "Fachada"'));
 });
 
 test('propor_restricoes ligada: tarefa-resumo, tarefa desconhecida, serviço ambíguo, mesma origem com título próximo', async () => {
@@ -290,12 +428,12 @@ test('propor_restricoes ligada: tarefa-resumo, tarefa desconhecida, serviço amb
     'propor_restricoes',
     {
       itens: [
-        { titulo: 'Restrição no resumo', tarefa: 't:task-res' },
-        { titulo: 'Restrição sem tarefa', tarefa: 't:zzzzzzzz' },
-        { titulo: 'Passagem de eletrodutos', servico: 'instalações' },
-        { titulo: 'Serviço que não existe', servico: 'Pintura' },
-        { titulo: 'Tarefa e serviço', tarefa: 't:tk9f8e7d', servico: 'Fachada' },
-        { titulo: 'Liberar a frente de trabalho do 5º', tarefa: 't:task-alv' },
+        { titulo: 'Restrição no resumo', etiqueta: 'metodo', tarefa: 't:task-res' },
+        { titulo: 'Restrição sem tarefa', etiqueta: 'metodo', tarefa: 't:zzzzzzzz' },
+        { titulo: 'Passagem de eletrodutos', etiqueta: 'metodo', servico: 'instalações' },
+        { titulo: 'Serviço que não existe', etiqueta: 'metodo', servico: 'Pintura' },
+        { titulo: 'Tarefa e serviço', etiqueta: 'metodo', tarefa: 't:tk9f8e7d', servico: 'Fachada' },
+        { titulo: 'Liberar a frente de trabalho do 5º', etiqueta: 'metodo', tarefa: 't:task-alv' },
       ],
     },
     ctx(),
@@ -314,10 +452,10 @@ test('propor_restricoes: responsável ambíguo ou sem acesso, tempo de execuçã
     'propor_restricoes',
     {
       itens: [
-        { titulo: 'Item A do responsável', entrega: '2026-12-01', responsavel: 'Ana' },
-        { titulo: 'Item B do responsável', entrega: '2026-12-01', responsavel: 'Fulano' },
-        { titulo: 'Item C do prazo', entrega: '2026-12-01', tempo_execucao: 1.5 },
-        { titulo: 'Item D certo', entrega: '2026-12-01', responsavel: 'Ana Lima' },
+        { titulo: 'Item A do responsável', etiqueta: 'sst', entrega: '2026-12-01', responsavel: 'Ana' },
+        { titulo: 'Item B do responsável', etiqueta: 'sst', entrega: '2026-12-01', responsavel: 'Fulano' },
+        { titulo: 'Item C do prazo', etiqueta: 'sst', entrega: '2026-12-01', tempo_execucao: 1.5 },
+        { titulo: 'Item D certo', etiqueta: 'sst', entrega: '2026-12-01', responsavel: 'Ana Lima' },
       ],
     },
     ctx(),
@@ -332,7 +470,7 @@ test('propor_restricoes: responsável ambíguo ou sem acesso, tempo de execuçã
   assert.ok(p.skipped[2].includes('tempo de execução'));
   const many = await runRestrictionTool(
     'propor_restricoes',
-    { itens: Array.from({ length: 21 }, (_, i) => ({ titulo: `Restrição número ${i}`, entrega: '2026-12-01' })) },
+    { itens: Array.from({ length: 21 }, (_, i) => ({ titulo: `Restrição número ${i}`, etiqueta: 'mat', entrega: '2026-12-01' })) },
     ctx(),
   );
   assert.ok(many.error && many.result.includes('até 20'));
@@ -357,7 +495,11 @@ test('runAgentToolAsync: despacha as de restrição pelo carregador do contexto 
   const listed = await runAgentToolAsync('listar_restricoes', { busca: 'fachada' }, toolCtx);
   assert.ok(listed.result.includes('r:aaaa1111'));
   // O quadro aceita cards de qualquer papel com o módulo liberado: consulta também propõe.
-  const proposed = await runAgentToolAsync('propor_restricoes', { itens: [{ titulo: 'Locar guindaste', entrega: '2026-12-20' }] }, toolCtx);
+  const proposed = await runAgentToolAsync(
+    'propor_restricoes',
+    { itens: [{ titulo: 'Locar guindaste', etiqueta: 'mat', entrega: '2026-12-20' }] },
+    toolCtx,
+  );
   assert.equal(proposed.proposal?.kind, 'restricao');
   assert.equal(loads, 2);
   const week = await runAgentToolAsync('listar_semana', { semana: 'atual' }, toolCtx);

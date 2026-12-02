@@ -77,12 +77,18 @@ import {
  * os quadros de histograma, produtividade e checklist. Desde 01/12/2026 (premissa "todo dado no Dashboard geral") a
  * folha "Controles de obra e SST" leva também o Diário de Obra (2.4) e as listas completas (série do efetivo,
  * empresas, funções, serviços medidos, empreiteiros, serviços a medir, ocorrências e equipamentos) e continua em
- * quantas folhas precisar, sem cortar nada (`flowSheets`, no fim do arquivo). Saem só as folhas dos quadros presentes. Abre numa aba própria com escala,
+ * quantas folhas precisar, sem cortar nada (`flowSheets`, no fim do arquivo). Desde 01/12/2026 (etiqueta da
+ * restrição) cada obra do Quadro de Restrições tem a linha "Por etiqueta", e com mais de `RESTRICTIONS_SIDE_MAX` obras
+ * o quadro sai em folha própria, com as obras em duas colunas. Saem só as folhas dos quadros presentes. Abre numa aba própria com escala,
  * período, obras e quadros na URL (os mesmos parâmetros da tela) e chama a impressão do navegador quando os dados
  * chegam, ou passado o limite de espera. */
 
 /** Espera máxima pelas leituras de longo prazo e terminalidade antes de imprimir assim mesmo. */
 const SOURCES_TIMEOUT_MS = 10000;
+/** Até quantas obras com Quadro de Restrições o quadro cabe ao lado da Linha de Balanço (01/12/2026, medido no
+ * Chromium em A4 com a linha "Por etiqueta", a nota de obras sem dado e seis responsáveis: cinco obras cabem com
+ * folga de uns 60 px, seis ficam no limite). Acima disso, folha própria com as obras em duas colunas (cabem doze). */
+export const RESTRICTIONS_SIDE_MAX = 5;
 
 interface SheetInfo {
   ready: PortfolioReady;
@@ -376,42 +382,73 @@ export function PortfolioSheets({ ready, params }: { ready: PortfolioReady; para
   }
   if (shown('restricoes') || shown('balanco')) {
     const both = shown('restricoes') && shown('balanco');
-    sheets.push({
-      title: both
-        ? 'QUADRO DE RESTRIÇÕES E LINHA DE BALANÇO'
-        : shown('restricoes')
-          ? 'QUADRO DE RESTRIÇÕES'
-          : 'LINHA DE BALANÇO E LEGALIZAÇÃO',
-      aside: `retrato em ${end}${params.companies ? ' · obra inteira, sem recorte de empreiteiro' : ''}`,
-      body: (
-        <div className="dsh-row" style={{ gridTemplateColumns: both ? 'minmax(0, 1fr) minmax(0, 1fr)' : '1fr' }}>
-          {shown('balanco') && (
-            <div className="dsh-panel">
-              <h3>Linha de Balanço · IDP na última medição fechada</h3>
-              <p className="dsh-desc">Real × planejado pela linha de base. 1,00 ou mais em dia; 0,90 a 0,99 atenção; abaixo atrasado.</p>
-              <IdpRows rows={data.rows} />
-              <p className="dsh-desc" style={{ marginTop: 10, fontWeight: 700, color: '#1f2937' }}>
-                Gantt de legalização · marcos, atrasadas em {end} e próximo marco
-              </p>
-              <LegalizationRows rows={data.rows} />
-              <NoDataNote module="balanco" data={data} />
+    const aside = `retrato em ${end}${params.companies ? ' · obra inteira, sem recorte de empreiteiro' : ''}`;
+    // 01/12/2026: com a linha "Por etiqueta", cada obra do Quadro de Restrições ocupa uma linha a mais. Acima de
+    // RESTRICTIONS_SIDE_MAX obras o quadro não cabe numa coluna da folha (medido no Chromium em A4): ganha folha
+    // própria, com as obras em duas colunas, e a Linha de Balanço fica sozinha na dela.
+    const split = shown('restricoes') && data.rows.filter(row => row.restrictions).length > RESTRICTIONS_SIDE_MAX;
+    const balance = shown('balanco') && (
+      <div className="dsh-panel">
+        <h3>Linha de Balanço · IDP na última medição fechada</h3>
+        <p className="dsh-desc">Real × planejado pela linha de base. 1,00 ou mais em dia; 0,90 a 0,99 atenção; abaixo atrasado.</p>
+        <IdpRows rows={data.rows} />
+        <p className="dsh-desc" style={{ marginTop: 10, fontWeight: 700, color: '#1f2937' }}>
+          Gantt de legalização · marcos, atrasadas em {end} e próximo marco
+        </p>
+        <LegalizationRows rows={data.rows} />
+        <NoDataNote module="balanco" data={data} />
+      </div>
+    );
+    const restrictions = shown('restricoes') && (
+      <div className="dsh-panel">
+        <h3>Quadro de Restrições · cards em aberto por coluna</h3>
+        <p className="dsh-desc">
+          Vencido = passou da entrega; pausado conta como aberto. Embaixo, o fluxo do período e os abertos por etiqueta (MAT material, MO
+          mão de obra, SST segurança do trabalho; venc. = vencidos).
+        </p>
+        <RestrictionRows rows={data.rows} total={data.totals.restrictions} columns={split ? 2 : 1} />
+        <NoDataNote module="restricoes" data={data} />
+        <p className="dsh-desc" style={{ marginTop: 10, fontWeight: 700, color: '#1f2937' }}>
+          Responsáveis com mais cards vencidos, somando as obras
+        </p>
+        <CardOwnersList owners={data.cardOwners} />
+      </div>
+    );
+    if (split) {
+      if (balance)
+        sheets.push({
+          title: 'LINHA DE BALANÇO E LEGALIZAÇÃO',
+          aside,
+          body: (
+            <div className="dsh-row" style={{ gridTemplateColumns: '1fr' }}>
+              {balance}
             </div>
-          )}
-          {shown('restricoes') && (
-            <div className="dsh-panel">
-              <h3>Quadro de Restrições · cards em aberto por coluna</h3>
-              <p className="dsh-desc">Vencido = passou da entrega sem concluir; pausado conta como aberto. Embaixo, o fluxo do período.</p>
-              <RestrictionRows rows={data.rows} total={data.totals.restrictions} />
-              <NoDataNote module="restricoes" data={data} />
-              <p className="dsh-desc" style={{ marginTop: 10, fontWeight: 700, color: '#1f2937' }}>
-                Responsáveis com mais cards vencidos, somando as obras
-              </p>
-              <CardOwnersList owners={data.cardOwners} />
-            </div>
-          )}
-        </div>
-      ),
-    });
+          ),
+        });
+      sheets.push({
+        title: 'QUADRO DE RESTRIÇÕES',
+        aside,
+        body: (
+          <div className="dsh-row" style={{ gridTemplateColumns: '1fr' }}>
+            {restrictions}
+          </div>
+        ),
+      });
+    } else
+      sheets.push({
+        title: both
+          ? 'QUADRO DE RESTRIÇÕES E LINHA DE BALANÇO'
+          : shown('restricoes')
+            ? 'QUADRO DE RESTRIÇÕES'
+            : 'LINHA DE BALANÇO E LEGALIZAÇÃO',
+        aside,
+        body: (
+          <div className="dsh-row" style={{ gridTemplateColumns: both ? 'minmax(0, 1fr) minmax(0, 1fr)' : '1fr' }}>
+            {balance}
+            {restrictions}
+          </div>
+        ),
+      });
   }
   if (shown('medio-prazo') || shown('terminalidade')) {
     const both = shown('medio-prazo') && shown('terminalidade');

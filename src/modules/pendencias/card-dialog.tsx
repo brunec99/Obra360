@@ -21,7 +21,7 @@ import { useConfirm } from '@/modules/layout/confirm';
 import { formatDate } from '@/shared/format';
 import { errorText, type PendingExecute, type PendingView } from './api';
 import { MentionInput, MentionText } from './mention-input';
-import { Avatar, Modal, OriginChip, ProgressBar, SignalChip } from './parts';
+import { Avatar, Modal, OriginChip, ProgressBar, SignalChip, TagPicker } from './parts';
 import {
   applyItemDone,
   canDeleteCard,
@@ -473,6 +473,21 @@ export function PendingCardDialog({
                 if (title) void update({ title });
               }}
             />
+            {/* Etiqueta (01/12/2026): troca com um toque e grava na hora; não há "nenhuma". O card antigo,
+                sem etiqueta, pede a escolha aqui. */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-slate-600">Etiqueta</span>
+              <TagPicker
+                value={card.tag}
+                onChange={tag =>
+                  void run({ type: 'update_card', cardId: card.id, tag }, view => ({
+                    ...view,
+                    cards: view.cards.map(c => (c.id === card.id ? { ...c, tag } : c)),
+                  }))
+                }
+              />
+              {!card.tag && <span className="text-xs text-amber-800">Card criado antes da etiqueta: escolha uma.</span>}
+            </div>
             {statusNeedsReason(card.status) && card.statusReason && (
               <p className="break-words rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
                 <span className="font-semibold text-slate-700">Motivo {card.status === 'cancelled' ? 'do cancelamento' : 'da pausa'}:</span>{' '}

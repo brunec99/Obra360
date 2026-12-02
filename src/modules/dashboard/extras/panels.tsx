@@ -12,6 +12,7 @@ import {
 } from '@/domain/daily-report';
 import { FREQUENCY_LABEL } from '@/domain/equipment-checklist';
 import { formatMoney, idpTone } from '@/domain/lob-performance';
+import { PENDING_TAG_NAMES } from '@/domain/pending-board';
 import { SAFETY_CONSEQUENCES } from '@/domain/safety';
 import { formatDate } from '@/shared/format';
 import { CHART } from '@/shared/palette';
@@ -590,14 +591,70 @@ export function CostPanel({ data, variant, ctx }: { data: CostBlock; variant: Va
 }
 
 // ─── 1.4 · Quadro de Restrições ─────────────────────────────────────────────────────────────────────
+/** As barras "Em aberto por etiqueta" (01/12/2026): MAT, MO, SST e Método sempre, mesmo com zero, e "Sem etiqueta"
+ * (cards anteriores à etiqueta obrigatória, em cinza) quando houver; entre parênteses, os vencidos. */
+export const restrictionTagRows = (data: Pick<RestrictionsBlock, 'byTag'>) =>
+  (data.byTag ?? []).map(item => ({
+    label: item.overdue ? `${item.label} (${plural(item.overdue, 'vencido', 'vencidos')})` : item.label,
+    value: item.open,
+    muted: item.tag === null,
+  }));
+
+/** Desde 01/12/2026 o quadro tem três blocos: os cartões, os abertos por etiqueta e os abertos por responsável. Na
+ * tela, três colunas, com a etiqueta em barras. No papel o quadro divide a folha com a Linha de Balanço (e o Custo,
+ * embaixo) e três colunas espremem os cartões e cortam os nomes dos responsáveis: ficam duas colunas, a etiqueta
+ * vira uma linha de texto e vai em cima dos responsáveis (medido no Chromium em A4 com os três quadros na folha). */
 export function RestrictionsPanel({ data, variant, ctx }: { data: RestrictionsBlock; variant: Variant; ctx: ExtrasPanelContext }) {
   const asOf = dayMonth(data.asOf);
   const paper = variant === 'paper';
+  const tags = data.byTag ?? [];
+  const untagged = tags.some(item => item.tag === null);
+  const empty = <p className="dsh-empty">Nenhum card em aberto em {asOf}.</p>;
+  const byTag = paper ? (
+    <Block title="Em aberto por etiqueta" desc="Entre parênteses, os vencidos.">
+      {data.open ? (
+        <p className="dsh-legend" style={{ marginTop: 0 }}>
+          {tags.map(item => (
+            <span key={item.label} title={item.tag ? PENDING_TAG_NAMES[item.tag] : undefined}>
+              {item.label} <b>{item.open}</b>
+              {item.overdue ? ` (${plural(item.overdue, 'vencido', 'vencidos')})` : ''}
+            </span>
+          ))}
+        </p>
+      ) : (
+        empty
+      )}
+    </Block>
+  ) : (
+    <Block
+      title="Em aberto por etiqueta"
+      desc={`MAT = material, MO = mão de obra, SST = segurança do trabalho; entre parênteses, os vencidos.${
+        untagged ? ' Sem etiqueta = card criado antes de a etiqueta ser obrigatória.' : ''
+      }`}
+    >
+      {data.open ? <HBars rows={restrictionTagRows(data)} /> : empty}
+    </Block>
+  );
+  const byResponsible = (
+    <Block title="Em aberto por responsável" desc="Os 5 responsáveis com mais cards em aberto; entre parênteses, os vencidos.">
+      {data.byResponsible.length ? (
+        <HBars
+          rows={data.byResponsible.map(row => ({
+            label: row.overdue ? `${row.name} (${plural(row.overdue, 'vencido', 'vencidos')})` : row.name,
+            value: row.open,
+          }))}
+        />
+      ) : (
+        empty
+      )}
+    </Block>
+  );
   return (
     <Frame
       variant={variant}
       title="Aba 1.4 · Quadro de Restrições"
       desc={`Cards do Kanban em ${asOf}; concluídos, cancelados e criados ${ctx.periodIn}.`}
+      columns={3}
       ctx={ctx}
     >
       <Block
@@ -625,18 +682,17 @@ export function RestrictionsPanel({ data, variant, ctx }: { data: RestrictionsBl
           />
         </div>
       </Block>
-      <Block title="Em aberto por responsável" desc="Os 5 responsáveis com mais cards em aberto; entre parênteses, os vencidos.">
-        {data.byResponsible.length ? (
-          <HBars
-            rows={data.byResponsible.map(row => ({
-              label: row.overdue ? `${row.name} (${plural(row.overdue, 'vencido', 'vencidos')})` : row.name,
-              value: row.open,
-            }))}
-          />
-        ) : (
-          <p className="dsh-empty">Nenhum card em aberto em {asOf}.</p>
-        )}
-      </Block>
+      {paper ? (
+        <div style={{ display: 'grid', gap: 8, alignContent: 'start', minWidth: 0 }}>
+          {byTag}
+          {byResponsible}
+        </div>
+      ) : (
+        <>
+          {byTag}
+          {byResponsible}
+        </>
+      )}
     </Frame>
   );
 }

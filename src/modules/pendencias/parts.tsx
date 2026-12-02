@@ -1,6 +1,14 @@
 'use client';
 import { useEffect, useRef, type ReactNode } from 'react';
-import type { PendingCard, PendingSignal } from '@/domain/pending-board';
+import {
+  NO_TAG_LABEL,
+  PENDING_TAGS,
+  PENDING_TAG_LABELS,
+  PENDING_TAG_NAMES,
+  type PendingCard,
+  type PendingSignal,
+  type PendingTag,
+} from '@/domain/pending-board';
 import type { LocalDate } from '@/domain/long-term-plan';
 import { workPath } from '@/shared/format';
 import { initials, isLinked, originLabel, progressPercent, signalChip } from './pending-view';
@@ -42,6 +50,79 @@ export function OriginChip({ card }: { card: PendingCard }) {
     >
       {label}
     </Chip>
+  );
+}
+
+/** Uma cor por etiqueta (01/12/2026), longe das cores do prazo (vermelho, amarelo, verde): a etiqueta diz
+ * o tipo da restrição, não a urgência. O texto sempre acompanha a cor. */
+export const TAG_TONE: Record<PendingTag, string> = {
+  mat: 'bg-sky-50 text-sky-800 ring-sky-200',
+  mo: 'bg-violet-50 text-violet-800 ring-violet-200',
+  sst: 'bg-orange-50 text-orange-800 ring-orange-200',
+  metodo: 'bg-teal-50 text-teal-800 ring-teal-200',
+};
+/** A mesma cor, cheia: o botão escolhido no seletor e o ligado no filtro (texto branco com contraste AA). */
+export const TAG_SOLID: Record<PendingTag, string> = {
+  mat: 'bg-sky-700 text-white ring-sky-700',
+  mo: 'bg-violet-700 text-white ring-violet-700',
+  sst: 'bg-orange-700 text-white ring-orange-700',
+  metodo: 'bg-teal-700 text-white ring-teal-700',
+};
+const NO_TAG_TONE = 'bg-white italic text-slate-500 ring-slate-300';
+
+/** Etiqueta do card; o card antigo, sem ela, mostra "Sem etiqueta" para alguém escolher. */
+export function TagChip({ tag }: { tag?: PendingTag }) {
+  if (!tag)
+    return (
+      <Chip tone={NO_TAG_TONE} title="Card criado antes da etiqueta: abra o card e escolha MAT, MO, SST ou Método">
+        {NO_TAG_LABEL}
+      </Chip>
+    );
+  return (
+    <Chip tone={TAG_TONE[tag]} title={`Etiqueta: ${PENDING_TAG_NAMES[tag]}`}>
+      {PENDING_TAG_LABELS[tag]}
+    </Chip>
+  );
+}
+
+/** Escolha da etiqueta (uma das quatro), no formulário de criação e no card aberto. Sem valor, nenhuma
+ * fica marcada: no formulário a pessoa precisa escolher; no card antigo, a primeira escolha grava. */
+export function TagPicker({
+  value,
+  onChange,
+  disabled = false,
+  label = 'Etiqueta',
+}: {
+  value?: PendingTag;
+  onChange: (tag: PendingTag) => void;
+  disabled?: boolean;
+  label?: string;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
+      {PENDING_TAGS.map(tag => {
+        const checked = value === tag;
+        return (
+          <button
+            key={tag}
+            type="button"
+            role="radio"
+            aria-checked={checked}
+            title={PENDING_TAG_NAMES[tag]}
+            disabled={disabled}
+            onClick={() => {
+              if (!checked) onChange(tag);
+            }}
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 ring-inset transition disabled:opacity-60 ${
+              checked ? TAG_SOLID[tag] : 'bg-white text-slate-600 ring-slate-200 hover:ring-slate-300'
+            }`}
+          >
+            {PENDING_TAG_LABELS[tag]}
+            <span className="sr-only"> ({PENDING_TAG_NAMES[tag]})</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

@@ -5,6 +5,7 @@ import {
   PENDING_ORIGIN_LABELS,
   PENDING_STATUSES,
   PENDING_STATUS_LABELS,
+  PENDING_TAG_NAMES,
   checklistProgress,
   statusNeedsReason,
   type PendingCard,
@@ -21,7 +22,7 @@ import { PendingCardDialog } from './card-dialog';
 import { CreatePendingDialog } from './create-pending-dialog';
 import { PendingCardFace } from './pending-card';
 import { ReasonDialog } from './reason-dialog';
-import { Chip, SIGNAL_TONE, pendingPath } from './parts';
+import { Chip, SIGNAL_TONE, TAG_SOLID, TAG_TONE, pendingPath } from './parts';
 import {
   NO_FILTERS,
   applyMove,
@@ -36,6 +37,9 @@ import {
   plural,
   sortPeople,
   summarizeSignals,
+  tagFilterLabel,
+  tagOptions,
+  toggleTag,
   type MoveTarget,
   type PendingFilters,
 } from './pending-view';
@@ -150,6 +154,11 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
             O card nasce aqui (“+ Nova pendência”, que já abre para escolher a tarefa do médio prazo ou o serviço do longo prazo), numa
             tarefa do médio prazo ou num serviço do longo prazo. Nesses casos a entrega é o dia útil anterior ao início da tarefa ou do
             serviço e muda junto com ele. “Sem ligação” cria um card avulso, com a data digitada.
+          </p>
+          <p>
+            Toda restrição tem uma etiqueta, escolhida ao criar: MAT (material), MO (mão de obra), SST (segurança do trabalho) ou Método.
+            Ela aparece no card e se troca no card aberto. O filtro “Etiqueta” mostra só as marcadas (dá para marcar várias); os cards
+            criados antes da etiqueta aparecem como “Sem etiqueta” até alguém escolher uma.
           </p>
           <p>
             Trocar o responsável pede confirmação antes de gravar. Cada coluna rola os próprios cards; o cabeçalho e os filtros ficam
@@ -321,6 +330,36 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
                 ))}
               </select>
             </label>
+            {/* Etiqueta (01/12/2026): botões que ligam e desligam, vários ao mesmo tempo; nenhum ligado = todas.
+                O número é quantos cards da etiqueta passam pelos outros filtros. */}
+            <div role="group" aria-label="Filtrar por etiqueta" className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-semibold text-slate-600">Etiqueta</span>
+              {tagOptions(data.cards, filters).map(({ tag, count }) => {
+                const on = filters.tags.includes(tag);
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    aria-pressed={on}
+                    title={tag === 'none' ? 'Cards criados antes da etiqueta' : PENDING_TAG_NAMES[tag]}
+                    onClick={() => setFilters({ ...filters, tags: toggleTag(filters.tags, tag) })}
+                    // Desligado, a cor clara do chip do card; ligado, a mesma cor cheia.
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset transition hover:brightness-95 ${
+                      tag === 'none'
+                        ? on
+                          ? 'bg-slate-700 text-white ring-slate-700'
+                          : 'bg-white italic text-slate-500 ring-slate-300'
+                        : on
+                          ? TAG_SOLID[tag]
+                          : TAG_TONE[tag]
+                    }`}
+                  >
+                    {tagFilterLabel(tag)}
+                    <span className="tabular-nums opacity-70">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
             {hasFilters(filters) && (
               <button type="button" className="text-link text-xs" onClick={() => setFilters(NO_FILTERS)}>
                 Limpar filtros

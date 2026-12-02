@@ -375,7 +375,7 @@ O painel "Histórico" lista o que foi registrado no vagão e nas suas atividades
 
 O "Quadro de Restrições" é a **aba 1.4**, no grupo "1 · Prazo" do menu da obra, com item próprio. Até 12/11/2026 ele se chamava "Lista de pendência" e era a segunda visão da antiga aba 2, "Planejamento de vagão e lista de pendência"; hoje é uma tela separada do Planejamento de vagão, e o seletor entre os dois deixou de existir. O endereço é /obras/{obraId}/restricoes; o antigo (/obras/{obraId}/vagoes?visao=pendencias) redireciona para ele, e "?card=<id>" continua abrindo o card, então os links dos e-mails antigos seguem funcionando.
 
-É um quadro de cards (Kanban) com tudo o que precisa ser resolvido para a obra andar: cada card (ou pendência) tem título, responsável, data de entrega, tempo de execução, conversa e checklists. Ele substitui, desde 10/11/2026, o antigo "Módulo de restrições" do longo prazo.
+É um quadro de cards (Kanban) com tudo o que precisa ser resolvido para a obra andar: cada card (ou pendência) tem título, etiqueta (MAT, MO, SST ou Método), responsável, data de entrega, tempo de execução, conversa e checklists. Ele substitui, desde 10/11/2026, o antigo "Módulo de restrições" do longo prazo.
 
 O card **não trava vagão**. Ele é acompanhamento e cobrança. O que bloqueia a execução, a terminalidade e a liberação de um vagão continua sendo a **restrição** e a **pendência do vagão**, registradas no detalhe do vagão (veja "Critérios de terminalidade, pendências e restrições do vagão"). São coisas diferentes, apesar do nome parecido: o card do Quadro de Restrições não é a restrição do vagão.
 
@@ -411,7 +411,9 @@ Cards em "Concluído" e "Cancelado" não têm sinal de prazo.
 2. **Numa tarefa do médio prazo** (aba 1.2): selecione a tarefa e use "Criar pendência" na barra de ferramentas do cronograma, ou o mesmo botão no rodapé de "Informações da tarefa".
 3. **Num serviço do longo prazo** (aba 1.1, visão "Linha de Balanço"): clique num bloco do serviço e use "Criar pendência do serviço" no painel do bloco.
 
-Nos cards criados pelo médio ou pelo longo prazo você informa só o título, o tempo de execução e o responsável. A **entrega é o dia útil anterior ao início** da tarefa (ou ao primeiro início do serviço na obra) e **acompanha a reprogramação**: se a tarefa ou o serviço mudar de data, a entrega do card muda junto, sem ninguém editar. Nesses cards a data não é digitada. Se a tarefa ou o serviço de origem for excluído, o card fica com a última data conhecida.
+Em todas as formas, e também pela Claudia, o card só é criado com a **etiqueta** escolhida: MAT, MO, SST ou Método (veja a seção "Etiqueta das restrições e filtro por etiqueta").
+
+Nos cards criados pelo médio ou pelo longo prazo você informa só o título, a etiqueta, o tempo de execução e o responsável. A **entrega é o dia útil anterior ao início** da tarefa (ou ao primeiro início do serviço na obra) e **acompanha a reprogramação**: se a tarefa ou o serviço mudar de data, a entrega do card muda junto, sem ninguém editar. Nesses cards a data não é digitada. Se a tarefa ou o serviço de origem for excluído, o card fica com a última data conhecida.
 
 O formulário abre em "Tarefa do médio prazo" para a restrição nascer ligada ao cronograma; se a obra não tem tarefas no cronograma do mês, abre em "Serviço do longo prazo", e sem nenhum dos dois, em "Sem ligação". Qualquer pessoa com o quadro pode criar card avulso.
 
@@ -435,7 +437,7 @@ Um card pode ter várias checklists, cada uma com título e itens que se marcam 
 
 ## Criar pela Claudia
 
-Desde 24/11/2026 dá para pedir à Claudia, na conversa aberta em qualquer tela da obra (curto, médio ou longo prazo), que cadastre uma restrição: ela consulta o quadro antes, avisa se já existe card em aberto igual ou parecido (e não cria outro sem você confirmar que é outra restrição) e monta uma proposta com o botão "Aplicar". O card nasce em "A fazer", avulso ou ligado a uma tarefa do plano do mês ou a um serviço da Linha de Balanço, com o mesmo e-mail ao responsável. Ela só cria: mover, editar, comentar e concluir continuam aqui no quadro.
+Desde 24/11/2026 dá para pedir à Claudia, na conversa aberta em qualquer tela da obra (curto, médio ou longo prazo), que cadastre uma restrição: ela consulta o quadro antes, avisa se já existe card em aberto igual ou parecido (e não cria outro sem você confirmar que é outra restrição) e monta uma proposta com o botão "Aplicar". O card nasce em "A fazer", avulso ou ligado a uma tarefa do plano do mês ou a um serviço da Linha de Balanço, com o mesmo e-mail ao responsável. Desde 01/12/2026 ela também pede a **etiqueta**: escolhe pelo que você contou quando é evidente (compra de material é MAT, por exemplo) e, se não for, pergunta antes de propor; a etiqueta aparece no começo de cada linha da proposta ("[MAT] …"). Ela só cria: mover, editar, comentar e concluir continuam aqui no quadro.
 
 ## Quem pode excluir
 
@@ -444,6 +446,60 @@ Só quem criou o card ou um administrador exclui. Para tirar um card do caminho 
 ## Quem vê
 
 Desde 12/11/2026 o Quadro de Restrições é um **módulo próprio**, liberado por pessoa pelo administrador (Configurações → Usuários → Módulos, coluna "Quadro de Restrições"); antes vinha junto com o módulo "Vagões". Quem tinha "Vagões" nessa data ganhou o quadro (migração 0049); usuário novo começa sem. Administradores e quem desenvolve o sistema veem sem liberação. Sem o módulo, o item 1.4 não aparece no menu e o endereço leva ao Dashboard da obra. Os botões "Criar pendência" do médio e do longo prazo só aparecem para quem tem o Quadro de Restrições liberado.`,
+  },
+  {
+    id: 'restricoes-etiqueta-filtro',
+    title: 'Etiqueta das restrições (MAT, MO, SST, Método) e filtro por etiqueta',
+    summary:
+      'Quadro de Restrições (1.4): etiqueta obrigatória MAT, MO, SST ou Método, chip no card, troca no card aberto e filtro "Etiqueta".',
+    keywords: [
+      'etiqueta',
+      'etiquetas',
+      'etiqueta da restrição',
+      'etiqueta obrigatória',
+      'sem etiqueta',
+      'filtro por etiqueta',
+      'filtrar por etiqueta',
+      'trocar a etiqueta',
+      'tipo de restrição',
+      'restrição de material',
+      'restrição de mão de obra',
+      'restrição de segurança',
+      'restrição de método',
+      'mat',
+      'método',
+    ],
+    screen: 'restricoes',
+    body: `## Etiqueta: o tipo da restrição (desde 01/12/2026)
+
+Toda restrição do "Quadro de Restrições" (aba 1.4) tem **uma etiqueta**, obrigatória, que diz de que tipo ela é:
+
+- **MAT** — material: compra, entrega, especificação, amostra; também equipamento a comprar ou locar.
+- **MO** — mão de obra: contratação, equipe, empreiteiro, efetivo.
+- **SST** — segurança do trabalho: liberação de segurança, EPC, treinamento, NR, documentação de SST.
+- **Método** — método ou processo: projeto, definição técnica ou do cliente, sequência, procedimento, liberação de frente.
+
+## Ao criar
+
+A etiqueta é escolhida num dos quatro botões (MAT, MO, SST, Método) em todo lugar onde se cria uma restrição: o formulário **"+ Nova pendência"** do quadro e os botões **"Criar pendência"** do médio prazo (aba 1.2), **"Criar pendência do serviço"** da Linha de Balanço (aba 1.1) e **"Criar pendência"** do Gantt de legalização (aba 1.1). Nenhuma vem marcada: sem escolher, o card não é criado. A Claudia também pede a etiqueta quando cadastra restrições pelo chat; se o relato não deixar claro o tipo, ela pergunta.
+
+## No card
+
+A etiqueta aparece como um **chip** no card, com uma cor para cada tipo; passe o mouse para ver o nome por extenso. A cor diz o tipo, não a urgência: a urgência continua no sinal de prazo (vermelho, amarelo, verde).
+
+No **card aberto** dá para **trocar** a etiqueta, clicando em outra. A troca fica no histórico da conversa ("mudou a etiqueta de MAT para Método"). **Não dá para tirar** a etiqueta: a restrição sempre tem uma.
+
+## Filtro "Etiqueta"
+
+No topo do quadro, junto dos filtros "Responsável" e "Origem", o filtro **"Etiqueta"** tem um botão para MAT, MO, SST e Método, cada um com quantos cards daquela etiqueta passam pelos outros filtros.
+
+- Clique para ligar e clique de novo para desligar. Dá para ligar **várias ao mesmo tempo** (MAT e MO, por exemplo): aparecem os cards de qualquer uma delas.
+- Com nenhuma ligada, aparecem todas.
+- "Limpar filtros" desliga as etiquetas junto com os outros filtros.
+
+## Cards "Sem etiqueta"
+
+Os cards criados **antes de 01/12/2026** não têm etiqueta: o chip deles diz **"Sem etiqueta"**, e o filtro ganha o botão "Sem etiqueta" enquanto houver algum card assim no quadro, para achá-los. Abra o card e escolha a etiqueta; a partir daí ele conta na etiqueta escolhida.`,
   },
   {
     id: 'dividas-tela',

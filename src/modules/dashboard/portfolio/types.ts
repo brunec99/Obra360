@@ -12,6 +12,7 @@ import type {
   LobBlock,
   ProductionBlock,
   RestrictionsBlock,
+  RestrictionTagCount,
 } from '../extras/types';
 import type { KpiCard, PortfolioModule, Segment, Tone } from '../model';
 import type { DashboardPeriod, PeriodContext, PeriodSelection } from '../period';
@@ -254,6 +255,9 @@ export interface PortfolioTotals {
     startOverdue: number;
     doneInPeriod: number;
     createdInPeriod: number;
+    /** Os cards em aberto por etiqueta somando as obras (01/12/2026), como no bloco de cada obra: MAT, MO, SST e
+     * Método sempre (com alguma obra com o quadro), "Sem etiqueta" por último e só quando tem card em aberto. */
+    byTag: PortfolioRestrictionTag[];
   };
   /** Linha de Balanço e legalização (1.1): o IDP não se soma entre obras. */
   balance: {
@@ -427,6 +431,12 @@ export interface PortfolioPillars {
   pillars: PillarKey[];
   rows: { work: PortfolioWork; cells: Partial<Record<PillarKey, PillarCell>> }[];
   total: Partial<Record<PillarKey, PillarCell>>;
+}
+
+/** Uma etiqueta do Quadro de Restrições somando as obras (01/12/2026): os abertos e vencidos de todas e, em `byWork`,
+ * de cada obra com card em aberto nela, da que tem mais vencidos para a que tem menos (empate: abertos e nome). */
+export interface PortfolioRestrictionTag extends RestrictionTagCount {
+  byWork: { work: PortfolioWork; open: number; overdue: number }[];
 }
 
 /** Responsáveis com mais cards vencidos no Quadro de Restrições, somando as obras (nome sem acento nem caixa). */

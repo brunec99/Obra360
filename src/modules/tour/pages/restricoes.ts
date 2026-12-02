@@ -10,16 +10,16 @@ export const steps: TourStep[] = [
   {
     target: 'pendencias-nova',
     title: 'Nova pendência',
-    body: 'Cria um card. "Ligar a" já abre em "Tarefa do médio prazo": escolha a tarefa (ou um serviço do longo prazo) numa lista e informe o título, o tempo de execução em dias úteis e o responsável. A entrega é o dia útil anterior ao início da tarefa ou do serviço e acompanha a reprogramação. Sem descrição, o card da tarefa do médio prazo recebe as anotações dela. "Sem ligação" cria um card avulso, com a data de término digitada. Os cards também nascem direto de uma tarefa do médio prazo ("Criar pendência" no cronograma) e de um serviço da Linha de Balanço.',
+    body: 'Cria um card. "Ligar a" já abre em "Tarefa do médio prazo": escolha a tarefa (ou um serviço do longo prazo) numa lista e informe o título, a etiqueta (obrigatória: MAT, MO, SST ou Método), o tempo de execução em dias úteis e o responsável. A entrega é o dia útil anterior ao início da tarefa ou do serviço e acompanha a reprogramação. Sem descrição, o card da tarefa do médio prazo recebe as anotações dela. "Sem ligação" cria um card avulso, com a data de término digitada. Os cards também nascem direto de uma tarefa do médio prazo ("Criar pendência" no cronograma) e de um serviço da Linha de Balanço.',
   },
   {
     target: 'pendencias-filtros',
     title: 'Filtros do quadro',
-    body: 'Mostra só os cards de um responsável ou de uma origem: Médio prazo, Longo prazo ou Avulsa (sem ligação). "Restrição de vagão (antiga)" só aparece quando a obra tem cards copiados do antigo quadro de restrições do longo prazo. "Limpar filtros" volta a mostrar tudo.',
+    body: 'Mostra só os cards de um responsável, de uma origem (Médio prazo, Longo prazo ou Avulsa, sem ligação) ou das etiquetas marcadas: MAT, MO, SST e Método, que ligam e desligam e podem ser várias ao mesmo tempo; o número ao lado é quantos cards cada uma tem. "Sem etiqueta" aparece enquanto houver card criado antes da etiqueta (abra o card e escolha uma). "Restrição de vagão (antiga)" só aparece quando a obra tem cards copiados do antigo quadro de restrições do longo prazo. "Limpar filtros" volta a mostrar tudo.',
   },
   {
     target: 'pendencias-quadro',
     title: 'O quadro',
-    body: 'Cinco colunas: A fazer, Fazendo, Pausado, Concluído e Cancelado. Pausar e cancelar pedem o motivo. Cada coluna rola os próprios cards; o cabeçalho e os filtros ficam parados. O sinal do card é vermelho quando a entrega passou ou quando o "começar até" (a entrega menos o tempo de execução, em dias úteis) passou com o card ainda em A fazer; amarelo quando precisa começar nos próximos 5 dias úteis; verde dentro do prazo. Abra um card para a conversa (marque alguém com @: a pessoa recebe e-mail), as checklists e o histórico de mudanças. Trocar o responsável pede confirmação antes de gravar.',
+    body: 'Cinco colunas: A fazer, Fazendo, Pausado, Concluído e Cancelado. Pausar e cancelar pedem o motivo. Cada coluna rola os próprios cards; o cabeçalho e os filtros ficam parados. O sinal do card é vermelho quando a entrega passou ou quando o "começar até" (a entrega menos o tempo de execução, em dias úteis) passou com o card ainda em A fazer; amarelo quando precisa começar nos próximos 5 dias úteis; verde dentro do prazo. Cada card mostra a etiqueta, que se troca no card aberto. Abra um card para a conversa (marque alguém com @: a pessoa recebe e-mail), as checklists e o histórico de mudanças. Trocar o responsável pede confirmação antes de gravar.',
   },
 ];

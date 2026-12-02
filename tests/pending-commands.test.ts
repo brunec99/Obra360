@@ -56,6 +56,7 @@ const create = (over: Partial<Extract<PendingCommand, { type: 'create_card' }>> 
   type: 'create_card',
   workId: WORK,
   title: '  Comprar   esquadrias ',
+  tag: 'mat',
   origin: 'manual',
   dueDate: '2026-11-27',
   leadTimeDays: 5,
@@ -102,6 +103,45 @@ test('create_card avulso: entra no fim de A fazer, registra a criação e avisa 
   );
   // Quem atribui a si mesmo não recebe e-mail.
   assert.deepEqual(planPendingCommand(current, create({ responsibleId: ANA }), context()).notifications, []);
+});
+
+test('etiqueta: obrigatória no create_card, uma das quatro; ligada a tarefa ou serviço também', () => {
+  assert.equal(planPendingCommand(data(), create(), context()).insert.cards[0].tag, 'mat');
+  for (const tag of ['mo', 'sst', 'metodo'] as const)
+    assert.equal(planPendingCommand(data(), create({ tag }), context()).insert.cards[0].tag, tag);
+  for (const tag of [undefined, '', 'MAT', 'material', null])
+    refuses(() => planPendingCommand(data(), create({ tag: tag as never }), context()), /Escolha a etiqueta: MAT, MO, SST ou Método/);
+  const linked = planPendingCommand(
+    data(),
+    create({ origin: 'medio_prazo', sourceId: 't1', tag: 'sst' }),
+    context({ source: { start: '2026-11-30', label: 'Forro' } }),
+  );
+  assert.equal(linked.insert.cards[0].tag, 'sst');
+});
+
+test('etiqueta: update_card troca com histórico, coloca no card antigo e nunca tira', () => {
+  const current = data({ cards: [card('a', { tag: 'mat' }), card('velho')] });
+  const m = planPendingCommand(current, { type: 'update_card', cardId: 'a', tag: 'metodo' }, context());
+  assert.equal(m.update.cards[0].tag, 'metodo');
+  assert.deepEqual(
+    m.insert.messages.map(x => x.body),
+    ['mudou a etiqueta de MAT para Método'],
+  );
+  const first = planPendingCommand(current, { type: 'update_card', cardId: 'velho', tag: 'mo' }, context());
+  assert.equal(first.update.cards[0].tag, 'mo');
+  assert.deepEqual(
+    first.insert.messages.map(x => x.body),
+    ['colocou a etiqueta MO'],
+  );
+  // A mesma etiqueta não grava nada.
+  assert.deepEqual(touched(planPendingCommand(current, { type: 'update_card', cardId: 'a', tag: 'mat' }, context())), []);
+  refuses(() => planPendingCommand(current, { type: 'update_card', cardId: 'a', tag: null as never }, context()), /Escolha a etiqueta/);
+  refuses(() => planPendingCommand(current, { type: 'update_card', cardId: 'a', tag: 'x' as never }, context()), /Escolha a etiqueta/);
+  // Editar outro campo de um card antigo não exige etiqueta.
+  assert.equal(
+    planPendingCommand(current, { type: 'update_card', cardId: 'velho', title: 'Novo' }, context()).update.cards[0].tag,
+    undefined,
+  );
 });
 
 test('create_card avulso: qualquer pessoa do quadro cria, admin ou não', () => {

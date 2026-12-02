@@ -19,6 +19,7 @@ import type {
   WorkdayCoverage,
   WorkExtras,
 } from '../extras/types';
+import { emptyRestrictionTags, restrictionTagList } from '../extras/blocks';
 import type { PortfolioSource } from './extract';
 import type {
   PortfolioBalance,
@@ -28,6 +29,7 @@ import type {
   PortfolioCrewSeries,
   PortfolioDailyEquipment,
   PortfolioDailyEvents,
+  PortfolioRestrictionTag,
   PortfolioRow,
   PortfolioServiceList,
   PortfolioServices,
@@ -264,6 +266,7 @@ export function extraTotalsOf(rows: readonly PortfolioRow[]): ExtraTotals {
       startOverdue: sum(restrictions, item => item.startOverdue),
       doneInPeriod: sum(restrictions, item => item.doneInPeriod),
       createdInPeriod: sum(restrictions, item => item.createdInPeriod),
+      byTag: restrictionTagsOf(rows),
     },
     balance: {
       works: balance.length,
@@ -385,6 +388,28 @@ export function servicesOf(rows: readonly PortfolioRow[]): PortfolioServices {
     .sort((a, b) => b.manDays - a.manDays || a.name.localeCompare(b.name, 'pt-BR') || a.unit.localeCompare(b.unit))
     .slice(0, SERVICES_SHOWN);
   return { works: rows.filter(row => list.some(item => item.byWork[row.work.id])).map(row => row.work), rows: list };
+}
+
+/** Os cards em aberto por etiqueta somando as obras (01/12/2026), na ordem do bloco: MAT, MO, SST e Método sempre,
+ * "Sem etiqueta" por último e só quando alguma obra tem card em aberto sem etiqueta. Sem nenhuma obra com o quadro,
+ * lista vazia. Bloco antigo, sem `byTag`, não soma. */
+export function restrictionTagsOf(rows: readonly PortfolioRow[]): PortfolioRestrictionTag[] {
+  const withBlock = rows.filter(row => row.restrictions);
+  if (!withBlock.length) return [];
+  const tags = emptyRestrictionTags();
+  const byWork = new Map<string | null, PortfolioRestrictionTag['byWork']>([...tags.keys()].map(key => [key, []]));
+  for (const row of withBlock)
+    for (const item of row.restrictions!.byTag ?? []) {
+      const total = tags.get(item.tag);
+      if (!total) continue;
+      total.open += item.open;
+      total.overdue += item.overdue;
+      if (item.open > 0) byWork.get(item.tag)!.push({ work: row.work, open: item.open, overdue: item.overdue });
+    }
+  return restrictionTagList(tags).map(item => ({
+    ...item,
+    byWork: byWork.get(item.tag)!.sort((a, b) => b.overdue - a.overdue || b.open - a.open || byName(a.work, b.work)),
+  }));
 }
 
 /** Os responsáveis com mais cards vencidos somando as obras (cada obra manda os 5 com mais cards em aberto),

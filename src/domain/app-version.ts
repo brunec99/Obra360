@@ -41,6 +41,17 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.10.1',
+    date: '2026-12-01',
+    level: 'feature',
+    title: 'Quadro de Restrições: etiqueta obrigatória (MAT, MO, SST, Método) e filtro por etiqueta',
+    changes: [
+      'Toda restrição nova precisa de uma etiqueta: MAT (material), MO (mão de obra), SST (segurança do trabalho) ou Método. Ela é escolhida ao criar, no quadro, no médio prazo, no Gantt de legalização e na Linha de Balanço, e troca no card aberto.',
+      'Filtro “Etiqueta” no topo do Quadro de Restrições (aba 1.4): ligue uma ou várias para ver só esses cards. “Sem etiqueta” mostra os cards criados antes, para classificar.',
+      'A Claudia pede a etiqueta ao cadastrar restrições, e os dashboards (aba 0, geral, PDF e relatório de sábado) mostram as restrições em aberto e vencidas por etiqueta.',
+    ],
+  },
+  {
     version: '1.9.1',
     date: '2026-12-01',
     level: 'feature',
@@ -50,6 +61,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       '“Esta semana”, ao lado de “De” e “até”, deixa só as tarefas com algum dia na semana, de segunda a domingo; as setas andam uma semana para trás ou para a frente e levam o Gantt até a segunda-feira.',
       'Nova lista “Realçar”, como no Project: “Caminho crítico” pinta de amarelo na tabela as tarefas críticas, sem esconder as outras. Também realça atrasadas, não iniciadas e as demais situações do filtro, e sai na impressão.',
     ],
+    commit: 'de9668d7f255',
   },
   {
     version: '1.8.3',

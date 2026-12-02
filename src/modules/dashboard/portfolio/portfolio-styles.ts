@@ -8,8 +8,9 @@
  *   `.here` o período analisado; `.pf-ramp` a legenda da rampa;
  * - `.pf-rows` linhas por obra (longo prazo, vagões, médio prazo, terminalidade): `.pf-rowx` com nome, gráfico
  *   e números; `.pf-bullet` medido × planejado, `.pf-stackb` barra empilhada, `.pf-pair` abertas × resolvidas;
- * - `.pf-g3` grade de três colunas sobre `.dsh-grid` (causas, responsáveis e tipos de apontamento); `.pf-wrap`
- *   deixa o texto quebrar em vez de cortar;
+ * - `.pf-g3` grade de três colunas sobre `.dsh-grid` (causas, responsáveis e tipos de apontamento); `.pf-g4`, de
+ *   quatro (cards do Quadro de Restrições por etiqueta, 01/12/2026); `.pf-wrap` deixa o texto quebrar em vez de
+ *   cortar;
  * - `.pf-mods-2` os quatro quadros dos demais módulos, dois a dois (um só no celular, regra 16);
  * - `.pf-kpis` contêiner dos cartões do topo; `.dsh-kpis.k7` os sete cartões (regra 8 da segurança, 06/11/2026):
  *   uma linha quando a área do conteúdo tem 1000 px ou mais, quatro por linha abaixo e dois no celular; no
@@ -101,6 +102,7 @@ table.pf-heat { border-collapse: separate; border-spacing: 2px; font-size: 11.5p
 .pf-g3 > div { grid-template-columns: minmax(0, 1fr) 46px minmax(0, 1.4fr); gap: 0 10px; }
 .pf-g3 .bar { display: block; height: 6px; margin-top: 3px; border-radius: 2px; }
 .pf-g3 .cause { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-g4 > div { grid-template-columns: minmax(0, 0.8fr) 52px 58px minmax(0, 1.6fr); gap: 0 10px; }
 
 .pf-rowx.total { border-top: 1px solid #c4d3df; padding-top: 7px; }
 .pf-rowx.total .nm { color: #0a364d; }

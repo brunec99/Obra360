@@ -4,7 +4,7 @@ import Link from 'next/link';
 import type { LocalDate } from '@/domain/long-term-plan';
 import { isClosed, PENDING_STATUS_LABELS, startBy, type PendingCard, type PendingPerson } from '@/domain/pending-board';
 import { fetchPending, PENDING_CHANGED_EVENT } from '@/modules/pendencias/api';
-import { pendingPath, SignalChip } from '@/modules/pendencias/parts';
+import { pendingPath, SignalChip, TagChip } from '@/modules/pendencias/parts';
 import { formatDate } from '@/shared/format';
 
 /** Restrições do serviço no painel do bloco da Linha de Balanço (24/11/2026, pedido do usuário: "ao clicar
@@ -80,6 +80,7 @@ function Row({ card, people, workId, today }: { card: PendingCard; people: reado
         >
           {card.title}
         </Link>
+        <TagChip tag={card.tag} />
         <SignalChip card={card} today={today} />
       </div>
       <p className="mt-0.5 text-slate-600">

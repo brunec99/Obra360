@@ -4,12 +4,16 @@ import {
   PENDING_LIMITS,
   PENDING_ORIGIN_LABELS,
   PENDING_STATUS_LABELS,
+  PENDING_TAG_LABELS,
+  PENDING_TAG_NAMES,
+  PENDING_TAGS,
   pendingSignal,
   startBy,
   type PendingCard,
   type PendingCommand,
   type PendingPerson,
   type PendingSourceOption,
+  type PendingTag,
 } from '../../domain/pending-board';
 import type { User } from '../../domain/entities';
 
@@ -30,6 +34,12 @@ import type { User } from '../../domain/entities';
  * - Ligação: tarefa do plano do mês (apelido "t:…" de `listar_tarefas_mes`), serviço da Linha de Balanço
  *   (pelo nome) ou avulsa. São as mesmas opções do botão "Nova restrição" do quadro; na ligada, a entrega
  *   é a véspera útil do início da tarefa ou do serviço e não é digitada.
+ * - Etiqueta (01/12/2026, pedido do usuário): toda restrição nasce com MAT, MO, SST ou Método, como na tela,
+ *   e o servidor recusa `create_card` sem ela. Item sem etiqueta válida fica de fora da proposta (com o
+ *   motivo em "Ficaram de fora"), e não recebe uma por palpite: o prompt manda perguntar à pessoa quando o
+ *   relato não deixa claro. A verificação vem logo depois do título, antes das demais, como campo
+ *   obrigatório que é. `listar_restricoes` mostra a etiqueta de cada card ("sem etiqueta" nos anteriores a
+ *   01/12/2026) e filtra por ela.
  * - Funções puras: quem lê o banco é o carregador (`RestrictionLoader`), passado pela rota. Este arquivo
  *   não importa `agent-tools.ts` (que importa este), por isso repete os dois ajudantes de apelido. */
 
@@ -80,12 +90,17 @@ export const MAX_RESTRICTION_LIST = 150;
 export const MAX_RESTRICTION_ITEMS = 20;
 /** A partir daqui dois títulos são "parecidos" (ver `titleSimilarity`). */
 export const SIMILARITY_THRESHOLD = 0.6;
+/** Valor do filtro `etiqueta` de `listar_restricoes` para os cards sem etiqueta (os anteriores a 01/12/2026). */
+export const NO_TAG_FILTER = 'sem';
+/** O que cada etiqueta cobre, para o modelo escolher pelo relato; o manual do quadro usa as mesmas palavras. */
+const TAG_GUIDE =
+  'mat = material (compra, entrega, especificação, amostra; também equipamento a comprar ou locar); mo = mão de obra (contratação, equipe, empreiteiro, efetivo); sst = segurança do trabalho (liberação de segurança, EPC, treinamento, NR, documentação de SST); metodo = método ou processo (projeto, definição técnica ou do cliente, sequência, procedimento, liberação de frente)';
 
 export const RESTRICTION_TOOL_SPECS = [
   {
     name: 'listar_restricoes',
     description:
-      'Lista os cards do Quadro de Restrições da obra (aba 1.4): apelido "r:…", título, coluna (A fazer, Fazendo, Pausado, Concluído, Cancelado), origem (avulsa, tarefa do médio prazo ou serviço do longo prazo), data de entrega, até quando precisa começar, responsável e sinal (atrasada, começa em breve). Sem "busca", vêm os cards em aberto; com "busca", só os de título, descrição ou origem parecidos com o texto, dos mais parecidos para os menos. Use SEMPRE antes de propor_restricoes, com o assunto da restrição em "busca", para não cadastrar o que já está no quadro.',
+      'Lista os cards do Quadro de Restrições da obra (aba 1.4): apelido "r:…", título, etiqueta (MAT, MO, SST ou Método; "sem etiqueta" nos cards criados antes de 01/12/2026), coluna (A fazer, Fazendo, Pausado, Concluído, Cancelado), origem (avulsa, tarefa do médio prazo ou serviço do longo prazo), data de entrega, até quando precisa começar, responsável e sinal (atrasada, começa em breve). O cabeçalho traz quantos cards em aberto há em cada etiqueta. Sem "busca", vêm os cards em aberto; com "busca", só os de título, descrição ou origem parecidos com o texto, dos mais parecidos para os menos; com "etiqueta", só os daquela etiqueta. Use SEMPRE antes de propor_restricoes, com o assunto da restrição em "busca", para não cadastrar o que já está no quadro.',
     input_schema: {
       type: 'object',
       properties: {
@@ -95,13 +110,18 @@ export const RESTRICTION_TOOL_SPECS = [
           enum: ['abertas', 'todas'],
           description: 'abertas (padrão: A fazer, Fazendo e Pausado) ou todas (inclui Concluído e Cancelado).',
         },
+        etiqueta: {
+          type: 'string',
+          enum: [...PENDING_TAGS, NO_TAG_FILTER],
+          description: `Só os cards desta etiqueta: mat (MAT, material), mo (MO, mão de obra), sst (SST, segurança do trabalho), metodo (Método) ou ${NO_TAG_FILTER} (os sem etiqueta, criados antes de 01/12/2026). Opcional; sem ela, todas.`,
+        },
       },
       additionalProperties: false,
     },
   },
   {
     name: 'propor_restricoes',
-    description: `Propõe cards novos no Quadro de Restrições da obra (aba 1.4), a partir do que a pessoa relatou na conversa do curto, do médio ou do longo prazo. Cada item nasce em "A fazer" e pode ser ligado a uma tarefa do plano do mês (apelido "t:…" de listar_tarefas_mes) ou a um serviço da Linha de Balanço (o nome exato que listar_servicos_macro mostra); sem ligação, é avulso e precisa da data de entrega. Na restrição ligada a entrega não é informada: é o dia útil anterior ao início da tarefa ou do serviço. Quando a pessoa não disser o que a restrição trava, mas o assunto apontar para um serviço (contratação de elétrica, compra de esquadrias, projeto de fachada), procure em listar_servicos_macro e em listar_tarefas_mes o primeiro serviço ou tarefa desse assunto (as siglas ajudam: ELE elétrica, HID hidráulica, ESQ esquadrias, ALV alvenaria) e sugira a ligação, com a entrega que resulta dela, antes de propor; só diga que não há serviço ou tarefa depois de consultar as duas. Antes de chamar, consulte listar_restricoes com o assunto. A própria ferramenta confere de novo: título igual ao de um card em aberto fica de fora, e título parecido só entra com "criar_mesmo_parecida" verdadeiro, que você só usa depois de mostrar o card parecido e a pessoa confirmar que é outra restrição. Até ${MAX_RESTRICTION_ITEMS} itens por proposta. A proposta só é gravada se a pessoa clicar em Aplicar.`,
+    description: `Propõe cards novos no Quadro de Restrições da obra (aba 1.4), a partir do que a pessoa relatou na conversa do curto, do médio ou do longo prazo. Cada item nasce em "A fazer", com uma etiqueta obrigatória (MAT, MO, SST ou Método; item sem etiqueta fica de fora), e pode ser ligado a uma tarefa do plano do mês (apelido "t:…" de listar_tarefas_mes) ou a um serviço da Linha de Balanço (o nome exato que listar_servicos_macro mostra); sem ligação, é avulso e precisa da data de entrega. Na restrição ligada a entrega não é informada: é o dia útil anterior ao início da tarefa ou do serviço. Quando a pessoa não disser o que a restrição trava, mas o assunto apontar para um serviço (contratação de elétrica, compra de esquadrias, projeto de fachada), procure em listar_servicos_macro e em listar_tarefas_mes o primeiro serviço ou tarefa desse assunto (as siglas ajudam: ELE elétrica, HID hidráulica, ESQ esquadrias, ALV alvenaria) e sugira a ligação, com a entrega que resulta dela, antes de propor; só diga que não há serviço ou tarefa depois de consultar as duas. Antes de chamar, consulte listar_restricoes com o assunto. A própria ferramenta confere de novo: título igual ao de um card em aberto fica de fora, e título parecido só entra com "criar_mesmo_parecida" verdadeiro, que você só usa depois de mostrar o card parecido e a pessoa confirmar que é outra restrição. Até ${MAX_RESTRICTION_ITEMS} itens por proposta. A proposta só é gravada se a pessoa clicar em Aplicar.`,
     input_schema: {
       type: 'object',
       properties: {
@@ -113,6 +133,11 @@ export const RESTRICTION_TOOL_SPECS = [
               titulo: {
                 type: 'string',
                 description: `O que precisa ser resolvido, em uma linha (até ${PENDING_LIMITS.title} caracteres). Ex.: "Aprovar projeto de fachada".`,
+              },
+              etiqueta: {
+                type: 'string',
+                enum: [...PENDING_TAGS],
+                description: `Tipo da restrição, obrigatório: ${TAG_GUIDE}. Escolha pelo relato só quando for evidente; se não for, pergunte à pessoa antes de propor, não invente.`,
               },
               descricao: { type: 'string', description: 'Detalhe opcional: contexto, o que trava, quem foi acionado.' },
               tarefa: { type: 'string', description: 'Apelido da tarefa do plano do mês que a restrição trava (ex.: "t:9f8e7d6c").' },
@@ -138,7 +163,7 @@ export const RESTRICTION_TOOL_SPECS = [
                 description: 'Verdadeiro só depois de a pessoa confirmar que é uma restrição diferente do card parecido que já existe.',
               },
             },
-            required: ['titulo'],
+            required: ['titulo', 'etiqueta'],
             additionalProperties: false,
           },
         },
@@ -205,6 +230,21 @@ export function titleSimilarity(a: string, b: string): number {
   return numbersDiffer ? Math.min(score, 0.4) : score;
 }
 
+/** A etiqueta escrita pelo modelo: a chave do enum ("mat", "metodo"), sem diferenciar caixa nem acento; o
+ * rótulo ("MAT", "Método") e o nome por extenso ("Mão de obra") também valem, porque o modelo às vezes
+ * repete o que a pessoa disse. */
+function parseTag(value: string): PendingTag | undefined {
+  const key = nameKey(value);
+  if (!key) return undefined;
+  return PENDING_TAGS.find(tag => tag === key || nameKey(PENDING_TAG_LABELS[tag]) === key || nameKey(PENDING_TAG_NAMES[tag]) === key);
+}
+const tagText = (tag: PendingTag | undefined) => (tag ? PENDING_TAG_LABELS[tag] : 'sem etiqueta');
+/** "a, b ou c". */
+const orList = (values: readonly string[]) => values.join(', ').replace(/, ([^,]*)$/, ' ou $1');
+/** "MAT, MO, SST ou Método", para a pessoa; e "mat (MAT), …", os valores que a ferramenta aceita. */
+const TAG_CHOICES = orList(PENDING_TAGS.map(tag => PENDING_TAG_LABELS[tag]));
+const TAG_VALUES = PENDING_TAGS.map(tag => `${tag} (${PENDING_TAG_LABELS[tag]})`);
+
 const personName = (people: readonly PendingPerson[], id: string) => people.find(p => p.id === id)?.name ?? 'sem responsável';
 const originText = (card: PendingCard) =>
   card.origin === 'manual'
@@ -242,8 +282,18 @@ async function listRestrictions(input: Record<string, unknown>, ctx: Restriction
   const { cards, people } = data.value;
   const query = text(input.busca);
   const all = text(input.situacao) === 'todas';
+  // Etiqueta: uma das quatro, ou "sem" para os cards anteriores a 01/12/2026.
+  const rawTag = text(input.etiqueta);
+  const noTag = nameKey(rawTag) === NO_TAG_FILTER || nameKey(rawTag) === 'sem etiqueta';
+  const tag = rawTag && !noTag ? parseTag(rawTag) : undefined;
+  if (rawTag && !noTag && !tag)
+    return { result: `Etiqueta "${rawTag}" inválida: use ${orList([...TAG_VALUES, `${NO_TAG_FILTER} (sem etiqueta)`])}.`, error: true };
   const open = cards.filter(card => !isClosed(card.status));
+  const byTag = PENDING_TAGS.map(t => `${PENDING_TAG_LABELS[t]} ${open.filter(card => card.tag === t).length}`);
+  const untagged = open.filter(card => !card.tag).length;
   let selected = all ? cards : open;
+  if (noTag) selected = selected.filter(card => !card.tag);
+  else if (tag) selected = selected.filter(card => card.tag === tag);
   if (query) {
     selected = selected
       .map(card => ({ card, score: searchScore(card, query) }))
@@ -251,11 +301,13 @@ async function listRestrictions(input: Record<string, unknown>, ctx: Restriction
       .sort((a, b) => b.score - a.score || a.card.dueDate.localeCompare(b.card.dueDate))
       .map(entry => entry.card);
   } else selected = selected.slice().sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title, 'pt-BR'));
-  const head = `Quadro de Restrições: ${cards.length} cards, ${open.length} em aberto.`;
+  const head = `Quadro de Restrições: ${cards.length} cards, ${open.length} em aberto${
+    open.length ? ` (por etiqueta: ${byTag.join(', ')}${untagged ? `, sem etiqueta ${untagged}` : ''})` : ''
+  }.`;
+  const tagScope = noTag ? ' sem etiqueta' : tag ? ` com a etiqueta ${PENDING_TAG_LABELS[tag]}` : '';
   if (!selected.length)
     return {
-      result:
-        `${head} ${query ? `Nenhum card ${all ? '' : 'em aberto '}parecido com "${query}".` : `Nenhum card ${all ? '' : 'em aberto'}.`}`.trim(),
+      result: `${head} Nenhum card${all ? '' : ' em aberto'}${tagScope}${query ? ` parecido com "${query}"` : ''}.`,
     };
   const signal = (card: PendingCard) => {
     const s = pendingSignal(card, ctx.today);
@@ -265,12 +317,14 @@ async function listRestrictions(input: Record<string, unknown>, ctx: Restriction
     .slice(0, MAX_RESTRICTION_LIST)
     .map(
       card =>
-        `r:${handleOf(card.id)} | ${oneLine(card.title)} | ${PENDING_STATUS_LABELS[card.status]} | ${originText(card)} | ${dmy(card.dueDate)} | ${dmy(startBy(card))} | ${personName(people, card.responsibleId)} | ${signal(card)}`,
+        `r:${handleOf(card.id)} | ${oneLine(card.title)} | ${tagText(card.tag)} | ${PENDING_STATUS_LABELS[card.status]} | ${originText(card)} | ${dmy(card.dueDate)} | ${dmy(startBy(card))} | ${personName(people, card.responsibleId)} | ${signal(card)}`,
     );
   const cut = selected.length > MAX_RESTRICTION_LIST ? `\n(Mostrando ${MAX_RESTRICTION_LIST} de ${selected.length} cards.)` : '';
-  const scope = query ? `${selected.length} parecidos com "${query}"${all ? '' : ' em aberto'}` : all ? 'todos' : 'os em aberto';
+  const scope = query
+    ? `${selected.length} parecidos com "${query}"${all ? '' : ' em aberto'}${tagScope}`
+    : `${all ? 'todos' : 'os em aberto'}${tagScope}`;
   return {
-    result: `${head} Abaixo, ${scope}.\napelido | título | coluna | origem | entrega | começar até | responsável | sinal\n${lines.join('\n')}${cut}`,
+    result: `${head} Abaixo, ${scope}.\napelido | título | etiqueta | coluna | origem | entrega | começar até | responsável | sinal\n${lines.join('\n')}${cut}`,
   };
 }
 
@@ -320,6 +374,17 @@ async function proposeRestrictions(input: Record<string, unknown>, ctx: Restrict
     }
     if (title.length > PENDING_LIMITS.title) {
       skipped.push(`"${title.slice(0, 40)}…": o título passa de ${PENDING_LIMITS.title} caracteres`);
+      continue;
+    }
+    // Etiqueta obrigatória (01/12/2026): sem ela o quadro recusa o card, então nem entra na proposta.
+    const rawTag = text(item.etiqueta);
+    const tag = parseTag(rawTag);
+    if (!tag) {
+      skipped.push(
+        rawTag
+          ? `"${title}": etiqueta "${rawTag}" inválida (use ${orList(TAG_VALUES)})`
+          : `"${title}": falta a etiqueta (${TAG_CHOICES}); pergunte à pessoa qual é, se o relato não deixar claro`,
+      );
       continue;
     }
     const description = text(item.descricao).slice(0, PENDING_LIMITS.description);
@@ -441,6 +506,7 @@ async function proposeRestrictions(input: Record<string, unknown>, ctx: Restrict
       type: 'create_card',
       workId: ctx.workId,
       title,
+      tag,
       ...(description ? { description } : {}),
       origin,
       ...(source ? { sourceId: source.id, sourceLabel: source.label.slice(0, PENDING_LIMITS.title) } : {}),
@@ -453,7 +519,7 @@ async function proposeRestrictions(input: Record<string, unknown>, ctx: Restrict
       leadTimeDays > 0
         ? `, ${leadTimeDays} ${leadTimeDays === 1 ? 'dia útil' : 'dias úteis'} de execução (começar até ${dmy(startBy({ dueDate, leadTimeDays }))})`
         : '';
-    lines.push(`${title}${link}: entrega ${dmy(dueDate)}${lead}, responsável ${responsible.name}`);
+    lines.push(`[${PENDING_TAG_LABELS[tag]}] ${title}${link}: entrega ${dmy(dueDate)}${lead}, responsável ${responsible.name}`);
   }
 
   const checked = `Conferido com os ${open.length} cards em aberto do quadro.`;

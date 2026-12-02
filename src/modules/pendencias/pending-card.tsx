@@ -10,10 +10,10 @@ import {
   type PendingStatus,
 } from '@/domain/pending-board';
 import type { LocalDate } from '@/domain/long-term-plan';
-import { Avatar, OriginChip, ProgressBar, SignalChip } from './parts';
+import { Avatar, OriginChip, ProgressBar, SignalChip, TagChip } from './parts';
 import { dueLabel } from './pending-view';
 
-/** A face do card no quadro (modelo aprovado): título, origem, sinal de prazo, motivo da pausa ou do
+/** A face do card no quadro (modelo aprovado): título, etiqueta (01/12/2026), origem, sinal de prazo, motivo da pausa ou do
  * cancelamento, barra das checklists e o rodapé com a entrega, o total marcado, as mensagens e o
  * responsável. Arrasta-se o card inteiro; o menu "⋮" move sem arrastar (teclado e celular). */
 export function PendingCardFace({
@@ -89,6 +89,7 @@ export function PendingCardFace({
         </label>
       </div>
       <div className="flex flex-wrap gap-1">
+        <TagChip tag={card.tag} />
         <OriginChip card={card} />
         <SignalChip card={card} today={today} />
       </div>

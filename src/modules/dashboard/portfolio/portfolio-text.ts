@@ -23,7 +23,9 @@ import type { PortfolioData, PortfolioRow, PortfolioWork } from './types';
  * 12/11/2026, cada obra traz também Linha de Balanço e legalização (IDP, sem reais), Quadro de Restrições,
  * histograma, produtividade e checklist, e o fim do texto lista os serviços medidos em mais de uma obra e os
  * responsáveis com mais cards vencidos. Desde 23/11/2026, histograma e produtividade dizem o último dia lançado e,
- * com até `DETAIL_MAX_WORKS` obras, cada obra traz o detalhe dos quadros de controles.
+ * com até `DETAIL_MAX_WORKS` obras, cada obra traz o detalhe dos quadros de controles. Desde 01/12/2026 (etiqueta
+ * obrigatória da restrição), o fim do texto traz também os cards em aberto por etiqueta (MAT, MO, SST, Método e, se
+ * houver, "Sem etiqueta") somando as obras, com os vencidos, e o detalhe de cada obra traz a mesma quebra.
  *
  * Desde 01/12/2026 (premissa "todo dado no Dashboard geral" e pedido "prazo, custo, qualidade e SST"): cada obra traz
  * o Diário de Obra e o custo (reais só quando a pessoa pode vê-los); o texto ganha o quadro "Prazo · Custo ·
@@ -41,7 +43,7 @@ const SAFETY_TYPES_SHOWN = 8;
 const SHORT_LISTS = 5;
 /** Com até este número de obras no comparativo, cada obra sai com o detalhe dos quadros de controles que os
  * blocos já trazem (23/11/2026): empresas do histograma, serviços da produtividade, equipamentos com checklist
- * vencido, cards por coluna e por responsável e a entrega da legalização. Com mais obras o detalhe fica de fora,
+ * vencido, cards por coluna, por responsável e por etiqueta e a entrega da legalização. Com mais obras o detalhe fica de fora,
  * para o comparativo não estourar o limite e cair na versão curta. */
 export const DETAIL_MAX_WORKS = 3;
 const DETAIL_SERVICES = 8;
@@ -209,6 +211,10 @@ function balanceText(row: PortfolioRow, compact: boolean, detail: boolean): stri
   return parts.join('; ');
 }
 
+/** "MAT 5 (2); MO 3 (0); SST 0 (0); Método 1 (1)": abertos e, entre parênteses, vencidos de cada etiqueta (01/12/2026). */
+const tagCounts = (tags: readonly { label: string; open: number; overdue: number }[]) =>
+  tags.map(item => `${item.label} ${int(item.open)} (${int(item.overdue)})`).join('; ');
+
 function restrictionsText(row: PortfolioRow, compact: boolean, detail: boolean): string {
   const r = row.restrictions!;
   const parts = [`em aberto ${int(r.open)}`, `vencidos ${int(r.overdue)}`, `começo atrasado ${int(r.startOverdue)}`];
@@ -222,6 +228,7 @@ function restrictionsText(row: PortfolioRow, compact: boolean, detail: boolean):
       parts.push(
         `responsáveis com mais cards em aberto: ${r.byResponsible.map(p => `${p.name} ${int(p.open)} (${int(p.overdue)} ${p.overdue === 1 ? 'vencido' : 'vencidos'})`).join('; ')}`,
       );
+    if (r.byTag?.length) parts.push(`por etiqueta, em aberto (vencidos): ${tagCounts(r.byTag)}`);
   }
   return parts.join(', ');
 }
@@ -513,6 +520,22 @@ function compose(data: PortfolioData & PortfolioTextExtras, compact: boolean, wo
   }
 
   listsText(data, shown, compact, out);
+
+  const tags = data.totals.restrictions.byTag ?? [];
+  if (shown.includes('restricoes') && tags.length) {
+    out.push('');
+    out.push(
+      `Cards em aberto por etiqueta no Quadro de Restrições, somando as obras (MAT = material, MO = mão de obra, SST = segurança do trabalho; Sem etiqueta = card anterior à etiqueta obrigatória)${compact ? '' : '; por obra, vencidos / abertos'}:`,
+    );
+    for (const row of tags)
+      out.push(
+        `- ${row.label}: ${int(row.open)} em aberto, ${plural(row.overdue, 'vencido', 'vencidos')}${
+          compact || !row.byWork.length
+            ? ''
+            : ` (${row.byWork.map(cell => `${cell.work.code || cell.work.name} ${int(cell.overdue)}/${int(cell.open)}`).join(', ')})`
+        }`,
+      );
+  }
 
   if (shown.includes('restricoes') && data.cardOwners.rows.length) {
     out.push('');

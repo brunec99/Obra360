@@ -177,6 +177,13 @@ const restrictions: RestrictionsBlock = {
     { name: 'Carla', open: 8, overdue: 2 },
     { name: 'Diego', open: 6, overdue: 0 },
   ],
+  byTag: [
+    { tag: 'mat', label: 'MAT', open: 10, overdue: 2 },
+    { tag: 'mo', label: 'MO', open: 6, overdue: 1 },
+    { tag: 'sst', label: 'SST', open: 0, overdue: 0 },
+    { tag: 'metodo', label: 'Método', open: 4, overdue: 0 },
+    { tag: null, label: 'Sem etiqueta', open: 3, overdue: 1 },
+  ],
 };
 const lob: LobBlock = {
   status: 'ok',
@@ -299,6 +306,20 @@ test('os seis quadros renderizam na tela e no papel, com os números de exemplo'
     assert.match(kanban, /12 a fazer · 8 fazendo · 3 pausado/);
     assert.match(kanban, /Carla \(2 vencidos\)/);
     assert.match(kanban, /Concluídos na semana/);
+    // Etiquetas (01/12/2026): as quatro sempre, SST mesmo zerada, e "Sem etiqueta" quando houver.
+    assert.match(kanban, /Em aberto por etiqueta/);
+    if (variant === 'screen') {
+      assert.match(kanban, /MAT \(2 vencidos\)<\/span><span class="num">10</);
+      assert.match(kanban, /MO \(1 vencido\)<\/span><span class="num">6</);
+      assert.match(kanban, />SST<\/span><span class="num">0</);
+      assert.match(kanban, />Método<\/span><span class="num">4</);
+      assert.match(kanban, /class="txt none">Sem etiqueta \(1 vencido\)</);
+      assert.match(kanban, /Sem etiqueta = card criado antes de a etiqueta ser obrigatória/);
+    } else {
+      assert.match(kanban, /title="Material">MAT <b>10<\/b> \(2 vencidos\)/);
+      assert.match(kanban, /title="Segurança do trabalho">SST <b>0<\/b>/);
+      assert.match(kanban, /Sem etiqueta <b>3<\/b> \(1 vencido\)/);
+    }
 
     const crew = render(createElement(HeadcountPanel, { data: headcount, variant, ctx }));
     assert.match(crew, /20\/22/);
@@ -323,6 +344,18 @@ test('os seis quadros renderizam na tela e no papel, com os números de exemplo'
     assert.match(equipment, /Betoneira 02/);
     assert.match(equipment, /hoje/);
     assert.match(equipment, /E mais 2/);
+
+    // Sem "Sem etiqueta" (nenhum card antigo em aberto), nem a explicação; nenhum aberto, o aviso.
+    const tagged = render(
+      createElement(RestrictionsPanel, {
+        data: { ...restrictions, open: 20, byTag: restrictions.byTag.filter(item => item.tag !== null) },
+        variant,
+        ctx,
+      }),
+    );
+    assert.doesNotMatch(tagged, /Sem etiqueta/);
+    const none = render(createElement(RestrictionsPanel, { data: { ...restrictions, open: 0, byResponsible: [] }, variant, ctx }));
+    assert.match(none, /Em aberto por etiqueta.*Nenhum card em aberto em 31\/10/s);
 
     // No papel cada quadro é um painel só; na tela, o corpo do módulo.
     for (const html of [balance, kanban, crew, output, sst, equipment])

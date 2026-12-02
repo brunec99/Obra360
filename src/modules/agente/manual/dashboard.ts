@@ -316,6 +316,10 @@ Os filtros "Empreiteiro" (Responsável terceiro) e "Pavimento" (Local) recortam 
       'legalização no dashboard',
       'cards vencidos',
       'quadro de restrições no dashboard',
+      'restrições por etiqueta',
+      'cards por etiqueta',
+      'etiqueta mat mo sst método',
+      'sem etiqueta',
       'efetivo médio',
       'dias lançados',
       'histograma no dashboard',
@@ -355,6 +359,8 @@ A regra do período é a mesma: o que é fluxo soma o período escolhido; o que 
 ## Quadro de Restrições (aba 1.4)
 
 Retrato dos cards do Kanban na data: em aberto (A fazer, Fazendo e Pausado, porque o prazo não para na pausa), **vencidos** (passaram da entrega sem concluir), **começo atrasado** (ainda em A fazer depois do "começar até") e, somados no período, concluídos, criados e cancelados. Ao lado, os cinco responsáveis com mais cards em aberto.
+
+Desde 01/12/2026 toda restrição tem uma **etiqueta** (MAT = material, MO = mão de obra, SST = segurança do trabalho, ou Método), e o quadro ganhou o bloco **"Em aberto por etiqueta"**: quantos cards em aberto há em cada etiqueta e, entre parênteses, quantos deles estão vencidos. As quatro etiquetas aparecem sempre, mesmo com zero; **"Sem etiqueta"** aparece só quando há card em aberto criado antes de a etiqueta ser obrigatória (alguém precisa abrir o card e escolher uma). A etiqueta contada é a atual do card. Na tela as etiquetas saem em barras; no PDF, numa linha acima dos responsáveis.
 
 ## Histograma (aba 2.2)
 

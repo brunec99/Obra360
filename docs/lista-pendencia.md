@@ -186,3 +186,49 @@ Sequência do `ci.yml` rodada local, toda verde: `typecheck`, `lint` (sem erros;
 ## Criar pela Claudia (24/11/2026)
 
 A Claudia cadastra cards pelo chat, de qualquer tela da obra: consulta o quadro, não duplica e devolve uma proposta que a pessoa aplica. Os comandos são `create_card` comuns, enviados a `POST /api/pendencias/commands`; nada mudou nas regras nem no banco. A tela do quadro relê quando uma proposta é aplicada (evento `obra360:restricoes-mudaram` em `src/modules/pendencias/api.ts`). Detalhes, decisões e validação em `docs/agente-ia.md`, seção "Restrições pelo chat (24/11/2026)".
+
+## Etiqueta obrigatória e filtro por etiqueta (01/12/2026)
+
+Pedido do usuário: "no quadro de restrições vamos adicionar a obrigatoriedade de colocar uma tag. crie a tag mat, mo, sst e método. permita filtrar por tags".
+
+### Comportamento entregue
+
+1. **Quatro etiquetas**, uma por card: **MAT** (material), **MO** (mão de obra), **SST** (segurança do trabalho) e **Método**. Cada uma tem cor própria no chip (azul, roxo, laranja e verde-azulado), longe das cores do prazo, e o nome por extenso na dica.
+2. **Obrigatória ao criar.** O formulário "Nova pendência" ganhou o campo "Etiqueta" logo abaixo do título, sem valor padrão: "Criar pendência" sem etiqueta mostra "Escolha a etiqueta: MAT, MO, SST ou Método." O mesmo formulário serve ao "+ Nova pendência" do quadro, ao "Criar pendência" do médio prazo e do Gantt de legalização e ao "Criar pendência do serviço" da Linha de Balanço, então a regra vale nas quatro entradas. O servidor também recusa `create_card` sem etiqueta válida (regra em `planPendingCommand`), inclusive o que vem da Claudia.
+3. **No card.** O chip da etiqueta é o primeiro do card no quadro e aparece também na lista "Restrições do serviço" do painel do bloco da Linha de Balanço. No card aberto, a linha "Etiqueta" troca com um toque e grava na hora, com linha no histórico ("mudou a etiqueta de MAT para Método"). Não há como tirar a etiqueta.
+4. **Cards antigos.** Os criados antes desta entrega ficam **"Sem etiqueta"** (chip em itálico, cinza). No card aberto aparece "Card criado antes da etiqueta: escolha uma."; a primeira escolha grava ("colocou a etiqueta MO"). Editar outro campo de um card antigo não exige a etiqueta.
+5. **Filtro "Etiqueta"** no topo do quadro, ao lado de Responsável e Origem: botões MAT, MO, SST e Método que ligam e desligam, **vários ao mesmo tempo** (nenhum ligado = todas). O número em cada botão é quantos cards daquela etiqueta passam pelos outros filtros. **"Sem etiqueta"** aparece enquanto houver card antigo sem etiqueta (ou se estiver ligado, para dar para desligar). "Limpar filtros" também limpa as etiquetas, e os contadores do topo seguem o filtro.
+6. **Ajuda e tour** do quadro explicam a etiqueta e o filtro.
+7. **Claudia.** `propor_restricoes` exige `etiqueta` (`mat`, `mo`, `sst`, `metodo`) em cada item; item sem etiqueta, ou com uma inválida, fica de fora da proposta com o pedido de perguntar à pessoa (ela só escolhe sozinha quando o relato deixa evidente). A leitura aceita o rótulo e o nome por extenso ("MAT", "mão de obra"). A linha da proposta começa pela etiqueta ("[MAT] Comprar esquadrias…"). `listar_restricoes` ganhou a coluna "etiqueta", o filtro opcional `etiqueta` (as quatro e `sem`) e, no cabeçalho, a contagem dos cards em aberto por etiqueta. Prompt da Claudia da obra e da geral (`src/infrastructure/agent/chat.ts`) e manual (`vagoes.ts`, seção nova `restricoes-etiqueta-filtro`, mais `agente.ts`, `geral.ts`, `medio-prazo.ts`, `longo-prazo.ts`) atualizados. Escolha da implementação: equipamento a comprar ou locar conta como MAT.
+8. **Dashboards** (premissa de 01/12/2026: todo dado entra no Dashboard geral). O bloco do Quadro de Restrições ganhou `byTag`: em aberto e vencidos por etiqueta, no mesmo retrato (`asOf`) e com a mesma regra de vencido do bloco; as quatro etiquetas saem sempre, mesmo com zero, e "Sem etiqueta" só quando há card aberto sem ela. **Aba 0:** coluna "Em aberto por etiqueta" em barras na tela; no PDF, uma linha de texto acima dos responsáveis. **Dashboard geral:** linha "Por etiqueta: MAT 5 (2 venc.) · …" em cada obra e em "Todas", a tabela "Cards em aberto por etiqueta, somando as obras" (só na tela) e a quebra na dica da coluna "Cards vencidos" do comparativo. No **PDF do geral**, com mais de 5 obras com Quadro de Restrições, as restrições passam a ter folha própria (obras em duas colunas) e a Linha de Balanço fica sozinha na dela. **Panorama da Claudia** (`portfolio-text.ts`): totais por etiqueta e, no detalhe de até 3 obras, a quebra por obra. **Relatório semanal por e-mail** (`weekly-report.ts`): a célula "Restrições" lista as etiquetas com card aberto e o ponto de atenção das vencidas diz as etiquetas. Bloco sem `byTag` (resposta antiga) sai igual a antes.
+
+### Decisões
+
+- **Uma etiqueta por card**, lida de "colocar uma tag". Se o usuário quiser várias por card, a coluna vira lista (nova migração) e o filtro já aceita várias.
+- **A obrigação fica na aplicação, não no banco.** A coluna `pending_cards.tag` aceita nulo porque não há como deduzir a etiqueta dos cards antigos; o `check` só barra valor fora da lista. Inventar uma etiqueta padrão para os antigos daria um número errado nos dashboards.
+- **Chave gravada** `mat`, `mo`, `sst`, `metodo`; o texto da tela (`MAT`, `MO`, `SST`, `Método`) sai de `PENDING_TAG_LABELS` em `src/domain/pending-board.ts`. Valor desconhecido lido do banco vira "sem etiqueta", nunca erro.
+- **Filtro na tela**, como os outros dois do quadro: o GET continua trazendo todos os cards da obra.
+- **Sem a migração 0064 no banco** a leitura segue normal (é `select *`), mas qualquer gravação de card (criar, editar, mover) passa a responder "Aplique a migração 0064_pending_card_tag.sql…", porque o código grava todas as colunas. Por isso a 0064 vai ao banco **antes** da publicação; o código anterior convive com ela (não conhece a coluna e grava nulo).
+
+### Arquivos
+
+Claudia: `src/application/use-cases/agent-restriction-tools.ts`, `src/infrastructure/agent/chat.ts` e o manual. Dashboards: `src/modules/dashboard/extras/` (`types.ts`, `blocks.ts`, `panels.tsx`), `src/modules/dashboard/portfolio/` (`types.ts`, `extras.ts`, `extras-charts.tsx`, `portfolio-overview.tsx`, `portfolio-print.tsx`, `portfolio-charts.tsx`, `portfolio-styles.ts`, `portfolio-text.ts`), `src/domain/weekly-report.ts`, a descrição de `panorama_obras` em `agent-global-tools.ts` e as páginas `dashboard.ts`, `dashboard-geral.ts` e `resumo-semanal.ts` do manual. Quadro: contrato `src/domain/pending-board.ts` (`PENDING_TAGS`, rótulos, `PendingCard.tag`, `tag` em `create_card` e `update_card`); regras `src/application/use-cases/pending-commands.ts`; banco `supabase/migrations/0064_pending_card_tag.sql`, `src/infrastructure/repositories/supabase/pending-repository.ts` e a sondagem em `migrations.ts`; tela `src/modules/pendencias/` (`parts.tsx`: `TagChip`, `TagPicker`, `TAG_TONE`; `pending-view.ts`: filtro `tags`, `toggleTag`, `tagOptions`; `pending-board.tsx`, `pending-card.tsx`, `card-dialog.tsx`, `create-pending-dialog.tsx`), `src/modules/longo-prazo/lob/service-restrictions.tsx` e o tour `src/modules/tour/pages/restricoes.ts`.
+
+### Validação (01/12/2026)
+
+- Sequência do `ci.yml` no worktree limpo, refeita sobre o `origin/main` `de9668d` (V1.9.1); a V1.8.3 mexeu no prompt e nas ferramentas da Claudia (três conflitos resolvidos mantendo o texto novo e acrescentando a etiqueta): `typecheck` sem erro; `lint` sem erro (33 avisos, todos em arquivos não tocados); `format:check` ok; `npm test` com **2.085 testes, todos passando** (novos em `tests/pending-commands.test.ts`, `tests/pending-view.test.ts`, `tests/agent-restriction-tools.test.ts`, `tests/dashboard-extras-*.test.ts`, `tests/dashboard-portfolio-extras.test.ts` e `tests/weekly-report.test.ts`); `validate:migrations` ok; `build` ok; e2e com 12 de 12.
+- 0064 conferida também à parte no PostgreSQL isolado (PGlite): roda duas vezes sem erro, aceita `mat` e nulo e recusa `MAT`.
+- **Navegador** (`next dev` com Supabase falso e as rotas `/api/pendencias*` respondidas pelo `planPendingCommand` real, desktop e celular): o filtro mostra MAT 2, MO 1, SST 2, Método 1 e Sem etiqueta 1; MAT sozinho deixa 2 cards, MAT + SST deixa 4, Sem etiqueta deixa só o card antigo; "Criar pendência" sem etiqueta mostra o aviso e, com MAT, cria o card com `mat`; no card antigo, tocar em Método grava e registra "colocou a etiqueta Método", e o "Sem etiqueta" some do filtro; sem rolagem lateral no celular e sem erro no console. Depois da primeira rodada, o botão escolhido (seletor e filtro) passou de cor clara para cor cheia, porque o ligado quase não se distinguia do desligado.
+
+### Não verificado
+
+- Nada foi testado logado em produção. A 0064 foi **aplicada no `takt-hub` em 01/12/2026** (transação pelo pooler; antes, nenhuma coluna `tag`; depois, coluna nula, `pending_cards_tag_check` com as quatro chaves e `pending_cards_work_tag_idx`; a leitura REST com a chave de serviço devolve `tag`). Os **56 cards** que já existiam ficaram "Sem etiqueta".
+- Os quadros dos dashboards (aba 0, geral e PDFs) e o e-mail semanal com a etiqueta não foram abertos na tela do sistema: o agente que os fez mediu o PDF em renderização estática no Chromium e os testes cobrem as contas e o texto.
+- A Claudia não foi chamada de verdade (o smoke `scripts/agent-smoke.ts --apenas restricao` gasta API e não foi rodado).
+
+### Pendências
+
+- **Ordem para subir:** a `0064_pending_card_tag.sql` já está no `takt-hub` (01/12/2026); falta publicar o código (V1.10.1).
+- Classificar os 56 cards antigos "Sem etiqueta" (o filtro ajuda a achá-los).
+- Confirmar com o usuário: uma etiqueta por card (e não várias) e equipamento dentro de MAT.
+

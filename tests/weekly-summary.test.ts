@@ -123,6 +123,12 @@ const MODEL: WeeklyWorkInput[] = [
         cancelledInPeriod: 0,
         createdInPeriod: 3,
         byResponsible: [],
+        byTag: [
+          { tag: 'mat', label: 'MAT', open: 6, overdue: 4 },
+          { tag: 'mo', label: 'MO', open: 3, overdue: 2 },
+          { tag: 'sst', label: 'SST', open: 0, overdue: 0 },
+          { tag: 'metodo', label: 'Método', open: 3, overdue: 1 },
+        ],
       },
     },
     safety: safety(5),

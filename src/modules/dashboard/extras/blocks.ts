@@ -22,7 +22,17 @@ import {
 import { workdaysIn } from '@/domain/holidays';
 import type { LobData } from '@/domain/lob';
 import { lobPerformance } from '@/domain/lob-performance';
-import { isClosed, startBy, type PendingCard, type PendingPerson } from '@/domain/pending-board';
+import {
+  isClosed,
+  isPendingTag,
+  NO_TAG_LABEL,
+  PENDING_TAG_LABELS,
+  PENDING_TAGS,
+  startBy,
+  type PendingCard,
+  type PendingPerson,
+  type PendingTag,
+} from '@/domain/pending-board';
 import { crewSize, perManDay, productionSummary, productivityBy, type ProductionEntry } from '@/domain/production';
 import type {
   ChecklistBlock,
@@ -35,6 +45,7 @@ import type {
   LobBlock,
   ProductionBlock,
   RestrictionsBlock,
+  RestrictionTagCount,
   WorkdayCoverage,
 } from './types';
 
@@ -351,10 +362,22 @@ export function buildDailyBlock(
 
 export const NO_RESPONSIBLE_LABEL = 'Sem responsável na obra';
 
+/** As quatro etiquetas zeradas, na ordem de `PENDING_TAGS`, e "Sem etiqueta" por último (01/12/2026). */
+export function emptyRestrictionTags(): Map<PendingTag | null, RestrictionTagCount> {
+  return new Map<PendingTag | null, RestrictionTagCount>([
+    ...PENDING_TAGS.map(tag => [tag, { tag, label: PENDING_TAG_LABELS[tag], open: 0, overdue: 0 }] as const),
+    [null, { tag: null, label: NO_TAG_LABEL, open: 0, overdue: 0 }],
+  ]);
+}
+/** A lista que sai no bloco: as quatro etiquetas sempre, e "Sem etiqueta" só quando tem card em aberto. */
+export const restrictionTagList = (tags: Map<PendingTag | null, RestrictionTagCount>): RestrictionTagCount[] =>
+  [...tags.values()].filter(item => item.tag !== null || item.open > 0);
+
 /** Retrato em `asOf` (o menor entre o fim do período e hoje): em aberto = criado até lá e não fechado até lá.
  * O card fechado depois de `asOf` conta como aberto; como a coluna em que ele estava não se reconstrói, entra
  * em "Fazendo". Vencido = aberto com a entrega antes de `asOf`; começo atrasado = ainda em "A fazer", com o
- * "começar até" antes de `asOf` e a entrega não vencida. */
+ * "começar até" antes de `asOf` e a entrega não vencida. Desde 01/12/2026, os abertos e vencidos também por
+ * etiqueta (`byTag`); a etiqueta é a atual do card, como a coluna (o quadro não guarda o histórico de etiquetas). */
 export function buildRestrictionsBlock(
   cards: readonly PendingCard[],
   people: readonly PendingPerson[],
@@ -371,6 +394,7 @@ export function buildRestrictionsBlock(
   const names = new Map(people.map(p => [p.id, p.name]));
   const byStatus = { todo: 0, doing: 0, paused: 0 };
   const responsibles = new Map<string, { name: string; open: number; overdue: number }>();
+  const tags = emptyRestrictionTags();
   let open = 0;
   let overdue = 0;
   let startOverdue = 0;
@@ -390,6 +414,10 @@ export function buildRestrictionsBlock(
     entry.open++;
     if (late) entry.overdue++;
     responsibles.set(key, entry);
+    // Card sem etiqueta (anterior a 01/12/2026) ou com valor fora da lista vai para "Sem etiqueta".
+    const tag = tags.get(isPendingTag(card.tag) ? card.tag : null)!;
+    tag.open++;
+    if (late) tag.overdue++;
   }
   return {
     asOf,
@@ -403,6 +431,7 @@ export function buildRestrictionsBlock(
     byResponsible: [...responsibles.values()]
       .sort((a, b) => b.open - a.open || b.overdue - a.overdue || a.name.localeCompare(b.name, 'pt-BR'))
       .slice(0, TOP_RESPONSIBLES),
+    byTag: restrictionTagList(tags),
   };
 }
 

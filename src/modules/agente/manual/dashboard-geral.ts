@@ -344,6 +344,8 @@ Embaixo, as obras sem nenhum apontamento até o fim do período. Com um empreite
       'produção medida por obra',
       'serviços medidos em mais de uma obra',
       'cards vencidos por obra',
+      'restrições por etiqueta nas obras',
+      'cards por etiqueta somando as obras',
       'idp por obra',
       'legalização por obra',
       'checklists vencidos por obra',
@@ -361,14 +363,14 @@ Esses quadros **não seguem o filtro de Empreiteiro**: mostram sempre a obra int
 - **Efetivo médio** (Histograma): a média de pessoas por dia útil lançado no período, com a parcela de empreiteiros embaixo. Na linha do consolidado, a soma do efetivo médio das obras.
 - **Dias lançados** (Histograma) e **Dias lançados** (Produtividade): dias úteis do período com lançamento sobre os dias úteis esperados, como "20/22". Dia útil é de segunda a sexta, fora feriado nacional; os dias esperados vão até ontem, porque o dia de hoje ainda pode ser lançado. **90% ou mais em verde, 70% a 89% em âmbar, abaixo em vermelho.** Passe o mouse para ver os dias que faltaram. No consolidado, a soma dos lançados sobre a soma dos esperados.
 - **Prod. medida**: lançamentos da produtividade com produção medida sobre os lançamentos do período. No consolidado, a soma das linhas medidas sobre a soma das linhas (a obra com mais lançamentos pesa mais).
-- **Cards vencidos** (Restrições): cards em aberto que passaram da entrega, com o total em aberto embaixo.
+- **Cards vencidos** (Restrições): cards em aberto que passaram da entrega, com o total em aberto embaixo. Passando o mouse, os abertos de cada etiqueta (MAT, MO, SST, Método) com os vencidos (desde 01/12/2026).
 - **IDP** (Linha de Balanço): o índice de desempenho de prazo na última medição fechada até o fim do período. 1,00 ou mais em dia (verde), de 0,90 a 0,99 atenção (âmbar), abaixo de 0,90 atrasado (vermelho). O IDP não se soma: o consolidado mostra "—".
 - **Vencidos** (Checklist): checklists devidos hoje e ainda sem inspeção, sobre os devidos hoje.
 
 ## O que cada quadro mostra
 
 - **Linha de Balanço e legalização**: por obra, o real × planejado e o IDP, com a medição e a linha de base usadas e se o peso é por custo ou por duração; e o Gantt de legalização, com marcos concluídos, tarefas atrasadas e o próximo marco. Nenhum valor em reais aparece.
-- **Quadro de Restrições**: por obra, os cards em aberto por coluna (a fazer, fazendo, pausado), os vencidos, os de começo atrasado (ainda em "A fazer" depois do "começar até") e, embaixo, concluídos e criados no período. Ao lado, os responsáveis com mais cards vencidos somando as obras. O retrato é no fim do período, ou hoje quando o período está em andamento; pausado conta como aberto.
+- **Quadro de Restrições**: por obra, os cards em aberto por coluna (a fazer, fazendo, pausado), os vencidos, os de começo atrasado (ainda em "A fazer" depois do "começar até") e, embaixo, concluídos e criados no período e, desde 01/12/2026, a linha **"Por etiqueta"** (abertos de cada etiqueta e, em vermelho, os vencidos; na linha "Todas", somando as obras). Também desde 01/12/2026, a tabela **"Cards em aberto por etiqueta, somando as obras"**: uma linha por etiqueta (MAT = material, MO = mão de obra, SST = segurança do trabalho, Método e, quando alguma obra tem card antigo sem etiqueta, "Sem etiqueta"), com os abertos, os vencidos e cada obra como "vencidos/abertos"; as quatro etiquetas aparecem sempre, mesmo com zero. Depois, os responsáveis com mais cards vencidos somando as obras. O retrato é no fim do período, ou hoje quando o período está em andamento; pausado conta como aberto.
 - **Histograma de mão de obra**: o efetivo médio de cada obra em barras, próprio (ATR e Takt) × empreiteiros, o pico, os dias lançados e os dias que faltaram; a última linha soma as obras.
 - **Controle de produtividade**: por obra, lançamentos com produção medida × a medir, homens-dia e dias lançados; e **"Serviços medidos em mais de uma obra"**, com a produção por homem-dia de cada obra lado a lado. O serviço só pareia quando tem o mesmo nome (sem acento nem maiúscula) e a mesma unidade, porque o nome é digitado em cada obra; não há meta por serviço, então a tabela não pinta de bom ou ruim, só destaca a maior de cada linha.
 - **Checklist de equipamentos**: por obra, equipamentos ativos, checklists em dia × vencidos e os itens não conformes (NC). Em dia e vencidos são **sempre os de hoje** (diário de hoje, semanal desta semana, mensal deste mês), como na aba 3.2; o período muda só as inspeções e as não conformidades.
@@ -463,7 +465,7 @@ Por obra: diários do período (enviados ao Sienge, rascunhos e recusados pelo S
 - **Prazo · Custo · Qualidade · SST** (desde 01/12/2026, logo depois do resumo): o quadro dos quatro pilares e o quadro Custo.
 - **Folha 2, curto prazo**: a evolução do PPC (mapa de calor), as causas somando as obras e os empreiteiros em mais de uma obra.
 - **Folha 3, longo prazo e vagões**: medido × planejado por obra, avanço no período, prazo contra a linha de base, vagões por status e restrições vencidas.
-- **Quadro de Restrições e Linha de Balanço** (desde 12/11/2026, depois da folha 3): o IDP de cada obra com real × planejado, o Gantt de legalização (marcos, atrasadas, próximo marco), os cards em aberto por coluna com vencidos e começo atrasado, e os responsáveis com mais cards vencidos.
+- **Quadro de Restrições e Linha de Balanço** (desde 12/11/2026, depois da folha 3): o IDP de cada obra com real × planejado, o Gantt de legalização (marcos, atrasadas, próximo marco), os cards em aberto por coluna com vencidos e começo atrasado, a linha "Por etiqueta" de cada obra e de "Todas" (desde 01/12/2026; a tabela por etiqueta fica só na tela) e os responsáveis com mais cards vencidos. Com mais de cinco obras no Quadro de Restrições, ele sai numa folha só dele, com as obras em duas colunas, e a Linha de Balanço fica na folha anterior.
 - **Médio prazo e terminalidade**: tarefas por situação, atrasadas e variação contra a linha de base; pendências abertas × resolvidas e responsáveis terceiros.
 - **Controles de obra e SST** (desde 12/11/2026): a segunda tabela do comparativo (efetivo médio, dias lançados no histograma e na produtividade, produção medida, cards vencidos, IDP e checklists vencidos), os serviços medidos em mais de uma obra e os quadros de histograma, produtividade e checklist. Desde 01/12/2026 entram também o Diário de Obra e todas as listas (empresas, funções, serviços, empreiteiros, a medir), em quantas folhas precisar; lista longa se divide em partes "(1 de 2)".
 - **Segurança do trabalho** (desde 06/11/2026, no fim): os mesmos seis cartões da tela (feitos, finalizados, em aberto no sábado final, abertos há mais de 7 dias, média de dias para resolver e risco de morte em aberto), as colunas de feitos × finalizados por obra, as duas pizzas (por consequência e por tipo) e a tabela por obra, com o risco de morte de cada uma. O rodapé cita as obras sem apontamentos.

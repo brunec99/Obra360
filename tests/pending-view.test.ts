@@ -30,6 +30,9 @@ import {
   stampDay,
   stampLabel,
   summarizeSignals,
+  tagFilterLabel,
+  tagOptions,
+  toggleTag,
 } from '../src/modules/pendencias/pending-view';
 
 /** Terça-feira. */
@@ -94,14 +97,66 @@ test('filtros por responsável e origem', () => {
     ['a', 'b', 'c'],
   );
   assert.deepEqual(
-    filterCards(cards, { responsibleId: 'joao', origin: '' }).map(c => c.id),
+    filterCards(cards, { responsibleId: 'joao', origin: '', tags: [] }).map(c => c.id),
     ['b'],
   );
   assert.deepEqual(
-    filterCards(cards, { responsibleId: 'ana', origin: 'medio_prazo' }).map(c => c.id),
+    filterCards(cards, { responsibleId: 'ana', origin: 'medio_prazo', tags: [] }).map(c => c.id),
     ['c'],
   );
-  assert.equal(hasFilters({ responsibleId: '', origin: 'manual' }), true);
+  assert.equal(hasFilters({ responsibleId: '', origin: 'manual', tags: [] }), true);
+});
+
+test('filtro por etiqueta: várias ao mesmo tempo, "Sem etiqueta" para os cards antigos', () => {
+  const cards = [
+    card('mat', { tag: 'mat' }),
+    card('mo', { tag: 'mo', responsibleId: 'joao' }),
+    card('sst', { tag: 'sst' }),
+    card('velho'),
+    card('metodo', { tag: 'metodo', origin: 'medio_prazo' }),
+  ];
+  const only = (tags: Parameters<typeof toggleTag>[0]) => filterCards(cards, { ...NO_FILTERS, tags }).map(c => c.id);
+  assert.deepEqual(only([]), ['mat', 'mo', 'sst', 'velho', 'metodo']);
+  assert.deepEqual(only(['mat', 'sst']), ['mat', 'sst']);
+  assert.deepEqual(only(['none']), ['velho']);
+  assert.equal(hasFilters({ ...NO_FILTERS, tags: ['mo'] }), true);
+  // Etiqueta soma com os outros filtros.
+  assert.deepEqual(
+    filterCards(cards, { responsibleId: 'ana', origin: '', tags: ['mo', 'metodo'] }).map(c => c.id),
+    ['metodo'],
+  );
+  // Marcar e desmarcar mantém a ordem do quadro.
+  assert.deepEqual(toggleTag(['sst'], 'mat'), ['mat', 'sst']);
+  assert.deepEqual(toggleTag(['mat', 'sst'], 'mat'), ['sst']);
+  assert.deepEqual(toggleTag([], 'none'), ['none']);
+  assert.equal(tagFilterLabel('metodo'), 'Método');
+  assert.equal(tagFilterLabel('none'), 'Sem etiqueta');
+});
+
+test('opções do filtro de etiqueta: as quatro sempre, contadas pelos outros filtros; "Sem etiqueta" só se houver', () => {
+  const cards = [card('a', { tag: 'mat' }), card('b', { tag: 'mat', responsibleId: 'joao' }), card('c')];
+  assert.deepEqual(tagOptions(cards, NO_FILTERS), [
+    { tag: 'mat', count: 2 },
+    { tag: 'mo', count: 0 },
+    { tag: 'sst', count: 0 },
+    { tag: 'metodo', count: 0 },
+    { tag: 'none', count: 1 },
+  ]);
+  // A própria etiqueta marcada não zera as outras; o responsável, sim.
+  assert.deepEqual(
+    tagOptions(cards, { responsibleId: 'joao', origin: '', tags: ['mat'] }).map(o => o.count),
+    [1, 0, 0, 0, 0],
+  );
+  const tagged = [card('a', { tag: 'sst' })];
+  assert.deepEqual(
+    tagOptions(tagged, NO_FILTERS).map(o => o.tag),
+    ['mat', 'mo', 'sst', 'metodo'],
+  );
+  // Marcada e já sem card antigo: continua à vista para dar para desmarcar.
+  assert.deepEqual(
+    tagOptions(tagged, { ...NO_FILTERS, tags: ['none'] }).map(o => o.tag),
+    ['mat', 'mo', 'sst', 'metodo', 'none'],
+  );
 });
 
 test('colunas na ordem do quadro, cada uma pela posição', () => {

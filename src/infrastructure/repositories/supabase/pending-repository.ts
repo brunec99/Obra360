@@ -1,10 +1,11 @@
-import type {
-  PendingCard,
-  PendingChecklist,
-  PendingChecklistItem,
-  PendingData,
-  PendingMessage,
-  PendingPerson,
+import {
+  isPendingTag,
+  type PendingCard,
+  type PendingChecklist,
+  type PendingChecklistItem,
+  type PendingData,
+  type PendingMessage,
+  type PendingPerson,
 } from '../../../domain/pending-board';
 import {
   linkablePlan,
@@ -28,13 +29,15 @@ const PAGE = 1000;
 /** Ids por filtro `in`: vai na URL, e 100 UUIDs não esbarram no limite de tamanho dela. */
 const IN_CHUNK = 100;
 
-/** Migração 0043 não aplicada: a lista responde "indisponível" em vez de erro. */
+/** Migração 0043 não aplicada: a lista responde "indisponível" em vez de erro. Também sai na gravação sem a
+ * coluna `tag` (0064): a leitura por `select('*')` segue funcionando, só criar e editar card param. */
 export class PendingUnavailableError extends Error {
-  constructor() {
-    super('Aplique a migração 0043_pending_board.sql no Supabase para usar o Quadro de Restrições.');
+  constructor(message = 'Aplique a migração 0043_pending_board.sql no Supabase para usar o Quadro de Restrições.') {
+    super(message);
     this.name = 'PendingUnavailableError';
   }
 }
+const TAG_MIGRATION = 'Aplique a migração 0064_pending_card_tag.sql no Supabase para gravar a etiqueta das restrições.';
 /** Outra gravação chegou antes (id já usado, registro apagado no meio tempo). */
 export class PendingConflictError extends Error {
   constructor() {
@@ -48,6 +51,8 @@ type DbError = { code?: string; message: string } | null;
 function check(error: DbError, action: string) {
   if (!error) return;
   if (missingTable(error.code)) throw new PendingUnavailableError();
+  // 42703 (Postgres) / PGRST204 (PostgREST): coluna que o banco não tem. Hoje, só a `tag` sem a 0064.
+  if (error.code === '42703' || error.code === 'PGRST204') throw new PendingUnavailableError(TAG_MIGRATION);
   // 23505: único violado; 23503: chave estrangeira (pai apagado por outra pessoa no meio tempo).
   if (error.code === '23505' || error.code === '23503') throw new PendingConflictError();
   throw new Error(`Falha ao ${action}: ${error.message}`);
@@ -71,6 +76,8 @@ type CardRow = {
   id: string;
   work_id: string;
   title: string;
+  /** Migração 0064; nulo nos cards anteriores a ela. */
+  tag: string | null;
   description: string | null;
   status: PendingCard['status'];
   status_reason: string | null;
@@ -119,6 +126,8 @@ export const pendingFromRow = {
     id: r.id,
     workId: r.work_id,
     title: r.title,
+    // Valor fora da lista (ou coluna ausente, sem a 0064) vira "sem etiqueta", nunca erro de leitura.
+    ...(isPendingTag(r.tag) ? { tag: r.tag } : {}),
     ...optional('description', r.description || null),
     status: r.status,
     ...optional('statusReason', r.status_reason || null),
@@ -173,6 +182,7 @@ export const pendingToRow = {
     id: c.id,
     work_id: c.workId,
     title: c.title,
+    tag: c.tag ?? null,
     description: c.description ?? null,
     status: c.status,
     status_reason: c.statusReason ?? null,

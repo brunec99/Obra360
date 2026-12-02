@@ -347,7 +347,7 @@ O botão de lixeira ("Excluir tarefa e subitens") pergunta "Excluir X e N subite
 
 ## Criar pendência a partir de uma tarefa
 
-"Criar pendência", na barra de ferramentas (ao lado de "Informações") e no rodapé de "Informações da tarefa", cria um card no "Quadro de Restrições" (aba 1.4) ligado à tarefa selecionada. Você informa só o título, o tempo de execução em dias úteis e o responsável: a **entrega é o dia útil anterior ao início da tarefa** e acompanha a reprogramação (mudou a data da tarefa, muda a entrega do card). Funciona com a grade bloqueada e não altera o cronograma.
+"Criar pendência", na barra de ferramentas (ao lado de "Informações") e no rodapé de "Informações da tarefa", cria um card no "Quadro de Restrições" (aba 1.4) ligado à tarefa selecionada. Você informa só o título, a etiqueta (MAT, MO, SST ou Método, obrigatória), o tempo de execução em dias úteis e o responsável: a **entrega é o dia útil anterior ao início da tarefa** e acompanha a reprogramação (mudou a data da tarefa, muda a entrega do card). Funciona com a grade bloqueada e não altera o cronograma.
 
 O botão fica desabilitado, com o motivo ao passar o mouse, em tarefa-resumo, em linha de base e em tarefa nova ou com alteração ainda não salva ("Espere o cronograma salvar antes de criar a pendência"). No diálogo, com algo digitado e ainda não aplicado, ele também espera o "OK". Só aparece para quem tem o Quadro de Restrições (aba 1.4) liberado. Desde 19/11/2026 o mesmo botão existe no Gantt de legalização da aba 1.1 (veja "Gantt de legalização").
 

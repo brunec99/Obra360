@@ -20,6 +20,7 @@ import { WeeklySummaryButton } from '../weekly/send-button';
 import { DashboardTabs, type DashboardExtraTab } from '../dashboard-tabs';
 import {
   CardOwnersList,
+  CardTagsList,
   ChecklistRows,
   ContractorsTable,
   CostRows,
@@ -669,10 +670,18 @@ function Ready({
                     <h5>Cards em aberto por coluna</h5>
                     <p className="dsh-d">
                       Retrato em {end} (ou hoje, no período em andamento). Vencido = passou da entrega sem concluir; pausado conta como
-                      aberto. Embaixo, concluídos e criados no período.
+                      aberto. Embaixo, concluídos e criados no período e os abertos por etiqueta (venc. = vencidos).
                     </p>
                     <RestrictionRows rows={data.rows} total={totals.restrictions} />
                     <NoDataNote module="restricoes" data={data} />
+                  </div>
+                  <div className="dsh-blk">
+                    <h5>Cards em aberto por etiqueta, somando as obras</h5>
+                    <p className="dsh-d">
+                      MAT = material, MO = mão de obra, SST = segurança do trabalho. Sem etiqueta = card criado antes de a etiqueta ser
+                      obrigatória.
+                    </p>
+                    <CardTagsList tags={totals.restrictions.byTag} />
                   </div>
                   <div className="dsh-blk">
                     <h5>Responsáveis com mais cards vencidos, somando as obras</h5>

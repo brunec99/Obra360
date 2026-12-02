@@ -9,6 +9,7 @@ import {
   type PendingPerson,
   type PendingSourceOption,
   type PendingSourceOptions,
+  type PendingTag,
 } from '@/domain/pending-board';
 import { Field } from '@/modules/planejamento/forms';
 import { usePlanning } from '@/modules/planejamento/planning-provider';
@@ -17,7 +18,7 @@ import { useToast } from '@/modules/layout/toast';
 import { formatDate } from '@/shared/format';
 import { openNativePicker } from '@/shared/native-picker';
 import { errorText, fetchPending, fetchPendingSources, sendPendingCommand } from './api';
-import { Modal, pendingPath } from './parts';
+import { Modal, TagPicker, pendingPath } from './parts';
 import { sortPeople } from './pending-view';
 
 /** A tarefa do médio prazo ou o serviço do longo prazo de onde o card nasce (regras 4 e 5). */
@@ -99,6 +100,8 @@ function CreateForm({
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [title, setTitle] = useState('');
+  // Etiqueta obrigatória (01/12/2026), sem padrão: a pessoa escolhe a cada card.
+  const [tag, setTag] = useState<PendingTag>();
   const [dueDate, setDueDate] = useState('');
   const [leadTime, setLeadTime] = useState('');
   const [responsibleId, setResponsibleId] = useState('');
@@ -174,6 +177,7 @@ function CreateForm({
     if (busy || load.status !== 'ready') return;
     const name = title.trim();
     if (!name) return setError('Escreva a pendência.');
+    if (!tag) return setError('Escolha a etiqueta: MAT, MO, SST ou Método.');
     if (picking && !source)
       return setError(linkKind === 'medio_prazo' ? 'Escolha a tarefa do médio prazo.' : 'Escolha o serviço do longo prazo.');
     if (!ISO_DATE.test(due)) return setError(source ? 'A origem está sem data de início.' : 'Informe a data de término.');
@@ -187,6 +191,7 @@ function CreateForm({
           type: 'create_card',
           workId,
           title: name,
+          tag,
           description: fixed ? undefined : description.trim() || undefined,
           origin: source?.origin ?? 'manual',
           sourceId: source?.sourceId,
@@ -210,6 +215,7 @@ function CreateForm({
       setLoad({ ...load, knownIds: new Set(response.cards.map(c => c.id)) });
       setCreated({ title: name, cardId: fresh?.id });
       setTitle('');
+      setTag(undefined);
       setLeadTime('');
     } catch (cause) {
       setError(errorText(cause, 'Não foi possível criar a pendência.'));
@@ -309,6 +315,17 @@ function CreateForm({
                   required
                 />
               </Field>
+              <div className="text-xs font-semibold text-slate-600">
+                <span className="mb-1.5 block">Etiqueta</span>
+                <TagPicker
+                  value={tag}
+                  label="Etiqueta da pendência"
+                  onChange={next => {
+                    setTag(next);
+                    setError('');
+                  }}
+                />
+              </div>
               {!fixed && (
                 <div className="space-y-2">
                   <div role="radiogroup" aria-label="Ligar a pendência a" className="text-xs font-semibold text-slate-600">

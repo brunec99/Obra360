@@ -2,6 +2,7 @@ import type { DailyEquipmentStatus, DailyShiftKey, DailyWeather } from '@/domain
 import type { LocalDate } from '@/domain/entities';
 import type { ChecklistFrequency } from '@/domain/equipment-checklist';
 import type { LobPerformanceStatus } from '@/domain/lob-performance';
+import type { PendingTag } from '@/domain/pending-board';
 import type { PortfolioSafety } from '../portfolio/types';
 
 /** Quadros novos dos dashboards (12/11/2026, modelo aprovado "Dashboards completos e resumo semanal"): Linha de
@@ -166,6 +167,22 @@ export interface RestrictionsBlock {
   createdInPeriod: number;
   /** Até 5 responsáveis com mais cards em aberto. */
   byResponsible: { name: string; open: number; overdue: number }[];
+  /** Desde 01/12/2026 (etiqueta obrigatória da restrição): os cards em aberto em `asOf` por etiqueta, com os
+   * vencidos de cada uma (mesma regra de vencido de `overdue`). As quatro etiquetas saem SEMPRE, na ordem de
+   * `PENDING_TAGS`, mesmo com zero, para a comparação entre obras e períodos ficar estável; "Sem etiqueta" (os cards
+   * criados antes da etiqueta) vem por último e só quando algum card em aberto não tem etiqueta. Somam `open` e
+   * `overdue`. */
+  byTag: RestrictionTagCount[];
+}
+
+/** Uma etiqueta do Quadro de Restrições no retrato (01/12/2026): os cards em aberto com ela e, deles, os vencidos. */
+export interface RestrictionTagCount {
+  /** `null` = "Sem etiqueta". */
+  tag: PendingTag | null;
+  /** O texto curto do chip e do filtro do quadro (`PENDING_TAG_LABELS`: MAT, MO, SST, Método) ou `NO_TAG_LABEL`. */
+  label: string;
+  open: number;
+  overdue: number;
 }
 
 /** Linha de Balanço (1.1), regra 7: o IDP da última medição fechada até o fim do período. Nunca traz valor em reais. */

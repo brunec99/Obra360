@@ -564,6 +564,50 @@ test('coluna sem dado em nenhuma obra some (regra 3)', () => {
   );
 });
 
+test('etiquetas da restrição (01/12/2026): a célula lista as etiquetas com card aberto, e a atenção as dos vencidos', () => {
+  const tag = (label: string, open: number, overdue: number) => ({
+    tag: ({ MAT: 'mat', MO: 'mo', SST: 'sst', Método: 'metodo' } as const)[label as 'MAT'] ?? null,
+    label,
+    open,
+    overdue,
+  });
+  const tagged = (overdue: number, open: number, byTag: RestrictionsBlock['byTag']) => ({ overdue, open, byTag }) as RestrictionsBlock;
+  const report = buildWeeklyReport({
+    week: WEEK,
+    today: '2026-11-28',
+    current: {
+      summary: buildWeeklySummary({
+        week: WEEK,
+        works: [
+          { work: BRZ, lines: lines(9, 1) },
+          { work: ATM, lines: lines(8, 2) },
+        ],
+      }),
+      portfolio: portfolio([
+        row(ATM, { restrictions: tagged(3, 12, [tag('MAT', 5, 2), tag('MO', 0, 0), tag('SST', 0, 0), tag('Método', 7, 1)]) }),
+        row(BRZ, {
+          restrictions: tagged(2, 4, [tag('MAT', 1, 0), tag('MO', 0, 0), tag('SST', 2, 1), tag('Método', 0, 0), tag('Sem etiqueta', 1, 1)]),
+        }),
+      ]),
+      diary: {},
+      stock: {},
+    },
+  });
+  const prazo = section(report.sections, 'prazo');
+  // As etiquetas zeradas ficam de fora da célula, para caber.
+  assert.deepEqual(cells(prazo, 'Atmos')?.at(-1), {
+    main: '3 vencidas',
+    detail: 'de 12 em aberto: MAT 5 (2 vencidas), Método 7 (1 vencida)',
+    tone: 'bad',
+  });
+  assert.deepEqual(cells(prazo, 'Brizz')?.at(-1), {
+    main: '2 vencidas',
+    detail: 'de 4 em aberto: MAT 1, SST 2 (1 vencida), Sem etiqueta 1 (1 vencida)',
+    tone: 'bad',
+  });
+  assert.ok(report.attention.includes('5 restrições vencidas (MAT 2, SST 1, Método 1, Sem etiqueta 1); Atmos tem 3.'));
+});
+
 test('pontos de atenção na ordem da regra 9, até oito', () => {
   const report = buildWeeklyReport(sources());
   const current = currentWeek();

@@ -384,6 +384,13 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
     effect: 'A saída bipada do módulo 2.5 (Estoque) fica indisponível; posição, movimentações e análises seguem normais.',
     critical: false,
   },
+  {
+    migration: '0064_pending_card_tag',
+    label: 'Quadro de Restrições: etiqueta da restrição (MAT, MO, SST, Método)',
+    probe: { kind: 'column', table: 'pending_cards', column: 'tag' },
+    effect: 'O Quadro de Restrições (1.4) abre, mas não cria, não edita nem move card; o resto segue normal.',
+    critical: false,
+  },
 ];
 
 export type MigrationStatus = { migration: string; label: string; effect: string; critical: boolean; applied: boolean; detail?: string };

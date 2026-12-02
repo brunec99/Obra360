@@ -69,6 +69,14 @@ export const toneText = (tone: Tone) => (tone === 'good' ? 't-good' : tone === '
 const int = (value: number) => Math.round(value).toLocaleString('pt-BR');
 const clampPercent = (value: number) => Math.max(0, Math.min(100, value));
 const dm = (date: string) => formatDate(date).slice(0, 5);
+/** Linha da dica dos cards vencidos com os abertos por etiqueta (01/12/2026): "Por etiqueta: MAT 5 (2 vencidos) · MO 3
+ * · SST 0 · Método 1"; vazia sem a quebra (bloco antigo). */
+const tagsTitle = (tags: readonly { label: string; open: number; overdue: number }[] | undefined) =>
+  tags?.length
+    ? `\nPor etiqueta: ${tags
+        .map(item => `${item.label} ${int(item.open)}${item.overdue ? ` (${plural(item.overdue, 'vencido', 'vencidos')})` : ''}`)
+        .join(' · ')}`
+    : '';
 /** "5,2": uma casa decimal, como a aba 6 mostra a média de dias. */
 export const oneDecimal = (value: number) => value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
@@ -751,7 +759,7 @@ const COLUMNS: Column[] = [
             className={`v ${r.overdue ? 't-bad' : 't-good'}`}
             title={`Cards em aberto com a entrega vencida em ${dm(r.asOf)}\n${int(r.startOverdue)} com o começo atrasado · ${int(
               r.doneInPeriod,
-            )} concluídos no período`}
+            )} concluídos no período${tagsTitle(r.byTag)}`}
           >
             {int(r.overdue)}
           </span>
@@ -763,7 +771,7 @@ const COLUMNS: Column[] = [
       const t = data.totals.restrictions;
       if (!t.works) return '—';
       return (
-        <span className={t.overdue ? 't-bad' : 't-good'} title={`Em ${plural(t.overdueWorks, 'obra', 'obras')}`}>
+        <span className={t.overdue ? 't-bad' : 't-good'} title={`Em ${plural(t.overdueWorks, 'obra', 'obras')}${tagsTitle(t.byTag)}`}>
           {int(t.overdue)}
           <span className="s t-mut">de {int(t.open)} abertos</span>
         </span>

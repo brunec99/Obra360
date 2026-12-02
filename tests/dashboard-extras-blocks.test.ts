@@ -446,6 +446,54 @@ test('restrições: abertos, vencidos, começo atrasado e o fluxo do período', 
     { name: 'Diego', open: 1, overdue: 0 },
     { name: 'Sem responsável na obra', open: 1, overdue: 0 },
   ]);
+  // Nenhum card com etiqueta: as quatro aparecem zeradas e "Sem etiqueta" leva todos os abertos.
+  assert.deepEqual(block.byTag, [
+    { tag: 'mat', label: 'MAT', open: 0, overdue: 0 },
+    { tag: 'mo', label: 'MO', open: 0, overdue: 0 },
+    { tag: 'sst', label: 'SST', open: 0, overdue: 0 },
+    { tag: 'metodo', label: 'Método', open: 0, overdue: 0 },
+    { tag: null, label: 'Sem etiqueta', open: 4, overdue: 1 },
+  ]);
+});
+
+test('restrições: abertos e vencidos por etiqueta, as quatro sempre e "Sem etiqueta" só quando houver', () => {
+  const cards = [
+    card('a', { tag: 'mat', dueDate: '2026-11-12' }), // MAT vencido
+    card('b', { tag: 'mat', status: 'paused', statusReason: 'aguardando' }), // MAT aberto
+    card('c', { tag: 'sst', status: 'doing', dueDate: '2026-11-13' }), // SST vencido
+    card('d', { tag: 'metodo', status: 'done', closedAt: '2026-11-10T15:00:00.000Z' }), // fechado: fora
+    card('e', { tag: 'mo', status: 'done', dueDate: '2026-11-05', closedAt: '2026-11-20T15:00:00.000Z' }), // fechado depois: aberto e vencido
+    card('f', { tag: 'mat', createdAt: '2026-11-20T12:00:00.000Z' }), // criado depois do retrato: fora
+  ];
+  const block = buildRestrictionsBlock(cards, PEOPLE, WEEK)!;
+  assert.equal(block.open, 4);
+  assert.equal(block.overdue, 3);
+  assert.deepEqual(block.byTag, [
+    { tag: 'mat', label: 'MAT', open: 2, overdue: 1 },
+    { tag: 'mo', label: 'MO', open: 1, overdue: 1 },
+    { tag: 'sst', label: 'SST', open: 1, overdue: 1 },
+    { tag: 'metodo', label: 'Método', open: 0, overdue: 0 },
+  ]);
+  // A quebra soma os abertos e os vencidos do quadro.
+  assert.equal(
+    block.byTag.reduce((total, item) => total + item.open, 0),
+    block.open,
+  );
+  assert.equal(
+    block.byTag.reduce((total, item) => total + item.overdue, 0),
+    block.overdue,
+  );
+  // Card antigo sem etiqueta (ou com valor fora da lista) entra em "Sem etiqueta", por último.
+  const mixed = buildRestrictionsBlock(
+    [...cards, card('g', {}), card('h', { tag: 'outra' as PendingCard['tag'], dueDate: '2026-11-10' })],
+    PEOPLE,
+    WEEK,
+  )!;
+  assert.deepEqual(mixed.byTag.at(-1), { tag: null, label: 'Sem etiqueta', open: 2, overdue: 1 });
+  assert.deepEqual(
+    mixed.byTag.map(item => item.label),
+    ['MAT', 'MO', 'SST', 'Método', 'Sem etiqueta'],
+  );
 });
 
 test('restrições: período passado conta como aberto o card fechado depois; período em andamento retrata hoje', () => {
