@@ -624,7 +624,9 @@ azul no pé da tela de bipar, só no computador (`hidden lg:block`).
   Leitor físico continua sem teste.
 - Ressalva anterior a esta mudança: em 390×844 a linha recém-bipada cai em parte atrás da barra fixa "Registrar
   saída…" (com ou sem a ajuda). Sugestão anotada: rolar a linha nova até a vista em tela estreita.
-- Sobe como **V1.11.2** (nível C).
+- **Publicada como V1.11.2 em 01/12/2026, no commit `ff5aebb9a216`** (anterior `0139372790ef`), sem migração. CI e
+  imagem verdes; depois da troca, a API respondeu 401 sem login e `/login` levou ao Portal. Falta o uso real logado
+  e com leitor físico.
 
 ## Conferência do recebimento (caminho A, em desenho desde 01/12/2026)
 
@@ -688,6 +690,6 @@ para o que não vem de nota, como devolução e sobra; C: transferência entre o
 8. **Criar insumo à mão** não existe mais em tela nenhuma (saiu da tela de bipar, porque insumo fora do
    Sienge não tem estoque para dar saída); o comando `create_item` continua na rota.
 9. **Réplicas:** as janelas de memória são do processo; com mais de uma réplica cada uma leria o Sienge.
-10. Teste real com leitor e celular, e a câmera no iPhone: ainda não feitos. A ajuda do leitor na tela (seção própria) sobe na V1.11.2.
+10. Teste real com leitor e celular, e a câmera no iPhone: ainda não feitos. A ajuda do leitor na tela (seção própria) foi publicada na V1.11.2 (`ff5aebb9a216`).
 11. O cartão do tour (`tour-overlay.tsx`, de todo o sistema) conta com cerca de 220 px de altura: passo com
     texto longo e alvo alto pode ficar com o botão fora da tela em qualquer aba.
