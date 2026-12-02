@@ -41,6 +41,18 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.13.1',
+    date: '2026-12-02',
+    level: 'feature',
+    title: 'Médio prazo: mover linhas e ordenar por início',
+    changes: [
+      'Cronograma do mês (aba 1.2) e Gantt de legalização: com a edição liberada, arraste a linha pela coluna Id e solte onde aparecer o filete azul. O resumo leva as subtarefas, e com várias linhas selecionadas vai o intervalo inteiro. A linha entra no nível da linha de destino.',
+      'Setas ↑ e ↓ na barra, ao lado de Recuar, ou Alt+Shift+↑ e ↓: as linhas selecionadas sobem ou descem uma posição.',
+      'Botão “Ordenar por início”: cada grupo fica em ordem de data de início, como o Classificar do Project. Grupos, datas e vínculos não mudam; o Id das predecessoras se renumera sozinho.',
+      'Tudo é salvo sozinho e se desfaz com Ctrl+Z.',
+    ],
+  },
+  {
     version: '1.12.3',
     date: '2026-12-02',
     level: 'fix',
@@ -49,6 +61,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Estoque (aba 2.5), tela “Bipar saída”: o botão “Ligar câmera” passa a funcionar no Safari do iPhone (e no Firefox), que não têm o leitor de código do navegador. Lê o QR das etiquetas do Obra 360 e o código de barras das embalagens. No Android nada muda.',
       'Na primeira vez o iPhone pede permissão para usar a câmera. Código de barras na vertical precisa do celular virado na mesma direção.',
     ],
+    commit: '848b2d8ff5a8',
   },
   {
     version: '1.12.2',

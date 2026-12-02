@@ -360,6 +360,50 @@ No Gantt, com a edição liberada: arrastar a barra muda o início (cria "Não i
 "Adicionar à Linha do Tempo" põe as tarefas selecionadas na faixa (resumos e marcos também); vira "Remover da Linha do Tempo" quando a tarefa ativa já está nela. É salvo sozinho e desfaz com Ctrl+Z.`,
   },
   {
+    id: 'medio-prazo-mover-ordenar-linhas',
+    title: 'Mover linhas (arrastar pelo Id, subir e descer) e ordenar por início',
+    summary: 'Como arrastar a linha pela coluna Id, subir e descer com Alt+Shift+↑/↓ e pôr cada grupo em ordem de início.',
+    keywords: [
+      'arrastar linha',
+      'arrastar linhas',
+      'arrastar tarefa',
+      'mover linha',
+      'mover tarefa',
+      'mudar a ordem',
+      'reordenar',
+      'subir linha',
+      'descer linha',
+      'ordenar',
+      'ordenar por início',
+      'ordem cronológica',
+      'classificar',
+      'organizar',
+      'sequência',
+    ],
+    screen: 'medio-prazo',
+    body: `## Arrastar a linha
+
+Desde 02/12/2026 (pedido do Daniel, no Blentt), com a edição liberada e sem filtro: pegue a linha pela **coluna Id** (o cursor vira a mãozinha e aparece a alça ⋮⋮ ao passar o mouse) e solte sobre outra linha. Um filete azul mostra onde ela vai cair: na metade de cima da linha de destino, fica acima dela; na metade de baixo, abaixo. A linha levada fica esmaecida durante o arrasto.
+
+- Com várias linhas selecionadas (Shift+clique ou Shift+setas), pegar o Id de uma delas leva o intervalo inteiro. Pegar uma linha fora da seleção leva só ela.
+- O resumo vai com todas as subtarefas, mesmo recolhidas.
+- A linha entra no **nível da linha de destino**, como irmã dela: soltar entre as tarefas do 3º pavimento põe a linha dentro do 3º pavimento. Soltar abaixo de um resumo aberto faz dela a primeira subtarefa; abaixo de um recolhido, ela vai depois do grupo inteiro. Para ajustar o nível depois, use Recuar e Diminuir recuo.
+- Mover não muda datas por si: as datas continuam vindo da rede. Os vínculos seguem as tarefas, e o número das predecessoras se renumera sozinho (o Id é a posição na lista). Só sai o vínculo que passaria a ligar um resumo às próprias subtarefas, com o aviso "1 vínculo saiu".
+- O resumo que perde a última subtarefa volta a ser tarefa comum.
+- A seleção que começa dentro de um resumo e termina fora dele é recusada: "Para mover várias linhas juntas, comece a seleção pela de nível mais alto…".
+- É salvo sozinho em seguida e se desfaz com Ctrl+Z.
+
+## Subir e descer
+
+As setas ↑ e ↓ da barra (ao lado de Recuar) ou **Alt+Shift+↑/↓** (também Cmd/Ctrl+Alt+↑/↓) andam com as linhas selecionadas uma posição. Entre irmãs, trocam de lugar; na ponta de um grupo, saem dele (para cima do resumo, subindo; para logo depois dele, descendo); ao encontrar um grupo vizinho, entram nele (no fim do grupo de cima ou no começo do grupo aberto de baixo).
+
+## Ordenar por início
+
+O botão "Ordenar por início" põe as linhas de **cada grupo** em ordem de data de início (no empate, a que termina antes vem primeiro), como o "Classificar por Data de início" do Project com "Manter a estrutura de tópicos". Os grupos, as datas e os vínculos não mudam; só a posição das linhas e o Id. Pergunta antes ("Ordenar as tarefas por início?"), é salvo sozinho e se desfaz com Ctrl+Z. Se já estiver em ordem, avisa "As tarefas já estão em ordem de início".
+
+Nada disso funciona com a grade bloqueada, com filtro ou busca ativos ou com uma célula em edição. Vale também no Gantt de legalização.`,
+  },
+  {
     id: 'medio-prazo-predecessoras-agendamento',
     title: 'Predecessoras, duração e agendamento automático',
     summary:

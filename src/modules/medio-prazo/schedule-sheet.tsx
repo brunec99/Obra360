@@ -6,7 +6,10 @@ import { useRouter } from 'next/navigation';
 import { PRINT_LOGOS, PrintSchedule, type PrintRow } from './print-schedule';
 import { monthName, printFileName } from './print-layout';
 import {
+  ArrowDown,
+  ArrowUp,
   BookUser,
+  CalendarArrowDown,
   CalendarClock,
   CalendarDays,
   CalendarPlus,
@@ -21,6 +24,7 @@ import {
   Download,
   Flag,
   GalleryHorizontalEnd,
+  GripVertical,
   IndentDecrease,
   IndentIncrease,
   Info,
@@ -426,6 +430,114 @@ export function removeTasks(
     removed: tasks.filter(t => out.has(t.id)),
   };
 }
+/** Fim (exclusivo) do bloco das linhas `from` a `to` de `tasks`, com as subtarefas de todas elas. */
+export function blockEnd(tasks: Pick<PlanTask, 'level'>[], from: number, to: number): number {
+  let end = to + 1;
+  for (let i = from; i < end; i++) {
+    let sub = i + 1;
+    while (sub < tasks.length && tasks[sub].level > tasks[i].level) sub++;
+    end = Math.max(end, sub);
+  }
+  return end;
+}
+/** Destino do Alt+Shift+↑/↓ (02/12/2026): uma posição para cima ou para baixo entre as linhas visíveis
+ * (`rows`, sem filtro), para as linhas `r0` a `r1`. Entre irmãs, troca de lugar; na ponta de um grupo,
+ * sai dele um nível (para cima do resumo, subindo; para logo depois dele, descendo); ao encontrar um
+ * grupo vizinho, entra nele um nível (no fim do grupo de cima, subindo; no começo do grupo aberto de
+ * baixo, descendo). Sem destino (primeira linha, última no nível 0), devolve `undefined`. */
+export function stepTarget(
+  rows: Pick<PlanTask, 'id' | 'level'>[],
+  r0: number,
+  r1: number,
+  delta: -1 | 1,
+  folded: string[] = [],
+): { id: string; edge: 'before' | 'after'; intoSummary: boolean } | undefined {
+  const level = rows[r0]?.level;
+  if (level === undefined) return;
+  if (delta < 0) {
+    const prev = rows[r0 - 1];
+    if (!prev) return;
+    if (prev.level <= level) return { id: prev.id, edge: 'before', intoSummary: false };
+    for (let j = r0 - 1; j >= 0; j--) if (rows[j].level === level + 1) return { id: rows[j].id, edge: 'after', intoSummary: false };
+    return;
+  }
+  let k = r1 + 1;
+  while (k < rows.length && rows[k].level > level) k++;
+  if (rows[k]?.level === level) return { id: rows[k].id, edge: 'after', intoSummary: !folded.includes(rows[k].id) };
+  for (let j = r0 - 1; j >= 0; j--) if (rows[j].level < level) return { id: rows[j].id, edge: 'after', intoSummary: false };
+  return;
+}
+/** Arrastar linhas (02/12/2026, pedido do Daniel no Blentt: "as linhas não podem ser arrastadas, dessa
+ * forma não consigo organizar o gráfico e a tabela de forma cronológica"). Leva o bloco que começa na
+ * linha `from` e vai até a linha `to` (índices em `tasks`), com as subtarefas de todas elas, visíveis
+ * ou recolhidas, para logo acima (`before`) ou logo abaixo (`after`) da linha `target`. O bloco entra
+ * no nível da linha de destino, como irmão dela, e a estrutura relativa dele se mantém; abaixo de um
+ * resumo aberto (`intoSummary`), vira a primeira subtarefa dele, e abaixo de um recolhido, vai depois
+ * das subtarefas dele. Assim nenhuma linha vira resumo sem querer; o resumo que perde a última
+ * subtarefa volta a ser tarefa, como na exclusão. Os vínculos seguem as tarefas, não a posição (o Id
+ * das predecessoras se renumera sozinho); saem só os que a estrutura nova recusa (`dropped`). Não
+ * reagenda. Soltar no próprio bloco ou no mesmo lugar devolve `moved` falso e as entradas intactas. */
+export function moveTasks(
+  tasks: PlanTask[],
+  from: number,
+  to: number,
+  target: number,
+  edge: 'before' | 'after',
+  links: PlanDependency[] = [],
+  intoSummary = true,
+): { tasks: PlanTask[]; links: PlanDependency[]; moved: boolean; error?: string; dropped?: number } {
+  const same = { tasks, links, moved: false };
+  if (from < 0 || to < from || to >= tasks.length || target < 0 || target >= tasks.length)
+    return { ...same, error: 'Selecione as linhas para mover.' };
+  const end = blockEnd(tasks, from, to);
+  if (target >= from && target < end) return same;
+  const block = tasks.slice(from, end);
+  if (block.some(t => t.level < block[0].level))
+    return {
+      ...same,
+      error: 'Para mover várias linhas juntas, comece a seleção pela de nível mais alto (a seleção não pode sair do resumo).',
+    };
+  const anchor = tasks[target];
+  const inside = edge === 'after' && intoSummary && tasks[target + 1]?.level > anchor.level;
+  const level = inside ? anchor.level + 1 : anchor.level;
+  // Posição em `tasks`, ainda com o bloco, onde ele entra; nunca cai dentro do próprio bloco.
+  const at = edge === 'before' ? target : inside ? target + 1 : blockEnd(tasks, target, target);
+  const restAt = at > from ? at - block.length : at;
+  const delta = level - block[0].level;
+  const rest = [...tasks.slice(0, from), ...tasks.slice(end)];
+  const next = [...rest.slice(0, restAt), ...block.map(t => (delta ? { ...t, level: t.level + delta } : t)), ...rest.slice(restAt)].map(
+    (t, i) => (t.order === i + 1 ? t : { ...t, order: i + 1 }),
+  );
+  if (next.every((t, i) => t.id === tasks[i].id && t.level === tasks[i].level)) return same;
+  const kept = linksForStructure(next, links);
+  return { tasks: next, links: kept, moved: true, ...(kept.length < links.length ? { dropped: links.length - kept.length } : {}) };
+}
+/** "Classificar por Data de início" do Project com "Manter a estrutura de tópicos" (02/12/2026): em cada
+ * grupo, as linhas irmãs, cada uma com as subtarefas dela, ficam em ordem de início, depois de término;
+ * empate mantém a ordem atual. Os níveis não mudam, então nenhum vínculo cai. `startOf` e `endOf` dão as
+ * datas que a tabela mostra (a do resumo é a calculada das subtarefas). */
+export function sortByStart(tasks: PlanTask[], startOf: (t: PlanTask) => string, endOf: (t: PlanTask) => string): PlanTask[] {
+  type Node = { task: PlanTask; index: number; children: Node[] };
+  const roots: Node[] = [];
+  const stack: Node[] = [];
+  tasks.forEach((task, index) => {
+    const node: Node = { task, index, children: [] };
+    while (stack.length && stack.at(-1)!.task.level >= task.level) stack.pop();
+    (stack.length ? stack.at(-1)!.children : roots).push(node);
+    stack.push(node);
+  });
+  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const out: PlanTask[] = [];
+  const walk = (nodes: Node[]) =>
+    [...nodes]
+      .sort((a, b) => compare(startOf(a.task), startOf(b.task)) || compare(endOf(a.task), endOf(b.task)) || a.index - b.index)
+      .forEach(node => {
+        out.push(node.task);
+        walk(node.children);
+      });
+  walk(roots);
+  return out.map((t, i) => (t.order === i + 1 ? t : { ...t, order: i + 1 }));
+}
 /** Linhas visíveis sem filtro: ficam de fora os descendentes de resumo recolhido. */
 function unfoldedRows(tasks: PlanTask[], folded: string[]): PlanTask[] {
   const parents: PlanTask[] = [];
@@ -437,6 +549,13 @@ function unfoldedRows(tasks: PlanTask[], folded: string[]): PlanTask[] {
   });
 }
 const PLAN_ROW = '__plano__';
+/** Tipo do arrasto de linha: só o que sai da coluna Id da grade vira mover; texto arrastado não. */
+const ROW_DRAG = 'application/x-obra360-tarefa';
+/** Lado da linha em que o arrasto vai soltar: metade de cima, acima dela; metade de baixo, abaixo. */
+const dropEdge = (e: React.DragEvent<HTMLElement>): 'before' | 'after' => {
+  const box = e.currentTarget.getBoundingClientRect();
+  return e.clientY < box.top + box.height / 2 ? 'before' : 'after';
+};
 const fieldLabels: Record<string, string> = {
   name: 'Nome',
   plannedStart: 'Início',
@@ -715,6 +834,10 @@ export function Sheet({
   // Arrasto do cabeçalho: a coluna em movimento e a coluna alvo, com o lado em que será solta.
   const [dragCol, setDragCol] = useState<Col | null>(null),
     [drop, setDrop] = useState<{ key: Col; after: boolean } | null>(null);
+  // Arrasto de linhas pela coluna Id (02/12/2026): as linhas em movimento (índices em `draft.tasks`) e a
+  // linha sobre a qual o bloco vai cair, com o lado.
+  const [rowDrag, setRowDrag] = useState<{ from: number; to: number } | null>(null),
+    [rowDrop, setRowDrop] = useState<{ id: string; edge: 'before' | 'after' } | null>(null);
   const [presentation, setPresentation] = useState<Presentation>('split'),
     [zoom, setZoom] = useState<GanttZoom>(variant?.defaultZoom ?? 'semana'),
     [tableWidth, setTableWidth] = useState(720);
@@ -932,6 +1055,9 @@ export function Sheet({
     c0: Math.min(anchor.col, selected.col),
     c1: Math.max(anchor.col, selected.col),
   };
+  // Linhas se movem (arrasto pelo Id, Alt+Shift+↑/↓) com a grade liberada, sem filtro e fora da edição de célula.
+  const rowsMovable = canEdit && !filtering && !editor;
+  const dragEnd = rowDrag ? blockEnd(draft.tasks, rowDrag.from, rowDrag.to) : -1;
   const baseFor = (id: string) => {
     const pair = baselineTasks.find(b => b.sourceTaskId === id);
     return pair ? baselineRoll.get(pair.id) : undefined;
@@ -1936,6 +2062,109 @@ export function Sheet({
       setError((e as Error).message);
     }
   }
+  /** As linhas que o arrasto ou o Alt+Shift+↑/↓ levam (índices em `draft.tasks`): o intervalo selecionado
+   * quando a linha pega está nele; senão, só ela. */
+  function rowBlock(row: number): { from: number; to: number } {
+    const range = row >= bounds.r0 && row <= bounds.r1;
+    const first = range ? bounds.r0 : row,
+      last = range ? Math.min(bounds.r1, rows.length - 1) : row;
+    return { from: draft.tasks.indexOf(rows[first]), to: draft.tasks.indexOf(rows[last]) };
+  }
+  /** Move as linhas `from` a `to` (com as subtarefas) para perto da linha `targetId`, pelo arrasto na coluna
+   * Id ou pelo Alt+Shift+↑/↓ (02/12/2026): reagenda, entra como um passo do desfazer, é salvo sozinho e a
+   * seleção acompanha as linhas. */
+  function moveRows(from: number, to: number, targetId: string, edge: 'before' | 'after', intoSummary: boolean) {
+    if (!canEdit || filtering) return;
+    if (editor && !commit()) return;
+    const out = moveTasks(
+      draft.tasks,
+      from,
+      to,
+      draft.tasks.findIndex(t => t.id === targetId),
+      edge,
+      draft.links,
+      intoSummary,
+    );
+    if (out.error) {
+      setError(out.error);
+      return;
+    }
+    if (!out.moved) return;
+    let next: Draft;
+    try {
+      next = { ...draft, tasks: scheduleTasks(out.tasks, out.links, draft.calendar), links: out.links };
+    } catch (e) {
+      setError((e as Error).message);
+      return;
+    }
+    stage(next);
+    if (out.dropped)
+      toast({
+        title: out.dropped === 1 ? '1 vínculo saiu' : `${out.dropped} vínculos saíram`,
+        description: 'Um resumo não se vincula às próprias subtarefas nem recebe vínculo no término (TT ou IT), como no Project.',
+        tone: 'info',
+      });
+    const shown = unfoldedRows(next.tasks, folded);
+    const first = shown.findIndex(t => t.id === draft.tasks[from].id),
+      last = shown.findIndex(t => t.id === draft.tasks[to].id);
+    if (first < 0 || last < 0) return;
+    setAnchor(a => ({ ...a, row: first }));
+    setSelected(s => ({ ...s, row: last }));
+    const col = selected.col;
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => gridRef.current?.querySelector<HTMLElement>(`[data-pos="${last}:${col}"]`)?.focus()),
+    );
+  }
+  /** Alt+Shift+↑/↓ e os botões de subir e descer: as linhas selecionadas andam uma posição (`stepTarget`). */
+  function stepRows(delta: -1 | 1) {
+    if (!canEdit || filtering || !active) return;
+    const r1 = Math.min(bounds.r1, rows.length - 1);
+    const step = stepTarget(rows, bounds.r0, r1, delta, folded);
+    if (step) moveRows(draft.tasks.indexOf(rows[bounds.r0]), draft.tasks.indexOf(rows[r1]), step.id, step.edge, step.intoSummary);
+  }
+  /** "Ordenar por início" (02/12/2026): cada grupo em ordem de início, como o "Classificar por Data de
+   * início" do Project com a estrutura de tópicos mantida. Pergunta antes, porque mexe na ordem do
+   * cronograma inteiro; a seleção fica na mesma tarefa. */
+  async function sortRows() {
+    if (!canEdit || filtering) return;
+    if (editor && !commit()) return;
+    const base = draft;
+    const sorted = sortByStart(
+      base.tasks,
+      t => roll.get(t.id)?.plannedStart ?? t.plannedStart,
+      t => roll.get(t.id)?.plannedEnd ?? t.plannedEnd,
+    );
+    if (sorted.every((t, i) => t.id === base.tasks[i].id)) {
+      toast({ title: 'As tarefas já estão em ordem de início', tone: 'info' });
+      return;
+    }
+    const ok = await confirm({
+      title: 'Ordenar as tarefas por início?',
+      description: (
+        <>
+          Em cada grupo, as linhas ficam em ordem de data de início (no empate, a que termina antes vem primeiro), como o “Classificar por
+          Data de início” do Project. Os grupos continuam os mesmos, e as datas e os vínculos não mudam: só a posição das linhas e o Id. A
+          nova ordem é salva sozinha em seguida. Dá para desfazer com Ctrl+Z.
+        </>
+      ),
+      confirmLabel: 'Ordenar',
+    });
+    if (!ok) return;
+    const activeId = active?.id;
+    let next: Draft;
+    try {
+      next = { ...base, tasks: scheduleTasks(sorted, base.links, base.calendar) };
+    } catch (e) {
+      setError((e as Error).message);
+      return;
+    }
+    stage(next);
+    const row = unfoldedRows(next.tasks, folded).findIndex(t => t.id === activeId);
+    if (row >= 0) {
+      setSelected(s => ({ ...s, row }));
+      setAnchor(a => ({ ...a, row }));
+    }
+  }
   function editorKey(e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>, r: number, c: number) {
     e.stopPropagation();
     // Alt+↓ abre e fecha o calendário da célula de data, como a lista suspensa do Project.
@@ -2456,6 +2685,12 @@ export function Sheet({
       structural('remove');
       return;
     }
+    // Alt+Shift+↑/↓ (ou Cmd/Ctrl+Alt+↑/↓) sobe ou desce as linhas selecionadas uma posição (02/12/2026).
+    if (e.altKey && (e.shiftKey || cmd) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      stepRows(e.key === 'ArrowUp' ? -1 : 1);
+      return;
+    }
     // Alt+Shift+setas é o atalho do Project; Cmd/Ctrl+Alt+setas, o pedido pela equipe no Mac.
     if (e.altKey && (e.shiftKey || cmd) && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
       e.preventDefault();
@@ -2897,6 +3132,35 @@ export function Sheet({
                     >
                       <IndentIncrease size={14} aria-hidden />
                       <span className="sr-only">Recuar tarefa</span>
+                    </button>
+                  </span>
+                  <span data-tour="medio-mover-linhas" className="inline-flex items-center gap-0.5">
+                    <button
+                      className={tool}
+                      disabled={!canEdit || !active || !!editor || filtering}
+                      onClick={() => stepRows(-1)}
+                      title="Subir as linhas selecionadas uma posição (Alt+Shift+↑). Também dá para arrastar a linha pela coluna Id"
+                    >
+                      <ArrowUp size={14} aria-hidden />
+                      <span className="sr-only">Subir linha</span>
+                    </button>
+                    <button
+                      className={tool}
+                      disabled={!canEdit || !active || !!editor || filtering}
+                      onClick={() => stepRows(1)}
+                      title="Descer as linhas selecionadas uma posição (Alt+Shift+↓). Também dá para arrastar a linha pela coluna Id"
+                    >
+                      <ArrowDown size={14} aria-hidden />
+                      <span className="sr-only">Descer linha</span>
+                    </button>
+                    <button
+                      className={tool}
+                      disabled={!canEdit || !rows.length || !!editor || filtering}
+                      onClick={() => void sortRows()}
+                      title="Põe as linhas de cada grupo em ordem de data de início, como o Classificar por Data de início do Project; os grupos, as datas e os vínculos não mudam"
+                    >
+                      <CalendarArrowDown size={14} aria-hidden />
+                      Ordenar por início
                     </button>
                   </span>
                   <span data-tour="medio-vinculos" className="inline-flex items-center gap-0.5">
@@ -3622,10 +3886,33 @@ export function Sheet({
                       {rows.map((t, r) => {
                         const v = roll.get(t.id)!;
                         const isSelected = r === selected.row;
+                        const index = draft.tasks.indexOf(t);
+                        const dragged = !!rowDrag && index >= rowDrag.from && index < dragEnd;
+                        const dropClass =
+                          rowDrop?.id === t.id && !dragged
+                            ? rowDrop.edge === 'before'
+                              ? 'schedule-drop-before'
+                              : 'schedule-drop-after'
+                            : '';
                         return (
                           <tr
                             key={t.id}
-                            className={`${isSelected ? 'project-row-selected' : ''} ${highlighted(t) ? 'schedule-highlight' : ''}`}
+                            className={`${isSelected ? 'project-row-selected' : ''} ${highlighted(t) ? 'schedule-highlight' : ''} ${dragged ? 'schedule-dragging' : ''} ${dropClass}`}
+                            onDragOver={e => {
+                              if (!rowDrag || !e.dataTransfer.types.includes(ROW_DRAG)) return;
+                              e.preventDefault();
+                              e.dataTransfer.dropEffect = 'move';
+                              const edge = dropEdge(e);
+                              setRowDrop(d => (d?.id === t.id && d.edge === edge ? d : { id: t.id, edge }));
+                            }}
+                            onDrop={e => {
+                              if (!rowDrag || !e.dataTransfer.types.includes(ROW_DRAG)) return;
+                              e.preventDefault();
+                              const block = rowDrag;
+                              setRowDrag(null);
+                              setRowDrop(null);
+                              moveRows(block.from, block.to, t.id, dropEdge(e), !folded.includes(t.id));
+                            }}
                           >
                             {visibleCols.map((col, c) => {
                               const editing = editor?.id === t.id && editor.key === col.key;
@@ -3648,8 +3935,35 @@ export function Sheet({
                                   tabIndex={selected.row === r && selected.col === c ? 0 : -1}
                                   aria-selected={selectedCell}
                                   aria-readonly={!editable(t, col.key)}
-                                  title={`${text}${v.summary && LEAF_ONLY.includes(col.key) ? ' · Resumo calculado das subtarefas' : ''}${modified ? ' · Alteração não salva' : ''}`}
-                                  className={`group ${cellClass(col.key, v.summary)} ${selectedCell ? 'schedule-selected' : ''} ${modified ? 'schedule-modified' : ''}`}
+                                  title={`${text}${v.summary && LEAF_ONLY.includes(col.key) ? ' · Resumo calculado das subtarefas' : ''}${modified ? ' · Alteração não salva' : ''}${col.key === 'id' && rowsMovable ? ' · Arraste para mover a linha (Alt+Shift+↑/↓)' : ''}`}
+                                  className={`group ${cellClass(col.key, v.summary)} ${selectedCell ? 'schedule-selected' : ''} ${modified ? 'schedule-modified' : ''} ${col.key === 'id' && rowsMovable ? 'cursor-grab' : ''}`}
+                                  // Arrastar pela coluna Id leva a linha (ou o intervalo selecionado, se ela está nele) com as
+                                  // subtarefas, como pegar a linha pelo Id no Project (02/12/2026).
+                                  draggable={col.key === 'id' && rowsMovable ? true : undefined}
+                                  onDragStart={
+                                    col.key === 'id' && rowsMovable
+                                      ? e => {
+                                          if (r < bounds.r0 || r > bounds.r1) {
+                                            setSelected({ row: r, col: c });
+                                            setAnchor({ row: r, col: c });
+                                          }
+                                          setRowDrag(rowBlock(r));
+                                          e.dataTransfer.effectAllowed = 'move';
+                                          e.dataTransfer.setData(ROW_DRAG, t.id);
+                                          // A imagem do arrasto é a linha inteira, não só o Id.
+                                          const line = e.currentTarget.closest('tr');
+                                          if (line) e.dataTransfer.setDragImage(line, 16, line.offsetHeight / 2);
+                                        }
+                                      : undefined
+                                  }
+                                  onDragEnd={
+                                    col.key === 'id' && rowsMovable
+                                      ? () => {
+                                          setRowDrag(null);
+                                          setRowDrop(null);
+                                        }
+                                      : undefined
+                                  }
                                   onClick={e => {
                                     if (editor && !editing && !commit()) return;
                                     setSelected({ row: r, col: c });
@@ -3763,6 +4077,11 @@ export function Sheet({
                                       notes={!!t.notes}
                                       lob={!!t.lobServiceId}
                                     />
+                                  ) : col.key === 'id' && rowsMovable ? (
+                                    <span className="flex items-center justify-end gap-0.5 text-slate-400">
+                                      <GripVertical size={11} aria-hidden className="shrink-0 opacity-0 group-hover:opacity-100" />
+                                      {text}
+                                    </span>
                                   ) : CALENDAR_COLS.includes(col.key) && editable(t, col.key) ? (
                                     // O ícone aparece ao passar o mouse e na célula ativa; um clique nele abre o calendário.
                                     <span className="relative block">

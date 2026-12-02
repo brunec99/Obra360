@@ -71,6 +71,11 @@ export const steps: TourStep[] = [
     body: 'Recuar torna as linhas selecionadas subitens da de cima, que vira resumo: datas e avanço passam a vir dos subitens, e ela perde datas reais e restrição (os vínculos ficam, menos os que a ligariam aos próprios subitens). Os subitens acompanham. Atalhos: Alt+Shift+→ e ← (ou Cmd+Alt).',
   },
   {
+    target: 'medio-mover-linhas',
+    title: 'Mover linhas e ordenar por início',
+    body: 'As setas sobem e descem as linhas selecionadas uma posição (Alt+Shift+↑ e ↓); para levar mais longe, arraste a linha pela coluna Id e solte onde aparecer o filete azul. "Ordenar por início" põe cada grupo em ordem de data de início, sem mudar grupos, datas nem vínculos. Tudo é salvo sozinho e se desfaz com Ctrl+Z.',
+  },
+  {
     target: 'medio-vinculos',
     title: 'Vincular e desvincular',
     body: 'Vincular liga em sequência, Término-Início, as tarefas do intervalo selecionado (Shift+setas); um resumo entra como tarefa quando nenhuma subtarefa dele está na seleção. Desvincular numa tarefa tira todos os vínculos dela; num intervalo, só os vínculos entre as tarefas dele.',

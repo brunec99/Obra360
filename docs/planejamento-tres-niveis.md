@@ -2507,3 +2507,33 @@ Pedido do usuário, com a tela Custos do Atmos aberta ("0 de 50" pacotes com cus
 - Conferir a tela Custos logado no Atmos e no Essenza.
 - Brizz: alinhar a EAP do orçamento no Prevision com a do Sienge, ou montar um de-para, e rodar o script.
 
+
+## Médio prazo: arrastar linhas, subir e descer e ordenar por início (02/12/2026)
+
+Pedido do Daniel (Blentt) em 02/12/2026, por WhatsApp, com um vídeo da tela e um print do Gantt do Project: "as linhas não podem ser arrastadas, dessa forma não consigo organizar o gráfico e a tabela de forma cronológica para facilitar a visualização da sequência de tarefas e equipes". Até aqui a ordem das linhas só mudava excluindo e inserindo de novo; as colunas já se arrastavam pelo cabeçalho, as linhas não.
+
+### Comportamento entregue
+
+- **Arrastar pela coluna Id:** com a edição liberada e sem filtro, a célula Id vira alça (cursor de mão e ⋮⋮ ao passar o mouse). Soltar na metade de cima de outra linha põe acima dela; na metade de baixo, abaixo. Um filete azul mostra o ponto, e a linha levada fica esmaecida. Com um intervalo selecionado, pegar o Id de uma linha dele leva o intervalo inteiro; fora da seleção, só a linha. O resumo leva as subtarefas, mesmo recolhidas.
+- **Nível:** a linha entra no nível da linha de destino, como irmã dela; abaixo de um resumo aberto vira a primeira subtarefa, abaixo de um recolhido vai depois do grupo. Assim nenhuma linha vira resumo sem querer (o que apagaria datas reais e restrição); o resumo que perde a última subtarefa volta a ser tarefa, como já acontecia na exclusão.
+- **Subir e descer:** setas ↑ e ↓ na barra, ao lado de Recuar, e Alt+Shift+↑/↓ (também Cmd/Ctrl+Alt+↑/↓, como o recuo). Entre irmãs, troca de lugar; na ponta de um grupo, sai dele um nível; ao encontrar um grupo vizinho, entra nele um nível (fim do grupo de cima, começo do grupo aberto de baixo).
+- **Ordenar por início:** botão novo na barra. Em cada grupo, as linhas irmãs (cada uma com as subtarefas) ficam em ordem de início e, no empate, de término; empate total mantém a ordem atual. É o "Classificar por Data de início" do Project com "Manter a estrutura de tópicos". Pergunta antes, porque mexe no cronograma inteiro; se já estiver em ordem, só avisa.
+- Tudo entra como um passo do desfazer, é salvo pelo salvamento automático e a seleção acompanha as linhas movidas (ou fica na mesma tarefa, ao ordenar). Vale também no Gantt de legalização, que usa a mesma grade.
+
+### Decisões
+
+- Os vínculos são pelo id da tarefa, não pela posição: mover não muda datas por si, e o número das predecessoras (o Id) se renumera sozinho, como no Project. Dos vínculos, sai só o que a estrutura nova recusa (`linksForStructure`), com o mesmo aviso do recuo.
+- Seleção que começa dentro de um resumo e termina fora dele é recusada com frase curta, em vez de achatar ou reorganizar níveis por conta própria.
+- Arrastar e ordenar ficam desligados com filtro, busca ou período ativos (como inserir, recuar e excluir): com linhas escondidas, a posição de destino seria ambígua.
+- O arrasto é o nativo do navegador (HTML5), como o das linhas do curto prazo; no celular, onde ele não existe, ficam os botões ↑ e ↓.
+- Sem migração e sem mudança no servidor: o `save_plan_revision` já grava `order` pela posição na lista e confere o nível de cada linha. Funções puras novas em `src/modules/medio-prazo/schedule-sheet.tsx`: `moveTasks`, `stepTarget`, `sortByStart` e `blockEnd`. Estilos `.schedule-drop-before`, `.schedule-drop-after` e `.schedule-dragging` em `src/app/globals.css`. Manual da Claudia (seção nova `medio-prazo-mover-ordenar-linhas`, porque a de edição da grade está perto do limite de 9.000 caracteres) e tour atualizados.
+
+### Validação
+
+- `tests/plan-move.test.ts` (14 testes): subir, descer, resumo com subtarefas recolhidas, entrar e sair de grupo, intervalo selecionado, soltar no próprio bloco, recusa da seleção que sai do resumo, vínculo que cai, o passo do teclado aplicado de ponta a ponta e a ordenação por grupo com empates.
+- Navegador (`next dev` com Supabase falso e um cronograma de exemplo com dois pavimentos): arrastar "Contramarco" pelo Id para cima de "Massa corrida" moveu a linha e renumerou os Ids; Alt+Shift+↓ em "Gesso" trocou com "Rodapé"; dois Ctrl+Z voltaram a ordem original; "Ordenar por início" deixou cada pavimento em ordem de início e o salvamento automático mandou a ordem nova com o vínculo mantido; o filete azul e a linha esmaecida apareceram durante o arrasto; nenhum erro na página.
+
+### Pendências
+
+- Uso real logado pelo Daniel no cronograma do Blentt.
+- No mesmo dia 01/12 ele pediu, também por WhatsApp, para definir a data de início do projeto como nas "Informações sobre o projeto" do Project (todas as tarefas sem predecessora começando em 01/12/2026). Não foi tratado aqui.
