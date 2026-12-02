@@ -209,6 +209,7 @@ A primeira linha resume o plano inteiro, como a tarefa de resumo do projeto no P
 
 - Barra azul é o previsto, com o avanço em tom escuro; **vermelha** quando crítica ("Caminho crítico", ligado por padrão); barra cinza embaixo é a linha de base exibida.
 - Colchete preto é resumo; losango é marco (0 dias), com a data ao lado; setas com cotovelo são os vínculos.
+- Escala de tempo ("Dias", "Semanas", "Meses"): veja a seção "Semana a semana, escala e realce".
 - Linha âmbar vertical é hoje; as tracejadas limitam o horizonte; o fundo acinzentado marca o que fica fora dele e os dias não úteis.
 - Borda tracejada é vínculo desrespeitado; traço vertical na barra é o início real; tarefa interrompida aparece em dois trechos ligados por pontilhado; a seta no topo da linha é o prazo final (verde cumprido, vermelha perdido).
 - "Folga" desenha uma linha fina depois da barra até o término tardio. "Recursos nas barras" escreve a equipe ao lado. Passe o mouse na barra para ler tudo em texto.
@@ -218,6 +219,7 @@ A primeira linha resume o plano inteiro, como a tarefa de resumo do projeto no P
 ## Buscar, filtrar e detalhes
 
 - A busca procura no nome, no recurso e nas anotações. Filtros por situação: "Não iniciadas", "Em andamento", "Concluídas", "Atrasadas", "Críticas", "Com vínculo desrespeitado", "Prazo final perdido", "Fora do horizonte", "Alteradas no rascunho", "Com anotações"; e por recurso, com as equipes em ordem alfabética e a opção "Sem recurso" (desde 30/11/2026), que deixa só as tarefas sem nenhuma equipe, para achar o que falta atribuir. **Filtro de data** (23/11/2026): os campos "De" e "até", na mesma barra, deixam só as tarefas com algum dia dentro do intervalo (a tarefa que começa antes e termina dentro, ou que atravessa o intervalo, também aparece); dá para preencher só um dos dois ("De" sozinho = dali em diante), "Limpar datas" tira o filtro e ele se combina com a busca, a situação e o recurso. Vale também no Gantt de legalização e sai escrito no cabeçalho da impressão. Com filtro ativo, cada resultado aparece com os resumos acima dele, e inserir, recuar, vincular e excluir ficam desligados. "Expandir" e "Recolher" abrem ou fecham todos os resumos.
+- "Esta semana" e as setas da semana, e a lista "Realçar" (caminho crítico em amarelo na tabela): veja a seção "Semana a semana, escala e realce".
 - **"Mostrar até"** (ao lado de "Expandir" e "Recolher", como "Mostrar subtarefas" do Project): escolha "Nível 1", "Nível 2"… para deixar à vista as linhas até aquele nível da estrutura (o nível é a profundidade do número hierárquico: 1 é nível 1, 1.2 é nível 2), ou "Todos" para abrir tudo. Depois a seta de cada resumo continua valendo, e a lista passa a dizer "Personalizado". Fica desligada com busca ou filtro ativo e em cronograma sem resumos. A escolha fica guardada no navegador, por pessoa e cronograma, e vale na impressão.
 - Abaixo da grade, **Detalhes da tarefa** resume a linha selecionada (datas, duração, avanço, predecessoras, tardias, folgas, restrição, prazo final e "Predecessoras determinantes"), com "Detalhes em tela cheia", "Anotações e encaminhamentos" (editável com a edição liberada; "Transformar linhas em tópicos") e "Histórico da tarefa". O "Modo reunião" do cronograma acrescenta "Anterior", "Próxima" e "Revisado nesta reunião" (marca só desta tela; some ao recarregar).
 - **Linha do Tempo** (faixa acima da visão): as tarefas marcadas, com "Início" e "Término" do projeto nas pontas e os marcos embaixo. A moldura é o trecho que o Gantt mostra: arraste-a para rolar o Gantt. Clique numa tarefa para selecioná-la; duplo clique rola até ela; botão direito ou Delete a tira da faixa.
@@ -230,6 +232,51 @@ A primeira linha resume o plano inteiro, como a tarefa de resumo do projeto no P
 - a tabela com colunas fixas (Id, Nome da tarefa, Duração, Início, Término, % concluída e Recursos), em 45% da largura, e o Gantt dos três meses (meses em cima, semanas embaixo) nos outros 55%;
 - rodapé com a legenda e "Folha n de m".
 Regras: sai o que está na tela — filtro, busca e grupos recolhidos valem, a linha de base é a escolhida, a crítica sai em vermelho só com "Caminho crítico" ligado e o nome da equipe ao lado da barra só com "Nomes dos recursos" ligado. Com rascunho não salvo, uma faixa amarela avisa quantas tarefas ainda não estão no sistema e as linhas alteradas ganham uma faixa amarela à esquerda. Cabem cerca de 40 linhas por folha; as seguintes repetem cabeçalho, títulos da tabela e régua de datas, sem cortar linha. Barras fora da janela de três meses são cortadas na borda. Não saem as setas dos vínculos, folgas, prazo final nem o caminho da tarefa. No Gantt de legalização da aba 1 o botão é o mesmo, com os 12 meses em escala de meses.`,
+  },
+  {
+    id: 'medio-prazo-semana-escala-realce',
+    title: 'Semana a semana, escala do Gantt e realce do caminho crítico',
+    summary:
+      'Ver o cronograma por semana ("Esta semana" e setas), a escala Dias, Semanas e Meses do Gantt e a lista "Realçar" (caminho crítico em amarelo).',
+    keywords: [
+      'por semana',
+      'visualização por semana',
+      'semana a semana',
+      'esta semana',
+      'próxima semana',
+      'semana anterior',
+      'escala',
+      'escala de tempo',
+      'dias',
+      'semanas',
+      'meses',
+      'zoom',
+      'realçar',
+      'realce',
+      'realçar caminho crítico',
+      'caminho crítico na tabela',
+      'amarelo',
+    ],
+    screen: 'medio-prazo',
+    body: `## Escala do Gantt
+
+- **Escala** (01/12/2026): os botões "Dias", "Semanas" e "Meses", na barra de cima (grupo "Exibir", com o Gantt à vista), trocam a escala de tempo, como o zoom da barra de status. Em "Dias", a faixa de cima mostra as semanas, de segunda a domingo ("30/11 a 06/12"), e a de baixo os dias, como o Gantt do Project; em "Semanas", os meses em cima e o dia da segunda-feira de cada semana embaixo; em "Meses", o ano em cima.
+- O zoom deslizante da barra de status (− e +) faz o mesmo e vale também para o Planejador de Equipe e o Uso dos Recursos. A escala fica guardada no navegador, por pessoa e cronograma.
+
+## Semana a semana
+
+- Desde 01/12/2026 (pedido do Gabriel Andrade): ao lado de "De" e "até", o botão "Esta semana" deixa só as tarefas com algum dia na semana atual, de segunda a domingo (a mesma semana do curto prazo), e as setas ◀ e ▶ andam uma semana para trás ou para a frente, levando o Gantt até a segunda-feira. O botão passa a dizer "Semana 30/11 a 06/12" e os campos "De" e "até" mostram as pontas; "Ver todas as semanas" tira o filtro. Sem semana escolhida, ▶ vai para a próxima e ◀ para a anterior à de hoje (ou à do "De" preenchido). Para ver a semana dia a dia, use a escala "Dias".
+
+## Realçar
+
+- Desde 01/12/2026 (pedido do Gabriel Andrade): a lista "Realçar", ao lado do filtro de situação, pinta de amarelo na tabela as tarefas da situação escolhida, sem esconder as outras (o filtro esconde). As opções são as do filtro, com "Caminho crítico" no lugar de "Críticas"; "Nada" tira o realce. Ao lado aparece quantas tarefas foram realçadas. Só tarefas são realçadas, não resumos: "Caminho crítico" realça as mesmas que a barra de status conta como críticas. A linha selecionada fica com a cor da seleção. A escolha fica guardada no navegador, por pessoa e cronograma. Vale também no Gantt de legalização. A impressão sai com as mesmas linhas em amarelo e escreve o realce no cabeçalho ("realce em amarelo: caminho crítico").
+- Para ver o caminho crítico só no Gantt, use o botão "Caminho crítico" (barras vermelhas); para deixar só as críticas na tabela, o filtro "Críticas".
+
+## Dúvidas comuns
+
+- "Como vejo só o que acontece nesta semana?": "Esta semana", ao lado de "De" e "até"; as setas vão para a semana seguinte ou anterior. Com a escala "Dias", o Gantt mostra a semana dia a dia.
+- "Onde muda o Gantt para semanas?": botão "Semanas" do grupo "Escala", na barra de cima, ou o zoom do rodapé.
+- "Como destaco o caminho crítico na tabela?": "Realçar: Caminho crítico".`,
   },
   {
     id: 'medio-prazo-editar-grade-teclado',
@@ -425,6 +472,7 @@ Desde 16/11/2026 os feriados não se digitam mais: o botão "Dias sem trabalho" 
       'deve iniciar em',
       'prazo final',
       'caminho crítico',
+      'realçar caminho crítico',
       'crítica',
       'vermelho',
       'folga',
@@ -455,7 +503,7 @@ Quando NIDD, NTDD, DIE, DTE ou uma data real prendem a tarefa antes do que a pre
 
 ## Caminho crítico e folgas
 
-- "Caminho crítico" (ligado por padrão) pinta de vermelho, no Gantt, as tarefas sem folga total: se atrasarem, atrasam o fim do plano. A coluna "Crítica" diz "Sim" quando a tarefa não está concluída e não tem folga; o filtro "Críticas" lista; a barra de status conta "N críticas" e mostra "Fim do projeto". Resumo é crítico quando alguma subtarefa é. Tarefa concluída nunca é crítica.
+- "Caminho crítico" (ligado por padrão) pinta de vermelho, no Gantt, as tarefas sem folga total: se atrasarem, atrasam o fim do plano. Para ver o caminho crítico na **tabela**, escolha "Realçar: Caminho crítico" (as linhas críticas ficam amarelas) ou o filtro "Críticas" (só elas ficam). A coluna "Crítica" diz "Sim" quando a tarefa não está concluída e não tem folga; o filtro "Críticas" lista; a barra de status conta "N críticas" e mostra "Fim do projeto". Resumo é crítico quando alguma subtarefa é. Tarefa concluída nunca é crítica.
 - "Folga total" é quanto a tarefa pode atrasar sem mover o fim do plano; "Folga livre", sem mover nenhuma sucessora. Em dias úteis (tarefa em dias corridos conta em dias de 24 horas). Folga negativa quer dizer que uma restrição ou um prazo final não cabe na rede.
 - "Início tardio" e "Término tardio": o mais tarde que a tarefa pode começar e terminar sem atrasar o fim do plano.
 - "Folga" (botão) desenha a linha fina depois de cada barra até o término tardio.

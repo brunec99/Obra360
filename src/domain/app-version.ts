@@ -41,6 +41,17 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.9.1',
+    date: '2026-12-01',
+    level: 'feature',
+    title: 'Médio prazo: visão por semana e realce do caminho crítico na tabela',
+    changes: [
+      'Cronograma do médio prazo (aba 1.2): botões “Dias”, “Semanas” e “Meses” na barra de cima trocam a escala do Gantt. Em “Dias”, a faixa de cima mostra as semanas (“30/11 a 06/12”), como no Project.',
+      '“Esta semana”, ao lado de “De” e “até”, deixa só as tarefas com algum dia na semana, de segunda a domingo; as setas andam uma semana para trás ou para a frente e levam o Gantt até a segunda-feira.',
+      'Nova lista “Realçar”, como no Project: “Caminho crítico” pinta de amarelo na tabela as tarefas críticas, sem esconder as outras. Também realça atrasadas, não iniciadas e as demais situações do filtro, e sai na impressão.',
+    ],
+  },
+  {
     version: '1.8.3',
     date: '2026-12-01',
     level: 'fix',
@@ -50,6 +61,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'O radar da Claudia não mostra mais “Sem plano de longo prazo” para obra que tem a Linha de Balanço lançada.',
       'Ao cadastrar uma restrição sem dizer o que ela trava, a Claudia sugere o primeiro serviço do assunto (por exemplo, “ELE - Infra de teto” para a contratação de elétrica), com a data de entrega que resulta dele.',
     ],
+    commit: '067ead944b72',
   },
   {
     version: '1.8.2',

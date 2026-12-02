@@ -14,6 +14,7 @@ import {
   ClipboardList,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   CircleAlert,
   Columns2,
@@ -116,7 +117,16 @@ import { DatePopover } from './date-picker';
 import { NonWorkingDaysDialog } from './non-working-days-dialog';
 import { offDaysSummary } from './non-working-days';
 import { CarryToWeekDialog } from './carry-to-week-dialog';
-import { foldedForLevel, maxOutlineDepth, shownLevel, type OutlineRow } from './plan-view';
+import {
+  foldedForLevel,
+  isWeekRange,
+  maxOutlineDepth,
+  shownLevel,
+  stepWeek,
+  weekRange,
+  type DateRange,
+  type OutlineRow,
+} from './plan-view';
 import { TaskInfoDialog, type TaskInfoChange, type TaskInfoTab, type TaskInfoValues } from './task-info-dialog';
 
 /* Cronograma do mês no layout do MS Project: tabela à esquerda, Gantt de controle à direita,
@@ -685,10 +695,16 @@ export function Sheet({
     [saveDone, setSaveDone] = useState(0);
   const [query, setQuery] = useState(''),
     [status, setStatus] = useState('all'),
+    // "Realçar" do Project (01/12/2026): pinta na tabela as tarefas da situação escolhida (o caminho
+    // crítico, por exemplo) sem esconder as outras, ao contrário do filtro. Vazio é sem realce.
+    [highlight, setHighlight] = useState(''),
     [team, setTeam] = useState(''),
     [reference, setReference] = useState(today);
   // Filtro de data (23/11/2026): só as tarefas com algum dia dentro de "De … até". Cada ponta é opcional.
-  const [range, setRange] = useState({ from: '', to: '' });
+  // Desde 01/12/2026 as setas "semana a semana" preenchem as duas pontas com uma semana de segunda a domingo.
+  const [range, setRange] = useState<DateRange>({ from: '', to: '' });
+  // A semana escolhida pelas setas leva o Gantt até a segunda-feira dela, depois da pintura com o filtro novo.
+  const weekScroll = useRef<string | null>(null);
   // Datas invertidas não filtram nada: o campo "até" avisa, em vez de esvaziar a grade.
   const rangeInverted = !!range.from && !!range.to && range.from > range.to;
   const ranging = (!!range.from || !!range.to) && !rangeInverted;
@@ -864,6 +880,27 @@ export function Sheet({
     const v = roll.get(id)!;
     return !v.summary && (v.plannedEnd < win.start || v.plannedStart > win.end);
   };
+  /** A situação da lista "Todas as tarefas / Não iniciadas / … / Críticas": vale para o filtro (que
+   * esconde o resto) e para o "Realçar" (que só pinta). */
+  const inSituation = (t: PlanTask, key: string) => {
+    const v = roll.get(t.id)!;
+    return (
+      key === 'all' ||
+      (key === 'zero' && v.progress === 0) ||
+      (key === 'ongoing' && v.progress > 0 && v.progress < 100) ||
+      (key === 'done' && v.progress === 100) ||
+      (key === 'late' && v.progress < 100 && v.plannedEnd < reference) ||
+      (key === 'changed' && changed.some(c => c.id === t.id)) ||
+      (key === 'notes' && !!t.notes) ||
+      (key === 'window' && outOfWindow(t.id)) ||
+      (key === 'critical' && !!info(t.id)?.critical) ||
+      (key === 'conflict' && !!info(t.id)?.conflict) ||
+      (key === 'deadline' && !!info(t.id)?.deadlineMissed)
+    );
+  };
+  // O realce pinta só tarefas, não resumos: "Críticas" realça as mesmas linhas que a barra de status conta.
+  const highlighted = (t: PlanTask) => !!highlight && !roll.get(t.id)?.summary && inSituation(t, highlight);
+  const highlightCount = highlight ? draft.tasks.filter(highlighted).length : 0;
   const included = new Set<string>();
   const parents: PlanTask[] = [];
   draft.tasks.forEach(t => {
@@ -878,17 +915,7 @@ export function Sheet({
       (!team || (team === NO_TEAM ? !v.summary && !taskTeamIds(t).length : taskTeamIds(t).includes(team))) &&
       // O período olha a tarefa, não o resumo: o grupo aparece por causa das tarefas dele que caem no intervalo.
       (!ranging || (!v.summary && (!range.from || v.plannedEnd >= range.from) && (!range.to || v.plannedStart <= range.to))) &&
-      (status === 'all' ||
-        (status === 'zero' && v.progress === 0) ||
-        (status === 'ongoing' && v.progress > 0 && v.progress < 100) ||
-        (status === 'done' && v.progress === 100) ||
-        (status === 'late' && v.progress < 100 && v.plannedEnd < reference) ||
-        (status === 'changed' && changed.some(c => c.id === t.id)) ||
-        (status === 'notes' && !!t.notes) ||
-        (status === 'window' && outOfWindow(t.id)) ||
-        (status === 'critical' && !!info(t.id)?.critical) ||
-        (status === 'conflict' && !!info(t.id)?.conflict) ||
-        (status === 'deadline' && !!info(t.id)?.deadlineMissed));
+      inSituation(t, status);
     if (filtering ? match : !parents.some(p => folded.includes(p.id))) {
       included.add(t.id);
       if (filtering) parents.forEach(p => included.add(p.id));
@@ -960,6 +987,8 @@ export function Sheet({
       if (typeof p.showCritical === 'boolean') setShowCritical(p.showCritical);
       if (typeof p.showSlack === 'boolean') setShowSlack(p.showSlack);
       if (typeof p.showPath === 'boolean') setShowPath(p.showPath);
+      if (typeof p.highlight === 'string' && statusOptions(false).some(([k]) => k === p.highlight && k !== 'all'))
+        setHighlight(p.highlight);
       if (VIEWS.some(v => v.id === p.view)) setView(p.view);
       if (typeof p.showTimeline === 'boolean') setShowTimeline(p.showTimeline);
       if (typeof p.showResourceNames === 'boolean') setShowResourceNames(p.showResourceNames);
@@ -982,6 +1011,7 @@ export function Sheet({
             showCritical,
             showSlack,
             showPath,
+            highlight,
             view,
             showTimeline,
             showResourceNames,
@@ -1000,6 +1030,7 @@ export function Sheet({
     showCritical,
     showSlack,
     showPath,
+    highlight,
     view,
     showTimeline,
     showResourceNames,
@@ -2063,6 +2094,21 @@ export function Sheet({
   // A mesma escala que o Gantt desenha: converte a rolagem dele em dias para a Linha do Tempo e o
   // "Rolar até a tarefa".
   const chartRange = ganttRange(ganttRows, win, zoom, { showSlack });
+  // "Semana a semana": a escala do Gantt vai até a segunda-feira da semana escolhida, com dois dias de margem.
+  const weekShown = isWeekRange(range);
+  function showWeek(week: DateRange) {
+    weekScroll.current = week.from;
+    setRange(week);
+    setSelected({ row: 0, col: selected.col });
+    setAnchor({ row: 0, col: selected.col });
+  }
+  useEffect(() => {
+    const monday = weekScroll.current,
+      chart = chartScroll.current;
+    if (!monday) return;
+    weekScroll.current = null;
+    if (chart) chart.scrollLeft = Math.max(0, dateX(monday, chartRange.start, zoom) - 2 * GANTT_DAY_PX[zoom]);
+  });
   const timelineItems: TimelineItem[] = draft.tasks
     .filter(t => t.timeline)
     .map(t => {
@@ -2566,6 +2612,7 @@ export function Sheet({
         key: t.id,
         level: t.level,
         changed: changedIds.has(t.id),
+        highlighted: highlighted(t),
         cells: {
           id: String(n),
           name: t.name,
@@ -2612,7 +2659,7 @@ export function Sheet({
             ? `${count(draft.tasks.length, 'tarefa', 'tarefas')} · avanço do plano ${Math.round(planRow.progress)}% · ${count(criticalCount, 'crítica', 'críticas')} · início ${formatDate(planRow.start)} · término ${formatDate(planRow.end)}`
             : 'Cronograma sem tarefas'
         }
-        filter={`Filtro: ${filters.join(' · ') || 'nenhum'}${filtering ? '' : ` · ${foldedCount ? `${typeof levelShown === 'number' ? `mostrando até o nível ${levelShown} · ` : ''}${count(foldedCount, 'grupo recolhido', 'grupos recolhidos')}` : 'todos os grupos abertos'}`}`}
+        filter={`Filtro: ${filters.join(' · ') || 'nenhum'}${filtering ? '' : ` · ${foldedCount ? `${typeof levelShown === 'number' ? `mostrando até o nível ${levelShown} · ` : ''}${count(foldedCount, 'grupo recolhido', 'grupos recolhidos')}` : 'todos os grupos abertos'}`}${highlight ? ` · realce em amarelo: ${highlight === 'critical' ? 'caminho crítico' : (statusOptions(!!variant).find(([v]) => v === highlight)?.[1] ?? '').toLowerCase()}` : ''}`}
         draftCount={dirty ? changed.length + removed.length : 0}
         footer={`Obra 360 · ${variant ? variant.title : 'Médio prazo'}`}
         rows={printRows}
@@ -2960,6 +3007,30 @@ export function Sheet({
           )}
           {view === 'gantt' && (
             <div className={group} aria-label="Exibir">
+              {presentation !== 'table' && (
+                <span
+                  data-tour="medio-escala"
+                  role="group"
+                  aria-label="Escala de tempo do Gantt"
+                  className="mr-1 inline-flex items-center gap-1 text-xs text-slate-600"
+                  title="Escala de tempo do Gantt, a mesma do zoom da barra de status. Em “Dias”, a faixa de cima mostra as semanas"
+                >
+                  Escala
+                  <span className="inline-flex rounded-md border border-slate-200 bg-white">
+                    {(['dia', 'semana', 'mes'] as const).map((z, i) => (
+                      <button
+                        key={z}
+                        type="button"
+                        aria-pressed={zoom === z}
+                        className={`h-7 px-2 font-medium ${i ? 'border-l border-slate-200' : 'rounded-l-md'} ${i === 2 ? 'rounded-r-md' : ''} ${zoom === z ? 'bg-primary-soft text-primary-ink' : 'text-slate-700 hover:bg-slate-100'}`}
+                        onClick={() => setZoom(z)}
+                      >
+                        {ZOOM_LABELS[z]}
+                      </button>
+                    ))}
+                  </span>
+                </span>
+              )}
               <label data-tour="medio-base-exibida" className="flex items-center gap-1 text-xs text-slate-600">
                 Linha de base
                 <select className="field w-auto py-1 text-xs" value={baseId} onChange={e => setBaseId(e.target.value)}>
@@ -3114,6 +3185,33 @@ export function Sheet({
                   ))}
                 </select>
               </label>
+              <label
+                data-tour="medio-realcar"
+                className="flex items-center gap-1 text-slate-600"
+                title="Como o “Realçar” do Project: pinta de amarelo na tabela as tarefas da situação escolhida, sem esconder as outras. “Críticas” realça o caminho crítico"
+              >
+                Realçar
+                <select
+                  className={`field w-auto py-1 text-xs ${highlight ? 'border-amber-400 bg-amber-50' : ''}`}
+                  aria-label="Realçar na tabela"
+                  value={highlight}
+                  onChange={e => setHighlight(e.target.value)}
+                >
+                  <option value="">Nada</option>
+                  {statusOptions(!!variant)
+                    .filter(([v]) => v !== 'all')
+                    .map(([v, l]) => (
+                      <option key={v} value={v}>
+                        {v === 'critical' ? 'Caminho crítico' : l}
+                      </option>
+                    ))}
+                </select>
+                {highlight && (
+                  <span role="status" className="tabular-nums" data-testid="contagem-realce">
+                    {highlightCount === 1 ? '1 tarefa' : `${highlightCount} tarefas`}
+                  </span>
+                )}
+              </label>
               <label>
                 <span className="sr-only">Filtrar por recurso</span>
                 <select
@@ -3171,6 +3269,43 @@ export function Sheet({
                     }}
                   />
                 </label>
+                <span
+                  data-tour="medio-semana"
+                  role="group"
+                  aria-label="Semana a semana"
+                  className="ml-1 inline-flex items-center rounded-md border border-slate-200 bg-white"
+                >
+                  <button
+                    type="button"
+                    className="flex h-7 w-7 items-center justify-center rounded-l-md hover:bg-slate-100 disabled:opacity-40"
+                    disabled={!!editor}
+                    aria-label="Semana anterior"
+                    title="Semana anterior: mostra só as tarefas com algum dia nela, de segunda a domingo"
+                    onClick={() => showWeek(stepWeek(range, -1, today))}
+                  >
+                    <ChevronLeft size={14} aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    className={`h-7 border-x border-slate-200 px-2 font-medium hover:bg-slate-100 disabled:opacity-40 ${weekShown ? 'bg-primary-soft text-primary-ink' : 'text-slate-700'}`}
+                    disabled={!!editor}
+                    aria-pressed={weekShown && range.from === weekRange(today).from}
+                    title="Mostra só as tarefas com algum dia nesta semana, de segunda a domingo; as setas andam semana a semana"
+                    onClick={() => showWeek(weekRange(today))}
+                  >
+                    {weekShown ? `Semana ${formatDate(range.from).slice(0, 5)} a ${formatDate(range.to).slice(0, 5)}` : 'Esta semana'}
+                  </button>
+                  <button
+                    type="button"
+                    className="flex h-7 w-7 items-center justify-center rounded-r-md hover:bg-slate-100 disabled:opacity-40"
+                    disabled={!!editor}
+                    aria-label="Próxima semana"
+                    title="Próxima semana: mostra só as tarefas com algum dia nela, de segunda a domingo"
+                    onClick={() => showWeek(stepWeek(range, 1, today))}
+                  >
+                    <ChevronRight size={14} aria-hidden />
+                  </button>
+                </span>
                 {(range.from || range.to) && (
                   <button
                     type="button"
@@ -3181,7 +3316,7 @@ export function Sheet({
                       setSelected({ row: 0, col: selected.col });
                     }}
                   >
-                    Limpar datas
+                    {weekShown ? 'Ver todas as semanas' : 'Limpar datas'}
                   </button>
                 )}
               </span>
@@ -3488,7 +3623,10 @@ export function Sheet({
                         const v = roll.get(t.id)!;
                         const isSelected = r === selected.row;
                         return (
-                          <tr key={t.id} className={isSelected ? 'project-row-selected' : ''}>
+                          <tr
+                            key={t.id}
+                            className={`${isSelected ? 'project-row-selected' : ''} ${highlighted(t) ? 'schedule-highlight' : ''}`}
+                          >
                             {visibleCols.map((col, c) => {
                               const editing = editor?.id === t.id && editor.key === col.key;
                               const selectedCell = r >= bounds.r0 && r <= bounds.r1 && c >= bounds.c0 && c <= bounds.c1;

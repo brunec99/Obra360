@@ -110,10 +110,23 @@ test('escala diária usa o dia do mês e o período cobre base e real com folga'
   );
   assert.equal(range.start, '2026-08-03');
   assert.equal(range.end, '2026-11-07');
-  const { bottom } = timescaleTiers(range, 'dia');
+  const { top, bottom } = timescaleTiers(range, 'dia');
   assert.equal(bottom.length, range.days);
   assert.equal(bottom[0].label, '03');
   assert.equal(bottom[0].title, 'Seg 03/08/26');
+  // Desde 01/12/2026 a faixa de cima da escala diária é a semana (segunda a domingo), como no Project.
+  assert.equal(top[0].key, '2026-08-03');
+  assert.equal(top[0].label, '03/08 a 09/08');
+  assert.equal(top[0].title, 'Semana de Seg 03/08/26 a Dom 09/08/26');
+  assert.equal(top[0].width, 7 * GANTT_DAY_PX.dia);
+  for (const cell of top) assert.equal(weekdayOf(cell.key), 1, `${cell.key} deveria ser segunda`);
+  // 07/11 é sábado: a última semana fica cortada no fim do período, sem passar dele.
+  assert.equal(top.at(-1)!.key, '2026-11-02');
+  assert.equal(top.at(-1)!.width, 6 * GANTT_DAY_PX.dia);
+  assert.equal(
+    top.reduce((n, c) => n + c.width, 0),
+    range.days * GANTT_DAY_PX.dia,
+  );
 });
 
 test('posição horizontal: barra inclui o dia do término e o marco fica no meio do dia', () => {

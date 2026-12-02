@@ -2388,3 +2388,36 @@ Pedido do Daniel (Blentt) em 30/11/2026, depois de montar o cronograma DEZ-FEV: 
 - Uso real logado pelo Daniel. A abertura automática da lista (`showPicker`) não foi vista em navegador com tela.
 - Planejador de Equipe, Uso dos Recursos e Planilha de Recursos seguem na ordem do cadastro; ordenar também lá se for pedido.
 
+## Médio prazo: visão por semana e realce do caminho crítico (01/12/2026)
+
+Dois pedidos do Gabriel Andrade em 01/12/2026, na conversa "Feedback Obra 360" (com o Jorge e o Jonatan em cópia): "há como habilitar a visualização por semana no médio prazo?" e "é possível habilitar uma ferramenta de realce do caminho crítico na tabela do cronograma?".
+
+### O que já existia
+
+- O Gantt já tinha as escalas Meses, Semanas e Dias (Semanas é a padrão), mas o controle ficava só no zoom deslizante da barra de status, no rodapé, e não foi achado.
+- O caminho crítico só aparecia no Gantt (barras vermelhas), na coluna oculta "Crítica" e no filtro "Críticas", que esconde as outras tarefas.
+
+### Comportamento entregue
+
+- **Escala na barra de cima:** grupo "Escala" com os botões "Dias", "Semanas" e "Meses" no começo do grupo "Exibir" (só com o Gantt à vista). É o mesmo zoom da barra de status, que continua lá e vale também para o Planejador de Equipe e o Uso dos Recursos.
+- **Semanas em cima na escala diária:** a faixa de cima da escala "Dias" passou do mês para a semana, de segunda a domingo ("30/11 a 06/12"; a dica diz "Semana de Seg 30/11/26 a Dom 06/12/26"), como o Gantt do Project. A de baixo continua com o dia do mês. Vale também no Planejador de Equipe, que usa a mesma régua.
+- **Semana a semana:** ao lado de "De" e "até", o botão "Esta semana" preenche as duas pontas com a semana atual, de segunda a domingo (a mesma semana do curto prazo), e as setas ◀ e ▶ andam uma semana. O botão passa a dizer "Semana 30/11 a 06/12", o Gantt rola até a segunda-feira (com dois dias de margem) e "Limpar datas" vira "Ver todas as semanas". Sem semana escolhida, ▶ vai para a semana seguinte à de hoje (ou à do "De" preenchido) e ◀ para a anterior. É o filtro de data de 23/11: combina com a busca, a situação e o recurso, desliga a edição estrutural enquanto vale e sai no cabeçalho da impressão.
+- **Realçar:** a lista "Realçar", ao lado do filtro de situação, pinta de amarelo (`#fef9c3`, o realce do Project) na tabela as tarefas da situação escolhida, sem esconder as outras. As opções são as do filtro, com "Caminho crítico" no lugar de "Críticas"; "Nada" desliga. Ao lado aparece quantas tarefas foram realçadas. A impressão sai com as mesmas linhas em amarelo e escreve "realce em amarelo: caminho crítico" no cabeçalho.
+
+### Decisões
+
+- Como "visualização por semana" admitia duas leituras (a régua do Gantt em semanas e o cronograma filtrado a uma semana), as duas foram feitas: a régua já existia e ficou visível, e o filtro semanal é novo.
+- O realce pinta só tarefas, não resumos: "Caminho crítico" realça as mesmas linhas que a barra de status conta como críticas (o resumo é crítico quando alguma subtarefa é, e realçá-lo pintaria grupos inteiros). A linha selecionada fica com a cor da seleção.
+- A regra da situação passou a ser uma função só (`inSituation`), usada pelo filtro e pelo realce, para os dois nunca divergirem.
+- O realce fica guardado no navegador, por pessoa e cronograma, junto com o zoom e as colunas. A semana escolhida não fica: ao reabrir, o cronograma vem inteiro, como o filtro de data.
+- Sem migração e sem mudança no servidor. Arquivos: `src/modules/medio-prazo/schedule-sheet.tsx`, `plan-view.ts` (`weekRange`, `isWeekRange`, `stepWeek`), `gantt-chart.tsx` (`timescaleTiers`), `print-schedule.tsx`, `src/app/globals.css` (`.schedule-highlight`), tour e manual da Claudia (`src/modules/agente/manual/medio-prazo.ts`).
+
+### Validação
+
+- Testes novos em `tests/plan-view.test.ts` (semana de segunda a domingo, setas, virada do ano, partida pelo "De" ou por hoje) e `tests/gantt-chart.test.ts` (faixa de semanas da escala diária, última semana cortada no fim do período). Sequência do CI verde (2.076 testes, build, e2e 12 de 12). O texto novo do manual da Claudia virou a seção própria `medio-prazo-semana-escala-realce`, porque a seção de colunas e Gantt passaria do limite de 9.000 caracteres por consulta.
+- Navegador (`next dev` com Supabase falso e um cronograma de exemplo com 11 tarefas e uma cadeia crítica): "Realçar: Caminho crítico" pintou as 4 tarefas que a barra de status conta como críticas; "Esta semana" deixou 30/11 a 06/12 e a seta, 07/12 a 13/12; "Ver todas as semanas" voltou o cronograma inteiro; o realce e a escala "Dias" continuaram depois de recarregar; nenhum erro na página.
+
+### Pendências
+
+- Uso real logado pelo Gabriel e pelo Jorge.
+- Realce com mais de uma situação ao mesmo tempo, ou uma cor por situação, se for pedido.

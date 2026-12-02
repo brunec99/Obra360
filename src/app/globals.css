@@ -534,6 +534,10 @@ dialog.drawer::backdrop {
 .schedule-grid .project-plan-row td {
   background: var(--color-slate-50);
 }
+/* "Realçar" do cronograma (01/12/2026): amarelo como o realce do Project; a seleção continua por cima. */
+.schedule-grid .schedule-highlight td:not(.schedule-selected) {
+  background: #fef9c3;
+}
 .schedule-grid .project-row-selected td:not(.schedule-selected) {
   background: var(--color-brand-50);
 }

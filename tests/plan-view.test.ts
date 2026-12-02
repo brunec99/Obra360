@@ -8,7 +8,10 @@ import {
   foldedForLevel,
   maxOutlineDepth,
   outlineDepth,
+  isWeekRange,
   shownLevel,
+  stepWeek,
+  weekRange,
   type OutlineRow,
   type PlanRowFilter,
 } from '../src/modules/medio-prazo/plan-view';
@@ -195,4 +198,23 @@ test('o nível mostrado: tudo aberto, um nível exato, ou personalizado depois d
   // Id guardado de linha excluída, ou de linha que deixou de ser resumo, não conta.
   assert.equal(shownLevel(rows, ['sumiu', 'c']), 'all');
   assert.equal(shownLevel(rows, ['b', 'g', 'sumiu']), 2);
+});
+
+test('semana a semana: segunda a domingo da data, setas andam sete dias e partem do De ou de hoje', () => {
+  // 01/12/2026 é terça: a semana vai de 30/11 a 06/12, a mesma do curto prazo.
+  assert.deepEqual(weekRange('2026-12-01'), { from: '2026-11-30', to: '2026-12-06' });
+  assert.deepEqual(weekRange('2026-12-06'), { from: '2026-11-30', to: '2026-12-06' });
+  assert.deepEqual(weekRange('2026-11-30'), { from: '2026-11-30', to: '2026-12-06' });
+  assert.equal(isWeekRange({ from: '2026-11-30', to: '2026-12-06' }), true);
+  assert.equal(isWeekRange({ from: '2026-12-01', to: '2026-12-07' }), false, 'começa na terça');
+  assert.equal(isWeekRange({ from: '2026-11-30', to: '2026-12-13' }), false, 'duas semanas');
+  assert.equal(isWeekRange({ from: '2026-11-30', to: '' }), false);
+  // Com uma semana na tela, anda uma para cada lado, inclusive na virada do ano.
+  assert.deepEqual(stepWeek({ from: '2026-11-30', to: '2026-12-06' }, 1, '2026-12-01'), { from: '2026-12-07', to: '2026-12-13' });
+  assert.deepEqual(stepWeek({ from: '2026-12-28', to: '2027-01-03' }, 1, '2026-12-01'), { from: '2027-01-04', to: '2027-01-10' });
+  assert.deepEqual(stepWeek({ from: '2026-11-30', to: '2026-12-06' }, -1, '2026-12-01'), { from: '2026-11-23', to: '2026-11-29' });
+  // Sem filtro, parte da semana de hoje; com um "De" qualquer, da semana dele.
+  assert.deepEqual(stepWeek({ from: '', to: '' }, 1, '2026-12-01'), { from: '2026-12-07', to: '2026-12-13' });
+  assert.deepEqual(stepWeek({ from: '', to: '' }, -1, '2026-12-01'), { from: '2026-11-23', to: '2026-11-29' });
+  assert.deepEqual(stepWeek({ from: '2027-01-01', to: '2027-12-31' }, 1, '2026-12-01'), { from: '2027-01-04', to: '2027-01-10' });
 });

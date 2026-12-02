@@ -413,9 +413,12 @@ function segments(
   return cells;
 }
 const mondayOf = (date: string) => addUtcDays(date, -((weekdayOf(date) + 6) % 7));
+/** "30/11": dia e mês, para o rótulo da semana. */
+const dayMonth = (date: string) => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
 
 /** Os dois níveis da escala de tempo. Semana: meses em cima, dia da segunda-feira embaixo. Dia:
- * meses em cima, dia do mês embaixo. Mês: ano em cima, meses embaixo. */
+ * semanas em cima ("30/11 a 06/12", de segunda a domingo, como o Project), dia do mês embaixo. Mês:
+ * ano em cima, meses embaixo. */
 export function timescaleTiers(range: GanttRange, zoom: GanttZoom): { top: TimescaleCell[]; bottom: TimescaleCell[] } {
   const month = (date: string) => date.slice(0, 7);
   const monthTitle = (date: string) => monthLabel(date);
@@ -433,7 +436,14 @@ export function timescaleTiers(range: GanttRange, zoom: GanttZoom): { top: Times
   const top = segments(range, zoom, month, monthLabel, monthTitle);
   if (zoom === 'dia')
     return {
-      top,
+      // Até 01/12/2026 a faixa de cima da escala diária era o mês; o Gabriel pediu a visão por semana.
+      top: segments(
+        range,
+        zoom,
+        mondayOf,
+        date => `${dayMonth(mondayOf(date))} a ${dayMonth(addUtcDays(mondayOf(date), 6))}`,
+        date => `Semana de ${shortDate(mondayOf(date))} a ${shortDate(addUtcDays(mondayOf(date), 6))}`,
+      ),
       bottom: segments(
         range,
         zoom,

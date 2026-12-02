@@ -116,6 +116,11 @@ export const steps: TourStep[] = [
     body: 'Abre ou fecha de uma vez todos os resumos; para um só, use a seta ao lado do nome dele. Com busca ou filtro ativo, os dois ficam desligados e cada resultado aparece com os resumos acima dele.',
   },
   {
+    target: 'medio-escala',
+    title: 'Escala do Gantt',
+    body: 'Troca a escala de tempo do Gantt entre Dias, Semanas e Meses (o mesmo zoom da barra de status). Em "Dias", a faixa de cima mostra as semanas ("30/11 a 06/12") e a de baixo os dias; em "Semanas", os meses em cima e a segunda-feira de cada semana embaixo.',
+  },
+  {
     target: 'medio-nivel',
     title: 'Mostrar até o nível',
     body: 'Como "Mostrar subtarefas" do Project: escolha Nível 1, Nível 2… para deixar à vista as linhas até aquele nível da estrutura, ou "Todos" para abrir tudo. Depois, a seta de cada resumo continua valendo. Fica desligado com busca ou filtro ativo.',
@@ -149,6 +154,16 @@ export const steps: TourStep[] = [
     target: 'medio-filtros',
     title: 'Buscar e filtrar',
     body: 'A busca procura no nome, no recurso e nas anotações. Os filtros deixam só uma situação (atrasadas, críticas, prazo perdido, fora do horizonte, alteradas…), um recurso ou um intervalo de datas ("De … até": ficam as tarefas com algum dia dentro dele). Com filtro ativo, inserir, recuar, vincular e excluir ficam desligados.',
+  },
+  {
+    target: 'medio-realcar',
+    title: 'Realçar',
+    body: 'Como o "Realçar" do Project: pinta de amarelo, na tabela, as tarefas da situação escolhida sem esconder as outras. "Caminho crítico" realça as tarefas críticas; ao lado aparece quantas são. Resumos não são realçados, e a escolha fica salva.',
+  },
+  {
+    target: 'medio-semana',
+    title: 'Semana a semana',
+    body: '"Esta semana" deixa só as tarefas com algum dia na semana atual, de segunda a domingo; as setas andam uma semana para trás ou para a frente e levam o Gantt até a segunda-feira. Os campos "De" e "até" mostram a semana escolhida; "Ver todas as semanas" tira o filtro.',
   },
   {
     target: 'medio-referencia',

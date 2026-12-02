@@ -42,6 +42,8 @@ export interface PrintRow {
   cells: Record<PrintColumn, string>;
   /** Alterada no rascunho: faixa amarela à esquerda (regra 7). */
   changed?: boolean;
+  /** Realçada na tela ("Realçar", 01/12/2026): fundo amarelo claro na tabela. */
+  highlighted?: boolean;
   bar: GanttRow;
 }
 
@@ -108,6 +110,7 @@ const CSS = `
 .mp-grid tr.mp-sum td { font-weight: 700; }
 .mp-grid tr.mp-plan td { font-weight: 700; background: #f7f9fb; }
 .mp-grid tr.mp-changed td:first-child { box-shadow: inset 4px 0 0 ${CHANGED}; }
+.mp-grid tr.mp-hl td { background: #fef9c3; }
 .mp-chart { border-left: 1px solid #c4d3df; flex: none; display: block; }
 .mp-foot { height: ${FOOT_H}px; flex: none; display: flex; justify-content: space-between; align-items: center; gap: 16px; font-size: 10.5px; color: ${MUTED}; padding: 0 2px; white-space: nowrap; }
 .mp-legend { display: flex; gap: 14px; align-items: center; }
@@ -181,7 +184,11 @@ export function PrintSchedule(props: PrintScheduleProps) {
                 {chunk.map(row => (
                   <tr
                     key={row.key}
-                    className={[row.level < 0 ? 'mp-plan' : row.bar.summary ? 'mp-sum' : '', row.changed ? 'mp-changed' : '']
+                    className={[
+                      row.level < 0 ? 'mp-plan' : row.bar.summary ? 'mp-sum' : '',
+                      row.changed ? 'mp-changed' : '',
+                      row.highlighted ? 'mp-hl' : '',
+                    ]
                       .filter(Boolean)
                       .join(' ')}
                   >
