@@ -148,7 +148,8 @@ do `empreiteiro-session.ts` e o `next` fixo) estão no PROJETO.md do SGI.
 - Migração 0065 aplicada no `takt-hub` logo depois da publicação (28 pedidos apagados; `takt.access_requests` intacta).
 - SGI: o commit `f518480ceb82` está no `master` com CI e Imagem verdes, mas `ssh atr-publicar sgi publicar` parou em
   "FALTA AUTH_GOOGLE_ID no .env": o script do servidor ainda confere a variável que o Thiago tirou. Pedido a ele, por
-  e-mail, para tirá-la da conferência; a produção do SGI segue em `cdd26783d7e3`.
+  e-mail, para tirá-la da conferência. Ele tirou em 02/12/2026, e o SGI foi publicado em `f518480ceb82` (antes
+  `cdd26783d7e3`); `ver` enviado a ele.
 - Respostas enviadas ao Thiago nas duas conversas (login único e FVS).
 
 ## Pendências
@@ -156,5 +157,4 @@ do `empreiteiro-session.ts` e o `next` fixo) estão no PROJETO.md do SGI.
 - O usuário libera no Portal as pessoas da lista acima (até lá, elas não entram).
 - Conferir logado: entrada pelo Portal, volta para a página de um link de e-mail, "Sair do
   sistema" voltando ao Portal e o primeiro acesso de alguém sem perfil aparecendo em "Aguardando liberação".
-- Publicar o SGI `f518480ceb82` quando o Thiago tirar o `AUTH_GOOGLE_ID` da conferência do script de publicação.
 - O texto da página de privacidade ainda é sobre o login com Google do Takt Hub e do BI (revisão jurídica pendente).
