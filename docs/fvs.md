@@ -42,7 +42,8 @@ Rascunho no Gmail (não enviado até a publicação da V1.5.1): pede a variável
 
 - Leitura real (somente leitura) da consulta da FVS em 01/12/2026, com a chave em `.env.local` (fora do git): os formatos de todas as consultas foram conferidos com a resposta, não só com o documento (por exemplo: o status `preenchida` das fichas, a situação `no_prazo` das liberações, `fvs_abertas` = todas as fichas iniciadas). O relatório de cada foco foi gerado sobre os dados reais do Blentt e o resumo de "todas" sobre Atmos, Blentt, Mozine e Nova Sede.
 - Testes de unidade e a sequência do CI (detalhe no commit).
-- **Não verificado:** a Claudia respondendo logada no servidor da ATR (depende da variável) e o item do menu no navegador logado.
+- **Publicado em 01/12/2026, noite:** V1.12.1, commit `da6c289311a1` (a chave entrou na produção com essa publicação, como o Thiago indicou). Resposta enviada a ele, com o Wissner em cópia.
+- **Não verificado:** a Claudia respondendo logada no servidor da ATR e o item do menu no navegador logado.
 
 ## Próximas etapas (não implementadas)
 

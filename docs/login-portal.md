@@ -139,10 +139,22 @@ O Thiago revisou os commits do Obra 360 e do SGI (e-mail "Padrão de login únic
 A origem `obra360-admin` fica como está (resposta dele). No SGI, os pontos dele (sessões antigas do Google, comentário
 do `empreiteiro-session.ts` e o `next` fixo) estão no PROJETO.md do SGI.
 
+### Publicação da revisão (01/12/2026, noite)
+
+- Obra 360: `ssh atr-publicar obra360 publicar da6c289311a1` (V1.12.1; antes estava `ff5aebb9a216`). Conferido de fora:
+  `/login?redirect=/a/..//site.com` e `/login?redirect=/%2e//site.com` levam ao Portal sem gravar o cookie de volta;
+  `/login?redirect=/obras/abc` grava; `/api/teste.png` responde 401 pelo proxy; `/api/planning` e `/portal-login` sem
+  token, 401.
+- Migração 0065 aplicada no `takt-hub` logo depois da publicação (28 pedidos apagados; `takt.access_requests` intacta).
+- SGI: o commit `f518480ceb82` está no `master` com CI e Imagem verdes, mas `ssh atr-publicar sgi publicar` parou em
+  "FALTA AUTH_GOOGLE_ID no .env": o script do servidor ainda confere a variável que o Thiago tirou. Pedido a ele, por
+  e-mail, para tirá-la da conferência; a produção do SGI segue em `cdd26783d7e3`.
+- Respostas enviadas ao Thiago nas duas conversas (login único e FVS).
+
 ## Pendências
 
 - O usuário libera no Portal as pessoas da lista acima (até lá, elas não entram).
 - Conferir logado: entrada pelo Portal, volta para a página de um link de e-mail, "Sair do
   sistema" voltando ao Portal e o primeiro acesso de alguém sem perfil aparecendo em "Aguardando liberação".
-- Migração 0065 (apaga `access_requests`): ver a situação na tabela de migrações do README.
+- Publicar o SGI `f518480ceb82` quando o Thiago tirar o `AUTH_GOOGLE_ID` da conferência do script de publicação.
 - O texto da página de privacidade ainda é sobre o login com Google do Takt Hub e do BI (revisão jurídica pendente).
