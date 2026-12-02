@@ -24,7 +24,7 @@ os TSTs criam os modelos na própria tela.
 4. "Melhorar a visualização do portal deixando mais claro o que foi realizado no dia e o que está pendente de ser feito, bem como opção de baixar o que não se aplica no dia. os demais sempre manter guardado para consulta."
 5. "Quando a NC for citada pela terceira vez consecutiva considerar um email com copia para o TST e engenheiro sobre a correção do item e embargo do equipamento."
 
-**Situação:** implementado e validado localmente; publicação registrada no fim desta seção. **Não há migração** (nem no Obra 360 nem no Takt Hub).
+**Situação:** **publicado em produção em 01/12/2026 como V1.11.1** (`0139372790ef`, CI e Imagem verdes; foi junto a V1.10.2 de outra sessão, `114246c`). **Não há migração** (nem no Obra 360 nem no Takt Hub). Com o OK do usuário, a resposta foi enviada à responsável de SST na mesma conversa, com cópia ao Gabriel, listando as regras decididas para ela poder mudar.
 
 ### Decisões tomadas na implementação (do Claude; o usuário pediu "corrija" sem ver as regras antes)
 
@@ -60,7 +60,7 @@ os TSTs criam os modelos na própria tela.
 
 ### Pendente
 
-- Marcar os engenheiros de cada obra com **Aviso de embargo** (Configurações → Usuários → Módulos); sem isso o e-mail vai só aos TSTs.
+- A responsável de SST (admin) marcar os engenheiros de cada obra com **Aviso de embargo** (Configurações → Usuários → Módulos); sem isso o e-mail vai só aos TSTs.
 - Conferir em produção um relatório real com fotos e assinatura, e o primeiro e-mail de embargo.
 - Ouvir a equipe de SST sobre as regras decididas aqui (liberação repetível, baixa do mensal por 30 dias, embargo só como aviso, sem travar o QR).
 
