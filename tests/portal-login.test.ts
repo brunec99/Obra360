@@ -5,6 +5,7 @@ import {
   PORTAL_APP_SLUG,
   RPC_USO_UNICO,
   ambienteDoServidor,
+  contaEntraPeloPortal,
   nomeDoPrimeiroAcesso,
   origensDoApp,
   trocarTokenDoPortal,
@@ -296,4 +297,28 @@ test('ambienteDoServidor leva a NEXT_PUBLIC_SUPABASE_URL lida por extenso', () =
     if (antes === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
     else process.env.NEXT_PUBLIC_SUPABASE_URL = antes;
   }
+});
+
+test('contaEntraPeloPortal: a mesma regra do kit, para o cadastro avisar o admin quando reaproveita conta sem origem', () => {
+  const base = { id: 'u1', email: 'pessoa@atrincorporadora.com.br', email_confirmed_at: '2026-11-25T10:00:00Z' };
+  // Criada pelo Takt depois do corte, sem marca: o kit recusa, e o cadastro avisa.
+  assert.equal(
+    contaEntraPeloPortal({ ...base, created_at: '2026-11-25T10:00:00Z', app_metadata: { providers: ['email'] } } as never),
+    false,
+  );
+  // Com a marca do cadastro do Obra 360, a do kit, anterior ao corte ou só Google: entra.
+  assert.equal(
+    contaEntraPeloPortal({ ...base, created_at: '2026-11-25T10:00:00Z', app_metadata: { origem: ORIGEM_CADASTRO_ADMIN } } as never),
+    true,
+  );
+  assert.equal(
+    contaEntraPeloPortal({ ...base, created_at: '2026-11-25T10:00:00Z', app_metadata: { portal_kit: { app: 'obra360' } } } as never),
+    true,
+  );
+  assert.equal(contaEntraPeloPortal({ ...base, created_at: '2026-11-01T10:00:00Z', app_metadata: {} } as never), true);
+  assert.equal(
+    contaEntraPeloPortal({ ...base, created_at: '2026-11-25T10:00:00Z', app_metadata: { providers: ['google'] } } as never),
+    true,
+  );
+  assert.equal(contaEntraPeloPortal(null), false);
 });

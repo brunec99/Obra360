@@ -26,7 +26,11 @@ export const DEFAULT_DESTINATION = '/obras';
 const LOOP = /^\/(?:login|portal-login|auth)(?:[/?#]|$)/;
 
 /** Caminho interno seguro (`/obras/abc?x=1`), ou `null`. Recusa `//outro-site`, barra invertida, caractere
- * de controle e endereço absoluto; tira o `_rsc` (parâmetro interno do Next). */
+ * de controle e endereço absoluto; tira o `_rsc` (parâmetro interno do Next).
+ *
+ * A conferência do `//` vale também DEPOIS de normalizar (revisão do Thiago, 01/12/2026): `/a/..//site.com`,
+ * `/.//site.com` e `/%2e//site.com` passam no texto de entrada, mas a normalização do `URL` os transforma em
+ * `//site.com`, que o navegador lê como outro site. */
 export function safeReturnPath(value: string | null | undefined): string | null {
   if (typeof value !== 'string') return null;
   const path = value.trim();
@@ -42,7 +46,22 @@ export function safeReturnPath(value: string | null | undefined): string | null 
   if (url.origin !== base) return null;
   url.searchParams.delete('_rsc');
   const result = url.pathname + url.search;
+  if (!result.startsWith('/') || result.startsWith('//')) return null;
   return LOOP.test(result) ? null : result;
+}
+
+/** Endereço final do redirecionamento depois da entrada: o caminho pedido, só se ele continuar no mesmo
+ * site; senão, a página inicial. Segunda trava, além de `safeReturnPath`, nos dois lugares que redirecionam
+ * para um caminho vindo de fora (`/login?redirect=` e o cookie lido por `/portal-login`). */
+export function internalRedirectUrl(path: string | null | undefined, origin: string): URL {
+  const home = new URL(DEFAULT_DESTINATION, origin);
+  if (!path) return home;
+  try {
+    const url = new URL(path, origin);
+    return url.origin === home.origin ? url : home;
+  } catch {
+    return home;
+  }
 }
 
 type RequestLike = { nextUrl: URL; headers: { get(name: string): string | null } };

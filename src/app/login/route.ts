@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerSupabase } from '@/infrastructure/auth/supabase-server';
-import { DEFAULT_DESTINATION, redirectToPortal, safeReturnPath } from '@/infrastructure/auth/portal-entry';
+import { internalRedirectUrl, redirectToPortal, safeReturnPath } from '@/infrastructure/auth/portal-entry';
 import { publicOrigin } from '@/infrastructure/public-origin';
 
 export const runtime = 'nodejs';
@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
   } = await supabase.auth.getUser();
   if (user) {
     const origin = publicOrigin(request.headers, request.nextUrl.origin, process.env.PUBLIC_SITE_URL);
-    return NextResponse.redirect(new URL(back ?? DEFAULT_DESTINATION, origin), { status: 303, headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.redirect(internalRedirectUrl(back, origin), { status: 303, headers: { 'Cache-Control': 'no-store' } });
   }
   return redirectToPortal(request, back);
 }

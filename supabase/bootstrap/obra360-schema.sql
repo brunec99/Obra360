@@ -5,7 +5,7 @@
 -- de ajustes do bootstrap. Monta do zero as 32 tabelas, as funções commit_planning e
 -- planning_snapshot, os gatilhos de imutabilidade e o bucket privado 'ifc' do Storage.
 --
--- GERADO AUTOMATICAMENTE — não edite à mão. Fonte: 63 migrações, de 0001_init.sql a 0063_stock_exits.sql.
+-- GERADO AUTOMATICAMENTE — não edite à mão. Fonte: 65 migrações, de 0001_init.sql a 0065_drop_access_requests.sql.
 -- Para regenerar depois de criar uma migração nova:  npm run bootstrap:sql
 --
 -- COMO USAR: só num projeto Supabase VAZIO (recém-criado). Abra o SQL Editor do projeto, cole o
@@ -7883,6 +7883,49 @@ alter table stock_exits enable row level security;
 grant select, insert, update, delete on stock_exits to service_role;
 
 notify pgrst, 'reload schema';
+
+-- ===== 0064_pending_card_tag.sql =====
+
+-- Quadro de Restrições (aba 1.4), 01/12/2026: etiqueta obrigatória em toda restrição (pedido do usuário:
+-- "crie a tag mat, mo, sst e método. permita filtrar por tags"). Uma etiqueta por card:
+--   mat     material (compra, entrega, especificação);
+--   mo      mão de obra (contratação, equipe, empreiteiro);
+--   sst     segurança do trabalho;
+--   metodo  método (projeto, definição técnica, sequência, procedimento).
+--
+-- A obrigação fica na aplicação (`planPendingCommand`: `create_card` sem etiqueta é recusado, `update_card`
+-- troca mas não tira). A coluna aceita nulo de propósito: os cards criados antes desta migração não têm
+-- etiqueta e não há como deduzir a certa; eles aparecem como "Sem etiqueta" até alguém escolher no card.
+--
+-- Só acrescenta uma coluna a `pending_cards` (0043): o código anterior grava sem ela e continua
+-- funcionando, por isso esta migração vai ao banco ANTES da publicação. Fica fora do snapshot e do
+-- commit_planning; não reescreve commit_planning e pode ser rodada de novo. O grant da 0043 vale para a
+-- coluna nova.
+alter table pending_cards add column if not exists tag text;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'pending_cards_tag_check') then
+    alter table pending_cards
+      add constraint pending_cards_tag_check check (tag is null or tag in ('mat', 'mo', 'sst', 'metodo'));
+  end if;
+end $$;
+
+-- O filtro do quadro roda na tela, mas a contagem por etiqueta dos dashboards lê a obra inteira.
+create index if not exists pending_cards_work_tag_idx on pending_cards (work_id, tag);
+
+-- ===== 0065_drop_access_requests.sql =====
+
+-- Entrada só pelo Portal Inteligência (01/12/2026, V1.6.1): o pedido de acesso próprio do Obra 360 saiu com
+-- a tela de login. A tabela `access_requests` (0032, grant na 0033) ficou no banco sem uso, guardando nome,
+-- e-mail e mensagem de quem pediu acesso. Na revisão do login único (01/12/2026), o Thiago (AIRON Labs)
+-- sugeriu apagá-la: dado pessoal que ninguém vai usar não fica guardado.
+--
+-- Nenhum código lê nem grava a tabela desde a V1.6.1 (84092baa1615). A única referência era a conferência de
+-- migrações (`migrations.ts`), que sai no mesmo commit desta migração. Por isso a ordem não importa: com o
+-- código antigo no ar, a conferência mostraria "Pedidos de acesso" como pendente, sem efeito (não crítica).
+-- Índice, RLS e grants saem junto com a tabela. Pode ser rodada de novo.
+drop table if exists access_requests;
 
 -- ===== Ajustes do bootstrap (gerados por scripts/build-bootstrap-sql.mjs; não são migração) =====
 

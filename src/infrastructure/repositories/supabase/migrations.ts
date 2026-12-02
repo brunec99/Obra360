@@ -201,14 +201,8 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
       'A liberação de módulos na tela de usuários não grava, e ninguém além de admins e desenvolvedores abre os módulos em desenvolvimento.',
     critical: false,
   },
-  {
-    migration: '0032_access_requests',
-    label: 'Pedidos de acesso',
-    probe: { kind: 'table', table: 'access_requests' },
-    // 01/12/2026: o pedido de acesso saiu com a tela de login (entrada só pelo Portal); a tabela fica, sem uso.
-    effect: 'Nada: a tabela guardava os pedidos de acesso da antiga tela de login, que saiu em 01/12/2026.',
-    critical: false,
-  },
+  // 0032_access_requests saiu da conferência em 01/12/2026: o pedido de acesso saiu com a tela de login, e a
+  // 0065 apaga a tabela (dado pessoal sem uso, revisão do Thiago).
   {
     migration: '0034_terminality_resolution_note',
     label: 'Descrição da correção na terminalidade',

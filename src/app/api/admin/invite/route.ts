@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { getRouteProfile } from '@/infrastructure/auth/supabase-server';
 import { getServiceClient } from '@/infrastructure/repositories/supabase/client';
 import { ACCESS_DOMAINS_LABEL, isAllowedEmail, isExternalEmail } from '@/application/access-request';
-import { ORIGEM_CADASTRO_ADMIN } from '@/infrastructure/auth/portal-login';
+import { AVISO_CONTA_SEM_ORIGEM, ORIGEM_CADASTRO_ADMIN, contaEntraPeloPortal } from '@/infrastructure/auth/portal-login';
 
 export const runtime = 'nodejs';
 const ROLES = ['viewer', 'planner', 'manager', 'admin'] as const;
@@ -12,7 +12,9 @@ const ROLES = ['viewer', 'planner', 'manager', 'admin'] as const;
  * Portal Inteligência (única entrada desde 01/12/2026), já com o papel e as obras daqui. A conta criada aqui
  * leva a marca `app_metadata.origem = 'obra360-admin'`: sem ela, o kit do Portal recusava como "sem origem"
  * quem fosse cadastrado depois do corte (dois casos achados em 01/12/2026). Se a conta já existe (no Takt, por
- * exemplo), reaproveita-se a mesma: o Obra 360 só cria o seu perfil. */
+ * exemplo), reaproveita-se a mesma: o Obra 360 só cria o seu perfil. A marca não é gravada na conta
+ * reaproveitada (seria o sistema se dando a prova de origem); se o kit for recusá-la, a resposta leva um
+ * `aviso` para o admin chamar o Thiago (revisão de 01/12/2026). */
 export async function POST(request: NextRequest) {
   const profile = await getRouteProfile();
   if (profile?.role !== 'admin') return NextResponse.json({ error: 'Somente administradores podem cadastrar usuários.' }, { status: 403 });
@@ -59,7 +61,14 @@ export async function POST(request: NextRequest) {
     .upsert({ id: userId, name, role, work_ids: workIds, ...(tst ? { tst: true } : {}) });
   if (profileError) return NextResponse.json({ error: `Conta criada, mas o perfil falhou: ${profileError.message}` }, { status: 500 });
 
-  return NextResponse.json({ email, role, tst }, { headers: { 'Cache-Control': 'no-store' } });
+  // Conta reaproveitada: o Portal vai deixá-la entrar? Se a leitura falhar, não avisa (o kit decide na entrada).
+  let aviso: string | undefined;
+  if (!created.data.user) {
+    const { data: reused } = await service.auth.admin.getUserById(userId);
+    if (reused?.user && !contaEntraPeloPortal(reused.user)) aviso = AVISO_CONTA_SEM_ORIGEM;
+  }
+
+  return NextResponse.json({ email, role, tst, ...(aviso ? { aviso } : {}) }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 /** A conta já existente no Auth compartilhado; a lista é pequena, então paginar basta. */

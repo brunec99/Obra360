@@ -26,6 +26,7 @@ import type { PlanningData } from '../src/domain/entities';
 import type { LobData } from '../src/domain/lob';
 import type { SafetyData } from '../src/domain/safety';
 import type { TerminalityData } from '../src/domain/terminality';
+import type { FvsRead, FvsRequest } from '../src/domain/fvs';
 import { TODAY, WEEK_ONE, fixture, longTermPlan, stamp } from './fixtures/agent-planning';
 
 /** Claudia geral (08/11/2026): a despachante das ferramentas que atravessam obras, com um carregador falso. A obra
@@ -317,6 +318,7 @@ test('GLOBAL_TOOL_SPECS: as sete ferramentas da obra com `obra`, as novas e as d
       TERMINALITY_TOOL_SPEC.name,
       SAFETY_TOOL_SPEC.name,
       'consultar_estoque',
+      'consultar_fvs',
     ],
   );
   assert.ok(GLOBAL_TOOL_SPECS.includes(TERMINALITY_TOOL_SPEC));
@@ -999,4 +1001,58 @@ test('consultar_estoque: relatório da obra, indisponível sem leitor ou sem mó
   assert.deepEqual(all.workIds, ['w1', 'w2', 'w4', 'w5']);
   assert.ok(all.result.includes('Mozine. Resumo: 1 insumo na obra'));
   assert.ok(all.result.endsWith('Sem o estoque disponível no sistema: Tauá.'));
+});
+
+// ─── FVS ────────────────────────────────────────────────────────────────────────
+
+test('consultar_fvs: valida antes de ler, passa o foco à obra, "todas" lê só o resumo leve e repassa os motivos', async () => {
+  const spec = GLOBAL_TOOL_SPECS.find(s => s.name === 'consultar_fvs')!;
+  assert.ok(spec.description.includes('Só leitura'));
+  assert.ok(spec.description.includes('diferentes dos locais e serviços da Linha de Balanço'));
+
+  // Carregador sem `fvs` (testes antigos e o smoke): não disponível, sem erro.
+  const missing = await runGlobalTool('consultar_fvs', { obra: 'MZN' }, gctx());
+  assert.equal(missing.result, 'Obra Mozine (MZN). FVS ainda não está disponível no sistema.');
+  assert.equal(missing.error, undefined);
+
+  const fvsWork = { id: 'f2', nome: 'Mozine', sigla: 'MOZ', sienge_building_id: null, fase: 'em_obra', ativo: true };
+  const read = (request: FvsRequest): FvsRead => ({
+    status: 'ok',
+    work: fvsWork,
+    request,
+    readAt: '2026-10-27T13:00:00.000Z',
+    pqt: [],
+    ncs: [],
+    fichas: [],
+    locais: [],
+  });
+  const { loader, calls } = fakeLoader({
+    fvs: async (id, request) =>
+      id === 'w3' ? { status: 'unmatched' } : id === 'w5' ? { status: 'error', message: 'erro interno da FVS' } : read(request),
+  });
+
+  // Entrada inválida: erro sem chamar o carregador.
+  const invalid = await runGlobalTool('consultar_fvs', { obra: 'MZN', foco: 'pqt', situacao: 'abertas' }, gctx({ loader }));
+  assert.equal(invalid.error, true);
+  assert.ok(invalid.result.includes('não tem filtro de situação'));
+  assert.equal(calls.length, 0);
+
+  const one = await runGlobalTool('consultar_fvs', { obra: 'MZN', foco: 'ncs', de: '2026-10-01', ate: '2026-10-27' }, gctx({ loader }));
+  assert.ok(one.result.startsWith('Obra Mozine (MZN). FVS · NCs (abertas) · obra na FVS: Mozine (MOZ, em obra)'), one.result);
+  assert.equal(one.consulted, 'FVS · Mozine');
+  assert.deepEqual(calls, [{ method: 'fvs', args: ['w2', { foco: 'ncs', de: '2026-10-01', ate: '2026-10-27' }] }]);
+
+  const unmatched = await runGlobalTool('consultar_fvs', { obra: 'TAU' }, gctx({ loader }));
+  assert.equal(
+    unmatched.result,
+    'Obra Tauá (TAU, inativa). Sem leitura da FVS: esta obra não tem obra correspondente na FVS (nem pela sigla, nem pelo nome).',
+  );
+
+  calls.length = 0;
+  const all = await runGlobalTool('consultar_fvs', { obra: 'todas', foco: 'ncs' }, gctx({ loader }));
+  assert.equal(all.consulted, 'FVS · todas as obras');
+  assert.ok(calls.every(c => JSON.stringify(c.args[1]) === JSON.stringify({ foco: 'resumo', light: true })));
+  assert.ok(all.result.includes('- Tauá: esta obra não tem obra correspondente na FVS'));
+  assert.ok(all.result.includes('- Brizz Norte: a FVS não respondeu: erro interno da FVS'));
+  assert.ok(all.result.includes('- Mozine (na FVS: Mozine): sem painel'));
 });

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerSupabase } from '@/infrastructure/auth/supabase-server';
 import { MENSAGENS_PORTAL, trocarTokenDoPortal } from '@/infrastructure/auth/portal-login';
-import { DEFAULT_DESTINATION, PORTAL_URL, RETURN_COOKIE, clearReturnCookie, safeReturnPath } from '@/infrastructure/auth/portal-entry';
+import { PORTAL_URL, RETURN_COOKIE, clearReturnCookie, internalRedirectUrl, safeReturnPath } from '@/infrastructure/auth/portal-entry';
 import { publicOrigin } from '@/infrastructure/public-origin';
 
 export const runtime = 'nodejs';
@@ -59,8 +59,8 @@ function paginaDeErro(mensagem: string, status: number) {
 
 /** Leva à página guardada antes da ida ao Portal (ou a `/obras`) e apaga o cookie de volta. */
 function paraDestino(request: NextRequest, origem: string) {
-  const destino = safeReturnPath(request.cookies.get(RETURN_COOKIE)?.value) ?? DEFAULT_DESTINATION;
-  return clearReturnCookie(request, NextResponse.redirect(new URL(destino, origem), { status: 303, headers: SEM_CACHE }));
+  const destino = internalRedirectUrl(safeReturnPath(request.cookies.get(RETURN_COOKIE)?.value), origem);
+  return clearReturnCookie(request, NextResponse.redirect(destino, { status: 303, headers: SEM_CACHE }));
 }
 
 export async function GET(request: NextRequest) {

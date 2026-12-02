@@ -41,6 +41,18 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.12.1',
+    date: '2026-12-01',
+    level: 'feature',
+    title: 'Claudia lê a FVS e correções da entrada pelo Portal',
+    changes: [
+      'A Claudia geral (administradores) passa a consultar a FVS de qualquer obra: painel de fichas e NCs, cada ficha, cada NC, as datas de liberação do cronograma da FVS, a evolução mês a mês e a auditoria PQT. Só lê: fichas, NCs e datas continuam sendo lançadas na própria FVS.',
+      'Entrada pelo Portal: depois de entrar, o sistema só leva a pessoa de volta a uma página do próprio Obra 360; um link montado para mandar a outro site cai na lista de obras.',
+      'Configurações, “Cadastrar usuário”: se o e-mail já tinha uma conta criada fora do Obra 360 que o Portal vai recusar, aparece o aviso “cadastrado, mas ainda não entra”, para chamar o Thiago.',
+      'Saiu do banco a tabela dos antigos pedidos de acesso da tela de login (nome, e-mail e mensagem), sem uso desde a V1.6.1.',
+    ],
+  },
+  {
     version: '1.11.2',
     date: '2026-12-01',
     level: 'fix',
@@ -49,6 +61,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Estoque (aba 2.5), tela “Bipar saída”: logo abaixo do campo do código entrou o quadro “Como usar o leitor de código de barras”, no celular e no computador. Ele explica que o leitor não precisa ser conectado na tela (funciona como um teclado), o selo “Pronto para bipar”, que a etiqueta QR do Obra 360 pede leitor 2D e o que fazer quando a leitura não entra.',
       'No celular, o quadro fecha sozinho na primeira bipada, para a lista de bipados aparecer. Fechar o quadro devolve o cursor ao campo do código.',
     ],
+    commit: 'ff5aebb9a216',
   },
   {
     version: '1.11.1',

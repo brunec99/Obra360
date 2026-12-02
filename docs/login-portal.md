@@ -111,10 +111,38 @@ Portal, a pessoa deixa de entrar. O usuário ficou de liberar ele mesmo:
 - SGI: publicado junto, commit `cdd26783d7e3` (ver o PROJETO.md do SGI).
 - E-mail de resposta ao Thiago enviado em 01/12/2026, com o que foi feito nos dois sistemas.
 
+## Revisão do Thiago (01/12/2026, noite)
+
+O Thiago revisou os commits do Obra 360 e do SGI (e-mail "Padrão de login único dos sistemas (Portal)", 01/12/2026
+20h30). Feito no Obra 360, na V1.12.1:
+
+1. **Desvio para outro site pelo destino (corrigido).** O `safeReturnPath` conferia o `//` no texto de entrada e
+   devolvia o caminho já normalizado: `/a/..//site.com`, `/.//site.com` e `/%2e//site.com` viravam `//site.com`, e
+   o `/login?redirect=` mandava quem já estava logado para fora do domínio. Agora: (a) o resultado normalizado que
+   começa com `//` é recusado; (b) segunda trava, `internalRedirectUrl(caminho, origem)`, nos dois lugares que
+   redirecionam (`/login` e o `paraDestino` do `/portal-login`): só segue se `new URL(destino, origem).origin` for a
+   origem do Obra 360; senão, vai para `/obras`. Os três casos dele e mais dois (`%2E`, `%2e%2e`) estão no
+   `tests/portal-entry.test.ts`.
+2. **Conta que já existia sem a marca.** O cadastro em Configurações reaproveita a conta que já existe (criada
+   pelo Takt, por exemplo). Não gravamos a marca `obra360-admin` nela (seria o próprio sistema se dando a prova de
+   origem; o Thiago concordou). Agora o cadastro confere a conta com a mesma regra do kit
+   (`contaEntraPeloPortal`, que chama `motivoContaConfiavel` com o corte e as origens do `configDoReceptor`) e, se
+   o kit for recusá-la, a resposta leva `aviso` e a tela mostra "[e-mail] cadastrado, mas ainda não entra.", um
+   aviso que fica até o admin fechar, dizendo para chamar o Thiago. O perfil é criado do mesmo jeito.
+3. **Tabela `access_requests` apagada.** Ela guardava nome, e-mail e mensagem de quem pediu acesso e não tinha
+   mais uso. Migração `0065_drop_access_requests.sql` (`drop table if exists`); a conferência da 0032 saiu do
+   `migrations.ts`. A ordem em relação à publicação não importa: nenhum código usa a tabela desde a V1.6.1.
+4. **Matcher do proxy.** O filtro por extensão (`.png`, `.svg`, `.wasm`...) agora vale só fora de `api/`:
+   `/api/...png` passa pelo proxy como qualquer API. Nada vazava antes (as rotas conferem a sessão), é só para não
+   depender disso.
+
+A origem `obra360-admin` fica como está (resposta dele). No SGI, os pontos dele (sessões antigas do Google, comentário
+do `empreiteiro-session.ts` e o `next` fixo) estão no PROJETO.md do SGI.
+
 ## Pendências
 
 - O usuário libera no Portal as pessoas da lista acima (até lá, elas não entram).
 - Conferir logado: entrada pelo Portal, volta para a página de um link de e-mail, "Sair do
   sistema" voltando ao Portal e o primeiro acesso de alguém sem perfil aparecendo em "Aguardando liberação".
-- A tabela `access_requests` pode sair numa migração futura (hoje não atrapalha).
+- Migração 0065 (apaga `access_requests`): ver a situação na tabela de migrações do README.
 - O texto da página de privacidade ainda é sobre o login com Google do Takt Hub e do BI (revisão jurídica pendente).

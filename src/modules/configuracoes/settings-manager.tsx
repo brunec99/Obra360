@@ -153,13 +153,18 @@ function InviteForm({ onDone }: { onDone: () => void }) {
           });
           const body = await res.json();
           if (!res.ok) throw new Error(body.error ?? 'Não foi possível cadastrar.');
-          // Sucesso vai para o toast: o formulário limpa e o aviso não fica preso embaixo dele.
-          toast({
-            title: `${body.email} cadastrado.`,
-            description:
-              'Avise a pessoa para entrar pelo Portal Inteligência; nenhum e-mail é enviado. O Obra 360 precisa estar liberado para ela no Portal.',
-            tone: 'success',
-          });
+          // Sucesso vai para o toast: o formulário limpa e o aviso não fica preso embaixo dele. Conta que já
+          // existia e que o Portal vai recusar (`aviso`): toast que fica até o admin fechar.
+          toast(
+            body.aviso
+              ? { title: `${body.email} cadastrado, mas ainda não entra.`, description: body.aviso, tone: 'danger' }
+              : {
+                  title: `${body.email} cadastrado.`,
+                  description:
+                    'Avise a pessoa para entrar pelo Portal Inteligência; nenhum e-mail é enviado. O Obra 360 precisa estar liberado para ela no Portal.',
+                  tone: 'success',
+                },
+          );
           setEmail('');
           setName('');
           setConfirmedExternal(false);

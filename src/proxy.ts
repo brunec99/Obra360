@@ -135,8 +135,10 @@ export async function proxy(request: NextRequest) {
 // `/portal-login` é a entrada pelo Portal Inteligência: chega sem sessão e quem autoriza é o token do Portal.
 // `/login` (01/12/2026) não é mais tela: só leva ao Portal guardando o caminho de volta, e confere a sessão
 // sozinho. Fica para os links antigos (e-mails, telas de campo) continuarem funcionando.
+// O filtro por extensão (imagens e `wasm`) vale só fora de `api/` (revisão do Thiago, 01/12/2026): antes, um
+// `/api/...png` também pulava o proxy. As rotas se protegem sozinhas, então nada vazava; agora toda API passa aqui.
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon\\.ico|icon\\.svg|apple-icon|manifest\\.webmanifest|login|portal-login|privacidade|campo/|checklist/|api/publico/|campo-sw\\.js|.*\\.(?:png|jpg|jpeg|svg|webp|gif|ico|wasm)$).*)',
+    '/((?!_next/static|_next/image|favicon\\.ico|icon\\.svg|apple-icon|manifest\\.webmanifest|login|portal-login|privacidade|campo/|checklist/|api/publico/|campo-sw\\.js|(?!api/).*\\.(?:png|jpg|jpeg|svg|webp|gif|ico|wasm)$).*)',
   ],
 };

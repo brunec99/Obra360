@@ -22,8 +22,8 @@
  * Funções sem estado global: quem chama passa o ambiente e o cliente do Supabase, para os testes rodarem
  * sem rede. */
 import { createClient } from '@supabase/supabase-js';
-import { criarReceptorPortal } from '../portal-kit/server/receptor.mjs';
-import type { AdaptadorPerfil, ConfigReceptor } from '../portal-kit/server/receptor.d.mts';
+import { criarReceptorPortal, motivoContaConfiavel } from '../portal-kit/server/receptor.mjs';
+import type { AdaptadorPerfil, ConfigReceptor, UsuarioAuth } from '../portal-kit/server/receptor.d.mts';
 import { ErroTokenPortal, lerChavesPublicas, verificarTokenPortal } from '../portal-kit/core/ssoV2.mjs';
 
 /** Identificador do Obra 360 no Portal (`portal.apps.slug`); o token só vale com `aud` igual a ele. */
@@ -41,6 +41,22 @@ export const CORTE_CONTA_EXISTENTE = '2026-11-21T00:00:00Z';
 /** Marca gravada em `app_metadata.origem` pela conta que o admin cadastra em Configurações
  * (`/api/admin/invite`). Só o servidor escreve `app_metadata`; o kit a aceita como origem comprovada. */
 export const ORIGEM_CADASTRO_ADMIN = 'obra360-admin';
+
+/** A conta (objeto `user` do Auth) entra pelo Portal? Mesma regra e mesma configuração que o kit aplica na
+ * entrada (`motivoContaConfiavel`, corte e origens de `configDoReceptor`). Usada pelo cadastro em
+ * Configurações para avisar o admin quando reaproveita uma conta que o kit vai recusar (revisão do Thiago,
+ * 01/12/2026): a conta criada fora do Obra 360 depois do corte (no Takt, por exemplo) não leva a marca, e
+ * gravá-la aqui seria o próprio sistema se dando a prova de origem. Esse caso fica com o Thiago. */
+export function contaEntraPeloPortal(usuario: { id: string; email?: string } | null | undefined): boolean {
+  return motivoContaConfiavel(usuario as UsuarioAuth | null | undefined, {
+    corteMs: Date.parse(CORTE_CONTA_EXISTENTE),
+    origensConfiaveis: [ORIGEM_CADASTRO_ADMIN],
+  }).aceita;
+}
+
+/** Aviso ao admin quando o cadastro reaproveita uma conta que o Portal vai recusar. */
+export const AVISO_CONTA_SEM_ORIGEM =
+  'A conta deste e-mail já existia (criada fora do Obra 360) e o Portal vai recusar a entrada dela como "conta não verificada". O perfil foi criado, mas a pessoa só consegue entrar depois que o Thiago (AIRON Labs) liberar a conta: avise-o com o e-mail.';
 
 /** Função de uso único do token no banco (migração 0055), com nome próprio: o projeto é dividido. */
 export const RPC_USO_UNICO = { schema: 'public', nome: 'obra360_consumir_token_sso' } as const;
@@ -138,6 +154,7 @@ export function configDoReceptor(env: Env, criarCliente: ConfigReceptor['criarCl
     corteContaExistente: CORTE_CONTA_EXISTENTE,
     // Provam o e-mail: a marca do kit, convite, conta só-Google, anterior ao corte e, desde 01/12/2026, o
     // cadastro feito pelo admin do Obra 360 (`ORIGEM_CADASTRO_ADMIN`).
+    // Mesma lista de `contaEntraPeloPortal`.
     origensConfiaveis: [ORIGEM_CADASTRO_ADMIN],
     mensagens: {
       bloqueado: MENSAGENS_PORTAL.semCadastro,
