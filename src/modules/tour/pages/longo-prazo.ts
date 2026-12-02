@@ -42,7 +42,7 @@ export const steps: TourStep[] = [
   {
     target: 'longo-lob-indicadores',
     title: 'Indicadores da obra',
-    body: 'Serviços e blocos lançados, locais, término previsto (com a diferença para a linha de base escolhida) e avanço físico pelas medições salvas, com o previsto até hoje, quantos blocos estão atrasados e o peso que vale (por custo ou por duração).',
+    body: 'Serviços e blocos lançados, locais, término previsto (com a diferença para a linha de base escolhida) e avanço físico real pelas medições salvas, com o previsto até hoje pelo cronograma atual, a linha de base até hoje (o que a linha de base esperava para hoje e a diferença do real), quantos blocos estão atrasados e o peso que vale (por custo ou por duração).',
   },
   {
     target: 'longo-lob-idp',

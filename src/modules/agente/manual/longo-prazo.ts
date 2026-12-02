@@ -372,6 +372,8 @@ No fim da visão. Uma linha de base é uma fotografia imutável do cronograma do
       'exportar csv',
       'término previsto',
       'avanço físico',
+      'linha de base até hoje',
+      'avanço esperado',
       'equipe segue',
       'predecessora',
       'dependência',
@@ -385,7 +387,7 @@ Atmos, Brizz, Essenza e Tauá abrem com a Linha de Balanço transcrita do Previs
 Passe o mouse sobre um bloco para ver serviço, local, início e término, duração em dias úteis, equipe, previsto até hoje e medido (e, com uma linha de base escolhida, as datas dela e o desvio). Clique para selecionar: o painel "Atividade selecionada", acima do gráfico, abre com os detalhes.
 
 ## Indicadores
-No alto: Serviços (com quantos lançamentos e blocos), Locais, Término previsto (e a diferença em dias úteis para a linha de base escolhida no filtro), Avanço físico (média dos blocos no peso que vale na aba, por duração ou por custo, com o previsto até hoje e quantos blocos estão atrasados) e "IDP · desempenho de prazo" (real ÷ planejado na última medição fechada; veja a seção "IDP e custos").
+No alto: Serviços (com quantos lançamentos e blocos), Locais, Término previsto (e a diferença em dias úteis para a linha de base escolhida no filtro), Avanço físico (real, no peso da aba, com o previsto até hoje, a linha de base até hoje e os blocos atrasados) e "IDP · desempenho de prazo" (real ÷ planejado na última medição fechada; veja a seção "IDP e custos").
 
 ## Arrastar, desfazer e teclado
 - A tela abre com as **datas travadas** (botão do cadeado, "Datas travadas", no cabeçalho do gráfico), para ninguém reprogramar sem querer: travada, arrastar e as setas não mudam nada. Clique no cadeado para liberar ("Datas liberadas") e de novo para travar; a escolha fica guardada no navegador. O painel do bloco selecionado continua editando início e duração mesmo com a trava.
@@ -621,7 +623,7 @@ Um bloco atrasado (previsto acima do medido) pede o motivo do atraso, escolhido 
 ## Salvar, corrigir e excluir
 - "Salvar rascunho" guarda os valores lançados sem fechar; "Salvar medição #N" fecha a rodada e ela passa para a lista com data, blocos, fotos e autor.
 - Só a última medição pode ser alterada ou excluída (valores, fotos, motivos); as anteriores ficam só para consulta. Excluir uma medição apaga os lançamentos e as fotos dela.
-- O cartão "Avanço físico da obra" mostra o acumulado da obra pelas medições salvas, o previsto até hoje, o desvio e o peso que vale (por duração ou por custo). Abaixo dele, "IDP por medição" lista o IDP de cada medição salva (veja a seção "IDP e custos").
+- O cartão "Avanço físico da obra" mostra o acumulado da obra pelas medições salvas, o previsto até hoje, o desvio, a linha de base até hoje (desde 01/12/2026, a manual mais recente) e o peso que vale (por duração ou por custo). Abaixo dele, "IDP por medição" lista o IDP de cada medição salva (veja a seção "IDP e custos").
 
 ## No celular
 A mesma rodada aberta no computador aparece no celular: um local por vez, escolhido na faixa de cima; cada bloco é um cartão com previsto, anterior, o valor grande com "−" e "+" (de 5 em 5), os atalhos, "Tirar foto" e "Galeria". Avanço sem foto fica destacado e não deixa salvar. Sem sinal ainda não funciona: é preciso conexão para lançar e enviar fotos.
@@ -662,6 +664,7 @@ O IDP (índice de desempenho de prazo) mede se a obra anda no ritmo planejado: �
 
 ## A data e o planejado
 - A data é a da última medição fechada; a medição em aberto não conta. O cartão "Avanço físico" continua mostrando o "previsto até hoje", que é outra comparação.
+- **Os três números do avanço** (01/12/2026, pedido do Gabriel Andrade): no cartão "Avanço físico", o número grande é o **real** (medido); embaixo vêm o **previsto até hoje** pelo cronograma atual (as datas como estão agora) e a **linha de base até hoje**: o avanço que a linha de base esperava para hoje, com o nome dela e a diferença do real em pontos percentuais (vermelho abaixo, verde acima, "em linha" com menos de 0,05 pp). A linha de base é a mesma do IDP: a escolhida no seletor "Linha de base" ou, sem escolha, a manual mais recente. Bloco criado depois da linha de base conta pelas datas atuais. Sem linha de base manual, o cartão diz para escolher uma no seletor. O planejado do IDP é o mesmo cálculo, mas na data da última medição fechada, não hoje.
 - O planejado sai da linha de base escolhida no seletor "Linha de base" da Linha de Balanço; sem escolha, da linha de base manual mais recente (as automáticas, gravadas antes de um lançamento, só valem se escolhidas); sem linha de base manual, do cronograma atual. Um bloco criado depois da linha de base usa as datas atuais. O cartão diz contra o que comparou ("contra a linha de base …" ou "contra o cronograma atual").
 
 ## Faixas de cor

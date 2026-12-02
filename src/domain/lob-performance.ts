@@ -257,14 +257,25 @@ export function lobPerformance(data: PerformanceData, options: { baselineId?: Lo
 }
 
 /** O avanço físico e o previsto numa data no peso vigente (regra 7), para o cartão "Avanço físico"
- * (previsto até hoje pelo cronograma atual, como antes) e para a curva das Medições. */
-export function weightedProgress(data: PerformanceData, date: LocalDate, weights = lobWeights(data.services, data.activities, data.costs)) {
+ * (previsto até hoje pelo cronograma atual, como antes) e para a curva das Medições. Com `baseline`
+ * (01/12/2026, pedido do Gabriel Andrade), traz também `baselinePlanned`: o avanço esperado na data pelas
+ * datas da linha de base (bloco que não está nela conta pelas datas atuais, como no IDP). */
+export function weightedProgress(
+  data: PerformanceData,
+  date: LocalDate,
+  weights = lobWeights(data.services, data.activities, data.costs),
+  baseline?: LobBaseline,
+) {
   const percents = measuredPercents(data.measurements, data.items);
   const list = data.activities as LobActivity[];
+  const baselinePlanned = baseline
+    ? physicalProgress(list, plannedPercents(data.activities, date, baseline, data.calendar), weights.weight)
+    : undefined;
   return {
     weights,
     physical: physicalProgress(list, percents, weights.weight),
     planned: physicalProgress(list, plannedPercents(data.activities, date, undefined, data.calendar), weights.weight),
+    ...(baselinePlanned !== undefined ? { baselinePlanned } : {}),
   };
 }
 

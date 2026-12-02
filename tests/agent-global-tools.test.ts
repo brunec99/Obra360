@@ -555,6 +555,7 @@ test('consultar_lob: avanço medido × previsto, serviços em ordem, blocos atra
     'Última medição fechada: nº 1, de 23/10/2026.',
     'Medição nº 2 aberta (em preenchimento), com data 30/10/2026: os valores dela ainda não contam.',
     'Blocos atrasados (previsto para hoje ao menos 10 pontos acima do medido): 1 de 3.',
+    'Esperado pela linha de base: a obra não tem linha de base manual na Linha de Balanço.',
     '',
     'serviço | equipe | locais | período | previsto hoje | medido | IDP na última medição | situação',
     'Alvenaria | Alfa | 2 | 05/10/2026–30/10/2026 | 85% | 60% | 0,80 | atrasado: 1 de 2 blocos, até 5 dias úteis',
@@ -641,6 +642,12 @@ test('consultar_lob: o IDP segue a linha de base manual mais recente e diz o nom
     'IDP (desempenho de prazo) na medição nº 1 de 23/10/2026: 1,20 — em dia (real 48,0% ÷ planejado 40,0%, contra a linha de base "Prevision — Atmos.xml"); os custos apropriados somam zero, então o peso é a duração.',
   );
   assert.equal(lines[1], 'Avanço físico medido: 48%; previsto para hoje: 68% (20 pontos abaixo do previsto); peso por duração.');
+  // Desde 01/12/2026, também o esperado para HOJE pela mesma linha de base do IDP. Hoje o 1º pavimento está
+  // em 70% no cronograma atual; empurrado uma semana (a 26/10) na base, em 20%: (10×100 + 10×20) ÷ 25 = 48%.
+  assert.ok(
+    lines.includes('Esperado para hoje pela linha de base "Prevision — Atmos.xml": 48% (em linha com a linha de base).'),
+    lines.join('\n'),
+  );
 });
 
 test('consultar_lob: sem medição fechada ou sem nada previsto até a data, o IDP fica sem número', async () => {

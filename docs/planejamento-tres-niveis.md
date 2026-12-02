@@ -2421,3 +2421,32 @@ Dois pedidos do Gabriel Andrade em 01/12/2026, na conversa "Feedback Obra 360" (
 
 - Uso real logado pelo Gabriel e pelo Jorge.
 - Realce com mais de uma situação ao mesmo tempo, ou uma cor por situação, se for pedido.
+
+## Longo prazo: avanço esperado pela linha de base no cartão "Avanço físico" (01/12/2026)
+
+Terceiro pedido do Gabriel Andrade na mesma conversa, à noite de 01/12/2026: "no longo prazo temos muito claro o percentual de avanço físico real e o percentual de avanço físico planejado, mas o percentual de avanço esperado pela linha de base não está tão evidente". O número existia só dentro do IDP (o planejado pela linha de base, na data da última medição fechada) e na Curva S; o cartão "Avanço físico" comparava o real com o previsto pelo cronograma atual.
+
+### Comportamento entregue
+
+- **Cartão "Avanço físico"** (Linha de Balanço, aba 1.1): o número grande segue sendo o real; embaixo, em três linhas, "Previsto até hoje X% pelo cronograma atual", **"Linha de base até hoje Y% ("nome")"** com a diferença do real em pontos percentuais (vermelho abaixo, verde acima, "em linha" com menos de 0,05 pp) e os blocos atrasados com o peso. Sem linha de base manual, a segunda linha pede para escolher uma no seletor "Linha de base".
+- **Quadro "Avanço físico da obra"** (visão Medições): ganhou a linha "Linha de base até hoje Y% ("nome")".
+- **Claudia** (`consultar_lob`): o texto traz "Esperado para hoje pela linha de base "nome": Y% (medido N pontos abaixo/acima da linha de base)", ou avisa que a obra não tem linha de base manual.
+
+### Decisões
+
+- A linha de base é a mesma do IDP (`performanceBaseline`): a escolhida no seletor ou, sem escolha, a manual mais recente; nas Medições e na Claudia, sempre a manual mais recente (elas não têm seletor). Bloco criado depois da linha de base conta pelas datas atuais, como no IDP.
+- A data é hoje, para ficar ao lado do "previsto até hoje"; o planejado do IDP continua na data da última medição fechada.
+- O Dashboard geral e a aba 0 já mostram o planejado pela linha de base (é o denominador do IDP no quadro da Linha de Balanço); não foram mexidos.
+- Publicado como V1.10.2 (correção e melhoria), depois da V1.10.1 do Quadro de Restrições, que outra sessão pôs no `main` enquanto este trabalho estava em curso.
+- Sem migração. Arquivos: `src/domain/lob-performance.ts` (`weightedProgress` com `baseline` → `baselinePlanned`), `src/modules/longo-prazo/lob/lob-view.tsx`, `measurements-view.tsx`, `src/application/use-cases/agent-global-tools.ts` (`lobReport` e a descrição de `consultar_lob`), manual da Claudia (`longo-prazo`) e tour. Na Claudia, a linha nova vai depois de "Blocos atrasados", para não deslocar as linhas que os testes leem por posição.
+
+### Validação
+
+- Testes novos em `tests/lob-performance.test.ts` (esperado pela base em 06/11 com um bloco uma semana mais tarde na base) e `tests/agent-global-tools.test.ts` (texto da Claudia com e sem linha de base manual).
+- Navegador (`next dev` com Supabase falso e uma Linha de Balanço de exemplo com 4 blocos, uma medição e a linha de base "Prevision" adiantada): cartão com real 50,0%, previsto 80,0% e linha de base 92,5% (−42,5 pp), conferidos à mão; o quadro das Medições com os mesmos 92,5%; nenhum erro na página.
+
+### Pendências
+
+- Uso real logado pelo Gabriel e pelo Jorge (Atmos e Tauá têm a linha de base "Prevision").
+- O "Término previsto" compara só com a linha de base escolhida no seletor, enquanto o IDP e a linha nova usam a manual mais recente quando o seletor está vazio; alinhar se for pedido.
+

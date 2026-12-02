@@ -275,6 +275,14 @@ test('regra 7: avanço físico e previsto até hoje no mesmo peso do IDP', () =>
   close(progress.planned, 25);
   const duration = weightedProgress(obra({ costs: [] }), '2026-11-06');
   close(duration.physical, 17.5);
+  // Sem linha de base, não há esperado pela base.
+  assert.equal(progress.baselinePlanned, undefined);
+  // 01/12/2026: com a linha de base, o esperado na data pelas datas dela. a1 começava uma semana depois na
+  // base (0% em 06/11 em vez de 50%); b1 igual (25%). No peso por custo: a1 vale 450, b1 100, de 1.000.
+  const late = baseline('bl', '2026-11-01T12:00:00Z', false, { a1: '2026-11-09' });
+  const withBase = weightedProgress(obra({ baselines: [late] }), '2026-11-06', undefined, late);
+  close(withBase.planned, 25);
+  close(withBase.baselinePlanned, (450 * 0 + 100 * 25) / 1000);
   // physicalProgress sem peso continua sendo a média pela duração.
   close(physicalProgress(activities, { a1: 50, b1: 10 }), 17.5);
   close(physicalProgress(activities, { a1: 50 }, new Map([['a1', 1]])), 50);

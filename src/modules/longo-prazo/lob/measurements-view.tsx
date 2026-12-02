@@ -320,7 +320,15 @@ export function MeasurementsView({ workId }: { workId: string }) {
   // Memorizados: o IDP refaz o acumulado de cada medição fechada.
   const performance = useMemo(() => (data ? lobPerformance(data) : undefined), [data]);
   const weights = performance?.weights;
-  const progress = useMemo(() => (data && weights ? weightedProgress(data, today, weights) : undefined), [data, today, weights]);
+  // Esperado até hoje pela linha de base do IDP (01/12/2026), a manual mais recente (regra 4).
+  const idpBaseline = useMemo(
+    () => (data && performance?.baseline ? data.baselines.find(b => b.id === performance.baseline!.id) : undefined),
+    [data, performance],
+  );
+  const progress = useMemo(
+    () => (data && weights ? weightedProgress(data, today, weights, idpBaseline) : undefined),
+    [data, today, weights, idpBaseline],
+  );
   const newBlocked = readOnly
     ? 'Perfil de consulta: não mede.'
     : !hasBlocks
@@ -507,6 +515,12 @@ export function MeasurementsView({ workId }: { workId: string }) {
                 </>
               )}
             </p>
+            {progress?.baselinePlanned !== undefined && performance.baseline && (
+              <p className="mt-0.5 text-xs text-slate-500 tabular-nums" data-testid="medicoes-linha-de-base">
+                Linha de base até hoje <b className="text-slate-700">{formatPercent(Math.round(progress.baselinePlanned * 10) / 10)}</b> (“
+                {performance.baseline.name}”)
+              </p>
+            )}
             <p className="mt-0.5 text-[11px] text-slate-500">{weightingLabel(performance.weights.mode)}</p>
           </div>
           <IdpSeries

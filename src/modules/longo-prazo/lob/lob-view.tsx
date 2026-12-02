@@ -640,7 +640,16 @@ function LobViewInner({ workId }: { workId: string }) {
   // o acumulado de cada medição fechada.
   const performance = useMemo(() => (data ? lobPerformance(data, { baselineId: baselineId || undefined }) : undefined), [data, baselineId]);
   const weights = performance?.weights;
-  const progress = useMemo(() => (data && weights ? weightedProgress(data, today, weights) : undefined), [data, today, weights]);
+  // "Linha de base até hoje" (01/12/2026, pedido do Gabriel Andrade): a mesma linha de base do IDP (a do
+  // seletor ou, vazio, a manual mais recente), com o esperado para HOJE, ao lado do real e do previsto.
+  const idpBaseline = useMemo(
+    () => (data && performance?.baseline ? data.baselines.find(b => b.id === performance.baseline!.id) : undefined),
+    [data, performance],
+  );
+  const progress = useMemo(
+    () => (data && weights ? weightedProgress(data, today, weights, idpBaseline) : undefined),
+    [data, today, weights, idpBaseline],
+  );
   // Começo e fim do cronograma e o término da linha de base escolhida: memorizados, porque percorrem
   // todos os blocos e a tela redesenha a cada passagem do mouse.
   const span = useMemo(() => (data ? lobSpan(data.activities, data.calendar) : undefined), [data]);
@@ -845,6 +854,8 @@ function LobViewInner({ workId }: { workId: string }) {
   const defaultIdpBaseline = performanceBaseline(data.baselines);
   const physical = progress?.physical;
   const planned = progress?.planned;
+  const baselinePlanned = progress?.baselinePlanned;
+  const baselineGap = physical !== undefined && baselinePlanned !== undefined ? physical - baselinePlanned : undefined;
   const weightLabel = weightingLabel(performance.weights.mode);
   const withCost = performance.weights.servicesWithBlocks.length - performance.weights.missingServiceIds.length;
   const behind = physical !== undefined && planned !== undefined && physical < planned - 0.05;
@@ -1285,10 +1296,31 @@ function LobViewInner({ workId }: { workId: string }) {
           hint={
             planned !== undefined ? (
               <>
-                <span className={behind ? 'font-semibold text-danger' : undefined}>
-                  Previsto até hoje {pct(planned)} · {plural(lateActivities.length, 'bloco atrasado', 'blocos atrasados')}
-                </span>{' '}
-                · {weightLabel}
+                <span className="block tabular-nums" data-testid="avanco-previsto">
+                  <span className={behind ? 'font-semibold text-danger' : undefined}>Previsto até hoje {pct(planned)}</span> pelo cronograma
+                  atual
+                </span>
+                <span className="block tabular-nums" data-testid="avanco-linha-de-base">
+                  {baselinePlanned !== undefined && baselineGap !== undefined && performance.baseline ? (
+                    <>
+                      Linha de base até hoje <b className="text-slate-700">{pct(baselinePlanned)}</b> (“{performance.baseline.name}”) ·{' '}
+                      <span
+                        className={
+                          baselineGap < -0.05 ? 'font-semibold text-danger' : baselineGap > 0.05 ? 'font-semibold text-success' : undefined
+                        }
+                      >
+                        {Math.abs(baselineGap) < 0.05
+                          ? 'em linha'
+                          : `${baselineGap > 0 ? '+' : '−'}${Math.abs(baselineGap).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} pp`}
+                      </span>
+                    </>
+                  ) : (
+                    'Linha de base até hoje: nenhuma linha de base manual (escolha uma no seletor “Linha de base”)'
+                  )}
+                </span>
+                <span className="block">
+                  {plural(lateActivities.length, 'bloco atrasado', 'blocos atrasados')} · {weightLabel}
+                </span>
               </>
             ) : (
               'sem blocos ainda'

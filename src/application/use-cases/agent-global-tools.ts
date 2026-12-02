@@ -23,6 +23,7 @@ import {
   IDP_TONE_LABEL,
   idpTone,
   lobPerformance,
+  plannedPercents,
   servicePerformance,
   weightingLabel,
   type LobPerformance,
@@ -330,7 +331,7 @@ const VAGOES_SPEC: AgentToolSpec = {
 const LOB_SPEC: AgentToolSpec = {
   name: 'consultar_lob',
   description:
-    'Linha de Balanço da obra (aba 1.1, visão padrão "Linha de Balanço": blocos por serviço × local, medidos em rodadas): avanço físico medido × previsto para hoje da obra e de cada serviço, o IDP (índice de desempenho de prazo = % físico real ÷ % físico planejado na última medição fechada, contra a linha de base manual mais recente ou o cronograma atual; 1,00 ou mais em dia, 0,90 a 0,99 atenção, abaixo de 0,90 atrasado) da obra e de cada serviço, blocos atrasados com o atraso em dias úteis e o motivo informado na medição, e a última medição fechada. Avanço, previsto e IDP vêm no mesmo peso, dito no texto: por custo quando todos os pacotes de serviço com blocos têm custo apropriado, senão pela duração (valores em reais não saem desta ferramenta). Traz também as 10 alterações mais recentes do histórico da Linha de Balanço: quem alterou, o que mudou, quando e quantos blocos (o histórico conta desde 25/11/2026; medições não entram, e custos aparecem só como contagem). Só lê: mover o pacote, editar o pacote ou mudar datas não se faz pelo chat; oriente a pessoa a usar a tela (chave "Arrastar: Pacote | Bloco" e botão "Editar o pacote"). Para a lista de serviços com início, fim e local do primeiro bloco (a que dá o nome exato para ligar uma restrição) e para o plano do Planejador (serviço por pavimentos), use listar_servicos_macro.',
+    'Linha de Balanço da obra (aba 1.1, visão padrão "Linha de Balanço": blocos por serviço × local, medidos em rodadas): avanço físico medido × previsto para hoje da obra e de cada serviço, o esperado para hoje pela linha de base (a mesma do IDP), o IDP (índice de desempenho de prazo = % físico real ÷ % físico planejado na última medição fechada, contra a linha de base manual mais recente ou o cronograma atual; 1,00 ou mais em dia, 0,90 a 0,99 atenção, abaixo de 0,90 atrasado) da obra e de cada serviço, blocos atrasados com o atraso em dias úteis e o motivo informado na medição, e a última medição fechada. Avanço, previsto e IDP vêm no mesmo peso, dito no texto: por custo quando todos os pacotes de serviço com blocos têm custo apropriado, senão pela duração (valores em reais não saem desta ferramenta). Traz também as 10 alterações mais recentes do histórico da Linha de Balanço: quem alterou, o que mudou, quando e quantos blocos (o histórico conta desde 25/11/2026; medições não entram, e custos aparecem só como contagem). Só lê: mover o pacote, editar o pacote ou mudar datas não se faz pelo chat; oriente a pessoa a usar a tela (chave "Arrastar: Pacote | Bloco" e botão "Editar o pacote"). Para a lista de serviços com início, fim e local do primeiro bloco (a que dá o nome exato para ligar uma restrição) e para o plano do Planejador (serviço por pavimentos), use listar_servicos_macro.',
   input_schema: { type: 'object', properties: { obra: OBRA_INPUT }, additionalProperties: false },
 };
 
@@ -663,6 +664,11 @@ export function lobReport(lob: LobData, work: AgentWorkRef, today: string): stri
   const measured = measuredPercents(lob.measurements, lob.items, today);
   const physical = physicalProgress(activities, measured, weight) ?? 0;
   const planned = plannedProgress(activities, today, weight, calendar) ?? 0;
+  // Esperado para hoje pela linha de base do IDP (01/12/2026, o terceiro número do cartão "Avanço físico").
+  const idpBaseline = performance.baseline ? lob.baselines.find(b => b.id === performance.baseline!.id) : undefined;
+  const baselinePlanned = idpBaseline
+    ? (physicalProgress(activities, plannedPercents(activities, today, idpBaseline, calendar), weight) ?? 0)
+    : undefined;
   const idpOf = new Map(servicePerformance(data, performance).map(row => [row.serviceId, row.idp]));
   const span = lobSpan(activities, calendar)!;
   const closed = closedMeasurements(lob.measurements).filter(m => m.date <= today);
@@ -684,6 +690,11 @@ export function lobReport(lob: LobData, work: AgentWorkRef, today: string): stri
   if (open)
     lines.push(`Medição nº ${open.number} aberta (em preenchimento), com data ${dmy(open.date)}: os valores dela ainda não contam.`);
   lines.push(`Blocos atrasados (previsto para hoje ao menos 10 pontos acima do medido): ${lateBlocks.length} de ${activities.length}.`);
+  lines.push(
+    baselinePlanned !== undefined && performance.baseline
+      ? `Esperado para hoje pela linha de base "${performance.baseline.name}": ${pct(baselinePlanned)} (${Math.round(physical) === Math.round(baselinePlanned) ? 'em linha com a linha de base' : `medido ${Math.abs(Math.round(physical) - Math.round(baselinePlanned))} pontos ${physical < baselinePlanned ? 'abaixo' : 'acima'} da linha de base`}).`
+      : 'Esperado pela linha de base: a obra não tem linha de base manual na Linha de Balanço.',
+  );
 
   lines.push('', 'serviço | equipe | locais | período | previsto hoje | medido | IDP na última medição | situação');
   for (const service of services) {

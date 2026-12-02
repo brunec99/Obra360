@@ -41,6 +41,16 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.10.2',
+    date: '2026-12-01',
+    level: 'fix',
+    title: 'Linha de Balanço: avanço esperado pela linha de base no cartão “Avanço físico”',
+    changes: [
+      'Linha de Balanço (aba 1.1): o cartão “Avanço físico” passa a mostrar, além do real e do previsto até hoje, a “Linha de base até hoje”: o avanço que a linha de base esperava para hoje e a diferença do real em pontos.',
+      'O mesmo número aparece no quadro “Avanço físico da obra” das Medições e nas respostas da Claudia sobre a Linha de Balanço.',
+    ],
+  },
+  {
     version: '1.10.1',
     date: '2026-12-01',
     level: 'feature',
@@ -50,6 +60,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Filtro “Etiqueta” no topo do Quadro de Restrições (aba 1.4): ligue uma ou várias para ver só esses cards. “Sem etiqueta” mostra os cards criados antes, para classificar.',
       'A Claudia pede a etiqueta ao cadastrar restrições, e os dashboards (aba 0, geral, PDF e relatório de sábado) mostram as restrições em aberto e vencidas por etiqueta.',
     ],
+    commit: '9b7534c30779',
   },
   {
     version: '1.9.1',
