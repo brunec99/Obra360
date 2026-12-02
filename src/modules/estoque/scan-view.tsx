@@ -1,6 +1,6 @@
 'use client';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowLeft, Minus, Plus, Search } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { ArrowLeft, ChevronDown, Minus, Plus, Search } from 'lucide-react';
 import {
   cleanStockCode,
   cleanStockText,
@@ -145,6 +145,7 @@ export function ScanView(props: {
   const balanceOf = (itemId: string) => ledger.byItem.get(itemId)?.balance ?? 0;
 
   const input = useRef<HTMLInputElement>(null);
+  const helpRef = useRef<HTMLDetailsElement>(null);
   const panelOpen = pending.length > 0;
   const focusCode = useCallback(() => {
     // O atraso deixa o diálogo de confirmação fechar e devolver o foco antes.
@@ -214,6 +215,8 @@ export function ScanView(props: {
       setError(`${item.name} está inativo no cadastro. Peça a um administrador para reativar.`);
       return;
     }
+    // No celular a ajuda aberta ocupa a tela e esconde "Bipados agora": a primeira bipada a fecha.
+    if (helpRef.current?.open && window.matchMedia('(max-width: 1023px)').matches) helpRef.current.open = false;
     const own = stockLinesOf(stockLinesRef.current, item.id);
     const isNew = !batchRef.current.lines.some(line => line.itemId === item.id);
     update(current => addScan(current, item.id, code, own));
@@ -563,6 +566,7 @@ export function ScanView(props: {
                 Buscar
               </button>
             </div>
+            <ReaderHelp detailsRef={helpRef} onClose={focusCode} />
           </div>
         </div>
 
@@ -894,11 +898,6 @@ export function ScanView(props: {
           </aside>
         </div>
 
-        <p className="callout callout-info hidden lg:block">
-          O leitor funciona como um teclado: lê o código e aperta Enter. Não precisa instalar nada. Cada bipada soma 1 na linha do insumo;
-          para um palete ou uma carga, bipe uma vez e digite a quantidade. O campo volta a ficar pronto sozinho depois de cada leitura.
-        </p>
-
         <div className="sticky bottom-0 z-10 -mx-1 rounded-t-xl border-t border-slate-200 bg-white px-1 pt-3 pb-3 lg:hidden">
           <button type="button" className={actionClass} disabled={blocked} onClick={() => void register()}>
             {actionLabel}
@@ -929,6 +928,51 @@ export function ScanView(props: {
         )}
       </Drawer>
     </div>
+  );
+}
+
+/** Como usar o leitor de mão (01/12/2026): o leitor não "conecta" na tela (é um teclado), e quem não sabia
+ * disso procurava um passo que não existe. Fica recolhido logo abaixo do campo, no celular e no computador. */
+function ReaderHelp({ detailsRef, onClose }: { detailsRef: RefObject<HTMLDetailsElement | null>; onClose: () => void }) {
+  return (
+    <details
+      ref={detailsRef}
+      // Fechar devolve o foco ao campo: o selo volta ao verde sem a pessoa precisar tocar nele.
+      onToggle={event => {
+        if (!event.currentTarget.open) onClose();
+      }}
+      className="group rounded-lg border border-slate-200 bg-white"
+      data-tour="stock-reader-help"
+    >
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-[13px] font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0 flex-1">Como usar o leitor de código de barras</span>
+        <ChevronDown size={16} className="shrink-0 text-slate-400 transition-transform group-open:rotate-180" aria-hidden />
+      </summary>
+      <ol className="list-decimal space-y-1.5 border-t border-slate-100 py-3 pr-3 pl-8 text-[13px] leading-5 text-slate-600">
+        <li>
+          <b>Ligar:</b> o USB é só plugar no computador; o Bluetooth se pareia nas configurações do computador ou do celular, como um
+          teclado. Não precisa instalar nada, e a tela não mostra &ldquo;conectado&rdquo;: o leitor digita o código e aperta Enter.
+        </li>
+        <li>
+          <b>Bipar:</b> com o selo verde &ldquo;Pronto para bipar&rdquo;, passe o leitor no código. O insumo entra em &ldquo;Bipados
+          agora&rdquo; e cada leitura soma 1. Com o selo cinza, toque no campo antes: se o cursor estiver na quantidade ou na observação, a
+          leitura vai para lá.
+        </li>
+        <li>
+          <b>Etiqueta do Obra 360 é QR:</b> precisa de leitor 2D (de imagem). O leitor a laser só lê o código de barras da embalagem.
+        </li>
+        <li>
+          <b>Código de fábrica novo:</b> na primeira leitura, a tela pergunta que insumo é; depois reconhece sozinha, em todas as obras.
+        </li>
+        <li>
+          <b>Palete ou carga:</b> bipe uma vez e digite a quantidade na linha.
+        </li>
+        <li>
+          <b>Bipou e nada entrou?</b> O leitor precisa mandar Enter depois do código (no manual dele, sufixo &ldquo;Enter&rdquo; ou
+          &ldquo;CR&rdquo;). No celular, o teclado da tela fica fechado para o leitor; toque no campo para digitar.
+        </li>
+      </ol>
+    </details>
   );
 }
 

@@ -41,6 +41,16 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.11.2',
+    date: '2026-12-01',
+    level: 'fix',
+    title: 'Estoque: explicação de como usar o leitor de código de barras na tela de bipar',
+    changes: [
+      'Estoque (aba 2.5), tela “Bipar saída”: logo abaixo do campo do código entrou o quadro “Como usar o leitor de código de barras”, no celular e no computador. Ele explica que o leitor não precisa ser conectado na tela (funciona como um teclado), o selo “Pronto para bipar”, que a etiqueta QR do Obra 360 pede leitor 2D e o que fazer quando a leitura não entra.',
+      'No celular, o quadro fecha sozinho na primeira bipada, para a lista de bipados aparecer. Fechar o quadro devolve o cursor ao campo do código.',
+    ],
+  },
+  {
     version: '1.11.1',
     date: '2026-12-01',
     level: 'feature',
@@ -52,6 +62,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Botão “Relatório em PDF”: as inspeções do período com as respostas, as tratativas do TST, as fotos e a assinatura do operador, para apresentar à fiscalização.',
       'Quando o mesmo item sai não conforme em 3 inspeções seguidas, os TSTs e os engenheiros da obra recebem um e-mail de embargo do equipamento. O engenheiro é marcado em Configurações → Usuários, na liberação nova “Aviso de embargo”.',
     ],
+    commit: '0139372790ef',
   },
   {
     version: '1.10.2',

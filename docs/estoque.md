@@ -118,7 +118,7 @@ No Dashboard geral, a obra fora do `ok` aparece com o cartão tracejado, "Sem le
 | Estoque mínimo | Do Obra 360, por insumo e por obra, opcional. |
 | Códigos | Um insumo tem vários códigos; um código tem um dono só. Trocar de dono exige o administrador desligar. |
 | Saída bipada | Lançada no Sienge (`POST /stock-movements`), um movimento por lote, por `/api/estoque/saida`. Chave única: `STOCK_EXIT_VIA_SIENGE` (`domain/stock.ts`). |
-| Entrada bipada | Não existe: a entrada nasce da nota fiscal de compra, no Sienge. Será uma conferência do recebimento numa etapa futura. |
+| Entrada bipada | Não existe: a entrada nasce da nota fiscal de compra, no Sienge. A conferência do recebimento (sem lançar nada) está em desenho: seção [Conferência do recebimento](#conferência-do-recebimento-caminho-a-em-desenho-desde-01122026). |
 | Ajuste de contagem | Não existe (a API do Sienge não tem ajuste). Os comandos `register_batch` e `adjust_item` foram removidos: nada grava saldo próprio. |
 
 **Situações da posição:** Em dia; Abaixo do mínimo; Zerado; Conferir contagem (saldo negativo no Sienge).
@@ -472,7 +472,7 @@ Na tela, "não está no Sienge" (depois de conferir) troca o `batchId` e libera 
 3. ~~Confirmar se o usuário de API tem a gravação de movimentos~~: tem; o usuário local tem (teste de
    01/12/2026). O usuário de API do servidor ainda não foi exercitado.
 4. Avisar os usuários do módulo e rever o modelo de UX publicado.
-5. **Entrada bipada como conferência do recebimento** (etapa futura).
+5. **Entrada bipada como conferência do recebimento**: em desenho desde 01/12/2026 (caminho A, modelo publicado, sem código).
 6. Uma tela com os envios registrados (`stock_exits`), hoje só consultável no banco.
 
 ## Decisões
@@ -597,6 +597,80 @@ movimentos desde 03/09) cita 437 insumos, e os 437 estão ligados no cadastro. O
 não entraram (locações, filtro, bocal, um registro) não têm movimento na janela de 90 dias que a tela usa: a
 conta do diagnóstico pegou um dia a mais. Entram sozinhos se voltarem a aparecer no Sienge.
 
+## Ajuda do leitor de código de barras (01/12/2026, V1.11.2)
+
+O dono do produto não achou "como fica a interface quando se conecta o leitor". Não existe passo de conectar: o
+leitor de mão funciona como um teclado e o navegador não sabe que ele existe. A explicação que havia era um aviso
+azul no pé da tela de bipar, só no computador (`hidden lg:block`).
+
+- **O que mudou:** em `scan-view.tsx`, o componente `ReaderHelp` (um `<details>` recolhido,
+  `data-tour="stock-reader-help"`) fica logo abaixo do campo "Código ou nome do insumo", **no celular e no
+  computador**, com seis itens: ligar (USB pluga; Bluetooth pareia como teclado), bipar com o selo verde "Pronto para
+  bipar" (com o selo cinza, tocar no campo antes, porque a leitura iria para a quantidade ou a observação), a
+  etiqueta do Obra 360 é QR e pede leitor 2D (o laser 1D só lê a embalagem), código de fábrica novo, palete ou
+  carga, e "bipou e nada entrou" (sufixo Enter/CR; no celular o teclado da tela fica fechado para o leitor). O aviso
+  azul do pé da tela saiu.
+- **Dois cuidados de uso** (achados na conferência no navegador): no celular a ajuda aberta ocupa 561 de 844 px e
+  esconde "Bipados agora", então **a primeira bipada a fecha** em tela de até 1023 px; e **fechar a ajuda devolve o
+  foco ao campo** (`onToggle` chama `focusCode`), para o selo voltar ao verde sem a pessoa tocar no campo.
+- **Manual da Claudia:** seção `estoque-bipar` ganhou "Leitor de código de barras (de mão)" e as palavras-chave
+  "conectar o leitor", "leitor bluetooth", "leitor usb" e "leitor não lê".
+- **Validações:** `tsc` sem erro novo (os erros que aparecem são de tipos velhos em `.next/`), `eslint` e
+  `prettier` nos dois arquivos, `tests/agent-manual.test.ts` e `tests/stock-scan.test.ts` (26 testes) passando.
+  Conferência no navegador com APIs simuladas (cópia da pasta, `next dev` + Supabase falso, 1440×900 e 390×844):
+  bloco fechado logo abaixo do campo (no celular, sem rolar), seis itens inteiros sem rolagem lateral, aviso antigo
+  ausente, bipagem pelo campo e com o foco no título do bloco (o atalho global leva a leitura ao campo), console
+  limpo; depois dos dois cuidados acima, a ajuda fecha na bipada só em tela estreita e fechar devolve o selo verde.
+  Leitor físico continua sem teste.
+- Ressalva anterior a esta mudança: em 390×844 a linha recém-bipada cai em parte atrás da barra fixa "Registrar
+  saída…" (com ou sem a ajuda). Sugestão anotada: rolar a linha nova até a vista em tela estreita.
+- Sobe como **V1.11.2** (nível C).
+
+## Conferência do recebimento (caminho A, em desenho desde 01/12/2026)
+
+O dono do produto perguntou se a chegada do material também podia ir ao Sienge. Foram apresentados três caminhos
+(A: conferência do recebimento contra o pedido, sem lançar nada; B: entrada direta por `POST /stock-movements` só
+para o que não vem de nota, como devolução e sobra; C: transferência entre obras por `/stock-movements/transfer`).
+**Ele escolheu o A.** Nada foi programado ainda: o modelo de UX está publicado para aprovação.
+
+- **Modelo (4 telas e 13 regras numeradas):** https://claude.ai/artifact/SAd9ro5Bios1fJvqHvTZCS. Telas: A, botão
+  "Conferir recebimento" e alerta na Posição; B, escolher o pedido (busca por PP, fornecedor ou bipando a DANFE); C,
+  conferir o pedido (Chegou por item, situações Confere/Não chegou/Faltou/Veio a mais/Fora do pedido, nota, até 2
+  fotos e observação); D, visão "Recebimentos" que acompanha o pedido até a nota entrar no Sienge (Aguardando nota,
+  Nota no Sienge, Divergente).
+- **Por que não lançar a entrada:** a entrada de compra no Sienge nasce da nota (no Atmos, em 90 dias, todas as
+  entradas são do tipo 1 "Compra", documentos NFE/NFSE/NFCE/FAT/ADTO). Lançar a chegada pelo Obra 360 e depois a
+  nota dobraria o saldo, e na entrada o `unitPrice` é obrigatório (o almoxarife não sabe o preço). A API cadastra
+  nota (`POST /purchase-invoices`) e vincula itens de pedido, mas a vinculação só vale para nota lançada à mão, sem
+  a chave da NF-e; a lançada pela chave só se vincula na tela do Sienge.
+- **O que os dados mostraram sobre o processo de hoje (01/12/2026):**
+  - No Pipefy "6.1. Suprimentos" há um card por pedido (título "MZN 34 - FORNECEDOR (... - Solic N) - PP N - NF
+    N"), e na fase 16 "Aguardando Entrega" o almoxarife do Mozine comenta "Material recebido, nota fiscal lançada".
+    Ou seja, **a obra lança a nota no Sienge e vincula ao pedido**. Depois o card vai à "7.0. Central de Faturas",
+    onde o financeiro entra (resposta da Amanda ao Thiago em 30/11: "a nossa única conexão é com o pipe da central de
+    faturas quando chega em uma fase específica").
+  - Conferido no Sienge: a NF 110639 (Hidrovar, PP 31473) entrou no estoque do Mozine (centro de custo 34) em
+    25/11, com 5 itens, no dia do comentário. A NF 234089 (Strobeletro, **PP 31474**) foi recusada na vinculação
+    ("As quantidades dos itens 2 da NF-e devem ser iguais ao somatório das entregas…"): o pedido segue `PENDING`
+    com `deliveredQuantity` 0 nos dois itens (20 m de tubo de cobre e 1 tampa com previsão 02/01/2027) e a nota não
+    gerou entrada. Material na obra e fora do estoque também bloqueia a saída bipada.
+  - Pedidos do Mozine em novembro: 42 (19 `PENDING`, 4 `PARTIALLY_DELIVERED`, 19 `FULLY_DELIVERED`).
+- **API conferida em 01/12/2026 (leitura, credencial local, 9 chamadas):** `GET /purchase-orders` (filtro
+  `buildingId`), `/purchase-orders/{id}`, `/items` e `/items/{n}/delivery-schedules` respondem 200; a previsão de
+  entrega traz `sheduledQuantity`, `deliveredQuantity` e `openQuantity` (com a grafia "sheduled" do Sienge).
+  `GET /purchase-invoices/deliveries-attended?purchaseOrderId=` também responde 200 (dava 403 em 30/11, antes da
+  liberação do Gabriel). O item do pedido traz `resourceId`, o mesmo `sienge_resource_id` do cadastro de insumos,
+  que liga código bipado a item do pedido. Não conferido: se o usuário de API lê o CNPJ do fornecedor (regra 3 do
+  modelo, bipar a DANFE).
+- **E-mail à Amanda Camargo (financeiro), 01/12/2026**, a pedido do dono do produto: conta que a conferência pode
+  ser implantada e pergunta (1) se a obra lança algo na Central de Faturas, ou lança a nota e vincula ao pedido e o
+  financeiro completa; (2) como fica a entrega parcial ou a nota que não bate; (3) quando o card passa do
+  Suprimentos para a Central e o que o financeiro precisa da obra para pagar; (4) se ainda chega material sem
+  pedido. As regras 6–10 e 13 do modelo dependem das respostas.
+- **Próximo passo:** aprovação do modelo e respostas da Amanda; depois, migração nova (tabela de conferências e
+  itens), leitura dos pedidos em aberto, a tela C, a visão D e os números no Dashboard geral, aba 0, resumo semanal e
+  Claudia.
+
 ## Pendências
 
 1. ~~Aplicar a `0062_stock_sienge_resource.sql` e publicar~~: feito em 30/11/2026 (`4eec66e`).
@@ -614,6 +688,6 @@ conta do diagnóstico pegou um dia a mais. Entram sozinhos se voltarem a aparece
 8. **Criar insumo à mão** não existe mais em tela nenhuma (saiu da tela de bipar, porque insumo fora do
    Sienge não tem estoque para dar saída); o comando `create_item` continua na rota.
 9. **Réplicas:** as janelas de memória são do processo; com mais de uma réplica cada uma leria o Sienge.
-10. Teste real com leitor e celular, e a câmera no iPhone: ainda não feitos.
+10. Teste real com leitor e celular, e a câmera no iPhone: ainda não feitos. A ajuda do leitor na tela (seção própria) sobe na V1.11.2.
 11. O cartão do tour (`tour-overlay.tsx`, de todo o sistema) conta com cerca de 220 px de altura: passo com
     texto longo e alvo alto pode ficar com o botão fora da tela em qualquer aba.

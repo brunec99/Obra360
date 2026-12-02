@@ -91,6 +91,10 @@ A assistente consulta o estoque de uma obra (posição, alertas, movimentações
       'registrar entrada',
       'dar baixa no material',
       'leitor de código de barras',
+      'conectar o leitor',
+      'leitor bluetooth',
+      'leitor usb',
+      'leitor não lê',
       'câmera do celular',
       'não consigo bipar',
       'botão de bipar sumiu',
@@ -134,6 +138,16 @@ O botão **"Bipar saída"**, no cabeçalho da aba 2.5, abre a tela de bipar. Ela
 - A obra **não tem nenhuma saída no Sienge nos últimos 90 dias**: o Obra 360 descobre o tipo de movimento e o documento pelas saídas que já existem. Lance a primeira saída direto no Sienge.
 - Os **movimentos** do Sienge não puderam ser lidos, ou a **leitura do estoque** falhou.
 - A pessoa é do **papel consulta**: o botão não aparece.
+
+### Leitor de código de barras (de mão)
+
+Não existe passo de "conectar" na tela: o leitor funciona como um teclado, e o navegador não sabe que ele existe. O bloco **"Como usar o leitor de código de barras"**, logo abaixo do campo, explica o mesmo que segue.
+
+- **Ligar**: o USB é só plugar no computador; o Bluetooth se pareia nas configurações do computador ou do celular, como um teclado. Não precisa instalar nada.
+- **Bipar**: com o selo verde **"Pronto para bipar"** ao lado do campo, passe o leitor no código: ele digita o código e aperta Enter, e cada leitura soma 1. Com o selo cinza ("Toque no campo para bipar"), toque no campo antes: se o cursor estiver na quantidade ou na observação, a leitura vai para lá.
+- **A etiqueta do Obra 360 é QR**: precisa de leitor 2D (de imagem). O leitor a laser (1D) só lê o código de barras da embalagem.
+- **Bipou e nada entrou**: o leitor precisa mandar Enter depois do código (sufixo "Enter" ou "CR", na configuração do leitor).
+- **No celular** com leitor Bluetooth, o teclado da tela fica fechado para o leitor; tocar no campo abre o teclado para digitar.
 
 ### Código de barras desconhecido
 
