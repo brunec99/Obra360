@@ -2533,7 +2533,11 @@ Pedido do Daniel (Blentt) em 02/12/2026, por WhatsApp, com um vídeo da tela e u
 - `tests/plan-move.test.ts` (14 testes): subir, descer, resumo com subtarefas recolhidas, entrar e sair de grupo, intervalo selecionado, soltar no próprio bloco, recusa da seleção que sai do resumo, vínculo que cai, o passo do teclado aplicado de ponta a ponta e a ordenação por grupo com empates.
 - Navegador (`next dev` com Supabase falso e um cronograma de exemplo com dois pavimentos): arrastar "Contramarco" pelo Id para cima de "Massa corrida" moveu a linha e renumerou os Ids; Alt+Shift+↓ em "Gesso" trocou com "Rodapé"; dois Ctrl+Z voltaram a ordem original; "Ordenar por início" deixou cada pavimento em ordem de início e o salvamento automático mandou a ordem nova com o vínculo mantido; o filete azul e a linha esmaecida apareceram durante o arrasto; nenhum erro na página.
 
+### Publicação
+
+- Commit `7c52c32c6172` (V1.13.1), publicado em produção em 02/12/2026 pelo roteiro do `PUBLICAR.md` (CI e Imagem verdes, sem migração, sem variável nova, sem pacote novo, audit sem alerta alto; no ar antes: `848b2d8ff5a8`). Resposta enviada ao Daniel pelo WhatsApp no mesmo dia, assinada "Claudia, Assistente do Obra 360".
+
 ### Pendências
 
 - Uso real logado pelo Daniel no cronograma do Blentt.
-- No mesmo dia 01/12 ele pediu, também por WhatsApp, para definir a data de início do projeto como nas "Informações sobre o projeto" do Project (todas as tarefas sem predecessora começando em 01/12/2026). Não foi tratado aqui.
+- No dia 01/12 ele pediu, também por WhatsApp, para definir a data de início do projeto como nas "Informações sobre o projeto" do Project (todas as tarefas sem predecessora começando em 01/12/2026). Não foi tratado aqui.
