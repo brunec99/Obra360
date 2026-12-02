@@ -41,6 +41,16 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.12.3',
+    date: '2026-12-02',
+    level: 'fix',
+    title: 'Estoque: leitura pela câmera também no iPhone',
+    changes: [
+      'Estoque (aba 2.5), tela “Bipar saída”: o botão “Ligar câmera” passa a funcionar no Safari do iPhone (e no Firefox), que não têm o leitor de código do navegador. Lê o QR das etiquetas do Obra 360 e o código de barras das embalagens. No Android nada muda.',
+      'Na primeira vez o iPhone pede permissão para usar a câmera. Código de barras na vertical precisa do celular virado na mesma direção.',
+    ],
+  },
+  {
     version: '1.12.2',
     date: '2026-12-02',
     level: 'fix',
@@ -51,6 +61,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       '“Buscar do Sienge”: o item repartido entre vários pacotes continua repartido numa nova busca; se o valor mudou no Sienge, o valor novo é dividido na mesma proporção de antes. Ao trocar o nível de detalhe, a linha nova herda a repartição do grupo.',
       'A Claudia explica a carga dos pesos do Prevision, o que ficou não apropriado e por que o IDP mudou.',
     ],
+    commit: 'e6c537a2f869',
   },
   {
     version: '1.12.1',

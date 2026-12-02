@@ -3,9 +3,10 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { Camera, CameraOff } from 'lucide-react';
 
 /** Leitura de código de barras pela câmera, na tela de bipar do Estoque (30/11/2026). Usa a API nativa
- * `BarcodeDetector` do navegador, sem biblioteca: existe no Chrome do Android (e no Chrome do Mac e do
- * ChromeOS); não existe no Safari do iPhone nem no Firefox. Onde não existe, ou onde a pessoa nega a
- * câmera, sai a área do vídeo e fica uma linha dizendo para usar o leitor de mão ou digitar.
+ * `BarcodeDetector` do navegador onde ela existe (Chrome do Android, do Mac e do ChromeOS). Onde não existe
+ * (Safari do iPhone, Firefox) ou não lê nenhum dos formatos, usa desde 02/12/2026 o leitor em JavaScript de
+ * `barcode-reader.ts`, carregado só nessa hora. Sem câmera no aparelho, ou com a câmera negada, sai a área
+ * do vídeo e fica uma linha dizendo para usar o leitor de mão ou digitar.
  *
  * A câmera só liga pelo botão, desliga ao sair da tela (ou quando a aba do navegador vai para o fundo) e
  * avisa cada leitura com uma vibração curta e a moldura verde. O mesmo código só conta de novo depois de
@@ -32,7 +33,17 @@ const detectorConstructor = (): BarcodeDetectorConstructor | undefined =>
   typeof window === 'undefined' ? undefined : (window as unknown as { BarcodeDetector?: BarcodeDetectorConstructor }).BarcodeDetector;
 
 const subscribeNever = () => () => {};
-const cameraSupported = () => !!detectorConstructor() && typeof navigator.mediaDevices?.getUserMedia === 'function';
+// Basta ter câmera: sem o leitor nativo, entra o leitor em JavaScript.
+const cameraSupported = () => typeof navigator.mediaDevices?.getUserMedia === 'function';
+
+/** O leitor nativo com os formatos que ele lê; nulo quando não existe ou não lê nenhum dos nossos. */
+async function nativeDetector(): Promise<BarcodeDetectorLike | null> {
+  const Detector = detectorConstructor();
+  if (!Detector) return null;
+  const available = Detector.getSupportedFormats ? await Detector.getSupportedFormats() : FORMATS;
+  const formats = FORMATS.filter(format => available.includes(format));
+  return formats.length ? new Detector({ formats }) : null;
+}
 
 type Status = 'off' | 'starting' | 'on' | 'denied' | 'unavailable';
 
@@ -74,16 +85,9 @@ export function CameraScanner({
   }, [release]);
 
   const start = async () => {
-    const Detector = detectorConstructor();
-    if (!Detector) return;
     setStatus('starting');
     try {
-      const available = Detector.getSupportedFormats ? await Detector.getSupportedFormats() : FORMATS;
-      const formats = FORMATS.filter(format => available.includes(format));
-      if (!formats.length) {
-        setStatus('unavailable');
-        return;
-      }
+      const reader = (await nativeDetector()) ?? (await import('./barcode-reader')).createVideoBarcodeReader();
       const media = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
       if (!mounted.current || document.hidden) {
         media.getTracks().forEach(track => track.stop());
@@ -91,7 +95,7 @@ export function CameraScanner({
         return;
       }
       stream.current = media;
-      detector.current = new Detector({ formats });
+      detector.current = reader;
       last.current = { code: '', at: 0 };
       setStatus('on');
     } catch (error) {
@@ -203,8 +207,11 @@ export function CameraScanner({
           <div className={`h-0.5 w-[85%] ${flash ? 'bg-emerald-400' : 'bg-chart-2'}`} />
         </div>
       </div>
-      <span className="pointer-events-none absolute inset-x-0 bottom-2 text-center text-xs font-medium text-brand-200">
-        {paused ? 'Leitura em pausa' : flash ? 'Código lido' : 'Aponte para o código de barras'}
+      {/* Fundo escuro no texto: sobre uma etiqueta branca na imagem, o texto claro sumia. */}
+      <span className="pointer-events-none absolute inset-x-0 bottom-2 text-center text-xs font-medium">
+        <span className="rounded-full bg-slate-950/75 px-2.5 py-1 text-white">
+          {paused ? 'Leitura em pausa' : flash ? 'Código lido' : 'Aponte para o código de barras'}
+        </span>
       </span>
       <button
         type="button"

@@ -673,6 +673,47 @@ para o que não vem de nota, como devolução e sobra; C: transferência entre o
   itens), leitura dos pedidos em aberto, a tela C, a visão D e os números no Dashboard geral, aba 0, resumo semanal e
   Claudia.
 
+## Câmera no iPhone (02/12/2026, V1.12.3)
+
+O almoxarife do Blentt testou o módulo (áudio de 02/12/2026, 9h51): gostou, mas no iPhone a câmera não abria
+na tela de bipar. Causa: a leitura usava só o `BarcodeDetector` nativo do navegador, que o Safari do iPhone (e o
+Firefox) não tem; sem ele a tela trocava o botão por "Neste aparelho a leitura pela câmera não funciona".
+
+- **O que mudou:** `camera-scanner.tsx` mostra "Ligar câmera" sempre que o aparelho tem câmera
+  (`getUserMedia`). Onde o `BarcodeDetector` existe e lê algum dos formatos, nada muda. Onde não existe, carrega
+  por import dinâmico `barcode-reader.ts`, que usa a **`@zxing/library` 0.23.0** (dependência nova, fixada):
+  JavaScript puro, sem WebAssembly e sem baixar nada de fora; o pedaço só é baixado quando a pessoa liga a câmera
+  num aparelho sem o leitor nativo. Mesmos formatos (EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, ITF e QR).
+- **Leitura:** a cada quadro, só a faixa do vídeo que a caixa `object-cover` mostra (o centro, na proporção da
+  caixa, que é onde a pessoa mira), limitada a 2,5:1 (no computador a caixa chega a 7:1 e a faixa visível não
+  cabia um QR inteiro: lê uma área mais alta, centrada nela), reduzida a no máximo 800 px no lado maior,
+  convertida para tons de cinza e lida com `TRY_HARDER`, primeiro pelo `QRCodeReader` e depois pelo
+  `MultiFormatOneDReader`. **Não usa o `MultiFormatReader`**: na 0.23.0 ele escreve um `console.warn` com a pilha
+  a cada quadro sem código (o "não achei" deixou de ser `ReaderException`), cerca de 12 por segundo. A biblioteca
+  não gira a imagem: código de barras na vertical pede o celular virado.
+- **Texto sobre a imagem** ("Aponte para o código de barras", "Código lido") ganhou fundo escuro: sobre uma
+  etiqueta branca, o texto claro sumia.
+- **Dependência (regras do PUBLICAR.md):** `@zxing/library` 0.23.0 publicada em 29/04/2026, sem `preinstall`,
+  `install` nem `postinstall`, repositório `github.com/zxing-js/library`; dependências `ts-custom-error` 3.3.1
+  (2022) e, opcional, `@zxing/text-encoding` 0.9.0 (2022), também sem scripts de instalação.
+- **Testes:** `tests/stock-barcode-reader.test.ts` (6): QR da etiqueta `O360-…`, EAN-13 desenhado pela tabela do
+  padrão (a zxing-js não gera código linear), leitura contínua com o mesmo leitor, quadro sem código sem nada no
+  console, código cortado sem resultado e a área lida em câmera deitada, em pé, em caixa estreita e na caixa larga
+  do computador.
+- **Navegador (Playwright, APIs simuladas, câmera falsa com vídeo .y4m de um QR):** Chromium sem
+  `BarcodeDetector` (como o Safari) leu em cerca de 0,6 s em 390×844, sem somar de novo com o código parado na
+  imagem; o pedaço da zxing só foi baixado depois do clique em "Ligar câmera". Com o leitor nativo, nada da zxing
+  é baixado. No WebKit do Playwright (motor do Safari) a tela passou a mostrar "Ligar câmera" e a câmera ligou. A
+  primeira rodada achou os avisos no console e o QR grande sem leitura na caixa larga do computador, corrigidos
+  acima.
+- **Manual da Claudia:** a frase "no iPhone, use o leitor de mão" virou a explicação da câmera nos dois aparelhos
+  (permissão, Ajustes → Safari → Câmera, código na vertical), com as palavras-chave "câmera no iphone" e "câmera
+  não abre".
+- **Pergunta dele no mesmo áudio:** se a chegada lançada no Sienge vai sozinha para o Obra 360. Vai: a posição é
+  lida do Sienge (memória de 15 minutos; a linha "Lido do Sienge às…" diz de quando é) e as movimentações, de
+  hora em hora.
+- Não testado num iPhone de verdade.
+
 ## Pendências
 
 1. ~~Aplicar a `0062_stock_sienge_resource.sql` e publicar~~: feito em 30/11/2026 (`4eec66e`).
@@ -690,6 +731,6 @@ para o que não vem de nota, como devolução e sobra; C: transferência entre o
 8. **Criar insumo à mão** não existe mais em tela nenhuma (saiu da tela de bipar, porque insumo fora do
    Sienge não tem estoque para dar saída); o comando `create_item` continua na rota.
 9. **Réplicas:** as janelas de memória são do processo; com mais de uma réplica cada uma leria o Sienge.
-10. Teste real com leitor e celular, e a câmera no iPhone: ainda não feitos. A ajuda do leitor na tela (seção própria) foi publicada na V1.11.2 (`ff5aebb9a216`).
+10. Teste real com leitor e celular: ainda não feito. A câmera no iPhone ganhou leitor próprio na V1.12.3 (seção própria), sem teste num iPhone de verdade. A ajuda do leitor na tela (seção própria) foi publicada na V1.11.2 (`ff5aebb9a216`).
 11. O cartão do tour (`tour-overlay.tsx`, de todo o sistema) conta com cerca de 220 px de altura: passo com
     texto longo e alvo alto pode ficar com o botão fora da tela em qualquer aba.

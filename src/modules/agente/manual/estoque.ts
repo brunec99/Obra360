@@ -95,6 +95,8 @@ A assistente consulta o estoque de uma obra (posição, alertas, movimentações
       'leitor bluetooth',
       'leitor usb',
       'leitor não lê',
+      'câmera no iphone',
+      'câmera não abre',
       'câmera do celular',
       'não consigo bipar',
       'botão de bipar sumiu',
@@ -153,7 +155,7 @@ Não existe passo de "conectar" na tela: o leitor funciona como um teclado, e o 
 
 Se o código lido não está no cadastro, a tela pede para dizer que insumo é (busca pelo nome) e liga o código a ele; na próxima bipada já reconhece, em todas as obras. Insumo novo não é cadastrado na bipagem: ele entra no cadastro sozinho quando tem saldo no Sienge.
 
-A câmera usa o leitor do navegador, que existe no Chrome do Android e não existe no Safari do iPhone; no iPhone, use o leitor de mão ou digite o nome.
+A câmera funciona no Android e no iPhone: no Chrome do Android usa o leitor do próprio navegador; no Safari do iPhone (e no Firefox), desde 02/12/2026, usa um leitor do Obra 360 que é carregado quando a câmera é ligada. A câmera só liga pelo botão "Ligar câmera" e o navegador pede permissão na primeira vez; se a permissão foi negada, libere a câmera para o site nas configurações do navegador (no iPhone, Ajustes → Safari → Câmera) e abra a tela de novo. Aponte para o código dentro da moldura; código de barras na vertical precisa do celular virado na mesma direção.
 
 Até 30/11/2026 nenhum lançamento real tinha sido feito por esta tela: se algo estiver diferente deste manual, vale a tela.`,
   },

@@ -26,6 +26,7 @@
     "@supabase/supabase-js": "^2.116.0",
     "@thatopen/components": "3.4.8",
     "@thatopen/fragments": "^3.4.7",
+    "@zxing/library": "0.23.0",
     "camera-controls": "3.1.2",
     "lucide-react": "^1.43.0",
     "next": "^16.4.5",
