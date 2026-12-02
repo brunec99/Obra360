@@ -1,5 +1,6 @@
 import type { Command } from './use-cases/commands';
 import { SAFETY_RESOLVE_PERMISSION } from '../domain/safety';
+import { CHECKLIST_EMBARGO_PERMISSION } from '../domain/checklist-streak';
 
 /** Acesso aos módulos da obra. Abertos a todos que têm a obra: a lista de obras, o dashboard (aba 0) e as
  * configurações da obra. Os demais — inclusive o curto prazo e a terminalidade desde 08/11/2026 e, desde
@@ -87,6 +88,9 @@ export interface ModuleInfo {
   /** Não é uma tela: é uma permissão dentro de um módulo (15/11/2026), liberada por pessoa na mesma grade e
    * guardada na mesma lista (`User.modules`). Não entra em `RESTRICTED_SECTIONS`, no menu nem no manual. */
   permission?: boolean;
+  /** A permissão é uma lista de quem recebe um aviso, e não um acesso (01/12/2026, "Aviso de embargo"): o admin não a
+   * tem só por ser admin. Na grade, a célula do admin mostra o que está gravado e aceita o clique. */
+  notice?: boolean;
 }
 export const MODULES: readonly ModuleInfo[] = [
   // 04/11/2026: a aba 0 é aberta a todos; dentro dela, cada quadro segue o acesso ao módulo de origem.
@@ -127,6 +131,16 @@ export const MODULES: readonly ModuleInfo[] = [
   { section: 'estoque', label: 'Estoque', hint: 'Almoxarifado: posição do Sienge e saída bipada', group: 'Planejamento' },
   // Liberado por pessoa desde 12/11/2026; TST e admins registram, o cadastro é do admin. O QR do operador não passa por aqui.
   { section: 'checklist', label: 'Checklist de equipamentos', hint: 'Inspeção diária, semanal e mensal', group: 'Planejamento' },
+  // 01/12/2026: o engenheiro da obra que recebe, junto com os TSTs, o e-mail de embargo quando um item do checklist é
+  // apontado como não conforme em 3 inspeções seguidas. Não abre tela nem dá gravação: só entra na lista do e-mail.
+  {
+    section: CHECKLIST_EMBARGO_PERMISSION,
+    label: 'Aviso de embargo',
+    hint: 'Checklist de equipamentos: recebe o e-mail da 3ª não conformidade seguida (engenheiro da obra)',
+    group: 'Planejamento',
+    permission: true,
+    notice: true,
+  },
   { section: 'federacao', label: 'Modelo federado', hint: 'Modelos IFC combinados', group: 'Apoio' },
   { section: 'ifc', label: 'Arquivos IFC', hint: 'Repositório e versões dos modelos', group: 'Apoio' },
   { section: 'dividas', label: 'Dívidas', hint: 'Pendências que passam de um vagão para outro', group: 'Apoio' },
@@ -135,7 +149,8 @@ export const MODULES: readonly ModuleInfo[] = [
 ];
 const RESTRICTED = new Set<string>(RESTRICTED_SECTIONS);
 const isRestrictedSection = (section: string) => RESTRICTED.has(section);
-/** Permissões dentro de módulo (não são telas): hoje, só "Concluir apontamentos" da segurança do trabalho. */
+/** Permissões dentro de módulo (não são telas): "Concluir apontamentos" da segurança do trabalho e, desde 01/12/2026,
+ * "Aviso de embargo" do checklist de equipamentos. */
 const PERMISSIONS = new Set<string>(MODULES.filter(m => m.permission).map(m => m.section));
 /** O que o admin libera por pessoa: as seções restritas e as permissões. */
 export const grantableSection = (section: string) => isRestrictedSection(section) || PERMISSIONS.has(section);

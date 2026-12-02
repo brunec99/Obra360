@@ -4,8 +4,10 @@
  * INSPEÇÃO, o preenchimento de um modelo num equipamento num dia, com a resposta de cada item. A inspeção
  * guarda o texto dos itens como estava no dia: editar o modelo não reescreve o histórico. Puro, sem banco. */
 
-/** 'once' é a LIBERAÇÃO do equipamento (17/11/2026, migração 0053): feita uma única vez, sem período. Fica
- * pendente até ser preenchida e, depois, feita para sempre (ou até a inspeção ser excluída). */
+/** 'once' é a LIBERAÇÃO do equipamento (17/11/2026, migração 0053), sem período. Desde 01/12/2026 (pedido da
+ * equipe de SST: "liberações não devem conter prazo ou cobrança de preenchimento; será preenchido quando houver
+ * alguma situação") ela não fica pendente nem entra na conta dos devidos, e pode ser registrada de novo a cada
+ * situação (o equipamento voltou da manutenção, foi remontado). */
 export type ChecklistFrequency = 'daily' | 'weekly' | 'monthly' | 'once';
 export const CHECKLIST_FREQUENCIES: readonly ChecklistFrequency[] = ['daily', 'weekly', 'monthly', 'once'];
 export const FREQUENCY_LABEL: Record<ChecklistFrequency, string> = {
@@ -17,17 +19,22 @@ export const FREQUENCY_LABEL: Record<ChecklistFrequency, string> = {
 /** O nome por extenso, para a lista de escolha do modelo. */
 export const FREQUENCY_OPTION_LABEL: Record<ChecklistFrequency, string> = {
   ...FREQUENCY_LABEL,
-  once: 'Liberação (uma única vez)',
+  monthly: 'Mensal (vence 30 dias depois da última)',
+  once: 'Liberação (sem prazo: quando houver)',
 };
-/** "pendente hoje", "pendente nesta semana", "pendente neste mês", "pendente de liberação". */
-export const FREQUENCY_PERIOD: Record<ChecklistFrequency, string> = {
+/** O checklist mensal vale por 30 dias a partir da última inspeção (01/12/2026, pedido da equipe de SST: "considerar
+ * vencido quando a data da última inspeção realizada for superior a 30 dias"). Feito em 01/11, vale até 01/12 e
+ * vence em 02/12. Até então o mensal seguia o mês do calendário. */
+export const MONTHLY_VALID_DAYS = 30;
+/** "já foi preenchido hoje", "... nesta semana", "... nos últimos 30 dias", "já foi preenchido" (a liberação). */
+export const FREQUENCY_DONE: Record<ChecklistFrequency, string> = {
   daily: 'hoje',
   weekly: 'nesta semana',
-  monthly: 'neste mês',
-  once: 'de liberação',
+  monthly: 'nos últimos 30 dias',
+  once: '',
 };
-/** "já foi preenchido hoje", "... nesta semana", "... neste mês", "já foi preenchido" (a liberação). */
-export const FREQUENCY_DONE: Record<ChecklistFrequency, string> = { daily: 'hoje', weekly: 'nesta semana', monthly: 'neste mês', once: '' };
+/** Quanto vale a marca "não se aplica": "Não se aplica hoje", "... nesta semana", "... por 30 dias". */
+export const SKIP_PERIOD: Record<ChecklistFrequency, string> = { daily: 'hoje', weekly: 'nesta semana', monthly: 'por 30 dias', once: '' };
 
 /** Conforme, não conforme e não se aplica. */
 export type ChecklistAnswer = 'c' | 'nc' | 'na';
@@ -191,6 +198,9 @@ export type ChecklistCommand =
   /** "Não se aplica" no período corrente (23/11/2026): o equipamento não foi usado (sem serviço em balancim no
    * dia), e o checklist deixa de contar como pendente. Desfaz-se excluindo a marca (`delete_run`). */
   | { type: 'skip_run'; workId: string; equipmentId: string; modelId: string; note?: string }
+  /** "Dar baixa" em vários de uma vez (01/12/2026, pedido da equipe de SST: "opção de baixar o que não se aplica no
+   * dia"): a mesma marca de `skip_run` para cada checklist escolhido, com um motivo só. Tudo ou nada. */
+  | { type: 'skip_runs'; workId: string; items: { equipmentId: string; modelId: string }[]; note?: string }
   /** A tratativa do TST nos itens não conformes de uma inspeção. Texto vazio tira a tratativa do item. */
   | { type: 'treat_run'; id: string; treatments: { itemId: string; text: string }[] };
 
@@ -207,6 +217,8 @@ export const CHECKLIST_LIMITS = {
   operator: 80,
   company: 80,
   photos: 4,
+  /** Checklists por "dar baixa" em lote. */
+  skipBatch: 200,
   /** Tamanho em base64 (caracteres): ~900 KB de JPEG por foto e ~220 KB de PNG na assinatura. */
   photoData: 1_200_000,
   signatureData: 300_000,
@@ -233,6 +245,8 @@ export interface OperatorChecklistDue {
   items: ChecklistModelItem[];
   status: ChecklistStatus;
   doneOn: string | null;
+  /** A última inspeção, de qualquer período: diz desde quando o mensal está vencido. */
+  lastDoneOn: string | null;
   doneBy: string;
   /** A empresa de quem fez a inspeção mais recente do período. */
   doneCompany: string;
@@ -289,13 +303,33 @@ export function shiftDay(day: string, amount: number): string {
 export const formatChecklistDay = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}`;
 
 /** O período a que um dia pertence: o próprio dia, a segunda-feira da semana ou o mês ("2026-11"). A
- * liberação não tem período: toda inspeção dela cai na mesma chave. */
+ * liberação não tem período: toda inspeção dela cai na mesma chave. O quadro não usa mais o mês do calendário
+ * para o mensal (`inCurrentPeriod`). */
 export function periodKey(frequency: ChecklistFrequency, day: string): string {
   if (frequency === 'once') return 'once';
   if (frequency === 'daily') return day;
   if (frequency === 'monthly') return day.slice(0, 7);
   const weekday = new Date(`${day}T00:00:00Z`).getUTCDay(); // 0 = domingo
   return shiftDay(day, -((weekday + 6) % 7));
+}
+
+/** A inspeção (ou a marca "não se aplica") feita em `day` ainda vale em `today`? Diário: o mesmo dia; semanal: a
+ * mesma semana, de segunda a domingo; mensal: até 30 dias depois (`MONTHLY_VALID_DAYS`); liberação: sempre. */
+export function inCurrentPeriod(frequency: ChecklistFrequency, day: string, today: string): boolean {
+  if (frequency === 'monthly') return day <= today && day >= shiftDay(today, -MONTHLY_VALID_DAYS);
+  return periodKey(frequency, day) === periodKey(frequency, today);
+}
+/** O último dia em que o mensal feito em `day` ainda vale; no dia seguinte ele vence. */
+export const monthlyValidUntil = (day: string) => shiftDay(day, MONTHLY_VALID_DAYS);
+
+/** O que falta, em texto curto, para o checklist sem inspeção que valha hoje: "pendente hoje", "pendente nesta
+ * semana", "vencido desde 02/12" (o mensal, quando já teve uma inspeção) ou "pendente" (o mensal que nunca foi
+ * feito). A liberação não tem prazo. */
+export function pendingText(frequency: ChecklistFrequency, lastDoneOn: string | null): string {
+  if (frequency === 'daily') return 'pendente hoje';
+  if (frequency === 'weekly') return 'pendente nesta semana';
+  if (frequency === 'once') return 'sem prazo: preencha quando houver liberação';
+  return lastDoneOn ? `vencido desde ${formatChecklistDay(shiftDay(monthlyValidUntil(lastDoneOn), 1))}` : 'pendente';
 }
 
 export const nonConformities = (run: Pick<ChecklistRun, 'answers'>) => run.answers.filter(a => a.answer === 'nc').length;
@@ -359,11 +393,12 @@ export function equipmentModelLinks(
 }
 
 /** `nonconforming`: há não conformidade sem tratativa do TST. `treated`: todas as não conformidades do período
- * foram tratadas (liberado com justificativa). `skipped`: marcado "não se aplica" no período, sem inspeção. */
-export type ChecklistStatus = 'pending' | 'done' | 'nonconforming' | 'treated' | 'skipped';
-/** O checklist ainda espera uma inspeção no período: pendente, ou marcado "não se aplica" (quem for usar o
- * equipamento preenche mesmo assim, e a inspeção vale mais que a marca). */
-export const awaitsRun = (status: ChecklistStatus) => status === 'pending' || status === 'skipped';
+ * foram tratadas (liberado com justificativa). `skipped`: marcado "não se aplica" no período, sem inspeção.
+ * `on_demand`: liberação ainda não registrada, sem prazo nem cobrança (01/12/2026). */
+export type ChecklistStatus = 'pending' | 'done' | 'nonconforming' | 'treated' | 'skipped' | 'on_demand';
+/** Não há inspeção que valha hoje para abrir: pendente, marcado "não se aplica" (quem for usar o equipamento
+ * preenche mesmo assim, e a inspeção vale mais que a marca) ou liberação ainda não registrada. */
+export const awaitsRun = (status: ChecklistStatus) => status === 'pending' || status === 'skipped' || status === 'on_demand';
 export interface ChecklistDue {
   equipment: ChecklistEquipment;
   model: ChecklistModel;
@@ -384,7 +419,8 @@ export interface ChecklistBoardRow {
 }
 
 /** O quadro do dia: para cada equipamento ativo, cada checklist ligado a ele (`modelsFor`) e a situação no
- * período corrente (o dia, a semana de segunda a domingo ou o mês). Equipamento sem modelo aparece sem checklists. */
+ * período corrente (o dia, a semana de segunda a domingo, os últimos 30 dias no mensal ou, na liberação, todas as
+ * inspeções). Equipamento sem modelo aparece sem checklists. */
 export function checklistBoard(data: ChecklistData, today: string): ChecklistBoardRow[] {
   const byPair = new Map<string, ChecklistRun[]>();
   for (const run of data.runs) {
@@ -402,17 +438,19 @@ export function checklistBoard(data: ChecklistData, today: string): ChecklistBoa
         const runs = (byPair.get(`${equipment.id}|${model.id}`) ?? [])
           .slice()
           .sort((a, b) => b.doneOn.localeCompare(a.doneOn) || b.createdAt.localeCompare(a.createdAt));
-        const current = periodKey(model.frequency, today);
-        const inPeriod = runs.filter(r => periodKey(model.frequency, r.doneOn) === current);
+        const inPeriod = runs.filter(r => inCurrentPeriod(model.frequency, r.doneOn, today));
         const periodRuns = inPeriod.filter(r => !isSkippedRun(r));
         const skip = inPeriod.find(isSkippedRun) ?? null;
         const run = periodRuns[0] ?? null;
         // Com mais de uma inspeção no período, basta uma não conformidade sem tratativa para o checklist ficar
         // vermelho; com todas tratadas pelo TST, fica "tratada". A inspeção vale mais que a marca "não se aplica".
+        // A liberação sem registro não é pendência: é preenchida quando houver a situação.
         const status: ChecklistStatus = !run
-          ? skip
-            ? 'skipped'
-            : 'pending'
+          ? model.frequency === 'once'
+            ? 'on_demand'
+            : skip
+              ? 'skipped'
+              : 'pending'
           : periodRuns.some(r => openNonConformities(r) > 0)
             ? 'nonconforming'
             : periodRuns.some(r => nonConformities(r) > 0)
@@ -426,8 +464,11 @@ export function checklistBoard(data: ChecklistData, today: string): ChecklistBoa
 export interface ChecklistSummary {
   equipment: number;
   /** Checklists devidos no período corrente, por periodicidade: quantos existem e quantos faltam. O marcado
-   * "não se aplica" não é devido: fica fora dos dois números. */
+   * "não se aplica" não é devido: fica fora dos dois números. A liberação não tem prazo (01/12/2026): `once` fica
+   * sempre zerado, e os dashboards, que somam as periodicidades, deixam de cobrá-la. */
   due: Record<ChecklistFrequency, { total: number; pending: number }>;
+  /** Liberações ligadas aos equipamentos e quantas delas já têm registro. */
+  releases: { total: number; done: number };
   /** Checklists do período corrente com não conformidade ainda sem tratativa do TST. */
   nonconforming: number;
   /** Checklists do período corrente em que toda não conformidade já foi tratada pelo TST. */
@@ -446,6 +487,7 @@ export function checklistSummary(board: readonly ChecklistBoardRow[]): Checklist
       monthly: { total: 0, pending: 0 },
       once: { total: 0, pending: 0 },
     },
+    releases: { total: 0, done: 0 },
     nonconforming: 0,
     treated: 0,
     skipped: 0,
@@ -458,8 +500,13 @@ export function checklistSummary(board: readonly ChecklistBoardRow[]): Checklist
         summary.skipped += 1;
         continue;
       }
-      summary.due[due.model.frequency].total += 1;
-      if (due.status === 'pending') summary.due[due.model.frequency].pending += 1;
+      if (due.model.frequency === 'once') {
+        summary.releases.total += 1;
+        if (due.run) summary.releases.done += 1;
+      } else {
+        summary.due[due.model.frequency].total += 1;
+        if (due.status === 'pending') summary.due[due.model.frequency].pending += 1;
+      }
       if (due.status === 'nonconforming') summary.nonconforming += 1;
       if (due.status === 'treated') summary.treated += 1;
     }
@@ -492,10 +539,12 @@ export function operatorDues(data: ChecklistData, equipmentId: string, today: st
     items: due.model.items,
     status: due.status,
     doneOn: due.run?.doneOn ?? null,
+    lastDoneOn: due.lastDoneOn,
     doneBy: due.run?.operatorName ?? '',
     doneCompany: due.run?.operatorCompany ?? '',
     doneCount: due.periodRuns.length,
-    canRepeat: due.model.frequency !== 'once' || due.model.asksLocation,
+    // Desde 01/12/2026 a liberação também se repete: é registrada a cada situação.
+    canRepeat: true,
     asksLocation: due.model.asksLocation,
     doneLocations: due.model.asksLocation ? doneLocations(due.periodRuns) : [],
   }));

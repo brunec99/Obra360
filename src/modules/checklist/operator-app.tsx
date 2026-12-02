@@ -5,8 +5,9 @@ import {
   CHECKLIST_LIMITS,
   FREQUENCY_DONE,
   FREQUENCY_LABEL,
-  FREQUENCY_PERIOD,
+  SKIP_PERIOD,
   awaitsRun,
+  pendingText,
   formatChecklistDay,
   type OperatorChecklistDue,
   type OperatorChecklistView,
@@ -83,11 +84,13 @@ function DueCard({ due, onFill }: { due: OperatorChecklistDue; onFill: () => voi
       ? 'border-amber-300 bg-amber-50 text-amber-900'
       : due.status === 'skipped'
         ? 'border-slate-300 bg-slate-100 text-slate-700'
-        : due.status === 'nonconforming'
-          ? 'border-red-300 bg-red-50 text-red-900'
-          : due.status === 'treated'
-            ? 'border-sky-300 bg-sky-50 text-sky-900'
-            : 'border-emerald-300 bg-emerald-50 text-emerald-900';
+        : due.status === 'on_demand'
+          ? 'border-slate-300 bg-white text-slate-800'
+          : due.status === 'nonconforming'
+            ? 'border-red-300 bg-red-50 text-red-900'
+            : due.status === 'treated'
+              ? 'border-sky-300 bg-sky-50 text-sky-900'
+              : 'border-emerald-300 bg-emerald-50 text-emerald-900';
   return (
     <li className={`flex items-center justify-between gap-3 rounded-xl border p-3 ${tone}`}>
       <div className="min-w-0">
@@ -96,9 +99,9 @@ function DueCard({ due, onFill }: { due: OperatorChecklistDue; onFill: () => voi
         </p>
         <p className="text-xs">
           {due.status === 'skipped'
-            ? `marcado como não se aplica ${FREQUENCY_DONE[due.frequency]}. Se for usar o equipamento, preencha.`
+            ? `marcado como não se aplica ${SKIP_PERIOD[due.frequency]}. Se for usar o equipamento, preencha.`
             : pending
-              ? `pendente ${FREQUENCY_PERIOD[due.frequency]}`
+              ? pendingText(due.frequency, due.lastDoneOn)
               : `feito em ${formatChecklistDay(due.doneOn!)}${due.doneBy ? ` por ${due.doneBy}` : ''}${due.doneCompany ? ` (${due.doneCompany})` : ''}${due.status === 'nonconforming' ? ' · com não conformidade' : due.status === 'treated' ? ' · não conformidade tratada pelo técnico de segurança' : ''}`}
         </p>
         {!pending && due.doneCount > 1 && (

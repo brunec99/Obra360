@@ -117,7 +117,8 @@ function AccessCell({ user, work }: { user: User; work: Work }) {
 
 function ModuleCell({ user, module }: { user: User; module: ModuleInfo }) {
   const { busy, run } = useAccessCommand();
-  const admin = user.role === 'admin';
+  // O aviso (01/12/2026, "Aviso de embargo") não é acesso: o admin só recebe se estiver marcado, então a célula dele vale.
+  const admin = user.role === 'admin' && !module.notice;
   const granted = admin || (user.modules ?? []).includes(module.section);
   return (
     <Toggle
@@ -742,7 +743,9 @@ export function UsersTable({
                     );
                   })
                 : RESTRICTED_MODULES.map(module => {
-                    const count = rows.filter(u => u.role === 'admin' || (u.modules ?? []).includes(module.section)).length;
+                    const count = rows.filter(
+                      u => (u.role === 'admin' && !module.notice) || (u.modules ?? []).includes(module.section),
+                    ).length;
                     return (
                       <th
                         key={module.section}
@@ -829,7 +832,10 @@ export function UsersTable({
         O papel TST (técnico de segurança do trabalho) lança e finaliza apontamentos na aba 6, Segurança do trabalho, nas obras liberadas
         para a pessoa, e consulta o resto do sistema; o admin também lança na aba 6. Para obra sem TST o tempo todo, a liberação “Concluir
         apontamentos” (visão Módulos, ao lado de Segurança do trabalho) deixa a pessoa finalizar os apontamentos em aberto com a foto da
-        correção, sem lançar, editar, reabrir nem excluir; ela precisa também do módulo Segurança do trabalho.{' '}
+        correção, sem lançar, editar, reabrir nem excluir; ela precisa também do módulo Segurança do trabalho. A liberação “Aviso de
+        embargo” (ao lado de Checklist de equipamentos) põe a pessoa, nas obras dela, na lista do e-mail de embargo, quando o mesmo item do
+        checklist sai não conforme 3 vezes seguidas; é a marca do engenheiro da obra, e vale também para administradores, que só recebem se
+        marcados.{' '}
         {view === 'obras'
           ? 'Clique na célula para liberar ou revogar a obra; vale na hora, sem botão de salvar. Quem não tem a obra liberada não a vê na lista de obras. O número no cabeçalho é quantos dos usuários listados têm a obra.'
           : `${OPEN_MODULES.map(m => m.label).join(', ')} são abertos a todos e não aparecem aqui. Administradores veem todos os módulos, por isso as células deles ficam marcadas em cinza, sem clique. O número no cabeçalho é quantos dos usuários listados têm o módulo.`}{' '}

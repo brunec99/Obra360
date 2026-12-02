@@ -1,6 +1,7 @@
 import type { TourStep } from '../tours';
 
-/** Tour da aba 9, Checklist de equipamentos (11/11/2026; QR do operador, assinatura e fotos em 12/11/2026). Os alvos ficam em
+/** Tour da aba 9, Checklist de equipamentos (11/11/2026; QR do operador, assinatura e fotos em 12/11/2026; "Checklists de
+ * hoje" em 01/12/2026). Os alvos ficam em
  * `checklist/checklist-overview.tsx`; o formulário de inspeção só existe depois de clicar num checklist do
  * quadro, e o passo dele é pulado quando o alvo não está na tela. */
 export const steps: TourStep[] = [
@@ -11,12 +12,17 @@ export const steps: TourStep[] = [
   {
     target: 'checklist-cards',
     title: 'Indicadores',
-    body: 'Quantos checklists faltam hoje, nesta semana (segunda a domingo) e neste mês, e quantos do período corrente têm não conformidade ainda sem a tratativa do TST. O checklist marcado como "não se aplica" fica fora da conta.',
+    body: 'Quantos checklists faltam hoje e nesta semana (segunda a domingo), quantos mensais estão vencidos (o mensal vence 30 dias depois da última inspeção) e quantos do período corrente têm não conformidade ainda sem a tratativa do TST. O checklist com baixa ("não se aplica") e a liberação, que não tem prazo, ficam fora da conta.',
+  },
+  {
+    target: 'checklist-today',
+    title: 'Checklists de hoje',
+    body: 'À esquerda, "A fazer": o que falta, com "Preencher". À direita, "Realizados": primeiro os feitos hoje, depois os que seguem em dia (semanal da semana, mensal dos últimos 30 dias), com a situação (conforme, não conforme, tratada pelo TST) e o embargo quando o mesmo item sai não conforme 3 vezes seguidas. Em dia sem uso do equipamento, marque um ou vários pendentes e use "Dar baixa: não se aplica": eles vão para "Baixa: não se aplica", recolhida embaixo ("Desfazer a baixa" devolve). As liberações ficam à parte, sem prazo: registre quando houver a situação. "Relatório em PDF" junta as inspeções do período com respostas, tratativas, fotos e assinaturas.',
   },
   {
     target: 'checklist-board',
-    title: 'Equipamentos da obra',
-    body: 'Cada equipamento com os checklists ligados ao QR dele (os do tipo, mais o que o administrador incluiu em "Checklists do QR"). Âmbar é pendente no período, verde é feito, vermelho é feito com não conformidade sem tratativa, azul é não conformidade já tratada pelo TST e cinza é "não se aplica". Clique num checklist para preencher ou abrir a inspeção. Em dia sem uso do equipamento, "Não se aplica hoje" tira o checklist dos pendentes (e "Desfazer" devolve). "QR do operador" mostra o link do equipamento, e "Imprimir etiquetas com QR" gera a folha para colar nas máquinas. Abaixo, o administrador cadastra os equipamentos da obra.',
+    title: 'Equipamentos e QR',
+    body: 'A seção abre recolhida. Cada equipamento com os checklists ligados ao QR dele (os do tipo, mais o que o administrador incluiu em "Checklists do QR"). "QR do operador" mostra o link do equipamento, e "Imprimir etiquetas com QR" gera a folha para colar nas máquinas. Abaixo, o administrador cadastra os equipamentos da obra.',
   },
   {
     target: 'checklist-form',
@@ -31,6 +37,6 @@ export const steps: TourStep[] = [
   {
     target: 'checklist-models',
     title: 'Modelos de checklist',
-    body: 'A seção abre recolhida: clique no título para ver. A ficha de cada tipo de equipamento e periodicidade (diário, semanal, mensal ou liberação, feita uma única vez), com os itens a conferir. O modelo pode pedir o nº do equipamento ou o pavimento a quem preenche. A lista é a mesma para todas as obras, e só administradores criam e editam. Editar um modelo vale daqui em diante: as inspeções já feitas guardam os itens como estavam.',
+    body: 'A seção abre recolhida: clique no título para ver. A ficha de cada tipo de equipamento e periodicidade (diário, semanal, mensal ou liberação, sem prazo), com os itens a conferir. O modelo pode pedir o nº do equipamento ou o pavimento a quem preenche. A lista é a mesma para todas as obras, e só administradores criam e editam. Editar um modelo vale daqui em diante: as inspeções já feitas guardam os itens como estavam.',
   },
 ];

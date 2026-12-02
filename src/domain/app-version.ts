@@ -41,6 +41,19 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.11.1',
+    date: '2026-12-01',
+    level: 'feature',
+    title: 'Checklist de equipamentos: tela do dia, mensal de 30 dias, relatório em PDF e aviso de embargo',
+    changes: [
+      'Checklist de equipamentos (aba 3.2): a seção “Checklists de hoje” mostra lado a lado o que falta fazer e o que já foi feito (primeiro os de hoje). Dá para marcar vários pendentes e dar baixa de uma vez (“não se aplica”); eles ficam guardados em “Baixa: não se aplica”.',
+      'O checklist mensal vence quando a última inspeção passa de 30 dias, e não mais na virada do mês. O cartão virou “Mensais vencidos”.',
+      'A liberação não tem prazo nem cobrança: não aparece como pendente e pode ser registrada de novo a cada situação (equipamento chegou, voltou da manutenção).',
+      'Botão “Relatório em PDF”: as inspeções do período com as respostas, as tratativas do TST, as fotos e a assinatura do operador, para apresentar à fiscalização.',
+      'Quando o mesmo item sai não conforme em 3 inspeções seguidas, os TSTs e os engenheiros da obra recebem um e-mail de embargo do equipamento. O engenheiro é marcado em Configurações → Usuários, na liberação nova “Aviso de embargo”.',
+    ],
+  },
+  {
     version: '1.10.2',
     date: '2026-12-01',
     level: 'fix',
@@ -49,6 +62,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Linha de Balanço (aba 1.1): o cartão “Avanço físico” passa a mostrar, além do real e do previsto até hoje, a “Linha de base até hoje”: o avanço que a linha de base esperava para hoje e a diferença do real em pontos.',
       'O mesmo número aparece no quadro “Avanço físico da obra” das Medições e nas respostas da Claudia sobre a Linha de Balanço.',
     ],
+    commit: '114246c8ebd5',
   },
   {
     version: '1.10.1',

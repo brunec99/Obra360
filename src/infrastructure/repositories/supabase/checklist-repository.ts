@@ -6,6 +6,7 @@ import {
   type ChecklistPhoto,
   type ChecklistRun,
 } from '../../../domain/equipment-checklist';
+import { CHECKLIST_REPORT_MAX_RUNS, type ChecklistReportFiles } from '../../../domain/checklist-report';
 import type { ChecklistMutation } from '../../../application/use-cases/checklist-commands';
 import { getServiceClient } from './client';
 
@@ -293,6 +294,98 @@ export async function signRunFiles(run: ChecklistRun): Promise<{ signatureUrl: s
     signatureUrl: (run.signaturePath && signed.get(run.signaturePath)) || null,
     photos: run.photos.map(p => ({ ...p, url: signed.get(p.path) })),
   };
+}
+
+/** Para o relatório em PDF (01/12/2026): os modelos (todos), todos os equipamentos da obra, inclusive os
+ * desativados (a inspeção antiga de um equipamento que saiu de uso também vai à fiscalização), e as inspeções e
+ * marcas "não se aplica" com `done_on` entre `from` e `to`, as duas pontas incluídas. `only` filtra no banco por
+ * equipamento e checklist, para o teto valer depois do filtro. Lê até `CHECKLIST_REPORT_MAX_RUNS`, em ordem de
+ * dia; acima disso, `truncated` e só os primeiros. */
+export async function loadChecklistRange(
+  workId: string,
+  from: string,
+  to: string,
+  only: { equipmentId?: string; modelId?: string } = {},
+): Promise<ChecklistData & { truncated: boolean }> {
+  const db = getServiceClient();
+  const [models, equipment] = await Promise.all([
+    db.from(MODELS).select('*').order('name'),
+    db.from(EQUIPMENT).select('*').eq('work_id', workId).order('name'),
+  ]);
+  check(models.error, 'ler os checklists');
+  check(equipment.error, 'ler os equipamentos');
+  const runs: RunRow[] = [];
+  // Um a mais que o teto: é como se sabe que o período passou dele.
+  const wanted = CHECKLIST_REPORT_MAX_RUNS + 1;
+  for (let start = 0; start < wanted; start += PAGE) {
+    const end = Math.min(start + PAGE, wanted) - 1;
+    let query = db.from(RUNS).select('*').eq('work_id', workId).gte('done_on', from).lte('done_on', to);
+    if (only.equipmentId) query = query.eq('equipment_id', only.equipmentId);
+    if (only.modelId) query = query.eq('model_id', only.modelId);
+    const { data, error } = await query.order('done_on').order('id').range(start, end);
+    check(error, 'ler as inspeções');
+    runs.push(...((data ?? []) as RunRow[]));
+    if ((data ?? []).length < end - start + 1) break;
+  }
+  return {
+    models: ((models.data ?? []) as ModelRow[]).map(modelFromRow),
+    equipment: ((equipment.data ?? []) as EquipmentRow[]).map(equipmentFromRow),
+    runs: runs.slice(0, CHECKLIST_REPORT_MAX_RUNS).map(runFromRow),
+    truncated: runs.length > CHECKLIST_REPORT_MAX_RUNS,
+  };
+}
+
+/** Caminhos por pedido de URLs assinadas no relatório. */
+const SIGN_CHUNK = 500;
+/** URLs assinadas (uma hora) dos arquivos de várias inspeções de uma vez, para o relatório em PDF: a assinatura
+ * sempre, as fotos só com `photos`. Arquivo que o bucket não assinar (apagado, caminho velho) fica de fora, sem
+ * derrubar o relatório. Devolve por id da inspeção; a marca "não se aplica" e a inspeção sem arquivo não entram. */
+export async function signRunsFiles(
+  runs: readonly ChecklistRun[],
+  options: { photos: boolean },
+): Promise<Record<string, ChecklistReportFiles>> {
+  const paths = [
+    ...new Set(
+      runs.flatMap(run => [...(run.signaturePath ? [run.signaturePath] : []), ...(options.photos ? run.photos.map(p => p.path) : [])]),
+    ),
+  ];
+  const signed = new Map<string, string>();
+  const storage = getServiceClient().storage.from(CHECKLIST_BUCKET);
+  for (let start = 0; start < paths.length; start += SIGN_CHUNK) {
+    const { data, error } = await storage.createSignedUrls(paths.slice(start, start + SIGN_CHUNK), SIGNED_URL_SECONDS);
+    if (error) throw new Error(`Falha ao assinar os arquivos: ${error.message}`);
+    for (const entry of data ?? []) if (entry.path && entry.signedUrl && !entry.error) signed.set(entry.path, entry.signedUrl);
+  }
+  const files: Record<string, ChecklistReportFiles> = {};
+  for (const run of runs) {
+    const signatureUrl = (run.signaturePath && signed.get(run.signaturePath)) || null;
+    const photos = options.photos
+      ? run.photos.flatMap(p => {
+          const url = signed.get(p.path);
+          return url ? [{ id: p.id, url }] : [];
+        })
+      : [];
+    if (signatureUrl || photos.length) files[run.id] = { signatureUrl, photos };
+  }
+  return files;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NAMES_CHUNK = 200;
+/** O nome de cada perfil pelo id (só o nome), para o relatório dizer quem registrou pela tela e quem tratou. Id
+ * que não é de perfil (o "qr" do link do operador) fica de fora sem consulta. */
+export async function findProfileNames(ids: readonly string[]): Promise<Record<string, string>> {
+  const wanted = [...new Set(ids)].filter(id => UUID.test(id));
+  const names: Record<string, string> = {};
+  for (let start = 0; start < wanted.length; start += NAMES_CHUNK) {
+    const { data, error } = await getServiceClient()
+      .from('profiles')
+      .select('id, name')
+      .in('id', wanted.slice(start, start + NAMES_CHUNK));
+    if (error) throw new Error(`Falha ao ler os nomes: ${error.message}`);
+    for (const row of (data ?? []) as { id: string; name: string | null }[]) if (row.name) names[row.id] = row.name;
+  }
+  return names;
 }
 
 /** Apaga arquivos do bucket sem derrubar a gravação: o que não sair fica órfão no bucket privado. */

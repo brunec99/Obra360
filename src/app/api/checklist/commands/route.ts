@@ -29,6 +29,7 @@ import {
   loadChecklist,
 } from '@/infrastructure/repositories/supabase/checklist-repository';
 import { notifyChecklistNc } from '@/infrastructure/email/checklist-nc';
+import { notifyChecklistEmbargo } from '@/infrastructure/email/checklist-embargo';
 import { publicOrigin } from '@/infrastructure/public-origin';
 import { commandContext } from '@/infrastructure/clock';
 import { logRouteError } from '@/infrastructure/log';
@@ -86,19 +87,22 @@ export async function POST(request: NextRequest) {
     // Defesa extra: a gravação de equipamento e inspeção não pode sair da obra aberta.
     if (mutation.workId !== undefined && mutation.workId !== workId) return responseError('Você não tem acesso a esta obra.', 403);
     await applyChecklistMutation(mutation);
-    // Inspeção nova com item não conforme: avisa por e-mail os TSTs da obra (17/11/2026). O aviso nunca
-    // derruba a gravação; a edição de uma inspeção já feita não avisa de novo.
+    // Inspeção nova com item não conforme: avisa por e-mail os TSTs da obra (17/11/2026) e, quando ela leva um
+    // item à 3ª não conformidade seguida no mesmo lugar, manda o e-mail de embargo aos TSTs e engenheiros
+    // (01/12/2026; a sequência conta as inspeções da janela carregada antes da gravação mais a nova). Os avisos
+    // nunca derrubam a gravação; a edição de uma inspeção já feita não avisa de novo.
     const created = mutation.insert.runs[0];
     if (created && nonConformities(created) > 0) {
       const equipment = current.equipment.find(e => e.id === created.equipmentId);
       const work = await findWorkLabel(workId).catch(() => null);
-      await notifyChecklistNc({
+      const notice = {
         run: created,
         equipment: { name: equipment?.name ?? '' },
         workName: work?.name ?? '',
         origin: publicOrigin(request.headers, request.nextUrl.origin, process.env.PUBLIC_SITE_URL),
         route: 'POST /api/checklist/commands',
-      });
+      };
+      await Promise.all([notifyChecklistNc(notice), notifyChecklistEmbargo({ ...notice, runs: current.runs })]);
     }
     const fresh = await loadChecklist(workId, since);
     return NextResponse.json(

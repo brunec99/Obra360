@@ -19,6 +19,7 @@ import {
   loadChecklist,
 } from '@/infrastructure/repositories/supabase/checklist-repository';
 import { notifyChecklistNc } from '@/infrastructure/email/checklist-nc';
+import { notifyChecklistEmbargo } from '@/infrastructure/email/checklist-embargo';
 import { publicOrigin } from '@/infrastructure/public-origin';
 import { commandContext } from '@/infrastructure/clock';
 import { logRouteError } from '@/infrastructure/log';
@@ -121,16 +122,19 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const saved = mutation.insert.runs[0];
     // Com item não conforme, os TSTs da obra recebem um e-mail (17/11/2026). `notified` diz ao operador se o
     // aviso saiu; com zero (nenhum TST marcado na obra, fila fora do ar), a tela manda avisar pessoalmente.
+    // Se a inspeção leva um item à 3ª não conformidade seguida no mesmo lugar, sai também o e-mail de embargo
+    // aos TSTs e engenheiros (01/12/2026), contando as inspeções da janela lida antes da gravação mais a nova.
     let notified = 0;
     if (nonConformities(saved) > 0) {
       const work = await findWorkLabel(equipment.workId).catch(() => null);
-      notified = await notifyChecklistNc({
+      const notice = {
         run: saved,
         equipment,
         workName: work?.name ?? '',
         origin: publicOrigin(request.headers, request.nextUrl.origin, process.env.PUBLIC_SITE_URL),
         route: 'POST /api/publico/checklist',
-      });
+      };
+      [notified] = await Promise.all([notifyChecklistNc(notice), notifyChecklistEmbargo({ ...notice, runs: data.runs })]);
     }
     return NextResponse.json(
       {

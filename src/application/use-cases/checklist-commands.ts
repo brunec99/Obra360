@@ -8,14 +8,14 @@ import {
   checklistSignaturePath,
   cleanChecklistText,
   equipmentModelLinks,
-  formatChecklistDay,
   FREQUENCY_DONE,
+  inCurrentPeriod,
   isIsoDay,
   isJpegBase64,
   isPngBase64,
   isSkippedRun,
   modelsFor,
-  periodKey,
+  SKIP_PERIOD,
   type ChecklistAnswer,
   type ChecklistCommand,
   type ChecklistData,
@@ -74,7 +74,11 @@ export const canWriteChecklist = (profile: { tst?: boolean; role?: string } | nu
  * equipe de SST, "para não gerar conflito nas informações". O TST segue registrando e corrigindo inspeções. */
 export const canManageChecklist = (profile: { role?: string } | null | undefined): boolean => profile?.role === 'admin';
 export const checklistCommandNeedsAdmin = (command: ChecklistCommand): boolean =>
-  command.type !== 'save_run' && command.type !== 'delete_run' && command.type !== 'skip_run' && command.type !== 'treat_run';
+  command.type !== 'save_run' &&
+  command.type !== 'delete_run' &&
+  command.type !== 'skip_run' &&
+  command.type !== 'skip_runs' &&
+  command.type !== 'treat_run';
 
 const fail = (message: string): never => {
   throw new Error(message);
@@ -173,6 +177,19 @@ export function parseChecklistCommand(body: unknown): ChecklistCommand {
         ...(note !== undefined ? { note } : {}),
       };
     }
+    case 'skip_runs': {
+      const note = optionalText(body.note, 'note');
+      if (!Array.isArray(body.items)) return fail('Campo inválido: items.');
+      return {
+        type: 'skip_runs',
+        workId: text(body.workId, 'workId'),
+        items: body.items.map(item => {
+          if (!isRecord(item)) return fail('Campo inválido: items.');
+          return { equipmentId: text(item.equipmentId, 'items.equipmentId'), modelId: text(item.modelId, 'items.modelId') };
+        }),
+        ...(note !== undefined ? { note } : {}),
+      };
+    }
     case 'treat_run': {
       if (!Array.isArray(body.treatments)) return fail('Campo inválido: treatments.');
       return {
@@ -233,6 +250,7 @@ export function checklistCommandTarget(command: ChecklistCommand): ChecklistTarg
     case 'treat_run':
       return { table: 'runs', id: command.id };
     case 'skip_run':
+    case 'skip_runs':
       return { workId: command.workId };
   }
 }
@@ -402,52 +420,58 @@ export function planChecklistCommand(
       return mutation;
     }
 
-    case 'skip_run': {
+    case 'skip_run':
+    case 'skip_runs': {
       // "Não se aplica" no período corrente (23/11/2026, pedido da equipe de SST: "tem dias que não temos serviço
       // em balancim e ele fica aparecendo como pendente"). É uma marca de hoje, sem respostas; a inspeção feita
-      // depois vale mais que ela, e excluí-la devolve o checklist a pendente.
+      // depois vale mais que ela, e excluí-la devolve o checklist a pendente. Desde 01/12/2026 dá para "dar baixa"
+      // em vários de uma vez (`skip_runs`): tudo ou nada, com a mesma recusa de um por um.
       const mutation = emptyMutation(workId);
       if (ctx.viaLink) fail('Pelo link só se registra a inspeção.');
-      const equipment = data.equipment.find(e => e.id === command.equipmentId);
-      if (!equipment) return fail('Equipamento não encontrado. Recarregue a página.');
-      const model = data.models.find(m => m.id === command.modelId);
-      if (!model) return fail('Checklist não encontrado. Recarregue a página.');
-      if (!equipment.active) fail('Este equipamento está desativado.');
-      if (!modelsFor(equipment, data.models).some(m => m.id === model.id))
-        fail(`O checklist "${model.name}" não está ligado a ${equipment.name}. Recarregue a página.`);
-      if (model.frequency === 'once')
-        fail('A liberação não tem dia: se o equipamento não precisa dela, um administrador a tira em "Checklists do QR".');
-      const period = periodKey(model.frequency, today);
-      const inPeriod = data.runs.filter(
-        r => r.equipmentId === equipment.id && r.modelId === model.id && periodKey(model.frequency, r.doneOn) === period,
-      );
-      if (inPeriod.some(r => !isSkippedRun(r)))
-        fail(`"${model.name}" de ${equipment.name} já foi preenchido ${FREQUENCY_DONE[model.frequency]}.`);
-      if (inPeriod.length)
-        fail(`"${model.name}" de ${equipment.name} já está marcado como não se aplica ${FREQUENCY_DONE[model.frequency]}.`);
+      const items = command.type === 'skip_run' ? [{ equipmentId: command.equipmentId, modelId: command.modelId }] : command.items;
+      if (!items.length) fail('Escolha pelo menos um checklist.');
+      if (items.length > CHECKLIST_LIMITS.skipBatch) fail(`Dê baixa em até ${CHECKLIST_LIMITS.skipBatch} checklists de cada vez.`);
+      if (new Set(items.map(i => `${i.equipmentId}|${i.modelId}`)).size !== items.length) fail('Há checklist escolhido duas vezes.');
       const note = cleanChecklistText(command.note ?? '');
       if (note.length > CHECKLIST_LIMITS.note) fail(`Motivo: até ${CHECKLIST_LIMITS.note} caracteres.`);
-      mutation.insert.runs.push({
-        id: ctx.newId(),
-        workId,
-        equipmentId: equipment.id,
-        modelId: model.id,
-        modelName: model.name,
-        frequency: model.frequency,
-        doneOn: today,
-        location: '',
-        answers: [],
-        note,
-        operatorName: '',
-        operatorCompany: '',
-        signaturePath: null,
-        signedAt: null,
-        photos: [],
-        source: 'app',
-        createdBy: ctx.actorId,
-        createdAt: ctx.now,
-        updatedAt: ctx.now,
-      });
+      for (const item of items) {
+        const equipment = data.equipment.find(e => e.id === item.equipmentId);
+        if (!equipment) return fail('Equipamento não encontrado. Recarregue a página.');
+        const model = data.models.find(m => m.id === item.modelId);
+        if (!model) return fail('Checklist não encontrado. Recarregue a página.');
+        if (!equipment.active) fail(`${equipment.name} está desativado.`);
+        if (!modelsFor(equipment, data.models).some(m => m.id === model.id))
+          fail(`O checklist "${model.name}" não está ligado a ${equipment.name}. Recarregue a página.`);
+        if (model.frequency === 'once') fail('A liberação não tem prazo: não precisa de "não se aplica".');
+        const inPeriod = data.runs.filter(
+          r => r.equipmentId === equipment.id && r.modelId === model.id && inCurrentPeriod(model.frequency, r.doneOn, today),
+        );
+        if (inPeriod.some(r => !isSkippedRun(r)))
+          fail(`"${model.name}" de ${equipment.name} já foi preenchido ${FREQUENCY_DONE[model.frequency]}.`);
+        if (inPeriod.length)
+          fail(`"${model.name}" de ${equipment.name} já está marcado como não se aplica ${SKIP_PERIOD[model.frequency]}.`);
+        mutation.insert.runs.push({
+          id: ctx.newId(),
+          workId,
+          equipmentId: equipment.id,
+          modelId: model.id,
+          modelName: model.name,
+          frequency: model.frequency,
+          doneOn: today,
+          location: '',
+          answers: [],
+          note,
+          operatorName: '',
+          operatorCompany: '',
+          signaturePath: null,
+          signedAt: null,
+          photos: [],
+          source: 'app',
+          createdBy: ctx.actorId,
+          createdAt: ctx.now,
+          updatedAt: ctx.now,
+        });
+      }
       return mutation;
     }
 
@@ -519,20 +543,12 @@ export function planChecklistCommand(
         checklistKey(r.location) === checklistKey(location);
 
       // O mesmo checklist pode ser preenchido mais de uma vez no dia (20/11/2026, pedido da equipe de SST: "acontece
-      // do equipamento ser usado por mais de uma pessoa no dia"). Só a liberação segue única.
+      // do equipamento ser usado por mais de uma pessoa no dia"). A liberação foi única de 17/11 a 01/12/2026; desde
+      // então é registrada a cada situação (pedido da equipe de SST: "será preenchido quando houver alguma situação").
       if (ctx.viaLink) {
         // Pelo link do operador: só inspeção nova e de hoje.
         if (current) fail('Pelo link não se edita uma inspeção. Procure o técnico de segurança.');
         if (command.doneOn !== today) fail('Pelo link só se registra a inspeção de hoje.');
-      }
-      // A liberação é feita uma única vez (por local, quando o modelo pede): vale para a tela e para o link.
-      if (model.frequency === 'once') {
-        const released = data.runs.find(sameSpot);
-        if (released)
-          fail(
-            `A liberação "${model.name}" de ${equipment.name}${where} já foi registrada em ${formatChecklistDay(released.doneOn)}. ` +
-              (ctx.viaLink ? 'Procure o técnico de segurança.' : 'Abra a inspeção para editar.'),
-          );
       }
 
       // Na edição valem os itens que a inspeção guardou; na nova, os do modelo de hoje.

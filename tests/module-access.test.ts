@@ -230,19 +230,29 @@ test('Catálogo: os abertos não são liberáveis, e a lista gravada é limpa e 
   );
   // 15/11/2026: "Concluir apontamentos" é uma permissão dentro da segurança, não uma tela: fica na grade,
   // logo depois do módulo, e é gravável, mas não entra nas seções restritas (menu, proxy, páginas).
+  // 01/12/2026: "Aviso de embargo" (e-mail da 3ª não conformidade seguida no checklist) é outra permissão, logo
+  // depois do checklist de equipamentos.
   assert.deepEqual(
     MODULES.filter(m => m.permission).map(m => m.section),
-    ['seguranca-concluir'],
+    ['seguranca-concluir', 'checklist-embargo'],
   );
   assert.equal(
     MODULES.findIndex(m => m.section === 'seguranca-concluir'),
     MODULES.findIndex(m => m.section === 'seguranca') + 1,
   );
-  assert.ok(!(RESTRICTED_SECTIONS as readonly string[]).includes('seguranca-concluir'));
-  assert.equal(grantableSection('seguranca-concluir'), true);
+  assert.equal(
+    MODULES.findIndex(m => m.section === 'checklist-embargo'),
+    MODULES.findIndex(m => m.section === 'checklist') + 1,
+  );
+  for (const permission of ['seguranca-concluir', 'checklist-embargo']) {
+    assert.ok(!(RESTRICTED_SECTIONS as readonly string[]).includes(permission), permission);
+    assert.equal(grantableSection(permission), true, permission);
+    assert.equal(restrictedSectionOf(`/obras/obra-1/${permission}`), null, permission);
+  }
+  assert.equal(MODULES.find(m => m.section === 'checklist-embargo')?.label, 'Aviso de embargo');
   assert.equal(grantableSection('dashboard'), false);
   assert.deepEqual(normalizeModules(['seguranca-concluir', 'checklist', 'seguranca']), ['seguranca', 'seguranca-concluir', 'checklist']);
-  assert.equal(restrictedSectionOf('/obras/obra-1/seguranca-concluir'), null);
+  assert.deepEqual(normalizeModules(['checklist-embargo', 'checklist', 'federacao']), ['checklist', 'checklist-embargo', 'federacao']);
   assert.deepEqual(normalizeModules(['ifc', 'configuracoes', 'xyz', 'medio-prazo', 'ifc', 3]), ['medio-prazo', 'ifc']);
   assert.deepEqual(normalizeModules(['terminalidade', 'dashboard', 'curto-prazo']), ['curto-prazo', 'terminalidade']);
   assert.deepEqual(normalizeModules(['checklist', 'seguranca', 'restricoes']), ['restricoes', 'seguranca', 'checklist']);
@@ -284,6 +294,17 @@ test('admin libera e bloqueia módulos; demais papéis e módulos abertos são r
   run(admin.id, { type: 'set_access_batch', userIds: [other.id], sections: ['seguranca', 'seguranca-concluir'], enabled: true });
   assert.deepEqual(other.modules, ['medio-prazo', 'seguranca', 'seguranca-concluir']);
   run(admin.id, { type: 'set_access_batch', userIds: [other.id], sections: ['seguranca', 'seguranca-concluir'], enabled: false });
+  assert.deepEqual(other.modules, ['medio-prazo']);
+  // 01/12/2026: "Aviso de embargo" segue o mesmo caminho (célula e lote, só o admin).
+  run(admin.id, { type: 'set_module_access', userId: other.id, section: 'checklist-embargo', enabled: true });
+  assert.deepEqual(other.modules, ['medio-prazo', 'checklist-embargo']);
+  assert.throws(
+    () => run(other.id, { type: 'set_module_access', userId: other.id, section: 'checklist-embargo', enabled: false }),
+    /administradores/,
+  );
+  run(admin.id, { type: 'set_access_batch', userIds: [other.id], sections: ['checklist', 'checklist-embargo'], enabled: true });
+  assert.deepEqual(other.modules, ['medio-prazo', 'checklist', 'checklist-embargo']);
+  run(admin.id, { type: 'set_access_batch', userIds: [other.id], sections: ['checklist', 'checklist-embargo'], enabled: false });
   assert.deepEqual(other.modules, ['medio-prazo']);
   const payload = planningDataToPayload(data) as unknown as Rows;
   const row = payload.profiles.find(r => r.id === other.id)!;

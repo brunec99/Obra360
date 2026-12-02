@@ -3,10 +3,10 @@ import { useEffect, useState, type FormEvent } from 'react';
 import {
   ArrowDown,
   ArrowUp,
-  Ban,
   CheckCheck,
   ChevronDown,
   Copy,
+  FileText,
   ListChecks,
   Pencil,
   Plus,
@@ -20,12 +20,9 @@ import {
   ANSWER_LABEL,
   CHECKLIST_FREQUENCIES,
   CHECKLIST_LIMITS,
-  doneLocations,
-  FREQUENCY_DONE,
   FREQUENCY_LABEL,
   FREQUENCY_OPTION_LABEL,
-  FREQUENCY_PERIOD,
-  awaitsRun,
+  SKIP_PERIOD,
   checklistBoard,
   checklistKey,
   checklistPublicPath,
@@ -54,18 +51,12 @@ import { fetchRunFiles, useChecklist, type RunFiles } from './api';
 import { AnswerList, type AnswerDraft } from './answer-list';
 import { QrCode } from './qr';
 import { PhotoPicker, SignaturePad, type PhotoDraft } from './run-fields';
+import { TodayBoard } from './today-board';
+import { ChecklistReportPanel } from './report-dialog';
 
 /** Tela da aba 9, Checklist de equipamentos (11/11/2026). De cima para baixo: os cartões do período, o
- * quadro (cada equipamento com os checklists devidos hoje, na semana e no mês), o formulário de inspeção
- * (abre ao clicar num checklist), as últimas inspeções e os modelos, que o TST edita. */
-
-const STATUS_STYLE = {
-  pending: 'border-amber-300 bg-amber-50 text-amber-900',
-  done: 'border-emerald-300 bg-emerald-50 text-emerald-900',
-  nonconforming: 'border-red-300 bg-red-50 text-red-900',
-  treated: 'border-sky-300 bg-sky-50 text-sky-900',
-  skipped: 'border-slate-300 bg-slate-100 text-slate-600',
-} as const;
+ * formulário de inspeção (abre ao clicar num checklist), "Checklists de hoje" (o que falta e o que foi feito, lado a
+ * lado, desde 01/12/2026), os equipamentos com o QR e o cadastro, as últimas inspeções e os modelos. */
 
 /** Assinatura e fotos de uma inspeção, buscadas quando ela é aberta (URLs assinadas de uma hora). */
 function useRunFiles(workId: string, run: ChecklistRun | undefined): RunFiles | 'loading' | 'error' | undefined {
@@ -359,25 +350,6 @@ function EquipmentModels({
       </div>
     </div>
   );
-}
-
-function dueText(due: ChecklistDue): string {
-  if (due.status === 'pending')
-    return `pendente ${FREQUENCY_PERIOD[due.model.frequency]}${due.lastDoneOn ? ` · último em ${formatChecklistDay(due.lastDoneOn)}` : ''}`;
-  if (due.status === 'skipped' || !due.run)
-    return `não se aplica ${FREQUENCY_DONE[due.model.frequency]}${due.skip?.note ? ` · ${due.skip.note}` : ''}`;
-  const day = formatChecklistDay(due.run.doneOn);
-  const nc = due.periodRuns.reduce((sum, run) => sum + nonConformities(run), 0);
-  // Com local, o período pode ter várias inspeções: a linha lista os locais já feitos.
-  const places = due.model.asksLocation ? doneLocations(due.periodRuns) : [];
-  // Sem local, mais de uma inspeção no período é o equipamento usado por mais de uma pessoa: a linha diz quantas.
-  const count = !places.length && due.periodRuns.length > 1 ? ` · ${due.periodRuns.length} inspeções` : '';
-  const where = places.length ? ` · ${places.join(', ')}` : count;
-  if (!nc) return `feito em ${day}${where}`;
-  const open = due.periodRuns.reduce((sum, run) => sum + openNonConformities(run), 0);
-  return open
-    ? `${nc} não conforme${nc > 1 ? 's' : ''}${open < nc ? ` (${open} sem tratativa)` : ''} · ${day}${where}`
-    : `${nc} não conforme${nc > 1 ? 's' : ''}, tratada${nc > 1 ? 's' : ''} pelo TST · ${day}${where}`;
 }
 
 /** A tratativa do TST nos itens não conformes de uma inspeção (23/11/2026, pedido da equipe de SST): o que foi
@@ -777,7 +749,8 @@ function ModelEditor({
         </div>
         {frequency === 'once' && (
           <p className="text-xs text-slate-600">
-            Liberação: preenchida uma única vez por equipamento. Fica pendente até ser feita e não volta a ser cobrada.
+            Liberação: sem prazo e sem cobrança. É registrada quando houver a situação (o equipamento chegou, voltou da manutenção, foi
+            remontado), quantas vezes for preciso.
           </p>
         )}
         <label className="flex items-start gap-2 text-sm text-slate-700">
@@ -903,6 +876,9 @@ export function ChecklistOverview({ workId }: { workId: string }) {
   // "Manter a página limpa" (pedido da equipe de SST, 19/11/2026): o histórico e os modelos abrem recolhidos.
   const [showHistory, setShowHistory] = useState(false);
   const [showModels, setShowModels] = useState(false);
+  // Desde 01/12/2026 o trabalho do dia fica em "Checklists de hoje"; os equipamentos (QR e cadastro) abrem recolhidos.
+  const [showEquipment, setShowEquipment] = useState(false);
+  const [showReport, setShowReport] = useState(false);
 
   if (context.state !== 'ready') return <LoadState error={context.state === 'error'} />;
   const { planning } = context;
@@ -928,11 +904,22 @@ export function ChecklistOverview({ workId }: { workId: string }) {
           </p>
           <p>
             A <strong>inspeção</strong> é o modelo preenchido num dia: cada item é Conforme, Não conforme (com a descrição) ou Não se
-            aplica. O quadro mostra o que falta hoje, nesta semana (segunda a domingo) e neste mês.
+            aplica. Em <strong>Checklists de hoje</strong>, à esquerda fica o que falta e à direita o que já foi feito: o diário vale no
+            dia, o semanal na semana (segunda a domingo) e o mensal por 30 dias depois da última inspeção. A liberação não tem prazo.
           </p>
           <p>
             Cada equipamento tem um <strong>QR</strong> para colar na máquina: o operador aponta a câmera do celular e preenche os
             checklists pendentes, com fotos e assinatura, sem login.
+          </p>
+          <p>
+            O que não se aplica no dia (sem serviço no balancim, por exemplo) recebe <strong>baixa</strong>: marque um ou vários pendentes e
+            use “Dar baixa”. Eles saem dos pendentes e ficam guardados em “Baixa: não se aplica”.
+          </p>
+          <p>
+            Quando o mesmo item sai não conforme em 3 inspeções seguidas, o sistema manda o aviso de embargo por e-mail aos TSTs e aos
+            engenheiros da obra (liberação “Aviso de embargo” em Configurações → Usuários), e o checklist mostra o embargo até uma inspeção
+            sem essa não conformidade. O <strong>Relatório em PDF</strong> junta as inspeções do período com respostas, tratativas, fotos e
+            assinaturas, para a fiscalização.
           </p>
           <p>
             Técnicos de segurança (TST) e administradores registram e corrigem inspeções. O cadastro de modelos e equipamentos e a troca do
@@ -1043,21 +1030,28 @@ export function ChecklistOverview({ workId }: { workId: string }) {
     if (ok) await execute({ type: 'delete_run', id: run.id }, 'Inspeção excluída');
   };
 
-  const skipDue = async (due: ChecklistDue) => {
+  /** "Não se aplica" (dar baixa) de um ou de vários pendentes de uma vez, com um motivo só. */
+  const skipDues = async (dues: ChecklistDue[]): Promise<boolean> => {
+    if (!dues.length) return false;
+    const one = dues.length === 1 ? dues[0] : undefined;
     const note = window.prompt(
-      `Marcar "${due.model.name}" de ${due.equipment.name} como não se aplica ${FREQUENCY_DONE[due.model.frequency]}?\n\nMotivo (opcional):`,
+      one
+        ? `Dar baixa em "${one.model.name}" de ${one.equipment.name}: não se aplica ${SKIP_PERIOD[one.model.frequency]}?\n\nMotivo (opcional):`
+        : `Dar baixa em ${dues.length} checklists: não se aplica (hoje no diário, na semana no semanal, por 30 dias no mensal)?\n\nMotivo (opcional):`,
       'Sem serviço no dia',
     );
-    if (note === null) return;
-    await execute(
-      { type: 'skip_run', workId, equipmentId: due.equipment.id, modelId: due.model.id, note },
-      `Marcado como não se aplica ${FREQUENCY_DONE[due.model.frequency]}`,
+    if (note === null) return false;
+    return execute(
+      one
+        ? { type: 'skip_run', workId, equipmentId: one.equipment.id, modelId: one.model.id, note }
+        : { type: 'skip_runs', workId, items: dues.map(d => ({ equipmentId: d.equipment.id, modelId: d.model.id })), note },
+      one ? `Baixa registrada: não se aplica ${SKIP_PERIOD[one.model.frequency]}` : `Baixa registrada em ${dues.length} checklists`,
     );
   };
-
-  const PLURAL: Record<ChecklistFrequency, string> = { daily: 'diários', weekly: 'semanais', monthly: 'mensais', once: 'liberações' };
-  const pendingHint = (frequency: ChecklistFrequency) =>
-    summary.due[frequency].total ? `de ${summary.due[frequency].total} ${PLURAL[frequency]}` : 'nenhum checklist devido';
+  const openDue = (due: ChecklistDue, fresh: boolean) => {
+    setFilling({ equipmentId: due.equipment.id, modelId: due.model.id, runId: fresh ? undefined : due.run?.id });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   return (
     <>
@@ -1071,36 +1065,29 @@ export function ChecklistOverview({ workId }: { workId: string }) {
         </div>
       )}
 
-      <div
-        data-tour="checklist-cards"
-        className={`mb-6 grid gap-4 sm:grid-cols-2 ${summary.due.once.total ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}
-      >
+      <div data-tour="checklist-cards" className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label="Pendentes hoje"
           value={summary.due.daily.pending}
           tone={summary.due.daily.pending ? 'warning' : 'default'}
-          hint={pendingHint('daily')}
+          hint={summary.due.daily.total ? `de ${summary.due.daily.total} diários` : 'nenhum checklist diário'}
         />
         <StatCard
           label="Pendentes na semana"
           value={summary.due.weekly.pending}
           tone={summary.due.weekly.pending ? 'warning' : 'default'}
-          hint={pendingHint('weekly')}
+          hint={summary.due.weekly.total ? `de ${summary.due.weekly.total} semanais` : 'nenhum checklist semanal'}
         />
         <StatCard
-          label="Pendentes no mês"
+          label="Mensais vencidos"
           value={summary.due.monthly.pending}
-          tone={summary.due.monthly.pending ? 'warning' : 'default'}
-          hint={pendingHint('monthly')}
+          tone={summary.due.monthly.pending ? 'danger' : 'default'}
+          hint={
+            summary.due.monthly.total
+              ? `de ${summary.due.monthly.total} mensais · vencem 30 dias depois da última inspeção`
+              : 'nenhum checklist mensal'
+          }
         />
-        {summary.due.once.total > 0 && (
-          <StatCard
-            label="Liberações pendentes"
-            value={summary.due.once.pending}
-            tone={summary.due.once.pending ? 'warning' : 'default'}
-            hint={pendingHint('once')}
-          />
-        )}
         <StatCard
           label="Não conformidade sem tratativa"
           value={summary.nonconforming}
@@ -1124,13 +1111,12 @@ export function ChecklistOverview({ workId }: { workId: string }) {
           execute={execute}
           onClose={() => setFilling(undefined)}
           onNew={
-            // Outra inspeção do mesmo checklist (o equipamento usado por mais de uma pessoa no dia): tudo, menos a
-            // liberação, que é única (por local, quando o modelo pede).
+            // Outra inspeção do mesmo checklist (o equipamento usado por mais de uma pessoa no dia; desde 01/12/2026,
+            // também a liberação, registrada a cada situação).
             canEdit &&
             fillingRun &&
             fillingEquipment.active &&
             fillingModel &&
-            (fillingModel.frequency !== 'once' || fillingModel.asksLocation) &&
             modelsFor(fillingEquipment, data.models).some(m => m.id === fillingModel.id)
               ? () => setFilling({ equipmentId: fillingEquipment.id, modelId: fillingModel.id })
               : undefined
@@ -1138,16 +1124,81 @@ export function ChecklistOverview({ workId }: { workId: string }) {
         />
       )}
 
-      <section data-tour="checklist-board" className="panel mb-6 p-5" aria-labelledby="ck-board">
+      <section data-tour="checklist-today" className="panel mb-6 p-5" aria-labelledby="ck-today">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 id="ck-board" className="text-base font-bold text-slate-900">
-              Equipamentos da obra · {formatChecklistDay(today)}
+            <h2 id="ck-today" className="text-base font-bold text-slate-900">
+              Checklists de hoje · {formatChecklistDay(today)}
             </h2>
             <p className="text-sm text-slate-500">
               {canEdit
-                ? 'Clique num checklist para preencher ou abrir a inspeção do período. O QR de cada equipamento é o link do operador.'
-                : 'Clique num checklist feito para ver as respostas.'}
+                ? 'À esquerda o que falta fazer; à direita o que já foi feito. Marque os que não se aplicam hoje e dê baixa de uma vez.'
+                : 'À esquerda o que falta fazer; à direita o que já foi feito. Clique em Abrir para ver as respostas.'}
+            </p>
+          </div>
+          <button type="button" className="button-ghost" aria-expanded={showReport} onClick={() => setShowReport(value => !value)}>
+            <FileText size={15} aria-hidden />
+            Relatório em PDF
+          </button>
+        </div>
+        {showReport && (
+          <ChecklistReportPanel
+            workId={workId}
+            today={today}
+            equipment={data.equipment}
+            models={data.models}
+            onClose={() => setShowReport(false)}
+          />
+        )}
+        {board.length === 0 ? (
+          <Empty>
+            {canManage
+              ? 'Nenhum equipamento cadastrado nesta obra. Cadastre o primeiro em “Equipamentos e QR”.'
+              : 'Nenhum equipamento cadastrado nesta obra ainda. O cadastro é feito pelos administradores.'}
+          </Empty>
+        ) : (
+          <TodayBoard
+            board={board}
+            runs={data.runs}
+            today={today}
+            canEdit={canEdit}
+            busy={busy}
+            withoutModel={summary.withoutModel}
+            onOpen={openDue}
+            onSkip={skipDues}
+            onUndoSkip={due =>
+              due.skip && execute({ type: 'delete_run', id: due.skip.id }, 'Baixa desfeita: o checklist voltou a pendente')
+            }
+            onShowEquipment={() => {
+              setShowEquipment(true);
+              document.getElementById('ck-board')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+          />
+        )}
+      </section>
+
+      <section data-tour="checklist-board" className="panel mb-6 p-5" aria-labelledby="ck-board">
+        <div className={`flex flex-wrap items-end justify-between gap-3 ${showEquipment ? 'mb-4' : ''}`}>
+          <div>
+            <h2 id="ck-board" className="text-base font-bold text-slate-900">
+              <button
+                type="button"
+                className="flex items-center gap-2 text-left"
+                aria-expanded={showEquipment}
+                aria-controls="ck-board-body"
+                onClick={() => setShowEquipment(value => !value)}
+              >
+                <ChevronDown
+                  size={18}
+                  aria-hidden
+                  className={`shrink-0 text-slate-500 transition-transform ${showEquipment ? '' : '-rotate-90'}`}
+                />
+                Equipamentos e QR
+                <span className="text-sm font-normal text-slate-500">· {board.length}</span>
+              </button>
+            </h2>
+            <p className="text-sm text-slate-500">
+              O QR de cada equipamento é o link do operador.{canManage ? ' Aqui ficam o cadastro e os checklists de cada QR.' : ''}
             </p>
           </div>
           {canEdit && board.length > 0 && (
@@ -1157,7 +1208,7 @@ export function ChecklistOverview({ workId }: { workId: string }) {
             </a>
           )}
         </div>
-        {board.length === 0 ? (
+        {!showEquipment ? null : board.length === 0 ? (
           <Empty>
             {canManage
               ? 'Nenhum equipamento cadastrado nesta obra. Cadastre o primeiro abaixo.'
@@ -1227,58 +1278,19 @@ export function ChecklistOverview({ workId }: { workId: string }) {
                         : `Nenhum checklist para o tipo “${row.equipment.equipmentType}”. ${canManage ? 'Crie um modelo abaixo ou inclua um de outro tipo em “Checklists do QR”.' : ''}`}
                     </p>
                   )}
-                  {row.dues.map(due => {
-                    const disabled = awaitsRun(due.status) && !canEdit;
-                    return (
-                      <div key={due.model.id} className="flex flex-col items-start gap-0.5">
-                        <button
-                          type="button"
-                          disabled={disabled}
-                          title={
-                            due.model.asksLocation && canEdit && due.run ? 'Preencher para outro nº de equipamento ou pavimento' : undefined
-                          }
-                          onClick={() =>
-                            setFilling({
-                              equipmentId: row.equipment.id,
-                              modelId: due.model.id,
-                              // Com local, o checklist se repete: quem registra abre uma inspeção nova (as feitas
-                              // ficam em "Últimas inspeções"); quem só consulta abre a mais recente.
-                              runId: due.model.asksLocation && canEdit ? undefined : due.run?.id,
-                            })
-                          }
-                          className={`min-h-11 rounded-lg border px-3 py-1.5 text-left transition-shadow enabled:hover:shadow-sm ${STATUS_STYLE[due.status]}`}
+                  {row.dues.length > 0 && (
+                    // A situação de cada checklist fica em "Checklists de hoje"; aqui, só o que o QR mostra.
+                    <ul className="flex flex-wrap gap-1.5" aria-label={`Checklists do QR de ${row.equipment.name}`}>
+                      {row.dues.map(due => (
+                        <li
+                          key={due.model.id}
+                          className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-700"
                         >
-                          <span className="block text-xs font-bold">
-                            {FREQUENCY_LABEL[due.model.frequency]} · {due.model.name}
-                          </span>
-                          <span className="block text-xs">{dueText(due)}</span>
-                        </button>
-                        {/* O equipamento não foi usado no período (sem serviço em balancim no dia): o TST tira o
-                            checklist dos pendentes. A liberação não tem dia e fica de fora. */}
-                        {canEdit && due.status === 'pending' && due.model.frequency !== 'once' && (
-                          <button
-                            type="button"
-                            className="text-link inline-flex items-center gap-1 text-[11px]"
-                            disabled={busy}
-                            onClick={() => skipDue(due)}
-                          >
-                            <Ban size={11} aria-hidden />
-                            Não se aplica {FREQUENCY_DONE[due.model.frequency]}
-                          </button>
-                        )}
-                        {canEdit && due.status === 'skipped' && due.skip && (
-                          <button
-                            type="button"
-                            className="text-link text-[11px]"
-                            disabled={busy}
-                            onClick={() => execute({ type: 'delete_run', id: due.skip!.id }, 'Checklist voltou a pendente')}
-                          >
-                            Desfazer
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
+                          {FREQUENCY_LABEL[due.model.frequency]} · {due.model.name}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
                 {canManage && modelsOf === row.equipment.id && (
                   <EquipmentModels
@@ -1304,7 +1316,7 @@ export function ChecklistOverview({ workId }: { workId: string }) {
             ))}
           </ul>
         )}
-        {canManage && (
+        {showEquipment && canManage && (
           <form onSubmit={addEquipment} className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-12">
             <label className="text-xs font-medium text-slate-600 sm:col-span-5">
               Identificação do equipamento
@@ -1345,7 +1357,7 @@ export function ChecklistOverview({ workId }: { workId: string }) {
             </div>
           </form>
         )}
-        {inactiveEquipment.length > 0 && (
+        {showEquipment && inactiveEquipment.length > 0 && (
           <details className="mt-3">
             <summary className="cursor-pointer text-xs font-medium text-slate-600">
               Equipamentos desativados ({inactiveEquipment.length})

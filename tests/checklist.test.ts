@@ -12,6 +12,9 @@ import {
   modelsFor,
   operatorLabel,
   operatorDues,
+  inCurrentPeriod,
+  monthlyValidUntil,
+  pendingText,
   periodKey,
   type ChecklistData,
   type ChecklistEquipment,
@@ -635,7 +638,7 @@ test('checklist com local: repete no período, por local e no mesmo local, na te
   assert.equal(plan(both, { ...edit, doneOn: TODAY, location: '4º pavimento' }).update.runs[0].location, '4º pavimento');
 });
 
-test('liberação: periodicidade feita uma única vez, pendente até ser preenchida e depois feita para sempre', () => {
+test('liberação: sem prazo nem cobrança (01/12/2026) e registrada de novo a cada situação', () => {
   assert.equal(periodKey('once', '2026-11-11'), 'once');
   assert.equal(periodKey('once', '2025-01-02'), 'once');
   const release = model({ id: 'm-lib', name: 'Liberação da betoneira', frequency: 'once' });
@@ -644,48 +647,123 @@ test('liberação: periodicidade feita uma única vez, pendente até ser preench
       .models[0].frequency,
     'once',
   );
+  // Sem registro, a liberação não é pendência: fica fora dos devidos (e dos dashboards, que somam as periodicidades).
   const empty = data({ models: [release] });
+  const fresh = checklistBoard(empty, TODAY)[0].dues[0];
+  assert.equal(fresh.status, 'on_demand');
+  assert.equal(awaitsRun('on_demand'), true);
   let summary = checklistSummary(checklistBoard(empty, TODAY));
-  assert.deepEqual(summary.due.once, { total: 1, pending: 1 });
+  assert.deepEqual(summary.due.once, { total: 0, pending: 0 });
+  assert.deepEqual(summary.releases, { total: 1, done: 0 });
+  assert.equal(pendingText('once', null), 'sem prazo: preencha quando houver liberação');
   const first = plan(empty, fill({ modelId: 'm-lib' }));
   assert.equal(first.insert.runs[0].frequency, 'once');
 
-  // Liberado no ano anterior: segue feito, e não se registra de novo, nem pela tela nem pelo QR.
+  // Liberado no ano anterior: segue feito, e aceita uma nova liberação, pela tela e pelo QR.
   const old = run({ id: 'r-lib', modelId: 'm-lib', frequency: 'once', doneOn: '2025-03-10' });
   const released = data({ models: [release], runs: [old] });
   const due = checklistBoard(released, TODAY)[0].dues[0];
   assert.equal(due.status, 'done');
   assert.equal(due.run?.id, 'r-lib');
   summary = checklistSummary(checklistBoard(released, TODAY));
-  assert.deepEqual(summary.due.once, { total: 1, pending: 0 });
-  assert.throws(() => plan(released, fill({ modelId: 'm-lib' })), /já foi registrada em 10\/03\/2025\. Abra a inspeção para editar/);
-  assert.throws(
-    () =>
-      planOperatorRun(
-        released,
-        parseOperatorRun({
-          modelId: 'm-lib',
-          answers: answersOk,
-          operatorName: 'José da Silva',
-          operatorCompany: 'Alfa',
-          signature: SIGNATURE,
-        }),
-        ctx(),
-        {
-          id: 'e1',
-          workId: 'obra-1',
-        },
-      ),
-    /já foi registrada em 10\/03\/2025\. Procure o técnico de segurança/,
+  assert.deepEqual(summary.due.once, { total: 0, pending: 0 });
+  assert.deepEqual(summary.releases, { total: 1, done: 1 });
+  assert.equal(plan(released, fill({ modelId: 'm-lib' })).insert.runs.length, 1);
+  const viaQr = planOperatorRun(
+    released,
+    parseOperatorRun({
+      modelId: 'm-lib',
+      answers: answersOk,
+      operatorName: 'José da Silva',
+      operatorCompany: 'Alfa',
+      signature: SIGNATURE,
+    }),
+    ctx(),
+    { id: 'e1', workId: 'obra-1' },
   );
+  assert.equal(viaQr.insert.runs[0].source, 'link');
+  assert.equal(operatorDues(released, 'e1', TODAY)[0].canRepeat, true);
   // A própria liberação segue editável.
   assert.equal(plan(released, fill({ id: 'r-lib', modelId: 'm-lib', doneOn: '2025-03-11' })).update.runs[0].doneOn, '2025-03-11');
+  // Com não conformidade sem tratativa, a liberação conta como não conforme (é problema real), mesmo sem prazo.
+  const bad = run({
+    id: 'r-lib2',
+    modelId: 'm-lib',
+    frequency: 'once',
+    doneOn: '2026-11-10',
+    answers: [{ itemId: 'i1', text: 'x', answer: 'nc', note: 'sem trava' }],
+  });
+  summary = checklistSummary(checklistBoard(data({ models: [release], runs: [old, bad] }), TODAY));
+  assert.equal(summary.nonconforming, 1);
+});
 
-  // Com local, a liberação é uma por nº de equipamento ou pavimento.
-  const perPlace = model({ id: 'm-lib', name: 'Liberação da betoneira', frequency: 'once', asksLocation: true });
-  const some = data({ models: [perPlace], runs: [{ ...old, location: 'Betoneira 02' }] });
-  assert.throws(() => plan(some, fill({ modelId: 'm-lib', location: 'betoneira 02' })), /\(betoneira 02\) já foi registrada/);
-  assert.equal(plan(some, fill({ modelId: 'm-lib', location: 'Betoneira 03' })).insert.runs[0].location, 'Betoneira 03');
+test('mensal: vence quando a última inspeção passa de 30 dias (01/12/2026), e não pelo mês do calendário', () => {
+  const monthly = model({ id: 'm-mes', name: 'Betoneira — mensal', frequency: 'monthly' });
+  const at = (doneOn: string) => run({ id: `r-${doneOn}`, modelId: 'm-mes', frequency: 'monthly', doneOn });
+  const status = (runs: ChecklistRun[], today: string) => checklistBoard(data({ models: [monthly], runs }), today)[0].dues[0];
+  // Feito em 01/11: vale até 01/12 (30 dias) e vence em 02/12, mesmo virando o mês.
+  assert.equal(monthlyValidUntil('2026-11-01'), '2026-12-01');
+  assert.equal(inCurrentPeriod('monthly', '2026-11-01', '2026-12-01'), true);
+  assert.equal(inCurrentPeriod('monthly', '2026-11-01', '2026-12-02'), false);
+  assert.equal(status([at('2026-11-01')], '2026-12-01').status, 'done');
+  const late = status([at('2026-11-01')], '2026-12-02');
+  assert.equal(late.status, 'pending');
+  assert.equal(late.lastDoneOn, '2026-11-01');
+  assert.equal(pendingText('monthly', late.lastDoneOn), 'vencido desde 02/12/2026');
+  assert.equal(pendingText('monthly', null), 'pendente');
+  // Feito em 28/11: no dia 01/12 segue valendo (pelo calendário teria voltado a pendente).
+  assert.equal(status([at('2026-11-28')], '2026-12-01').status, 'done');
+  const summary = checklistSummary(checklistBoard(data({ models: [monthly], runs: [at('2026-10-15')] }), '2026-11-20'));
+  assert.deepEqual(summary.due.monthly, { total: 1, pending: 1 });
+  // O diário e o semanal não mudam.
+  assert.equal(inCurrentPeriod('daily', '2026-11-10', TODAY), false);
+  assert.equal(inCurrentPeriod('weekly', '2026-11-09', TODAY), true);
+  assert.equal(inCurrentPeriod('weekly', '2026-11-08', TODAY), false);
+  // A baixa ("não se aplica") do mensal vale os mesmos 30 dias, e o QR mostra quando venceu.
+  const mark = plan(data({ models: [monthly], runs: [at('2026-10-01')] }), {
+    type: 'skip_run',
+    workId: 'obra-1',
+    equipmentId: 'e1',
+    modelId: 'm-mes',
+  }).insert.runs[0];
+  assert.equal(status([at('2026-10-01'), mark], '2026-12-10').status, 'skipped');
+  assert.equal(status([at('2026-10-01'), mark], '2026-12-12').status, 'pending');
+  assert.equal(operatorDues(data({ models: [monthly], runs: [at('2026-10-01')] }), 'e1', TODAY)[0].lastDoneOn, '2026-10-01');
+});
+
+test('baixa em lote: "não se aplica" em vários checklists de uma vez, tudo ou nada (01/12/2026)', () => {
+  const weekly = model({ id: 'm-sem', name: 'Betoneira — semanal', frequency: 'weekly' });
+  const release = model({ id: 'm-lib', name: 'Liberação', frequency: 'once' });
+  const guincho = equipment({ id: 'e2', name: 'Guincho 01' });
+  const base = data({ models: [model(), weekly, release], equipment: [equipment(), guincho] });
+  const command = {
+    type: 'skip_runs',
+    workId: 'obra-1',
+    items: [
+      { equipmentId: 'e1', modelId: 'm-dia' },
+      { equipmentId: 'e2', modelId: 'm-dia' },
+      { equipmentId: 'e1', modelId: 'm-sem' },
+    ],
+    note: ' Chuva ',
+  };
+  const parsed = parseChecklistCommand(command);
+  assert.equal(checklistCommandNeedsAdmin(parsed), false);
+  assert.deepEqual(checklistCommandTarget(parsed), { workId: 'obra-1' });
+  const marks = plan(base, command).insert.runs;
+  assert.equal(marks.length, 3);
+  assert.ok(marks.every(m => isSkippedRun(m) && m.note === 'Chuva' && m.doneOn === TODAY));
+  const summary = checklistSummary(checklistBoard(data({ ...base, runs: marks }), TODAY));
+  // O semanal do Guincho 01 não entrou no lote e segue pendente.
+  assert.deepEqual([summary.skipped, summary.due.daily.pending, summary.due.weekly.pending], [3, 0, 1]);
+  // Um item recusado recusa o lote inteiro, com a mensagem do item.
+  assert.throws(
+    () => plan(data({ ...base, runs: [run({ equipmentId: 'e2' })] }), command),
+    /"Betoneira — diário" de Guincho 01 já foi preenchido hoje/,
+  );
+  assert.throws(() => plan(base, { ...command, items: [{ equipmentId: 'e1', modelId: 'm-lib' }] }), /A liberação não tem prazo/);
+  assert.throws(() => plan(base, { ...command, items: [] }), /Escolha pelo menos um checklist/);
+  assert.throws(() => plan(base, { ...command, items: [command.items[0], command.items[0]] }), /escolhido duas vezes/);
+  assert.throws(() => parseChecklistCommand({ type: 'skip_runs', workId: 'obra-1', items: 'x' }), /Campo inválido: items/);
 });
 
 test('aviso ao TST: o e-mail da não conformidade leva o checklist, o local, quem preencheu e os itens', () => {
@@ -774,11 +852,11 @@ test('checklist: guarda a empresa do operador e aceita mais de uma inspeção do
   assert.throws(() => send(data({ runs: [first] }), mine, '2026-11-11T12:00:40.000Z'), /acabou de ser enviado por josé almeida/);
   assert.equal(send(data({ runs: [first] }), mine, '2026-11-11T12:02:00.000Z').insert.runs.length, 1);
 
-  // A liberação segue única: feita, o QR não oferece preencher de novo.
+  // Desde 01/12/2026 a liberação também se repete (registrada a cada situação).
   const release = model({ id: 'm-lib', name: 'Liberação', frequency: 'once' });
   const released = data({ models: [release], runs: [run({ id: 'r-lib', modelId: 'm-lib', frequency: 'once' })] });
-  assert.equal(operatorDues(released, 'e1', TODAY)[0].canRepeat, false);
-  assert.throws(() => send(released, { ...body, modelId: 'm-lib' }), /já foi registrada/);
+  assert.equal(operatorDues(released, 'e1', TODAY)[0].canRepeat, true);
+  assert.equal(send(released, { ...body, modelId: 'm-lib' }).insert.runs.length, 1);
 });
 
 // ─── 23/11/2026: tratativa do TST nas não conformidades e "não se aplica" no período ─────────────────
@@ -887,10 +965,10 @@ test('checklist: "não se aplica" tira o checklist dos pendentes do período, e 
   assert.equal(awaitsRun('skipped'), true);
   assert.equal(awaitsRun('treated'), false);
 
-  // Uma marca por período; com inspeção feita não há o que marcar; a liberação não tem dia.
+  // Uma marca por período; com inspeção feita não há o que marcar; a liberação não tem prazo.
   assert.throws(() => skip(marked, 'm-dia'), /já está marcado como não se aplica hoje/);
   assert.throws(() => skip(data({ models: base.models, runs: [run()] }), 'm-dia'), /já foi preenchido hoje/);
-  assert.throws(() => skip(base, 'm-lib'), /A liberação não tem dia/);
+  assert.throws(() => skip(base, 'm-lib'), /A liberação não tem prazo/);
   assert.equal(skip(marked, 'm-sem').insert.runs[0].frequency, 'weekly');
   assert.throws(() => skip(data({ models: base.models, equipment: [equipment({ active: false })] }), 'm-dia'), /desativado/);
 
