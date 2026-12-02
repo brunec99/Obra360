@@ -712,6 +712,10 @@ Firefox) não tem; sem ele a tela trocava o botão por "Neste aparelho a leitura
 - **Pergunta dele no mesmo áudio:** se a chegada lançada no Sienge vai sozinha para o Obra 360. Vai: a posição é
   lida do Sienge (memória de 15 minutos; a linha "Lido do Sienge às…" diz de quando é) e as movimentações, de
   hora em hora.
+- **Publicada como V1.12.3 em 02/12/2026, no commit `848b2d8ff5a8`** (anterior `da6c289311a1`; a publicação levou junto a
+  V1.12.2 de outra sessão, custos do longo prazo, que estava no main sem publicar), sem migração. CI e imagem verdes;
+  depois da troca, a API respondeu 401 sem login e `/login` levou ao Portal. Resposta ao almoxarife enviada pelo
+  WhatsApp no mesmo dia, com o texto aprovado pelo dono do produto.
 - Não testado num iPhone de verdade.
 
 ## Pendências
