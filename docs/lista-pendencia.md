@@ -228,7 +228,7 @@ Claudia: `src/application/use-cases/agent-restriction-tools.ts`, `src/infrastruc
 
 ### Pendências
 
-- **Ordem para subir:** a `0064_pending_card_tag.sql` já está no `takt-hub` (01/12/2026); falta publicar o código (V1.10.1).
+- **Publicado em 01/12/2026** como **V1.10.1**, commit `9b7534c30779` (`ssh atr-publicar obra360 publicar`, OK; antes estava `067ead944b72`, V1.8.3, então a V1.9.1 do médio prazo subiu junto). CI e Imagem verdes; o site de produção já entrega o arquivo do build com o filtro de etiqueta. A 0064 foi aplicada antes. Falta o uso real logado: criar uma restrição, trocar a etiqueta e filtrar.
 - Classificar os 56 cards antigos "Sem etiqueta" (o filtro ajuda a achá-los).
 - Confirmar com o usuário: uma etiqueta por card (e não várias) e equipamento dentro de MAT.
 
