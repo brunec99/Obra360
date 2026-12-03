@@ -2782,7 +2782,7 @@ Pedido do usuário: "gere também uma funcionalidade de imprimir linha de balan�
 
 ### Publicação
 
-- Ainda não publicada (aguarda o OK do usuário). Sobe como V1.16.1.
+- Commit `fed1e1adb806` (V1.16.1), publicado em produção em 03/12/2026 pelo roteiro do `PUBLICAR.md`: CI e Imagem verdes, sem migração, sem variável nova, sem pacote novo, sem rota de API alterada, audit sem alerta alto. No ar antes: `a716d25a43fa` (V1.15.1).
 
 ### Pendências
 
