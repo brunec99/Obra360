@@ -70,6 +70,11 @@ export const steps: TourStep[] = [
     body: 'Destaca os blocos sem folga: os que, se atrasarem, empurram o término da obra pelas dependências cadastradas. Os demais ficam esmaecidos, e a dica de cada bloco mostra a folga em dias úteis.',
   },
   {
+    target: 'longo-lob-remover-folgas',
+    title: 'Remover folgas',
+    body: 'Recalcula o cronograma: cada bloco não iniciado com predecessora passa a começar logo depois dela. Antes, a tela mostra quantos blocos mudam e o novo término, e o sistema guarda uma linha de base automática. Ctrl+Z desfaz.',
+  },
+  {
     target: 'longo-lob-trava',
     title: 'Datas travadas',
     body: 'A tela abre com as datas travadas, para ninguém reprogramar sem querer: arrastar e as setas não mudam nada. Clique no cadeado para liberar a edição e de novo para travar. A escolha fica guardada neste navegador.',
@@ -133,6 +138,11 @@ export const steps: TourStep[] = [
     target: 'longo-lob-lancar',
     title: 'Lançar fluxo',
     body: 'Escolha um fluxo de serviços, os locais, a data de início, o sentido e o ritmo. A prévia mostra quantos blocos entram e quais já existiam e são mantidos.',
+  },
+  {
+    target: 'longo-lob-nova-tarefa',
+    title: 'Nova tarefa',
+    body: 'Cria um bloco à mão, sem lançar um fluxo: serviço (existente ou novo), local, início, duração e predecessora. Útil nos pavimentos que não se repetem. Duplo clique numa área vazia do gráfico abre a mesma janela com o local e o dia.',
   },
   {
     target: 'longo-lob-mais',

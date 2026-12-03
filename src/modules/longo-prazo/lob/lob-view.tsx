@@ -9,6 +9,7 @@ import {
   ChevronDown,
   Coins,
   Download,
+  Eraser,
   Flag,
   History,
   LoaderCircle,
@@ -19,7 +20,9 @@ import {
   Plus,
   Ruler,
   Search,
+  SquarePlus,
   Table2,
+  Trash2,
   TriangleAlert,
   Undo2,
   Upload,
@@ -36,6 +39,7 @@ import {
   measuredPercents,
   normalizeName,
   plannedPercent,
+  removeSlackPreview,
   workdayDelta,
   type LobActivity,
   type LobCalendar,
@@ -82,6 +86,7 @@ import { LobBaselinesPanel } from './lob-baselines-panel';
 import { LobCalendarDialog } from './lob-calendar-dialog';
 import { LobPackageDialog } from './lob-package-dialog';
 import { LobHistoryPanel } from './lob-history-panel';
+import { NewActivityDialog, type NewActivityInput } from './lob-new-activity-dialog';
 import { Pill } from './measurement-sheet';
 
 /** Visão "Linha de Balanço" da aba 1 (modelo aprovado em 04/11/2026, tela 1): barra de ferramentas,
@@ -603,6 +608,11 @@ function LobViewInner({ workId }: { workId: string }) {
   const [dragMode, setDragMode] = useState<DragMode>('package');
   /** Serviço aberto na janela "Editar o pacote". */
   const [editServiceId, setEditServiceId] = useState<string>();
+  /** Blocos marcados para excluir de uma vez (02/12/2026): Ctrl/⌘/Shift+clique no gráfico ou as caixas da Tabela. */
+  const [marked, setMarked] = useState<ReadonlySet<string>>(() => new Set());
+  /** Janela "Nova tarefa" aberta (02/12/2026), com o local e o dia do duplo clique, quando veio dele. */
+  const [newActivity, setNewActivity] = useState<{ localId?: string; start?: LocalDate }>();
+  const deleteMarkedRef = useRef<() => void>(() => {});
   const undoRef = useRef<() => void>(() => {});
   // "Criar pendência" de um serviço (10/11/2026): card da Lista de pendência da aba 2, só para quem abre
   // a aba 2 (a API das pendências é do módulo "vagoes").
@@ -721,6 +731,9 @@ function LobViewInner({ workId }: { workId: string }) {
       if ((event.key === 'z' || event.key === 'Z') && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey) {
         event.preventDefault();
         undoRef.current();
+      } else if ((event.key === 'Delete' || event.key === 'Backspace') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        // Com blocos marcados, Delete pergunta se exclui os marcados.
+        deleteMarkedRef.current();
       } else if ((event.key === 'h' || event.key === 'H') && !event.ctrlKey && !event.metaKey && !event.altKey) {
         setTodayToken(t => t + 1);
       }
@@ -817,6 +830,69 @@ function LobViewInner({ workId }: { workId: string }) {
   };
   useEffect(() => {
     undoRef.current = undo;
+  });
+
+  // ─── Excluir vários blocos de uma vez (02/12/2026, pedido do usuário) ─────────
+  // Marcar: Ctrl, ⌘ ou Shift + clique no gráfico, ou as caixas da Tabela. Bloco já medido não se exclui
+  // (regra do servidor): fica marcado, mas sai da gravação, e a pergunta diz quantos ficaram.
+  const measuredIds = useMemo(() => new Set((data?.items ?? []).map(i => i.activityId)), [data]);
+  const markedBlocks = useMemo(() => (data ? data.activities.filter(a => marked.has(a.id)) : []), [data, marked]);
+  const deletable = markedBlocks.filter(a => !measuredIds.has(a.id));
+  const toggleMark = (id: string) =>
+    setMarked(current => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const markMany = (ids: string[], on: boolean) =>
+    setMarked(current => {
+      const next = new Set(current);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  const deleteMarked = async () => {
+    if (!data || readOnly || busy || !markedBlocks.length || document.querySelector('dialog[open]')) return;
+    const nameOf = (a: LobActivity) =>
+      `${data.services.find(x => x.id === a.serviceId)?.name ?? 'Serviço'} · ${data.locals.find(x => x.id === a.localId)?.name ?? 'Local'}`;
+    const kept = markedBlocks.length - deletable.length;
+    if (!deletable.length) {
+      toast({
+        title: 'Nenhum bloco pode ser excluído',
+        description: `${plural(kept, 'bloco marcado já foi medido', 'blocos marcados já foram medidos')}: bloco medido não pode ser excluído.`,
+        tone: 'info',
+      });
+      return;
+    }
+    const names = deletable.slice(0, 4).map(nameOf).join('; ') + (deletable.length > 4 ? `; e mais ${deletable.length - 4}` : '');
+    const ok = await confirm({
+      title: `Excluir ${plural(deletable.length, 'bloco', 'blocos')}?`,
+      description:
+        `${names}. As dependências que entram e saem deles também são removidas, e não dá para desfazer.` +
+        (kept ? ` ${plural(kept, 'bloco já medido fica', 'blocos já medidos ficam')} de fora.` : ''),
+      confirmLabel: 'Excluir',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    const ids = deletable.map(a => a.id);
+    setBusy(true);
+    try {
+      await execute({ type: 'delete_activities', workId, activityIds: ids });
+      // Desmarca tudo, inclusive o medido que ficou de fora: não sobra nada a fazer com ele na barra.
+      setMarked(new Set());
+      if (selectedId && ids.includes(selectedId)) setSelectedId(undefined);
+      toast({ title: `${plural(ids.length, 'bloco excluído', 'blocos excluídos')}`, description: names + '.' });
+    } catch (error) {
+      fail(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect(() => {
+    deleteMarkedRef.current = deleteMarked;
   });
 
   if (state.status === 'error')
@@ -990,6 +1066,107 @@ function LobViewInner({ workId }: { workId: string }) {
         : 'Nenhum bloco mudou de data.',
     });
   };
+  /** "Remover folgas" (02/12/2026, pedido do usuário): cada bloco não iniciado com predecessora vai para logo
+   * depois dela (`removeSlack`). A tela mostra antes o que muda; o servidor guarda a linha de base automática
+   * "Antes de remover folgas" e grava tudo de uma vez. As datas de antes entram no "Desfazer". */
+  const removeSlackNow = async () => {
+    if (readOnly || busy) return;
+    const preview = removeSlackPreview(data.activities, data.dependencies, calendar);
+    if (!preview.changed.length) {
+      toast({
+        title: 'Nenhuma folga para remover',
+        description: 'Cada bloco com predecessora já começa logo depois dela.',
+        tone: 'info',
+      });
+      return;
+    }
+    const finish =
+      preview.finishBefore && preview.finishAfter && preview.finishBefore !== preview.finishAfter
+        ? ` O término da obra vai de ${formatDate(preview.finishBefore)} para ${formatDate(preview.finishAfter)}.`
+        : preview.finishAfter
+          ? ` O término da obra continua em ${formatDate(preview.finishAfter)}.`
+          : '';
+    const how = [
+      preview.earlier ? `${plural(preview.earlier, 'antecipa', 'antecipam')} para logo depois das predecessoras` : '',
+      preview.later
+        ? `${plural(preview.later, 'vai', 'vão')} para depois delas (${preview.later === 1 ? 'estava' : 'estavam'} antes do fim das predecessoras)`
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' e ');
+    const ok = await confirm({
+      title: 'Remover folgas?',
+      description:
+        `${plural(preview.changed.length, 'bloco muda', 'blocos mudam')} de data: ${how}.` +
+        `${finish} Blocos sem predecessora e blocos já iniciados ficam onde estão. Antes, o sistema guarda a linha de base automática “Antes de remover folgas”.`,
+      confirmLabel: 'Remover folgas',
+    });
+    if (!ok) return;
+    const baselineIds = new Set(data.baselines.map(b => b.id));
+    setBusy(true);
+    try {
+      const response = await run({ type: 'remove_slack', workId });
+      const created = response?.available ? response.baselines.find(b => !baselineIds.has(b.id)) : undefined;
+      toast({
+        title: 'Folgas removidas',
+        description:
+          `${plural(response?.changedBlocks ?? preview.changed.length, 'bloco mudou', 'blocos mudaram')} de data.` +
+          (created ? ` A linha de base automática “${created.name}” guarda as datas de antes.` : '') +
+          ' Ctrl+Z desfaz.',
+        duration: 9000,
+      });
+    } catch (error) {
+      fail(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+  /** "Nova tarefa" (02/12/2026, pedido do usuário: criar blocos direto na tela, sem lançar um fluxo, para os
+   * pavimentos que não se repetem): serviço novo (se for o caso), o bloco e a predecessora, nessa ordem. Se
+   * algum passo falhar, a janela continua aberta com o motivo; o que já foi gravado fica. */
+  const createActivity = async (input: NewActivityInput) => {
+    let serviceId: string;
+    if ('id' in input.service) serviceId = input.service.id;
+    else {
+      const name = input.service.name.trim();
+      const response = await execute({ type: 'create_service', workId, name, color: input.service.color });
+      const created = response.available ? response.services.find(x => normalizeName(x.name) === normalizeName(name)) : undefined;
+      if (!created) throw new Error('O serviço foi criado, mas não voltou do servidor. Recarregue a página.');
+      serviceId = created.id;
+    }
+    const response = await execute({
+      type: 'create_activity',
+      workId,
+      serviceId,
+      localId: input.localId,
+      start: input.start,
+      durationDays: input.durationDays,
+    });
+    const block = response.available ? response.activities.find(a => a.serviceId === serviceId && a.localId === input.localId) : undefined;
+    let linkError = '';
+    if (block && input.predecessor)
+      try {
+        await execute({
+          type: 'add_dependency',
+          workId,
+          predecessorId: input.predecessor.activityId,
+          successorId: block.id,
+          lagDays: input.predecessor.lagDays,
+          kind: 'fs',
+        });
+      } catch (error) {
+        linkError = errorMessage(error);
+      }
+    setNewActivity(undefined);
+    if (block) setSelectedId(block.id);
+    toast({
+      title: 'Tarefa criada',
+      description: linkError
+        ? `O bloco foi criado, mas a predecessora não: ${linkError}`
+        : 'O bloco já está no gráfico. Duração, predecessoras e equipe se ajustam no painel dele.',
+      tone: linkError ? 'danger' : undefined,
+    });
+  };
   const openLaunch = (flowId?: string) => {
     if (!data.locals.length) {
       toast({
@@ -1082,6 +1259,22 @@ function LobViewInner({ workId }: { workId: string }) {
         {!readOnly && (
           <button data-tour="longo-lob-lancar" type="button" className="button" disabled={busy} onClick={() => openLaunch()}>
             <Plus size={16} aria-hidden /> Lançar fluxo
+          </button>
+        )}
+        {!readOnly && (
+          <button
+            data-tour="longo-lob-nova-tarefa"
+            type="button"
+            className="button-secondary"
+            disabled={busy || !data.locals.length}
+            title={
+              data.locals.length
+                ? 'Cria um bloco direto no gráfico, sem lançar um fluxo: serviço, local, início, duração e predecessora. Também abre com duplo clique numa área vazia do gráfico.'
+                : 'Cadastre os locais da obra primeiro (menu ⋯ › Locais da obra)'
+            }
+            onClick={() => setNewActivity({})}
+          >
+            <SquarePlus size={15} aria-hidden /> Nova tarefa
           </button>
         )}
         <Link data-tour="longo-lob-nova-medicao" href={`${base}?visao=medicoes`} className="button-secondary">
@@ -1238,6 +1431,14 @@ function LobViewInner({ workId }: { workId: string }) {
             <strong>Zoom:</strong> Semana, Mês, Trimestre ou a obra inteira na largura da tela; os botões − e + (ou Ctrl + roda do mouse
             sobre o gráfico) fazem o ajuste fino. <strong>Caminho crítico</strong> destaca os blocos sem folga: os que, se atrasarem,
             empurram o término da obra pelas dependências.
+          </p>
+          <p>
+            <strong>Nova tarefa</strong> cria um bloco à mão, sem lançar um fluxo (serviço existente ou novo, local, início, duração e
+            predecessora), útil nos pavimentos que não se repetem; duplo clique numa área vazia do gráfico abre a mesma janela com o local e
+            o dia. <strong>Remover folgas</strong> recalcula o cronograma: cada bloco não iniciado com predecessora passa a começar logo
+            depois dela; antes, a tela mostra o que muda e o sistema guarda uma linha de base automática. Para{' '}
+            <strong>excluir vários blocos</strong>, marque-os com Ctrl+clique (⌘+clique no Mac) ou Shift+clique no gráfico, ou pelas caixas
+            da Tabela, e use “Excluir” na barra que aparece (ou a tecla Delete).
           </p>
           <p>
             <strong>Lançar fluxo</strong> cria os blocos a partir de um fluxo da empresa nos locais marcados; antes de cada lançamento numa
@@ -1575,6 +1776,22 @@ function LobViewInner({ workId }: { workId: string }) {
               </button>
               {!readOnly && (
                 <button
+                  data-tour="longo-lob-remover-folgas"
+                  type="button"
+                  className="button-ghost"
+                  disabled={busy || !data.dependencies.length}
+                  title={
+                    data.dependencies.length
+                      ? 'Recalcula o cronograma: cada bloco não iniciado com predecessora passa a começar logo depois dela. Mostra antes o que muda e guarda uma linha de base automática.'
+                      : 'Sem dependências entre os blocos não há folga para remover'
+                  }
+                  onClick={removeSlackNow}
+                >
+                  <Eraser size={15} aria-hidden /> Remover folgas
+                </button>
+              )}
+              {!readOnly && (
+                <button
                   data-tour="longo-lob-trava"
                   type="button"
                   className="button-ghost"
@@ -1624,10 +1841,39 @@ function LobViewInner({ workId }: { workId: string }) {
             <Table2 size={15} aria-hidden /> Tabela
           </button>
         </div>
+        {!readOnly && markedBlocks.length > 0 && (
+          <div
+            data-tour="longo-lob-marcados"
+            role="group"
+            aria-label="Blocos marcados"
+            className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-danger-ring bg-danger-soft px-3 py-2 text-sm"
+          >
+            <strong className="tabular-nums text-slate-800">{plural(markedBlocks.length, 'bloco marcado', 'blocos marcados')}</strong>
+            {markedBlocks.length > deletable.length && (
+              <span className="text-xs text-slate-500">
+                ({plural(markedBlocks.length - deletable.length, 'já medido fica', 'já medidos ficam')} de fora)
+              </span>
+            )}
+            <span className="flex-1" />
+            <button
+              type="button"
+              className="button-ghost px-2.5 py-1 text-xs text-danger"
+              disabled={busy || !deletable.length}
+              onClick={deleteMarked}
+              title="Exclui os blocos marcados e as dependências deles (tecla Delete)"
+            >
+              <Trash2 size={14} aria-hidden /> Excluir {plural(deletable.length, 'bloco', 'blocos')}
+            </button>
+            <button type="button" className="button-ghost px-2.5 py-1 text-xs" onClick={() => setMarked(new Set())}>
+              Desmarcar
+            </button>
+          </div>
+        )}
         {!data.activities.length ? (
           <p className="py-12 text-center text-sm text-slate-500">
             A Linha de Balanço desta obra ainda não tem blocos.
-            {!readOnly && ' Use "Lançar fluxo" para criar os blocos a partir de um fluxo da empresa, ou importe o plano do Planejador.'}
+            {!readOnly &&
+              ' Use "Lançar fluxo" para criar os blocos a partir de um fluxo da empresa, "Nova tarefa" para criar um bloco à mão, ou importe o plano do Planejador.'}
           </p>
         ) : showTable ? (
           <LobTable
@@ -1639,6 +1885,8 @@ function LobViewInner({ workId }: { workId: string }) {
             visibleLocalIds={localFilter}
             selectedId={selectedId}
             onSelect={setSelectedId}
+            marked={marked}
+            onMark={readOnly ? undefined : markMany}
           />
         ) : (
           <LobChart
@@ -1667,6 +1915,9 @@ function LobViewInner({ workId }: { workId: string }) {
               setDetailsOpen(true);
             }}
             scrollToTodayToken={todayToken}
+            marked={marked}
+            onMark={readOnly ? undefined : toggleMark}
+            onCreateAt={readOnly || busy ? undefined : (localId, start) => setNewActivity({ localId, start })}
           />
         )}
         {packageNote && !showTable && <p className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500">{packageNote}</p>}
@@ -1716,6 +1967,16 @@ function LobViewInner({ workId }: { workId: string }) {
         <LobCalendarDialog data={data} today={today} canEdit={!readOnly} onApply={applyCalendar} onClose={() => setPanel(undefined)} />
       )}
       <LobHistoryPanel workId={workId} open={panel === 'history'} onClose={() => setPanel(undefined)} refreshToken={historyToken} />
+      {newActivity && !readOnly && (
+        <NewActivityDialog
+          data={data}
+          today={today}
+          initialLocalId={newActivity.localId}
+          initialStart={newActivity.start}
+          onSubmit={createActivity}
+          onClose={() => setNewActivity(undefined)}
+        />
+      )}
       {editServiceId && !readOnly && data.services.some(s => s.id === editServiceId) && (
         <LobPackageDialog
           open

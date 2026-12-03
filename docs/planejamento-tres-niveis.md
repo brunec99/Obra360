@@ -2600,3 +2600,59 @@ Dois pedidos no mesmo trabalho. O primeiro é do Daniel (Blentt), por WhatsApp e
 - Uso real logado pelo Daniel no Blentt (data de início 01/12/2026).
 - Conferir no Project real (VM) uma tarefa com NIAD anterior ao início do projeto aberta do .xml exportado.
 
+
+## Linha de Balanço: nova tarefa, remover folgas e excluir vários blocos (02/12/2026)
+
+Três pedidos do usuário feitos antes de publicar a V1.14.1: "no longo prazo quero conseguir excluir múltiplas atividades no planejamento e crie um botão de remover folgas para que o cronograma se recalcule" e "quero conseguir criar tarefas direto na tela do planejamento para não precisar toda vez mexer no fluxo. Isso é muito útil nos pavimentos que não se repetem". A tela é a visão "Linha de Balanço" da aba 1.1.
+
+### Comportamento entregue
+
+- **Nova tarefa** (botão ao lado de "Lançar fluxo"; ou duplo clique numa área vazia do gráfico, que já traz o local da linha e o dia útil mais perto do ponteiro). Janela com:
+  - **serviço**: um da obra ou "+ Novo serviço…", com nome e cor;
+  - **local**: o local em que o serviço já tem bloco fica desabilitado;
+  - **início, duração** em dias úteis (sugere a mais comum do serviço) e **predecessora** opcional com espera.
+  
+  A janela mostra o término e, quando a predecessora obriga, a data em que o bloco vai começar. "Criar tarefa" grava o serviço novo, o bloco e a ligação, nessa ordem (`create_service`, `create_activity`, `add_dependency`, comandos que já existiam), e seleciona o bloco.
+- **Remover folgas** (botão no cabeçalho do gráfico, ao lado de "Caminho crítico"): recalcula o cronograma "o mais cedo possível".
+  - Cada bloco não iniciado com predecessora passa a começar no mínimo que elas permitem: término da predecessora + espera, em dias úteis do calendário da obra.
+  - Bloco sem predecessora e bloco já iniciado ficam: são as âncoras da rede.
+  - Antes de gravar, a tela pergunta, mostrando quantos blocos mudam, quantos antecipam, quantos vão para depois e o término antes e depois.
+  - O servidor guarda a linha de base automática "Antes de remover folgas <data>" e grava tudo de uma vez. As datas de antes entram no Desfazer (Ctrl+Z).
+- **Excluir vários blocos**: Ctrl+clique (⌘+clique no Mac) ou Shift+clique no gráfico marca e desmarca o bloco, com contorno vermelho tracejado, sem selecionar nem arrastar. Na Tabela, a coluna de caixas de marcar tem, no cabeçalho, a caixa que marca todos os blocos à vista (os dos filtros).
+  - Com algo marcado, aparece a barra "N blocos marcados · Excluir N blocos · Desmarcar", e a tecla Delete faz o mesmo que "Excluir".
+  - A pergunta lista os blocos e avisa que as dependências deles saem e que não há desfazer.
+  - Bloco já medido fica de fora, como na exclusão de um bloco só.
+
+### Decisões
+
+- Os três funcionam com as **datas travadas**: a trava protege do arrasto acidental; criar, excluir e remover folgas sempre perguntam ou abrem uma janela.
+- "Remover folgas" vale para a obra inteira, e não só para os blocos marcados, porque é um recálculo da rede. A linha de base automática garante a volta mesmo depois de fechar a tela.
+- Exclusão em lote é um comando só (`delete_activities`), recusado inteiro se algum bloco foi medido. A tela já tira os medidos antes de mandar.
+- Nova tarefa cria **um bloco por vez**, num local; para vários locais com ritmo, o caminho continua sendo o fluxo ou "Editar o pacote".
+- Sem migração.
+
+### Arquivos
+
+- Domínio: `removeSlack`, `removeSlackPreview` e os comandos `delete_activities` e `remove_slack` em `src/domain/lob.ts`.
+- Servidor: `src/application/use-cases/lob-commands.ts` (validação e gravação) e `lob-history.ts` (Histórico).
+- Tela:
+  - `lob-view.tsx`: botões, barra dos marcados, tecla Delete, a pergunta do "Remover folgas" e o encadeamento da nova tarefa;
+  - `lob-chart.tsx`: marcar e duplo clique em área vazia;
+  - `lob-table.tsx`: caixas de marcar;
+  - `lob-new-activity-dialog.tsx`: janela nova.
+- Manual da Claudia (seção `longo-prazo-lob-nova-tarefa-folgas-excluir`), tour (`longo-lob-nova-tarefa`, `longo-lob-remover-folgas`) e a ajuda da tela.
+
+### Validação
+
+- Testes do domínio e dos comandos (`tests/lob-remove-slack.test.ts`, `tests/lob-commands.test.ts`, `tests/lob-history.test.ts`) e da janela (`tests/lob-new-activity.test.ts`).
+- Navegador (03/12/2026, página de prévia com a API da Linha de Balanço simulada aplicando as mesmas regras do servidor; obra de 4 locais, alvenaria e reboco ligados):
+  - Nova tarefa: "Criar tarefa" sem preencher mostra "Escolha o serviço."; serviço novo "Impermeabilização da laje" na Cobertura, início 07/12, 7 dias, depois do "Reboco · 1º pavimento" com espera de 2 dias: a janela avisou que a predecessora só deixa começar em 21/12 (término em 29/12). Foram três comandos, nessa ordem (`create_service`, `create_activity`, `add_dependency`), e o bloco ficou selecionado. Para Alvenaria, os três locais em que ela já tem bloco aparecem desabilitados e a duração sugerida foi 10 (a dos blocos dela).
+  - Duplo clique numa área vazia do gráfico abriu a janela com o local da linha (2º pavimento) e o dia do ponteiro.
+  - Remover folgas: a pergunta disse "3 blocos mudam de data: 3 antecipam… O término da obra vai de 29/12/2026 para 22/12/2026"; um comando `remove_slack`, os dois rebocos e a impermeabilização foram para logo depois das predecessoras e a linha de base "Antes de remover folgas 03/12/2026" foi criada. Ctrl+Z mandou `set_activity_dates` e devolveu as três datas. Repetido no mesmo dia, a linha de base saiu com "(2)".
+  - Excluir vários: ⌘+clique em dois blocos do gráfico (um medido) mostrou "2 blocos marcados (1 já medido fica de fora) · Excluir 1 bloco"; marcar mais um na Tabela somou 3. A exclusão mandou um `delete_activities` só com os dois não medidos, as ligações deles saíram (ficaram as outras três) e a barra sumiu.
+  - Acerto feito na conferência: depois de excluir, a marcação do bloco medido que ficou de fora também é limpa (antes a barra continuava aberta com "Excluir 0 blocos").
+
+### Pendências
+
+- Uso real logado.
+

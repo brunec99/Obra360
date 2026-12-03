@@ -55,7 +55,18 @@ export async function fetchLob(workId: string): Promise<LobResponse> {
 }
 /** A obra inteira de volta, mais os números do comando: blocos lançados (`launch_flow`) ou blocos que
  * mudaram de data (`set_calendar`). */
-export type LobFullResult = LobResponse & { launched?: number; skipped?: number; changedBlocks?: number; movedStarts?: number };
+/** O resumo que alguns comandos devolvem junto da obra: lançamento, calendário e, desde 02/12/2026, "Remover
+ * folgas" (`changedBlocks`, `earlier`, `later`) e a exclusão em lote (`deleted`, `links`). */
+export type LobFullResult = LobResponse & {
+  launched?: number;
+  skipped?: number;
+  changedBlocks?: number;
+  movedStarts?: number;
+  earlier?: number;
+  later?: number;
+  deleted?: number;
+  links?: number;
+};
 /** O que o servidor responde a um comando: a obra inteira ou, nos comandos de datas, só os blocos gravados. */
 export type LobCommandResult = LobFullResult | LobScheduleResponse;
 const isPartial = (result: LobCommandResult): result is LobScheduleResponse =>

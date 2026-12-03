@@ -39,6 +39,8 @@ export const LOB_HISTORY_BLOCK_LIMIT = 2000;
 const CALENDAR_DATES_LIMIT = 31;
 /** Até quantos nomes de locais cadastrados de uma vez o registro lista. */
 const NAMES_LIMIT = 20;
+/** Até quantos blocos excluídos de uma vez (`delete_activities`) o registro guarda pelo nome. */
+const DELETED_NAMES_LIMIT = 5;
 
 /** Mudança de calendário resumida: dias da semana antes e depois, quantos dias sem trabalho havia e
  * há, e quais foram marcados ou desmarcados. */
@@ -67,9 +69,11 @@ export interface LobHistoryChanges {
   name?: string;
   /** Nome de antes, ao renomear. */
   previousName?: string;
-  /** Locais cadastrados de uma vez (até 20 nomes); o total em `count`. */
+  /** Locais cadastrados de uma vez (até 20 nomes) ou blocos excluídos de uma vez (até 5, "pacote · local"
+   * no momento da exclusão); o total em `count`. */
   names?: string[];
-  /** Contagem do comando: locais cadastrados ou reordenados, datas pedidas no "Desfazer". */
+  /** Contagem do comando: locais cadastrados ou reordenados, datas pedidas no "Desfazer", blocos excluídos
+   * de uma vez. */
   count?: number;
   /** Pacote e local de cada bloco citado (o do comando, a predecessora e a sucessora da ligação), para
    * o nome sair mesmo depois de o bloco ser excluído. */
@@ -343,6 +347,24 @@ export function buildLobHistoryEntry(
       changes.activityId = command.activityId;
       ref(command.activityId);
       break;
+    case 'delete_activities': {
+      // Os primeiros pelo nome do momento (os blocos somem com a gravação) e pelo pacote e local, para a
+      // frase sair mesmo sem os nomes; o total em `count` e as datas de todos em `blocks`.
+      const shown = mutation.delete.activities.slice(0, DELETED_NAMES_LIMIT);
+      changes.count = mutation.delete.activities.length;
+      for (const id of shown) ref(id);
+      if (before.services && before.locals) {
+        changes.names = shown.flatMap(id => {
+          const a = activities.get(id);
+          return a ? [`${serviceName(a.serviceId) ?? 'pacote excluído'} · ${localName(a.localId) ?? 'local excluído'}`] : [];
+        });
+      }
+      break;
+    }
+    case 'remove_slack':
+      // Os números (blocos que andaram, antecipados e atrasados) vêm em `summary` e o nome da linha de
+      // base automática em `automaticBaseline`, como nos demais comandos.
+      break;
     case 'add_dependency':
       set('dependencyId', mutation.insert.dependencies[0]?.id);
       changes.predecessorId = command.predecessorId;
@@ -595,6 +617,19 @@ export function describeLobHistory(record: LobHistoryRecord, names: LobHistoryNa
         const removed = num(c.links?.removed);
         return `Excluiu ${theBlock(c.activityId)}${details([removed ? plural(removed, 'ligação', 'ligações') : undefined])}.`;
       }
+      case 'delete_activities': {
+        const removed = num(c.links?.removed);
+        const count = num(c.count) || num(summary.deleted) || blocks;
+        // Os nomes do momento; sem eles (registro sem nomes), o pacote e o local de hoje pelos `refs`.
+        const stored = Array.isArray(c.names) ? c.names.filter((n): n is string => typeof n === 'string') : [];
+        const refs = c.refs && typeof c.refs === 'object' ? Object.keys(c.refs) : [];
+        const listed = stored.length ? stored : refs.map(blockName).filter((n): n is string => !!n);
+        const tail = details([removed ? plural(removed, 'ligação', 'ligações') : undefined]);
+        if (count === 1) return `Excluiu o bloco ${listed[0] ?? 'excluído'}${tail}.`;
+        if (!listed.length) return `Excluiu ${plural(count, 'bloco', 'blocos')}${tail}.`;
+        const list = count > listed.length ? `${listed.join(', ')} e mais ${count - listed.length}` : joinList(listed);
+        return `Excluiu ${plural(count, 'bloco', 'blocos')}: ${list}${tail}.`;
+      }
       case 'add_dependency':
         return `Ligou ${blockLabel(c.predecessorId)} → ${blockLabel(c.successorId)}${details([
           num(c.lagDays) ? `espera ${signed(num(c.lagDays))}` : undefined,
@@ -666,6 +701,18 @@ export function describeLobHistory(record: LobHistoryRecord, names: LobHistoryNa
       }
       case 'set_activity_dates':
         return `Devolveu datas de ${plural(blocks, 'bloco', 'blocos')} (Desfazer).`;
+      case 'remove_slack': {
+        const changed = num(summary.changedBlocks) || blocks;
+        const earlier = num(summary.earlier);
+        const later = num(summary.later);
+        const how = [earlier ? plural(earlier, 'antecipado', 'antecipados') : '', later ? plural(later, 'atrasado', 'atrasados') : '']
+          .filter(Boolean)
+          .join(' e ');
+        return `Removeu as folgas do cronograma${details([
+          changed ? `${plural(changed, 'bloco andou', 'blocos andaram')}${how ? `: ${how}` : ''}` : undefined,
+          str(c.automaticBaseline) ? `linha de base automática "${str(c.automaticBaseline)}"` : undefined,
+        ])}.`;
+      }
       case 'move_service': {
         const applied = num(c.appliedDays) || num(summary.applied);
         const requested = num(c.deltaDays);

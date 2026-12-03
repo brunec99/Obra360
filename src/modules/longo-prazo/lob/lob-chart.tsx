@@ -129,6 +129,13 @@ export interface LobChartProps {
   /** Duplo clique num bloco (24/11/2026): quem recebe abre os detalhes dele num diálogo, como o duplo
    * clique na tarefa do médio prazo. */
   onOpen?: (id: string) => void;
+  /** Blocos marcados para excluir em lote (02/12/2026): contorno tracejado. Com `onMark`, Ctrl+clique,
+   * ⌘+clique ou Shift+clique num bloco marca ou desmarca, sem selecionar nem arrastar. */
+  marked?: ReadonlySet<string>;
+  onMark?: (id: string) => void;
+  /** Duplo clique numa área vazia (02/12/2026, "Nova tarefa" direto na tela): o local da linha e o dia útil
+   * mais perto do ponteiro, para a janela já abrir preenchida. */
+  onCreateAt?: (localId: string, start: LocalDate) => void;
   /** Quando muda, rola a área para "hoje" ficar visível. */
   scrollToTodayToken?: number;
 }
@@ -518,6 +525,8 @@ interface RowBlocksProps {
   /** Pacote em destaque (o do bloco selecionado, ou o que está sendo arrastado): os blocos de outros
    * serviços esmaecem, menos os que o arrasto empurra. */
   focusServiceId?: string;
+  /** Marcados para excluir em lote (referência estável: a mesma para todas as linhas). */
+  marked?: ReadonlySet<string>;
 }
 /** Uma linha só redesenha quando algo DELA muda: os blocos (comparados um a um, porque o layout é
  * refeito a cada alteração da obra), a seleção, o deslocamento do arrasto. É o que mantém o arrasto e
@@ -533,6 +542,7 @@ const sameRow = (a: RowBlocksProps, b: RowBlocksProps) =>
   a.readOnly === b.readOnly &&
   a.packageMode === b.packageMode &&
   a.focusServiceId === b.focusServiceId &&
+  a.marked === b.marked &&
   sameShifts(a.shifts, b.shifts) &&
   sameBlocks(a.blocks, b.blocks);
 
@@ -551,6 +561,7 @@ const RowBlocks = memo(function RowBlocks({
   packageMode,
   focusServiceId,
   calendar,
+  marked,
 }: RowBlocksProps) {
   const hint = readOnly
     ? ''
@@ -565,6 +576,7 @@ const RowBlocks = memo(function RowBlocks({
         const planned = plannedPercent(a, today, calendar);
         const late = isLate(a, measured, today, calendar);
         const selected = a.id === selectedId;
+        const isMarked = !!marked?.has(a.id);
         const isCritical = !!critical?.has(a.id);
         // Contornos de dentro para fora, sem um cobrir o outro: atraso, caminho crítico, seleção.
         const criticalRing = criticalMode && isCritical;
@@ -602,6 +614,7 @@ const RowBlocks = memo(function RowBlocks({
               : '') +
           (isCritical ? ', caminho crítico' : '') +
           (selected ? ', selecionado' : inFocus ? ', mesmo pacote do selecionado' : '') +
+          (isMarked ? ', marcado para excluir' : '') +
           hint;
         return (
           <g
@@ -644,6 +657,19 @@ const RowBlocks = memo(function RowBlocks({
                 fill="none"
                 stroke={CRITICAL_COLOR}
                 strokeWidth={2}
+              />
+            )}
+            {isMarked && (
+              <rect
+                x={-(selected ? selectedOut + 2.5 : selectedOut)}
+                y={-(selected ? selectedOut + 2.5 : selectedOut)}
+                width={w + 2 * (selected ? selectedOut + 2.5 : selectedOut)}
+                height={b.h + 2 * (selected ? selectedOut + 2.5 : selectedOut)}
+                rx={3 + selectedOut}
+                fill="none"
+                stroke={CHART.late}
+                strokeWidth={2}
+                strokeDasharray="4 2.5"
               />
             )}
             {selected && (
@@ -744,7 +770,21 @@ interface Hover {
 }
 
 export function LobChart(props: LobChartProps) {
-  const { data, today, baseline, zoom, zoomScale = 1, onZoomStep, selectedId, readOnly, onSelect, onMove, scrollToTodayToken } = props;
+  const {
+    data,
+    today,
+    baseline,
+    zoom,
+    zoomScale = 1,
+    onZoomStep,
+    selectedId,
+    readOnly,
+    onSelect,
+    onMove,
+    scrollToTodayToken,
+    marked,
+    onMark,
+  } = props;
   const { onMovePackage } = props;
   const packageMode = !!props.packageMode && !!onMovePackage;
   const fitToken = props.fitToken ?? 0;
@@ -1003,6 +1043,8 @@ export function LobChart(props: LobChartProps) {
     // Um arrasto solto fora do SVG não gera click aqui; o próximo toque zera a marca para não engolir um clique.
     justDraggedRef.current = false;
     if (readOnly || e.button !== 0) return;
+    // Ctrl, ⌘ ou Shift marcam o bloco para excluir em lote (no clique): não começa arrasto.
+    if (onMark && (e.ctrlKey || e.metaKey || e.shiftKey)) return;
     const id = idAt(e.target);
     const block = id ? layout.blockById.get(id) : undefined;
     if (!block) return;
@@ -1115,6 +1157,10 @@ export function LobChart(props: LobChartProps) {
       return;
     }
     const id = idAt(e.target);
+    if (id && onMark && (e.ctrlKey || e.metaKey || e.shiftKey)) {
+      onMark(id);
+      return;
+    }
     const ghostId = id ? undefined : ghostAt(e.target);
     if (ghostId && layout.blockById.has(ghostId)) {
       // Clicar no tracejado seleciona o bloco dele: é a forma de achar "de quem é" pelo teclado e no toque.
@@ -1343,7 +1389,19 @@ export function LobChart(props: LobChartProps) {
             onClick={onClick}
             onDoubleClick={e => {
               // Com o ponteiro capturado pelo arrasto, o alvo pode ser o próprio <svg>: vale o bloco selecionado.
-              const id = idAt(e.target) ?? selectedId;
+              const own = idAt(e.target);
+              // Área vazia de uma linha (nem bloco nem tracejado): nova tarefa naquele local e dia.
+              if (!own && !ghostAt(e.target) && props.onCreateAt) {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const x = (e.clientX - rect.left) * (rect.width ? layout.width / rect.width : 1);
+                const y = (e.clientY - rect.top) * (rect.height ? layout.height / rect.height : 1);
+                const row = layout.rows.find(r => y >= r.y && y < r.y + r.height);
+                if (row && x >= layout.left && x <= layout.left + layout.innerW) {
+                  props.onCreateAt(row.local.id, layout.dateAtX(x));
+                  return;
+                }
+              }
+              const id = own ?? selectedId;
               if (id && layout.blockById.has(id)) props.onOpen?.(id);
             }}
             onKeyDown={onSvgKeyDown}
@@ -1374,6 +1432,7 @@ export function LobChart(props: LobChartProps) {
                     packageMode={packageMode}
                     focusServiceId={focusServiceId}
                     calendar={calendar}
+                    marked={marked}
                   />
                 ))}
               </g>

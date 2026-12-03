@@ -18,6 +18,7 @@ import {
   normalizeName,
   openMeasurement,
   planLaunch,
+  removeSlackPreview,
   validateMeasurementValue,
   wouldCycle,
   type LobActivity,
@@ -115,6 +116,8 @@ export const LOB_COMMAND_TYPES = [
   'create_activity',
   'update_activity',
   'delete_activity',
+  'delete_activities',
+  'remove_slack',
   'add_dependency',
   'update_dependency',
   'remove_dependency',
@@ -423,6 +426,23 @@ export function parseLobCommand(input: unknown): LobCommand {
       };
     case 'delete_activity':
       return { type, activityId: requiredId(c.activityId, 'Bloco não informado.') };
+    case 'delete_activities': {
+      const work = workId();
+      if (!Array.isArray(c.activityIds)) fail('Lista de blocos inválida.');
+      const rawIds = c.activityIds as unknown[];
+      if (!rawIds.length) fail('Marque ao menos um bloco para excluir.');
+      if (rawIds.length > LOB_LIMITS.activities) fail(`Exclua no máximo ${LOB_LIMITS.activities} blocos por vez.`);
+      const seen = new Set<string>();
+      const activityIds = rawIds.map(raw => {
+        const id = requiredId(raw, 'Bloco não informado.');
+        if (seen.has(id)) fail('Um bloco aparece duas vezes na lista a excluir.');
+        seen.add(id);
+        return id;
+      });
+      return { type, workId: work, activityIds };
+    }
+    case 'remove_slack':
+      return { type, workId: workId() };
     case 'add_dependency':
       return {
         type,
@@ -592,7 +612,8 @@ export function lobCommandTarget(command: LobCommand): LobTarget {
       return { table: 'items', id: command.itemId };
     case 'delete_photo':
       return { table: 'photos', id: command.photoId };
-    // Os demais, inclusive `save_costs`, `set_calendar` e `set_activity_dates`, levam a obra no próprio comando.
+    // Os demais, inclusive `save_costs`, `set_calendar`, `set_activity_dates`, `delete_activities` e
+    // `remove_slack`, levam a obra no próprio comando.
     default:
       return { workId: command.workId };
   }
@@ -633,6 +654,12 @@ const emptyMutation = (workId: string): LobMutation => ({
 const byId = <T extends { id: string }>(list: T[]) => new Map(list.map(item => [item.id, item]));
 const label = (data: LobData, a: LobActivity) =>
   `${data.services.find(s => s.id === a.serviceId)?.name ?? 'Serviço'} · ${data.locals.find(l => l.id === a.localId)?.name ?? 'local'}`;
+/** Até três nomes numa mensagem: "A", "A e B", "A, B e C", "A, B, C e mais 4". */
+function someLabels(labels: string[]) {
+  if (labels.length > 3) return `${labels.slice(0, 3).join(', ')} e mais ${labels.length - 3}`;
+  if (labels.length <= 1) return labels.join('');
+  return `${labels.slice(0, -1).join(', ')} e ${labels[labels.length - 1]}`;
+}
 
 /** Aplica as mudanças de datas da cascata ao conjunto de atualização, com carimbo. Índice por bloco:
  * uma cascata de centenas de blocos não pode procurar cada um na lista (23/11/2026). */
@@ -860,6 +887,52 @@ export function planLobCommand(data: LobData, command: LobCommand, context: LobC
       mutation.delete.dependencies.push(
         ...data.dependencies.filter(d => d.predecessorId === activity.id || d.successorId === activity.id).map(d => d.id),
       );
+      return mutation;
+    }
+    case 'delete_activities': {
+      // Vários blocos numa gravação só (02/12/2026). Recusa inteira se algum não existe mais ou já foi
+      // medido: excluir só parte do que a pessoa marcou seria pior do que não excluir nada.
+      const known = byId(data.activities);
+      const blocks = command.activityIds.map(id => {
+        const a = known.get(id);
+        return a && a.workId === workId ? a : fail('Um dos blocos não existe mais. Recarregue a página.');
+      });
+      const measured = new Set(data.items.map(i => i.activityId));
+      const locked = blocks.filter(a => measured.has(a.id)).map(a => label(data, a));
+      if (locked.length === 1)
+        fail(
+          blocks.length === 1
+            ? `${locked[0]} já foi medido e não pode ser excluído.`
+            : `${locked[0]} já foi medido e não pode ser excluído. Nenhum bloco foi excluído: desmarque-o e tente de novo.`,
+        );
+      if (locked.length)
+        fail(
+          locked.length === blocks.length
+            ? `Os blocos marcados já foram medidos e não podem ser excluídos: ${someLabels(locked)}.`
+            : `${locked.length} blocos já foram medidos e não podem ser excluídos: ${someLabels(locked)}. Nenhum bloco foi excluído: desmarque-os e tente de novo.`,
+        );
+      const ids = new Set(blocks.map(a => a.id));
+      // As ligações em que algum deles aparece, cada uma uma vez só (a que liga dois excluídos também).
+      // Sem cascata: tirar uma predecessora só abre folga, ninguém precisa ser empurrado.
+      const links = data.dependencies.filter(d => ids.has(d.predecessorId) || ids.has(d.successorId)).map(d => d.id);
+      for (const id of ids) mutation.delete.activities.push(id);
+      for (const id of new Set(links)) mutation.delete.dependencies.push(id);
+      mutation.summary = { deleted: mutation.delete.activities.length, links: mutation.delete.dependencies.length };
+      return mutation;
+    }
+    case 'remove_slack': {
+      // "Remover folgas" (02/12/2026): cada bloco não iniciado com predecessora vai para o mínimo que
+      // elas permitem (`removeSlack`); os demais ficam. Mesma conta da pergunta que a tela faz antes.
+      const preview = removeSlackPreview(data.activities, data.dependencies, calendar);
+      if (!preview.changed.length) fail('Nenhuma folga para remover: cada bloco com predecessora já começa logo depois dela.');
+      // Regra 11: antes de mexer nas datas, a foto automática do cronograma. O calendário não muda aqui,
+      // então as linhas de base antigas (sem término na foto) não precisam ser completadas.
+      if (data.baselines.length >= LOB_LIMITS.baselines)
+        fail(`A obra já tem ${LOB_LIMITS.baselines} linhas de base. Exclua alguma antes de remover as folgas.`);
+      const name = automaticBaselineName(data, `Antes de remover folgas ${formatDate(today)}`);
+      mutation.insert.baselines.push(snapshotBaseline(data, name, true, context));
+      pushChanged(mutation, preview.changed, now);
+      mutation.summary = { changedBlocks: preview.changed.length, earlier: preview.earlier, later: preview.later };
       return mutation;
     }
     case 'add_dependency': {
@@ -1398,7 +1471,9 @@ export function planLobCommand(data: LobData, command: LobCommand, context: LobC
 // ─── A mesma gravação, na memória ───────────────────────────────────────────────
 
 /** Comandos de datas (mover, esticar, devolver): a tela aplica na hora, com as mesmas regras
- * (`planLobCommand`), e o servidor responde só com os blocos que gravou, sem reler a obra. */
+ * (`planLobCommand`), e o servidor responde só com os blocos que gravou, sem reler a obra. Excluir
+ * vários blocos e "Remover folgas" (02/12/2026) ficam de fora: um apaga linhas e o outro grava linha de
+ * base, então seguem o caminho completo e a resposta traz a obra inteira. */
 export const LOB_SCHEDULE_COMMANDS = [
   'update_activity',
   'set_activity_dates',

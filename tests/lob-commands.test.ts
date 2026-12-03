@@ -518,6 +518,8 @@ test('lobCommandTarget devolve a tabela certa para cada comando com id e a obra 
     [{ type: 'import_planner', workId: W }, { workId: W }],
     [{ type: 'create_baseline', workId: W, name: 'x' }, { workId: W }],
     [{ type: 'save_costs', workId: W, upsert: [], remove: [COST(1)] }, { workId: W }],
+    [{ type: 'delete_activities', workId: W, activityIds: ['a11'] }, { workId: W }],
+    [{ type: 'remove_slack', workId: W }, { workId: W }],
   ];
   for (const [command, expected] of cases) assert.deepEqual(lobCommandTarget(command), expected, command.type);
   // Comando sem workId acha a obra pelo registro; registro inexistente é recusado.
@@ -735,6 +737,44 @@ test('delete_activity: medido recusado; sem medição apaga o bloco e suas depen
   assert.deepEqual(m.delete.activities, ['a23']);
   assert.deepEqual(m.delete.dependencies.sort(), ['d5', 'd7']);
   assert.deepEqual(touched(m), ['-activities', '-dependencies', '-dependencies']);
+});
+
+test('delete_activities: medido recusa tudo; sem medição apaga os blocos e as ligações deles, cada uma uma vez', () => {
+  rejects(
+    fixture(),
+    { type: 'delete_activities', workId: W, activityIds: ['a23', 'a11'] },
+    'Estrutura · Térreo já foi medido e não pode ser excluído. Nenhum bloco foi excluído: desmarque-o e tente de novo.',
+  );
+  rejects(
+    fixture(),
+    { type: 'delete_activities', workId: W, activityIds: ['a23', 'nada'] },
+    'Um dos blocos não existe mais. Recarregue a página.',
+  );
+  const m = run(fixture(), { type: 'delete_activities', workId: W, activityIds: ['a22', 'a23'] });
+  assert.deepEqual(m.delete.activities, ['a22', 'a23']);
+  // d7 liga os dois excluídos e entra uma vez só.
+  assert.deepEqual([...m.delete.dependencies].sort(), ['d4', 'd5', 'd6', 'd7']);
+  assert.deepEqual(m.summary, { deleted: 2, links: 4 });
+  assert.deepEqual(touched(m), ['-activities', '-activities', '-dependencies', '-dependencies', '-dependencies', '-dependencies']);
+});
+
+test('remove_slack: linha de base automática "Antes de remover folgas" e os blocos no mínimo; sem folga recusado', () => {
+  rejects(
+    fixture(),
+    { type: 'remove_slack', workId: W },
+    'Nenhuma folga para remover: cada bloco com predecessora já começa logo depois dela.',
+  );
+  // Estrutura · 1º antes do fim da Estrutura · Térreo (atrasa); Alvenaria · 1º e · 2º com 5 dias de folga (antecipam).
+  const d = fixture();
+  const moved: Record<string, string> = { a12: '2026-10-12', a22: '2026-11-16', a23: '2026-11-30' };
+  d.activities = d.activities.map(a => ({ ...a, start: moved[a.id] ?? a.start }));
+  const m = run(d, { type: 'remove_slack', workId: W });
+  assert.deepEqual(starts(m.update.activities), { a12: '2026-10-19', a22: '2026-11-09', a23: '2026-11-23' });
+  assert.deepEqual(m.summary, { changedBlocks: 3, earlier: 2, later: 1 });
+  const [before] = m.insert.baselines;
+  assert.deepEqual([before.name, before.automatic, before.createdBy], ['Antes de remover folgas 04/11/2026', true, 'u1']);
+  assert.equal(before.snapshot.find(e => e.activityId === 'a12')!.start, '2026-10-12');
+  assert.deepEqual(touched(m), ['+baselines', '~activities', '~activities', '~activities']);
 });
 
 test('add_dependency: ciclo e repetição recusados; aceita e empurra a sucessora', () => {
@@ -1822,6 +1862,9 @@ test('comandos de datas: só mover/esticar, devolver datas e mover o pacote segu
   assert.ok(isLobScheduleCommand({ type: 'set_activity_dates', workId: W, items: [] }));
   assert.ok(!isLobScheduleCommand({ type: 'restore_baseline', baselineId: 'b1' }));
   assert.ok(!isLobScheduleCommand({ type: 'add_dependency', workId: W, predecessorId: 'a11', successorId: 'a13', lagDays: 0 }));
+  // Excluir vários blocos apaga linhas e "Remover folgas" grava linha de base: caminho completo.
+  assert.ok(!isLobScheduleCommand({ type: 'delete_activities', workId: W, activityIds: ['a23'] }));
+  assert.ok(!isLobScheduleCommand({ type: 'remove_slack', workId: W }));
 });
 
 test('sameScheduleResult: o que o servidor gravou bate com o previsto, sem olhar o carimbo de hora', () => {

@@ -381,6 +381,53 @@ test('nomes ausentes: pacote, bloco e local excluídos; autor sem perfil', () =>
   assert.equal(lobHistoryAuthor('sumiu', namesOf(data).authors), 'Usuário removido');
 });
 
+test('delete_activities: conta os blocos, guarda os primeiros pelo nome do momento e as ligações', () => {
+  const data = obra();
+  const ids = ['INF0', 'INF1', 'INF2', 'INF3', 'DRY3', 'DRY2'];
+  const { entry, mutation } = record(data, { type: 'delete_activities', workId: W, activityIds: ids });
+  assert.equal(entry.action, 'delete_activities');
+  assert.equal(entry.changes.count, 6);
+  assert.equal(entry.changes.blocksTotal, 6);
+  assert.deepEqual(entry.changes.summary, { deleted: 6, links: 8 });
+  assert.equal(entry.changes.links.removed, mutation.delete.dependencies.length);
+  assert.equal(entry.changes.names?.length, 5);
+  // Os blocos excluídos não existem mais na leitura: o nome sai do que foi gravado.
+  const expected =
+    'Excluiu 6 blocos: INF - Infra de drywall · 1ºpavto, INF - Infra de drywall · 2ºpavto, INF - Infra de drywall · 3ºpavto, ' +
+    'INF - Infra de drywall · 4ºpavto, DRY - Estruturação · 4ºpavto e mais 1 (8 ligações).';
+  assert.deepEqual(describeLobHistory(entry, noNames), { text: expected, blocks: 6 });
+  const one = record(data, { type: 'delete_activities', workId: W, activityIds: ['INF3'] }).entry;
+  assert.equal(describeLobHistory(one, noNames).text, 'Excluiu o bloco INF - Infra de drywall · 4ºpavto (1 ligação).');
+  const two = record(data, { type: 'delete_activities', workId: W, activityIds: ['INF3', 'INF2'] }).entry;
+  assert.equal(
+    describeLobHistory(two, noNames).text,
+    'Excluiu 2 blocos: INF - Infra de drywall · 4ºpavto e INF - Infra de drywall · 3ºpavto (2 ligações).',
+  );
+  // Registro sem os nomes do momento: o pacote e o local de hoje; sem eles, só a contagem.
+  const bare = { ...two, changes: { ...two.changes, names: undefined } };
+  assert.equal(
+    describeLobHistory(bare, namesOf(data)).text,
+    'Excluiu 2 blocos: INF - Infra de drywall · 4ºpavto e INF - Infra de drywall · 3ºpavto (2 ligações).',
+  );
+  assert.equal(describeLobHistory(bare, noNames).text, 'Excluiu 2 blocos (2 ligações).');
+});
+
+test('remove_slack: blocos que andaram, antecipados e atrasados e a linha de base automática', () => {
+  const data = obra();
+  // INF3 com 5 dias de folga (antecipa) e INF2 dois dias antes do fim do DRY2 (atrasa).
+  data.activities = data.activities.map(a =>
+    a.id === 'INF3' ? { ...a, start: addWorkdays(a.start, 5) } : a.id === 'INF2' ? { ...a, start: addWorkdays(a.start, -2) } : a,
+  );
+  const { entry, mutation } = record(data, { type: 'remove_slack', workId: W });
+  assert.deepEqual(mutation.summary, { changedBlocks: 2, earlier: 1, later: 1 });
+  assert.equal(entry.changes.automaticBaseline, 'Antes de remover folgas 25/11/2026');
+  assert.equal(entry.changes.blocksTotal, 2);
+  assert.deepEqual(describeLobHistory(entry, namesOf(data)), {
+    text: 'Removeu as folgas do cronograma (2 blocos andaram: 1 antecipado e 1 atrasado; linha de base automática "Antes de remover folgas 25/11/2026").',
+    blocks: 2,
+  });
+});
+
 test('registro fora do formato não quebra a frase', () => {
   const odd = {
     id: 'x',

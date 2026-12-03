@@ -109,6 +109,8 @@ export function LobTable({
   visibleLocalIds,
   selectedId,
   onSelect,
+  marked,
+  onMark,
 }: {
   /** `calendar` = dias úteis da obra, para o término, o previsto e a situação. */
   data: Pick<LobData, 'locals' | 'services' | 'activities' | 'calendar'>;
@@ -120,6 +122,10 @@ export function LobTable({
   visibleLocalIds?: ReadonlySet<string>;
   selectedId?: string;
   onSelect: (id: string | undefined) => void;
+  /** Blocos marcados para excluir em lote (02/12/2026). Com `onMark`, a tabela ganha a coluna de caixas de
+   * marcar, e a do cabeçalho marca ou desmarca todas as linhas à vista (as dos filtros). */
+  marked?: ReadonlySet<string>;
+  onMark?: (ids: string[], on: boolean) => void;
 }) {
   const [sort, setSort] = useState<{ key: SortKey; direction: Direction }>({ key: 'local', direction: 'asc' });
   const { locals, services, activities, calendar } = data;
@@ -165,6 +171,7 @@ export function LobTable({
   };
 
   if (!rows.length) return <p className="callout callout-info">Nenhum bloco para listar com os filtros atuais.</p>;
+  const markedCount = onMark && marked ? rows.filter(r => marked.has(r.activity.id)).length : 0;
 
   return (
     <div className="relative overflow-x-auto custom-scrollbar">
@@ -176,6 +183,24 @@ export function LobTable({
         </caption>
         <thead>
           <tr>
+            {onMark && (
+              <th scope="col" className="w-8">
+                <input
+                  type="checkbox"
+                  aria-label={markedCount === rows.length ? 'Desmarcar todos os blocos à vista' : 'Marcar todos os blocos à vista'}
+                  checked={markedCount === rows.length}
+                  ref={el => {
+                    if (el) el.indeterminate = markedCount > 0 && markedCount < rows.length;
+                  }}
+                  onChange={() =>
+                    onMark(
+                      rows.map(r => r.activity.id),
+                      markedCount < rows.length,
+                    )
+                  }
+                />
+              </th>
+            )}
             {columns.map(column => {
               const active = sort.key === column.key;
               const Icon = active ? (sort.direction === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
@@ -211,6 +236,16 @@ export function LobTable({
                 data-selected={selected || undefined}
                 className={`cursor-pointer ${selected ? 'bg-primary-soft hover:bg-primary-soft' : ''}`}
               >
+                {onMark && (
+                  <td className="w-8" onClick={e => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      aria-label={`Marcar ${row.service.name} · ${row.local.name}`}
+                      checked={!!marked?.has(a.id)}
+                      onChange={e => onMark([a.id], e.target.checked)}
+                    />
+                  </td>
+                )}
                 <th scope="row" className="whitespace-nowrap">
                   {row.local.name}
                 </th>

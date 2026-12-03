@@ -508,6 +508,52 @@ export function cascade(activities: LobActivity[], dependencies: LobDependency[]
   }
   return changed;
 }
+/** "Remover folgas" (02/12/2026, pedido do usuário): recalcula o cronograma "o mais cedo possível". Cada bloco
+ * ainda não iniciado (sem início real) que tem predecessora passa a começar exatamente no mínimo que elas
+ * permitem (término da predecessora + espera, em dias úteis do calendário da obra): a folga dada à mão some e o
+ * bloco que estava antes do mínimo vai para ele. Bloco sem predecessora e bloco já iniciado ficam onde estão
+ * (são as âncoras da rede). As durações não mudam. Em ordem topológica, então a predecessora que andou já
+ * puxa as sucessoras na mesma passada. Devolve só os blocos cujo início mudou. */
+export function removeSlack(activities: LobActivity[], dependencies: LobDependency[], calendar?: LobCalendar): LobActivity[] {
+  const next = new Map(activities.map(a => [a.id, { ...a }]));
+  const preds = predecessorsOf(dependencies);
+  const original = new Map(activities.map(a => [a.id, a]));
+  const changed: LobActivity[] = [];
+  for (const node of topologicalActivities(activities, dependencies)) {
+    const a = next.get(node.id)!;
+    if (a.actualStart) continue;
+    const minimum = minimumStart(a.id, next, preds, calendar);
+    if (!minimum || minimum === a.start) continue;
+    a.start = minimum;
+    if (a.start !== original.get(a.id)!.start) changed.push(a);
+  }
+  return changed;
+}
+/** O que "Remover folgas" faria, para a pergunta antes de gravar: quantos blocos antecipam, quantos atrasam
+ * (estavam antes do fim das predecessoras) e o término da obra antes e depois. */
+export interface RemoveSlackPreview {
+  changed: LobActivity[];
+  earlier: number;
+  later: number;
+  finishBefore?: LocalDate;
+  finishAfter?: LocalDate;
+}
+export function removeSlackPreview(activities: LobActivity[], dependencies: LobDependency[], calendar?: LobCalendar): RemoveSlackPreview {
+  const changed = removeSlack(activities, dependencies, calendar);
+  const before = new Map(activities.map(a => [a.id, a.start]));
+  const earlier = changed.filter(a => a.start < before.get(a.id)!).length;
+  const updates = new Map(changed.map(a => [a.id, a]));
+  return {
+    changed,
+    earlier,
+    later: changed.length - earlier,
+    finishBefore: lobSpan(activities, calendar)?.finish,
+    finishAfter: lobSpan(
+      activities.map(a => updates.get(a.id) ?? a),
+      calendar,
+    )?.finish,
+  };
+}
 /** Mudança de calendário (regra de 23/11/2026): as durações em dias úteis ficam como estão; o início
  * que cair em dia sem trabalho vai para o próximo dia útil; e a rede é recalculada em cascata, pela
  * mesma regra de sempre (só empurra para a frente quem ficou antes do mínimo; folga dada à mão fica).
@@ -1196,6 +1242,12 @@ export type LobCommand =
       actualFinish?: LocalDate | null;
     }
   | { type: 'delete_activity'; activityId: LobId }
+  /** Exclui vários blocos de uma vez (02/12/2026, pedido do usuário), com as ligações deles, numa gravação só.
+   * Recusado inteiro se algum já foi medido (como o `delete_activity`). */
+  | { type: 'delete_activities'; workId: LobId; activityIds: LobId[] }
+  /** "Remover folgas" (02/12/2026): leva cada bloco não iniciado com predecessora para o mínimo que elas
+   * permitem (`removeSlack`), com a linha de base automática "Antes de remover folgas <data>" antes. */
+  | { type: 'remove_slack'; workId: LobId }
   | { type: 'add_dependency'; workId: LobId; predecessorId: LobId; successorId: LobId; lagDays: number; kind?: LobDependencyKind }
   | { type: 'update_dependency'; dependencyId: LobId; lagDays: number }
   | { type: 'remove_dependency'; dependencyId: LobId }

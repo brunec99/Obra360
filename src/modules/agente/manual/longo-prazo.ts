@@ -840,6 +840,52 @@ No Atmos, as ligações entre os blocos foram deduzidas na importação do Previ
 A assistente de IA não move pacotes, não muda datas e não edita o pacote pelo chat; isso fica para uma próxima etapa. Ela também não propõe mudanças no cronograma. Quem pedir deve usar a tela: a chave "Arrastar: Pacote | Bloco" e o botão "Editar o pacote", na visão "Linha de Balanço".`,
   },
   {
+    id: 'longo-prazo-lob-nova-tarefa-folgas-excluir',
+    title: 'Linha de Balanço: nova tarefa à mão, remover folgas e excluir vários blocos',
+    summary: 'Criar um bloco sem lançar fluxo (Nova tarefa), recalcular o cronograma (Remover folgas) e excluir vários blocos marcados.',
+    keywords: [
+      'nova tarefa',
+      'criar tarefa',
+      'criar bloco',
+      'novo bloco',
+      'sem fluxo',
+      'pavimento que não se repete',
+      'remover folgas',
+      'tirar folga',
+      'recalcular cronograma',
+      'o mais cedo possível',
+      'excluir vários',
+      'excluir blocos',
+      'apagar blocos',
+      'marcar blocos',
+      'seleção múltipla',
+    ],
+    screen: 'longo-prazo',
+    body: `Desde 02/12/2026 (pedidos do usuário), na visão "Linha de Balanço", para quem edita (perfil de consulta não vê os botões).
+
+## Nova tarefa
+O botão "Nova tarefa", ao lado de "Lançar fluxo", cria um bloco à mão, sem lançar um fluxo: útil nos pavimentos que não se repetem (térreo, cobertura, ático). Duplo clique numa área vazia do gráfico abre a mesma janela já com o local da linha e o dia do ponteiro.
+- Serviço: um da obra ou "+ Novo serviço…" (nome e cor; nome repetido é recusado).
+- Local: o local em que o serviço já tem bloco aparece desabilitado, porque cada serviço tem um bloco por local.
+- Início (vai para o dia útil seguinte se cair em dia sem trabalho), duração em dias úteis (sugere a mais comum do serviço) e, se quiser, uma predecessora com espera. A janela mostra o término e, se a predecessora obrigar, a data em que o bloco vai começar.
+- "Criar tarefa" grava o serviço novo (se houver), o bloco e a ligação, nessa ordem, e seleciona o bloco. Os demais dados (equipe, observação, mais predecessoras) se editam no painel do bloco. Sem locais cadastrados, o botão pede para cadastrá-los primeiro.
+
+## Remover folgas
+O botão "Remover folgas", no cabeçalho do gráfico (ao lado de "Caminho crítico"), recalcula o cronograma "o mais cedo possível": cada bloco **não iniciado** que tem predecessora passa a começar logo depois dela (término da predecessora + espera, em dias úteis do calendário da obra). Isso tira a folga dada à mão e corrige o bloco que estava antes do fim das predecessoras. Bloco sem predecessora e bloco já iniciado (com início real) ficam onde estão; as durações não mudam.
+- Antes de gravar, pergunta mostrando quantos blocos mudam, quantos antecipam, quantos vão para depois e o término da obra antes e depois.
+- O sistema guarda antes a linha de base automática "Antes de remover folgas <data>" e grava tudo de uma vez; Ctrl+Z (ou "Desfazer") devolve as datas enquanto a tela estiver aberta.
+- Sem nada a mudar: "Nenhuma folga para remover". Sem dependências, o botão fica desabilitado.
+- Vale com as datas travadas (a pergunta protege).
+
+## Excluir vários blocos
+Marque os blocos com **Ctrl+clique** (⌘+clique no Mac) ou **Shift+clique** no gráfico (contorno vermelho tracejado; clicar de novo desmarca), ou pelas caixas de marcar da **Tabela** (a do cabeçalho marca ou desmarca todos os blocos à vista, isto é, dos filtros de serviço e local). Aparece a barra "N blocos marcados" com "Excluir N blocos" e "Desmarcar"; a tecla Delete faz o mesmo que "Excluir".
+- A pergunta lista os blocos e avisa que as dependências deles também saem e que não dá para desfazer.
+- Bloco já medido não se exclui: fica de fora e a barra diz quantos.
+- Vale com as datas travadas.
+
+A Claudia não cria, não exclui blocos nem remove folgas pelo chat; quem pedir deve usar estes botões.`,
+  },
+  {
     id: 'longo-prazo-lob-historico',
     title: 'Histórico da Linha de Balanço: quem alterou, o que mudou e quando',
     summary: 'Botão "Histórico": as últimas 100 alterações da Linha de Balanço, com quem fez, o que mudou e quantos blocos.',

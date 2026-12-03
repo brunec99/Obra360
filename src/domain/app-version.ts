@@ -44,12 +44,15 @@ export const APP_VERSIONS: readonly AppVersion[] = [
     version: '1.14.1',
     date: '2026-12-03',
     level: 'feature',
-    title: 'Médio prazo: data de início do projeto; longo prazo: duração em meses',
+    title: 'Médio prazo: data de início do projeto; Linha de Balanço: nova tarefa, remover folgas, excluir vários e duração em meses',
     changes: [
       'Cronograma do mês (aba 1.2) e Gantt de legalização: botão “Projeto”, ao lado de “Informações”, abre as Informações do projeto, como no MS Project. Defina a data de início e toda tarefa sem predecessora que ainda não começou passa a começar nela; se a rede exigir data posterior, ela prevalece. Antes de aplicar, a janela diz quantas tarefas mudam de data.',
       '“Não iniciar antes de” depois da data segura a tarefa; antes dela, a tarefa vai para a data de início. Data real e “Deve iniciar em” não mudam. A barra de status mostra o início do projeto, e a exportação para o Project leva a data.',
       'Linha de Balanço (aba 1.1): os cartões “Serviços” e “Locais” deram lugar a “Duração da linha de base” e “Duração do planejamento”, em meses, com as datas e a diferença entre as duas.',
       'As mesmas durações aparecem no Dashboard da obra (aba 0), no Dashboard geral, nos dois PDFs, no resumo semanal por e-mail e no que a Claudia responde.',
+      'Linha de Balanço: botão “Nova tarefa” cria um bloco à mão, sem lançar fluxo (serviço existente ou novo, local, início, duração e predecessora), bom para os pavimentos que não se repetem. Duplo clique numa área vazia do gráfico abre a mesma janela com o local e o dia.',
+      'Linha de Balanço: botão “Remover folgas” recalcula o cronograma, com cada bloco não iniciado começando logo depois das predecessoras. Antes, mostra o que muda e guarda uma linha de base automática; Ctrl+Z desfaz.',
+      'Linha de Balanço: para excluir vários blocos de uma vez, marque com Ctrl+clique (⌘+clique no Mac) ou Shift+clique, ou pelas caixas da Tabela, e use “Excluir” (ou a tecla Delete). Bloco já medido fica de fora.',
     ],
   },
   {
