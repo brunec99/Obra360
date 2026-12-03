@@ -2500,10 +2500,14 @@ Pedido do usuário, com a tela Custos do Atmos aberta ("0 de 50" pacotes com cus
 - Testes novos em `tests/lob-prevision-costs.test.ts` (código, centavos, frações, plano, gravação, nova rodada sem mudança, peso que mudou, pacote de peso zero) e em `tests/sienge-budget.test.ts` (item repartido na nova busca, troca de nível com ramo repartido).
 - `npm run typecheck`, `npm run lint`, `npm run format:check` e `npm test` verdes.
 - Conferido no banco depois da carga: total de cada obra igual ao de antes, peso por custo valendo (`lobWeights` em modo `cost`, nenhum pacote faltando).
+- `npm run validate:migrations`, `npm run build` e `CI=1 npm run test:e2e` verdes antes do commit.
+
+### Publicação
+
+- Commit `e6c537a2f869` (V1.12.2), com os workflows CI e Imagem verdes nos commits seguintes do main. Foi para produção em 02/12/2026 junto com a V1.12.3 (`848b2d8ff5a8`, publicada por outra sessão, que contém este commit), e segue no ar dentro da V1.13.1 (`7c52c32c6172`). Sem migração nem variável nova.
 
 ### Pendências
 
-- Código (domínio, script, "Buscar do Sienge" com item repartido, manual da Claudia) ainda não publicado: até publicar, um "Buscar do Sienge" salvo no Atmos ou no Essenza juntaria cada item repartido numa linha só (o diálogo mostra quantos itens saem antes de salvar).
 - Conferir a tela Custos logado no Atmos e no Essenza.
 - Brizz: alinhar a EAP do orçamento no Prevision com a do Sienge, ou montar um de-para, e rodar o script.
 
