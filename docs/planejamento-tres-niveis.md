@@ -2595,6 +2595,10 @@ Dois pedidos no mesmo trabalho. O primeiro é do Daniel (Blentt), por WhatsApp e
 - `tests/lob-durations.test.ts` (3 testes): `monthsBetween`, `formatMonths` e `baselineSpan` com término gravado e calculado.
 - Navegador (`next dev` com Supabase falso). No médio prazo, com data de início 07/12/2026, a prévia disse "3 tarefas mudam de data". Andaime (NIAD 30/11) e Limpeza (solta em 02/12) foram para 07/12, Reboco seguiu a predecessora para 09/12 e a Pintura (NIAD 14/12) ficou. A barra mostrou "Início do projeto: Seg 07/12/26", o salvamento automático mandou `calendar.projectStart = 2026-12-07`, o painel da Limpeza mostrou "Começa na data de início do projeto" e um Ctrl+Z voltou tudo. Na Linha de Balanço, os cartões mostraram "5,7 meses" (linha de base "LB contrato", 05/01 a 26/06/2026) e "6,6 meses", com "+0,9 mês sobre a linha de base". Nenhum erro na página.
 
+### Publicação
+
+- Commit `4ee8d71110ed`, dentro da V1.14.1, publicada em produção em 03/12/2026 junto com a seção seguinte (commit `120139d0efbb`; ver lá). Resposta enviada ao Daniel pelo WhatsApp depois da publicação, assinada "Claudia, Assistente do Obra 360", com o caminho (aba 1.2 › "Projeto") e as regras da data.
+
 ### Pendências
 
 - Uso real logado pelo Daniel no Blentt (data de início 01/12/2026).
@@ -2651,6 +2655,10 @@ Três pedidos do usuário feitos antes de publicar a V1.14.1: "no longo prazo qu
   - Remover folgas: a pergunta disse "3 blocos mudam de data: 3 antecipam… O término da obra vai de 29/12/2026 para 22/12/2026"; um comando `remove_slack`, os dois rebocos e a impermeabilização foram para logo depois das predecessoras e a linha de base "Antes de remover folgas 03/12/2026" foi criada. Ctrl+Z mandou `set_activity_dates` e devolveu as três datas. Repetido no mesmo dia, a linha de base saiu com "(2)".
   - Excluir vários: ⌘+clique em dois blocos do gráfico (um medido) mostrou "2 blocos marcados (1 já medido fica de fora) · Excluir 1 bloco"; marcar mais um na Tabela somou 3. A exclusão mandou um `delete_activities` só com os dois não medidos, as ligações deles saíram (ficaram as outras três) e a barra sumiu.
   - Acerto feito na conferência: depois de excluir, a marcação do bloco medido que ficou de fora também é limpa (antes a barra continuava aberta com "Excluir 0 blocos").
+
+### Publicação
+
+- Commit `120139d0efbb` (V1.14.1, com o `4ee8d71110ed` da seção anterior), publicado em produção em 03/12/2026 pelo roteiro do `PUBLICAR.md`: CI e Imagem verdes, sem migração, sem variável nova, sem pacote novo, sem rota nova (os comandos novos passam pela `/api/lob/commands`, que já confere login e acesso à obra), audit sem alerta alto. No ar antes: `7c52c32c6172` (V1.13.1).
 
 ### Pendências
 
