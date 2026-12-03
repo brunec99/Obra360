@@ -7,7 +7,9 @@ import {
   DAILY_WEATHER_LABEL,
 } from '@/domain/daily-report';
 import { FREQUENCY_LABEL } from '@/domain/equipment-checklist';
+import { lobDurationsText, planDurationText } from '@/domain/lob-agent-summary';
 import { formatDate } from '@/shared/format';
+import { blockDurations } from '../extras/extras-summary';
 import { dayMonth, monthShort, pct, PORTFOLIO_MODULES, signedDays, signedPoints, type PortfolioModule } from '../model';
 import { scaleLabel } from '../period';
 import { appropriatedShare, checklistOnTime, coverageText, idpLabel, loadedBudget, missingText, reaisShort, signedReais } from './extras';
@@ -20,9 +22,9 @@ import type { PortfolioData, PortfolioRow, PortfolioWork } from './types';
  * ("sem dado" quando a obra não tem o módulo no período, "erro" quando a leitura falhou; quadro escondido não
  * aparece); depois as causas somando as obras (até 8, como o PDF), os empreiteiros em mais de uma obra (até 10),
  * os responsáveis terceiros e os tipos de apontamento de segurança (os que o geral calcula: até 6 cada). Desde
- * 12/11/2026, cada obra traz também Linha de Balanço e legalização (IDP, sem reais), Quadro de Restrições,
- * histograma, produtividade e checklist, e o fim do texto lista os serviços medidos em mais de uma obra e os
- * responsáveis com mais cards vencidos. Desde 23/11/2026, histograma e produtividade dizem o último dia lançado e,
+ * 12/11/2026, cada obra traz também Linha de Balanço e legalização (IDP, sem reais; desde 02/12/2026, as durações da
+ * linha de base e do planejamento em meses), Quadro de Restrições, histograma, produtividade e checklist, e o fim do
+ * texto lista os serviços medidos em mais de uma obra e os responsáveis com mais cards vencidos. Desde 23/11/2026, histograma e produtividade dizem o último dia lançado e,
  * com até `DETAIL_MAX_WORKS` obras, cada obra traz o detalhe dos quadros de controles. Desde 01/12/2026 (etiqueta
  * obrigatória da restrição), o fim do texto traz também os cards em aberto por etiqueta (MAT, MO, SST, Método e, se
  * houver, "Sem etiqueta") somando as obras, com os vencidos, e o detalhe de cada obra traz a mesma quebra.
@@ -169,6 +171,8 @@ function safetyText(row: PortfolioRow, compact: boolean): string {
   return parts.join(', ');
 }
 
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
 function balanceText(row: PortfolioRow, compact: boolean, detail: boolean): string {
   const { lob, legalization } = row.balance!;
   const parts: string[] = [];
@@ -185,6 +189,11 @@ function balanceText(row: PortfolioRow, compact: boolean, detail: boolean): stri
           .join('')}`,
       );
     }
+    // As durações da linha de base e do planejamento (02/12/2026): a frase inteira; na versão curta, só o planejamento
+    // contra a linha de base.
+    const durations = blockDurations(lob);
+    const said = compact ? planDurationText(durations) : lowerFirst(lobDurationsText(durations));
+    if (said) parts.push(said);
   }
   if (legalization) {
     const l = legalization;

@@ -21,6 +21,7 @@ import {
 } from '@/domain/headcount';
 import { workdaysIn } from '@/domain/holidays';
 import type { LobData } from '@/domain/lob';
+import { lobDurations } from '@/domain/lob-agent-summary';
 import { lobPerformance } from '@/domain/lob-performance';
 import {
   isClosed,
@@ -448,17 +449,24 @@ const performanceUntil = (data: LobBlockData, range: ExtrasRange) => {
 };
 
 /** O IDP da última medição fechada até o fim do período, no peso vigente (custo, ou duração sem custo
- * cadastrado). Só percentuais e o índice: nenhum valor em reais sai daqui. Sem bloco lançado, sem dado. */
+ * cadastrado). Só percentuais e o índice: nenhum valor em reais sai daqui. Sem bloco lançado, sem dado.
+ *
+ * Desde 02/12/2026 (cartões "Duração da linha de base" e "Duração do planejamento" da aba 1.1): as durações em meses
+ * do plano atual e da mesma linha de base do IDP (`lobDurations`), com início e término. O plano é o de hoje: a
+ * Linha de Balanço não guarda versões, então o fim do período não muda a duração. */
 export function buildLobBlock(data: LobBlockData, range: ExtrasRange): LobBlock | undefined {
   if (!data.activities.length) return undefined;
   const performance = performanceUntil(data, range);
   const point = performance.point;
+  const durations = lobDurations(data, performance.baseline?.id);
   return {
     status: performance.status,
     ...(point?.idp !== undefined ? { idp: point.idp } : {}),
     ...(point ? { real: point.real, planned: point.planned, measurementDate: point.date, measurementNumber: point.number } : {}),
     weighting: performance.weights.mode,
     ...(performance.baseline ? { baselineName: performance.baseline.name } : {}),
+    ...(durations.plan ? { planDuration: durations.plan } : {}),
+    ...(durations.baseline ? { baselineDuration: durations.baseline } : {}),
   };
 }
 

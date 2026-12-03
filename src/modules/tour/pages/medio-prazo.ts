@@ -91,6 +91,11 @@ export const steps: TourStep[] = [
     body: 'Abre o diálogo do Project com as abas Geral, Predecessoras, Recursos, Avançado e Anotações da tarefa selecionada. OK aplica tudo de uma vez no rascunho, num passo só do desfazer. Atalhos: Shift+F2, duplo clique na barra ou numa célula que não se edita.',
   },
   {
+    target: 'medio-informacoes-projeto',
+    title: 'Informações do projeto',
+    body: 'Como em Informações sobre o projeto do MS Project: a data de início vale para o cronograma inteiro. Toda tarefa sem predecessora que ainda não começou passa a começar nela; se a rede exigir data posterior, ela prevalece. Mostra também o término calculado e o calendário.',
+  },
+  {
     target: 'medio-criar-pendencia',
     title: 'Criar pendência',
     body: 'Cria um card no Quadro de Restrições (aba 1.4) ligado à tarefa selecionada. Você informa só o título, o tempo de execução em dias úteis e o responsável: a entrega é o dia útil anterior ao início da tarefa e acompanha a reprogramação. Não vale para tarefa-resumo nem para linha de base, e tarefa nova ou alterada pede salvar o cronograma antes. O mesmo botão está no rodapé de "Informações da tarefa". Só aparece para quem tem a aba 1.4 liberada.',

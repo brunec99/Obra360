@@ -1,3 +1,4 @@
+import type { LobDurations } from '@/domain/lob-agent-summary';
 import { formatIdp, idpTone, IDP_TONE_LABEL } from '@/domain/lob-performance';
 import { dayMonth, isWeekly, pct, plural, type DashboardReference, type PanelSummary, type Tone } from '../model';
 import type { PortfolioSafety } from '../portfolio/types';
@@ -80,6 +81,11 @@ export const idpView = (lob: LobBlock) =>
   lob.idp === undefined
     ? undefined
     : { value: formatIdp(lob.idp), tone: idpTone(lob.idp) as Tone, label: IDP_TONE_LABEL[idpTone(lob.idp)] };
+/** As durações do bloco (02/12/2026) no formato de `lobDurationsText` e `planDurationText` (domínio). */
+export const blockDurations = (lob: Pick<LobBlock, 'planDuration' | 'baselineDuration'>): LobDurations => ({
+  ...(lob.planDuration ? { plan: lob.planDuration } : {}),
+  ...(lob.baselineDuration ? { baseline: lob.baselineDuration } : {}),
+});
 
 // ─── Cartões e frase do resumo ──────────────────────────────────────────────────────────────────────
 /** "Efetivo médio" (aba 2.2), somado no período, e a oração do efetivo na frase do topo. */

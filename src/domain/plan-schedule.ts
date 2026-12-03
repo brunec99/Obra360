@@ -5,6 +5,12 @@ export interface WorkCalendar {
   hoursPerDay: number;
   daysPerMonth: number;
   holidays: string[];
+  /** Data de início do projeto, como em "Informações sobre o projeto" do Project (02/12/2026, pedido do
+   * Daniel no Blentt). Definida, toda tarefa ainda não iniciada sem predecessora começa nela, e nenhuma
+   * começa antes dela, salvo restrição que prende a data (NIDD, DIE, DTE, NTDD) ou vínculo com antecipação,
+   * como no Project; vazia, vale o início guardado de cada tarefa solta. Mora no calendário porque ele já é
+   * gravado inteiro no plano: não precisa de migração. */
+  projectStart?: LocalDate;
 }
 export interface TaskDuration {
   value: number;
@@ -31,6 +37,7 @@ export function validateCalendar(c: WorkCalendar) {
     throw new Error('Jornada ou dias por mês inválidos.');
   if (!Array.isArray(c.holidays) || c.holidays.length > 1000) throw new Error('Calendário aceita até 1000 feriados.');
   c.holidays.forEach(validateDate);
+  if (c.projectStart !== undefined) validateDate(c.projectStart);
 }
 /** Unidades aceitas na célula de duração, como o Project escreve em português. `d` e `dias` são
  * úteis; `dd` e `dias corridos` (ou `decorridos`) contam fim de semana e feriado. */
@@ -207,8 +214,9 @@ export interface TaskSchedule {
   totalSlack: number;
   freeSlack: number;
   critical: boolean;
-  /** O que segura a data: a rede, a restrição, a data real, o início guardado (sem predecessora) ou, no resumo, os filhos. */
-  drivenBy: 'network' | 'constraint' | 'actual' | 'stored' | 'summary';
+  /** O que segura a data: a rede, a restrição, a data real, o início guardado (sem predecessora), a data de
+   * início do projeto (sem predecessora, quando o plano tem uma) ou, no resumo, os filhos. */
+  drivenBy: 'network' | 'constraint' | 'actual' | 'stored' | 'project' | 'summary';
   /** Predecessoras determinantes: as que de fato fixam o início quando é a rede que manda. */
   driverIds: Id[];
   /** Algum vínculo de entrada desrespeitado — a data real ou a restrição prenderam a tarefa antes do permitido. */
@@ -292,7 +300,9 @@ interface Placement {
  * iniciar em" e "Deve terminar em" prendem a data mesmo contra a rede (as tarefas sempre respeitam
  * as datas de restrição), e aí o vínculo fica desrespeitado e a folga, negativa — na tarefa presa
  * e na predecessora, como o Project mostra. TT não puxa a sucessora para antes do início do
- * projeto (o primeiro início das tarefas sem predecessora); TI, II e IT com antecipação puxam.
+ * projeto (a data de início do calendário ou, sem ela, o primeiro início das tarefas sem
+ * predecessora); TI, II e IT com antecipação puxam. Com data de início do projeto, a tarefa sem
+ * predecessora começa nela, e "Não iniciar/terminar antes de" só a empurra para depois.
  * "O mais tarde possível" desliza para as datas tardias. A duração nunca muda aqui. */
 export function analyzeSchedule(
   input: PlanTask[],
@@ -430,14 +440,17 @@ export function analyzeSchedule(
       Math.ceil((leaf.days * (100 - Math.min(100, Math.max(0, task.progress)))) / 100 - 1e-9),
     );
 
-  // O início do projeto do Project: o primeiro início das tarefas sem predecessora (o `StartDate`
-  // que a exportação grava). TT não puxa nada para antes dele.
-  let anchor: At | undefined;
-  for (const task of rows)
-    if (leaves.has(task.id) && !incomingOf(task.id).length) {
-      const day = nextWorking(task.actualStart ?? task.plannedStart, c);
-      if (!anchor || day < anchor.day) anchor = atStart(day);
-    }
+  // O início do projeto do Project: a data de "Informações do projeto" quando o plano tem uma; sem ela, o
+  // primeiro início das tarefas sem predecessora (o `StartDate` que a exportação grava). TT não puxa nada
+  // para antes dele.
+  const fixedStart = c.projectStart;
+  let anchor: At | undefined = fixedStart ? atStart(nextWorking(fixedStart, c)) : undefined;
+  if (!fixedStart)
+    for (const task of rows)
+      if (leaves.has(task.id) && !incomingOf(task.id).length) {
+        const day = nextWorking(task.actualStart ?? task.plannedStart, c);
+        if (!anchor || day < anchor.day) anchor = atStart(day);
+      }
 
   const info = new Map<Id, TaskSchedule>();
   const early = new Map<Id, Placement>();
@@ -507,7 +520,9 @@ export function analyzeSchedule(
         }
       } else {
         const reqs = requirements(task, leaf, true);
-        const stored = leaf.business || !leaf.days ? atStart(nextWorking(task.plannedStart, c)) : atStart(task.plannedStart);
+        // Sem predecessora, a tarefa fica no início guardado; com data de início do projeto, nela.
+        const from = fixedStart ?? task.plannedStart;
+        const stored = leaf.business || !leaf.days ? atStart(nextWorking(from, c)) : atStart(from);
         let networkStart: At | undefined;
         for (const r of reqs) networkStart = networkStart ? laterAt(networkStart, r.start) : r.start;
         // Quem fixa o início é um TT ou IT (e não um TI/II nem o piso do início do projeto): aí o
@@ -538,14 +553,16 @@ export function analyzeSchedule(
         // Data não útil: "não antes de" vale o dia útil seguinte; "não depois de" e "deve terminar em", o anterior.
         const before = leaf.business || !leaf.days ? previousWorking : (d: LocalDate) => d;
         switch (constraint.type) {
+          // "Não iniciar/terminar antes de" numa tarefa sem predecessora: sem data de início do projeto, a
+          // restrição é o que posiciona a tarefa; com ela, só empurra para depois dela, como no Project.
           case 'SNET': {
             const start = startOf(atStart(date), leaf.days ? leaf : { days: 1, business: true });
-            if (!networkStart || compareAt(start, state.current.start) > 0) holdStart(start);
+            if ((!networkStart && !fixedStart) || compareAt(start, state.current.start) > 0) holdStart(start);
             break;
           }
           case 'FNET': {
             const finish = atEnd(leaf.business || !leaf.days ? nextWorking(date, c) : date);
-            if (!networkStart || compareAt(finish, state.current.finish) > 0) holdFinish(finish);
+            if ((!networkStart && !fixedStart) || compareAt(finish, state.current.finish) > 0) holdFinish(finish);
             break;
           }
           case 'SNLT': {
@@ -566,7 +583,7 @@ export function analyzeSchedule(
             break;
         }
         const current = state.current;
-        drivenBy = state.held ? 'constraint' : networkStart ? 'network' : 'stored';
+        drivenBy = state.held ? 'constraint' : networkStart ? 'network' : fixedStart ? 'project' : 'stored';
         const heldEarlier = state.held && networkStart && compareAt(network.start, current.start) > 0;
         place = {
           ...current,
@@ -610,7 +627,7 @@ export function analyzeSchedule(
   let projectStart: LocalDate | undefined, projectFinish: LocalDate | undefined;
   const backward = () => {
     let finishAt: At | undefined;
-    projectStart = undefined;
+    projectStart = fixedStart;
     for (const task of order) {
       const place = early.get(task.id);
       if (!place || !leaves.has(task.id)) continue;
@@ -782,6 +799,34 @@ export function analyzeSchedule(
   return { tasks: rows, info, projectStart, projectFinish };
 }
 
+/** O calendário com outra data de início do projeto; sem data, volta ao início guardado de cada tarefa solta. */
+export function withProjectStart(calendar: WorkCalendar, projectStart?: LocalDate): WorkCalendar {
+  const next = { ...calendar };
+  delete next.projectStart;
+  if (projectStart) next.projectStart = projectStart;
+  return next;
+}
+/** O que muda ao trocar a data de início do projeto ("Informações do projeto", 02/12/2026): quantas tarefas
+ * (sem contar resumos) mudam de data, o início e o término do projeto com a data nova. A data recusada pelo
+ * calendário volta como `error`. */
+export function previewProjectStart(
+  tasks: PlanTask[],
+  links: PlanDependency[],
+  calendar: WorkCalendar,
+  projectStart?: LocalDate,
+): { moved: number; start?: LocalDate; finish?: LocalDate; error?: string } {
+  try {
+    const next = analyzeSchedule(tasks, links, withProjectStart(calendar, projectStart));
+    const before = new Map(tasks.map(t => [t.id, t]));
+    const moved = next.tasks.filter(t => {
+      const old = before.get(t.id)!;
+      return next.info.get(t.id)?.drivenBy !== 'summary' && (old.plannedStart !== t.plannedStart || old.plannedEnd !== t.plannedEnd);
+    }).length;
+    return { moved, start: next.projectStart, finish: next.projectFinish };
+  } catch (err) {
+    return { moved: 0, error: (err as Error).message };
+  }
+}
 /** Só as datas: o que o servidor confere ao gravar e o que a tela usa quando não precisa de folga. */
 export function scheduleTasks(input: PlanTask[], links: PlanDependency[], calendar: WorkCalendar = DEFAULT_CALENDAR): PlanTask[] {
   return analyzeSchedule(input, links, calendar).tasks;

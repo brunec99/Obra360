@@ -615,10 +615,10 @@ function Ready({
               >
                 <div className="dsh-mod-b">
                   <div className="dsh-blk">
-                    <h5>IDP da Linha de Balanço: real × planejado</h5>
+                    <h5>IDP da Linha de Balanço: real × planejado e duração</h5>
                     <p className="dsh-d">
                       Na última medição fechada até o sábado final, contra a linha de base. IDP de 1,00 ou mais em dia, de 0,90 a 0,99
-                      atenção, abaixo atrasado. Sem valores em reais.
+                      atenção, abaixo atrasado. Embaixo, a duração da linha de base e a do planejamento, em meses. Sem valores em reais.
                     </p>
                     <IdpRows rows={data.rows} />
                   </div>

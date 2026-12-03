@@ -11,6 +11,7 @@ import {
   BookUser,
   CalendarArrowDown,
   CalendarClock,
+  CalendarCog,
   CalendarDays,
   CalendarPlus,
   ChartGantt,
@@ -78,6 +79,7 @@ import {
   scheduleTasks,
   temporalTarget,
   withActualEnd,
+  withProjectStart,
   withActualStart,
   withProgress,
   type ScheduleAnalysis,
@@ -119,6 +121,7 @@ import { ResourceSheetView } from './resource-sheet-view';
 import { NewPlanDrawer } from './new-plan-drawer';
 import { DatePopover } from './date-picker';
 import { NonWorkingDaysDialog } from './non-working-days-dialog';
+import { ProjectInfoDialog } from './project-info-dialog';
 import { offDaysSummary } from './non-working-days';
 import { CarryToWeekDialog } from './carry-to-week-dialog';
 import {
@@ -892,6 +895,7 @@ export function Sheet({
   // O histórico só é pedido ao servidor com o painel aberto: trocar de linha com as setas não pode virar uma consulta por tecla.
   const [historyOpen, setHistoryOpen] = useState(false);
   const [offDaysOpen, setOffDaysOpen] = useState(false);
+  const [projectInfoOpen, setProjectInfoOpen] = useState(false);
   // Impressão (16/11/2026): as folhas existem só enquanto `printing`. `printAsked` diferencia o botão e o
   // Ctrl+P (que chamam a impressão depois de montar as folhas) da impressão pelo menu do navegador.
   const [printing, setPrinting] = useState(false);
@@ -3209,6 +3213,16 @@ export function Sheet({
                 <Info size={14} aria-hidden />
                 Informações
               </button>
+              <button
+                data-tour="medio-informacoes-projeto"
+                className={tool}
+                disabled={!!editor}
+                onClick={() => setProjectInfoOpen(true)}
+                title="Informações do projeto: data de início do cronograma inteiro, término e calendário, como em Projeto › Informações sobre o projeto do MS Project"
+              >
+                <CalendarCog size={14} aria-hidden />
+                Projeto
+              </button>
               {canPend && (
                 <button
                   data-tour="medio-criar-pendencia"
@@ -4250,6 +4264,16 @@ export function Sheet({
           <span>
             {draft.tasks.length} tarefas · {draft.links.length} vínculos · {criticalCount} críticas
           </span>
+          {draft.calendar.projectStart && (
+            <button
+              type="button"
+              className="underline-offset-2 hover:underline"
+              onClick={() => setProjectInfoOpen(true)}
+              title="Data de início do projeto: toda tarefa sem predecessora começa nela"
+            >
+              Início do projeto: {projectDate(draft.calendar.projectStart)}
+            </button>
+          )}
           {analysis.projectFinish && <span>Fim do projeto: {projectDate(analysis.projectFinish)}</span>}
           {!draft.tasks.some(t => t.progress > 0) && <span>Sem avanço lançado ainda</span>}
           <div className="ml-auto flex flex-wrap items-center gap-1">
@@ -4362,7 +4386,9 @@ export function Sheet({
                 ? ` · Predecessoras determinantes: ${info(active.id)!
                     .driverIds.map(id => draft.tasks.findIndex(t => t.id === id) + 1)
                     .join('; ')}`
-                : ''}
+                : info(active.id)?.drivenBy === 'project'
+                  ? ' · Começa na data de início do projeto'
+                  : ''}
             </p>
           )}
           <p className="mt-1 text-xs text-slate-500">
@@ -4480,6 +4506,24 @@ export function Sheet({
           </HelpNote>
         </div>
       </details>
+      {projectInfoOpen && (
+        <ProjectInfoDialog
+          tasks={draft.tasks}
+          links={draft.links}
+          calendar={draft.calendar}
+          today={today}
+          canEdit={canEdit}
+          onClose={() => setProjectInfoOpen(false)}
+          onApply={projectStart => {
+            const calendar = withProjectStart(draft.calendar, projectStart);
+            try {
+              stage({ ...draft, calendar, tasks: scheduleTasks(draft.tasks, draft.links, calendar) });
+            } catch (err) {
+              return (err as Error).message;
+            }
+          }}
+        />
+      )}
       {offDaysOpen && (
         <NonWorkingDaysDialog
           initial={draft.calendar.holidays}

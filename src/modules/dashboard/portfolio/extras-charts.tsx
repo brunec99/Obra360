@@ -11,10 +11,13 @@ import {
   type DailyWeather,
 } from '@/domain/daily-report';
 import { FREQUENCY_LABEL } from '@/domain/equipment-checklist';
+import { formatMonths } from '@/domain/lob';
+import { lobDurationsText } from '@/domain/lob-agent-summary';
 import { PENDING_TAG_NAMES } from '@/domain/pending-board';
 import { formatDate } from '@/shared/format';
 import { seriesColor } from '@/shared/palette';
 import { Legend } from '../charts';
+import { blockDurations } from '../extras/extras-summary';
 import { dayMonth, pct, plural, signedPoints } from '../model';
 import {
   appropriatedShare,
@@ -473,6 +476,10 @@ export function CardOwnersList({ owners }: { owners: PortfolioCardOwners }) {
 
 // ─── Linha de Balanço e legalização (1.1), regra 7 ──────────────────────────────────────────────────────
 
+/** Por obra, o real × planejado e o IDP na última medição fechada e, desde 02/12/2026, na linha de baixo, as durações
+ * da linha de base e do planejamento ("Duração da linha de base 24,5 meses (“LB”) · planejamento 25,7 meses (+1,2
+ * mês)"), também na obra ainda sem IDP. Uma linha só com a medição: na folha inteira do PDF ela não quebra; ao lado do
+ * Quadro de Restrições quebra em duas, e `BALANCE_SIDE_MAX` (portfolio-print.tsx) conta com isso. */
 export function IdpRows({ rows }: { rows: readonly PortfolioRow[] }) {
   const list = rows.filter(row => row.balance?.lob);
   if (!list.length) return <p className="dsh-empty">Nenhuma obra com Linha de Balanço.</p>;
@@ -482,6 +489,8 @@ export function IdpRows({ rows }: { rows: readonly PortfolioRow[] }) {
         {list.map(row => {
           const lob = row.balance!.lob!;
           const weighting = lob.weighting === 'cost' ? 'peso por custo' : 'peso por duração';
+          const spans = blockDurations(lob);
+          const durations = lobDurationsText(spans);
           if (lob.idp === undefined || lob.real === undefined || lob.planned === undefined)
             return (
               <div key={row.work.id} className="pf-rowx">
@@ -490,15 +499,24 @@ export function IdpRows({ rows }: { rows: readonly PortfolioRow[] }) {
                   {lob.status === 'no-measurement' ? 'sem medição fechada até o fim do período' : 'nada planejado até a data da medição'}
                 </span>
                 <span />
+                {durations && <span className="sub2">{durations}</span>}
               </div>
             );
+          // A linha de baixo: a medição, a referência do IDP e as durações. Com a duração da linha de base, o nome dela já
+          // vem na frase das durações e não se repete; sem ela, a referência e a duração do planejamento.
+          const reference = spans.baseline
+            ? ''
+            : lob.baselineName
+              ? `linha de base ${lob.baselineName}`
+              : 'sem linha de base, pelo cronograma atual';
+          const span = spans.baseline ? durations : spans.plan ? `Duração do planejamento ${formatMonths(spans.plan.months)}` : '';
           return (
             <div
               key={row.work.id}
               className="pf-rowx"
               title={`${row.work.name}\nReal ${pct(lob.real)} × planejado ${pct(lob.planned)}${
                 lob.measurementDate ? ` na medição de ${formatDate(lob.measurementDate)}` : ''
-              }\n${lob.baselineName ? `Linha de base: ${lob.baselineName}` : 'Planejado pelo cronograma atual'} · ${weighting}`}
+              }\n${lob.baselineName ? `Linha de base: ${lob.baselineName}` : 'Planejado pelo cronograma atual'} · ${weighting}${durations ? `\n${durations}` : ''}`}
             >
               <Name work={row.work} sub={weighting} />
               <span className="pf-bullet" role="img" aria-label={`Real ${pct(lob.real)}, planejado ${pct(lob.planned)}`}>
@@ -509,9 +527,15 @@ export function IdpRows({ rows }: { rows: readonly PortfolioRow[] }) {
                 <b>{pct(lob.real)}</b> × {pct(lob.planned)} <span className={`dsh-tag ${idpToneOf(lob.idp)}`}>IDP {idpLabel(lob.idp)}</span>
               </span>
               <span className="sub2">
-                {lob.measurementNumber !== undefined ? `Medição ${lob.measurementNumber}` : 'Última medição fechada'}
-                {lob.measurementDate ? ` de ${formatDate(lob.measurementDate)}` : ''} ·{' '}
-                {lob.baselineName ? `linha de base ${lob.baselineName}` : 'sem linha de base, pelo cronograma atual'}
+                {[
+                  `${lob.measurementNumber !== undefined ? `Medição ${lob.measurementNumber}` : 'Última medição fechada'}${
+                    lob.measurementDate ? ` de ${formatDate(lob.measurementDate)}` : ''
+                  }`,
+                  reference,
+                  span,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
               </span>
             </div>
           );

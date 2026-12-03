@@ -1,4 +1,5 @@
 import type { LocalDate } from './entities';
+import { planDurationText } from './lob-agent-summary';
 import { formatIdp } from './lob-performance';
 import { NO_TAG_LABEL, PENDING_TAG_LABELS, PENDING_TAGS, type PendingTag } from './pending-board';
 import { addDays, startOfWeek } from './validation';
@@ -29,7 +30,9 @@ import type { PortfolioRow, PortfolioShort } from '../modules/dashboard/portfoli
  *   e o PPC das obras saem só do resumo, a mesma régua do "cumprir".
  * - Físico (Linha de Balanço): com IDP calculado (`lob.status === 'ok'`), real, planejado, data e IDP vêm da
  *   Linha de Balanço, para a célula ficar coerente (IDP = real ÷ planejado); sem isso, do plano de longo prazo,
- *   sem IDP. O desvio é real − planejado com uma casa, e é ele que decide "atrás" no cartão e na frase.
+ *   sem IDP. O desvio é real − planejado com uma casa, e é ele que decide "atrás" no cartão e na frase. Desde
+ *   02/12/2026 o detalhe traz também a duração do planejamento contra a linha de base, em meses ("planejamento 25,7
+ *   meses (+1,2 mês vs linha de base)"), só quando o físico vem da Linha de Balanço.
  * - Médio prazo: 1 ou 2 tarefas atrasadas em âmbar, 3 ou mais em vermelho.
  * - Produtividade: parcela medida abaixo de 50% em âmbar.
  * - Graves: o Dashboard geral não tem "Morte + Severa em aberto" (os graves dele são os feitos no período); a
@@ -217,19 +220,27 @@ interface Physical {
   delta: number;
   date?: LocalDate;
   idp?: number;
+  /** "planejamento 25,7 meses (+1,2 mês vs linha de base)", só quando o físico vem da Linha de Balanço (02/12/2026). */
+  duration?: string;
 }
 /** O físico da obra: da Linha de Balanço quando o IDP foi calculado; senão, do plano de longo prazo. */
 function physicalOf(row: PortfolioRow | undefined): Physical | undefined {
   const lob = row?.balance?.lob;
   const delta = (real: number, planned: number) => roundTo(roundTo(real, 1) - roundTo(planned, 1), 1);
-  if (lob?.status === 'ok' && lob.real !== undefined && lob.planned !== undefined)
+  if (lob?.status === 'ok' && lob.real !== undefined && lob.planned !== undefined) {
+    const duration = planDurationText({
+      ...(lob.planDuration ? { plan: lob.planDuration } : {}),
+      ...(lob.baselineDuration ? { baseline: lob.baselineDuration } : {}),
+    });
     return {
       real: lob.real,
       planned: lob.planned,
       delta: delta(lob.real, lob.planned),
       ...(lob.measurementDate ? { date: lob.measurementDate } : {}),
       ...(lob.idp !== undefined ? { idp: lob.idp } : {}),
+      ...(duration ? { duration } : {}),
     };
+  }
   const long = row?.longTerm;
   if (long?.measured !== undefined)
     return {
@@ -503,6 +514,7 @@ const physicalColumn: Column = {
       `${percent1(physical.real)} de ${percent1(physical.planned)}`,
       physical.idp !== undefined ? `IDP ${formatIdp(physical.idp)}` : '',
       physical.date ? `med. ${dayMonth(physical.date)}` : '',
+      physical.duration ?? '',
     ]
       .filter(Boolean)
       .join(' · ');

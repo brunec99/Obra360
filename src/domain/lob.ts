@@ -360,6 +360,38 @@ export function baselineDeviation(
 }
 /** As entradas de uma linha de base por bloco. */
 export const baselineEntries = (baseline: Pick<LobBaseline, 'snapshot'>) => new Map(baseline.snapshot.map(e => [e.activityId, e]));
+/** Começo e término da obra numa linha de base (02/12/2026): o menor início e o último dia trabalhado entre os
+ * blocos da foto. Linha de base vazia, sem período. */
+export function baselineSpan(
+  baseline: Pick<LobBaseline, 'snapshot'>,
+  calendar?: LobCalendar,
+): { start: LocalDate; finish: LocalDate } | undefined {
+  if (!baseline.snapshot.length) return undefined;
+  let start = baseline.snapshot[0].start,
+    finish = baselineEntryFinish(baseline.snapshot[0], calendar);
+  for (const entry of baseline.snapshot) {
+    if (entry.start < start) start = entry.start;
+    const end = baselineEntryFinish(entry, calendar);
+    if (end > finish) finish = end;
+  }
+  return { start, finish };
+}
+/** Dias de um mês médio do calendário (365,25 ÷ 12). */
+const DAYS_PER_MONTH = 30.4375;
+/** Duração em meses corridos de `start` a `finish`, contando os dois dias (02/12/2026, cartões "Duração da linha de
+ * base" e "Duração do planejamento" da aba 1.1): os dias corridos ÷ 30,4375, o mês médio do ano, com uma casa
+ * decimal. Um ano inteiro dá 12,0; de 01/12 a 28/02 dá 3,0. Não usa o calendário de dias úteis: é a conta que a
+ * engenharia faz do prazo da obra em meses. */
+export function monthsBetween(start: LocalDate, finish: LocalDate): number {
+  return Math.round(((daysBetween(start, finish) + 1) / DAYS_PER_MONTH) * 10) / 10;
+}
+/** "24,5 meses", "1,0 mês", "−0,8 mês": a duração em meses com uma casa decimal, como os cartões mostram. */
+export function formatMonths(months: number, signed = false): string {
+  const abs = Math.abs(months);
+  const text = abs.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const sign = signed ? (months > 0 ? '+' : months < 0 ? '−' : '') : months < 0 ? '−' : '';
+  return `${sign}${text} ${abs >= 2 ? 'meses' : 'mês'}`;
+}
 /** Término da obra numa linha de base: o último dia trabalhado entre os blocos da foto. */
 export function baselineFinishDate(baseline: Pick<LobBaseline, 'snapshot'>, calendar?: LobCalendar): LocalDate | undefined {
   let max: LocalDate | undefined;

@@ -89,6 +89,11 @@ const SOURCES_TIMEOUT_MS = 10000;
  * Chromium em A4 com a linha "Por etiqueta", a nota de obras sem dado e seis responsáveis: cinco obras cabem com
  * folga de uns 60 px, seis ficam no limite). Acima disso, folha própria com as obras em duas colunas (cabem doze). */
 export const RESTRICTIONS_SIDE_MAX = 5;
+/** Até quantas linhas (obras com Linha de Balanço mais obras com Gantt de legalização) o quadro da Linha de Balanço
+ * cabe ao lado do Quadro de Restrições (02/12/2026, medido no Chromium em A4 com as durações na linha de baixo de cada
+ * obra, que na meia folha quebra em duas: dez linhas cabem com folga de uns 15 px, onze passam). Acima disso, o
+ * quadro vai para uma folha inteira, onde a linha das durações não quebra (cabem doze linhas). */
+export const BALANCE_SIDE_MAX = 10;
 
 interface SheetInfo {
   ready: PortfolioReady;
@@ -386,11 +391,18 @@ export function PortfolioSheets({ ready, params }: { ready: PortfolioReady; para
     // 01/12/2026: com a linha "Por etiqueta", cada obra do Quadro de Restrições ocupa uma linha a mais. Acima de
     // RESTRICTIONS_SIDE_MAX obras o quadro não cabe numa coluna da folha (medido no Chromium em A4): ganha folha
     // própria, com as obras em duas colunas, e a Linha de Balanço fica sozinha na dela.
-    const split = shown('restricoes') && data.rows.filter(row => row.restrictions).length > RESTRICTIONS_SIDE_MAX;
+    // 02/12/2026: o mesmo quando a Linha de Balanço passa de BALANCE_SIDE_MAX linhas (as durações ocupam uma linha a
+    // mais por obra na meia folha).
+    const balanceLines = data.rows.filter(row => row.balance?.lob).length + data.rows.filter(row => row.balance?.legalization).length;
+    const split =
+      shown('restricoes') &&
+      (data.rows.filter(row => row.restrictions).length > RESTRICTIONS_SIDE_MAX || (shown('balanco') && balanceLines > BALANCE_SIDE_MAX));
     const balance = shown('balanco') && (
       <div className="dsh-panel">
-        <h3>Linha de Balanço · IDP na última medição fechada</h3>
-        <p className="dsh-desc">Real × planejado pela linha de base. 1,00 ou mais em dia; 0,90 a 0,99 atenção; abaixo atrasado.</p>
+        <h3>Linha de Balanço · IDP na última medição fechada e duração</h3>
+        <p className="dsh-desc">
+          Real × planejado pela linha de base. 1,00 ou mais em dia; 0,90 a 0,99 atenção; abaixo atrasado. Embaixo, as durações em meses.
+        </p>
         <IdpRows rows={data.rows} />
         <p className="dsh-desc" style={{ marginTop: 10, fontWeight: 700, color: '#1f2937' }}>
           Gantt de legalização · marcos, atrasadas em {end} e próximo marco

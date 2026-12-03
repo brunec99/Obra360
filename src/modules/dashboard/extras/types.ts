@@ -1,6 +1,7 @@
 import type { DailyEquipmentStatus, DailyShiftKey, DailyWeather } from '@/domain/daily-report';
 import type { LocalDate } from '@/domain/entities';
 import type { ChecklistFrequency } from '@/domain/equipment-checklist';
+import type { LobBaselineDuration, LobDuration } from '@/domain/lob-agent-summary';
 import type { LobPerformanceStatus } from '@/domain/lob-performance';
 import type { PendingTag } from '@/domain/pending-board';
 import type { PortfolioSafety } from '../portfolio/types';
@@ -185,7 +186,8 @@ export interface RestrictionTagCount {
   overdue: number;
 }
 
-/** Linha de Balanço (1.1), regra 7: o IDP da última medição fechada até o fim do período. Nunca traz valor em reais. */
+/** Linha de Balanço (1.1), regra 7: o IDP da última medição fechada até o fim do período e, desde 02/12/2026, as
+ * durações da linha de base e do planejamento. Nunca traz valor em reais. */
 export interface LobBlock {
   status: LobPerformanceStatus;
   idp?: number;
@@ -196,6 +198,12 @@ export interface LobBlock {
   measurementNumber?: number;
   weighting: 'cost' | 'duration';
   baselineName?: string;
+  /** Duração do plano atual (02/12/2026, cartão "Duração do planejamento" da aba 1.1): do menor início ao último
+   * dia trabalhado dos blocos, em meses corridos. É o plano de hoje, não o do fim do período (a Linha de Balanço não
+   * guarda versões). Sempre presente quando o bloco existe; opcional para respostas antigas. */
+  planDuration?: LobDuration;
+  /** Duração da linha de base do IDP (a mesma de `baselineName`), com o nome; ausente sem linha de base manual. */
+  baselineDuration?: LobBaselineDuration;
 }
 
 /** Custo (01/12/2026, pedido do usuário "prazo, custo, qualidade e SST"): o orçamento apropriado nos pacotes da

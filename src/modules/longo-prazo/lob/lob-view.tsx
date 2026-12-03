@@ -30,6 +30,7 @@ import {
   baselineFinishDate,
   closedMeasurements,
   delayDays,
+  formatMonths,
   isLate,
   lobSpan,
   measuredPercents,
@@ -44,6 +45,7 @@ import {
   type LobPackageEdit,
   type LocalDate,
 } from '@/domain/lob';
+import { durationGap, lobDurations, type LobDurations } from '@/domain/lob-agent-summary';
 import { isStartedActivity, planPackageMove, type PackageMoveResult } from '@/domain/lob-package';
 import { isDefaultLobCalendar, lobCalendarLabel } from '@/domain/lob-calendar';
 import {
@@ -660,6 +662,11 @@ function LobViewInner({ workId }: { workId: string }) {
     () => (span && baselineFinish ? workdayDelta(baselineFinish, span.finish, data?.calendar) : undefined),
     [span, baselineFinish, data],
   );
+  // Cartões "Duração da linha de base" e "Duração do planejamento" (02/12/2026, no lugar de "Serviços" e
+  // "Locais"): meses corridos de ponta a ponta. A linha de base é a do IDP (a do seletor; sem escolha, a manual
+  // mais recente), pela mesma conta dos dashboards e da Claudia (`lobDurations`).
+  const durations = useMemo<LobDurations>(() => (data ? lobDurations(data, baselineId || undefined) : {}), [data, baselineId]);
+  const durationDiff = durationGap(durations);
   const range = useMemo(() => {
     if (period === '3m') return { start: today, end: addDays(today, 91) };
     if (period === '6m') return { start: today, end: addDays(today, 182) };
@@ -1263,15 +1270,40 @@ function LobViewInner({ workId }: { workId: string }) {
       {/* Indicadores */}
       <div data-tour="longo-lob-indicadores" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <StatCard
-          label="Serviços"
-          value={data.services.length}
-          hint={`${plural(data.launches.length, 'lançamento', 'lançamentos')} · ${plural(data.activities.length, 'bloco', 'blocos')}`}
+          label="Duração da linha de base"
+          value={durations.baseline ? formatMonths(durations.baseline.months) : '—'}
+          hint={
+            durations.baseline
+              ? `“${durations.baseline.name}” · ${formatDate(durations.baseline.start)} a ${formatDate(durations.baseline.finish)}`
+              : data.baselines.length
+                ? 'escolha uma linha de base no seletor “Linha de base”'
+                : 'nenhuma linha de base gravada ainda'
+          }
         />
         <StatCard
-          label="Locais"
-          value={data.locals.length}
+          label="Duração do planejamento"
+          value={durations.plan ? formatMonths(durations.plan.months) : '—'}
           hint={
-            locals.length >= 2 ? `${locals[0].name} a ${locals[locals.length - 1].name}` : (locals[0]?.name ?? 'cadastre os locais da obra')
+            span ? (
+              <>
+                {formatDate(span.start)} a {formatDate(span.finish)}
+                {durationDiff !== undefined && (
+                  <span
+                    className={
+                      durationDiff > 0 ? 'block font-semibold text-danger' : durationDiff < 0 ? 'block font-semibold text-success' : 'block'
+                    }
+                  >
+                    {durationDiff > 0
+                      ? `${formatMonths(durationDiff, true)} sobre a linha de base`
+                      : durationDiff < 0
+                        ? `${formatMonths(-durationDiff)} abaixo da linha de base`
+                        : 'igual à linha de base'}
+                  </span>
+                )}
+              </>
+            ) : (
+              'sem blocos ainda'
+            )
           }
         />
         <StatCard

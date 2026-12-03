@@ -558,6 +558,8 @@ test('consultar_lob: avanço medido × previsto, serviços em ordem, blocos atra
     'Medição nº 2 aberta (em preenchimento), com data 30/10/2026: os valores dela ainda não contam.',
     'Blocos atrasados (previsto para hoje ao menos 10 pontos acima do medido): 1 de 3.',
     'Esperado pela linha de base: a obra não tem linha de base manual na Linha de Balanço.',
+    // 02/12/2026: os cartões de duração da aba 1.1; de 05/10 a 06/11 são 33 dias corridos ÷ 30,4375 = 1,1 mês.
+    'Duração do planejamento 1,1 mês (sem linha de base).',
     '',
     'serviço | equipe | locais | período | previsto hoje | medido | IDP na última medição | situação',
     'Alvenaria | Alfa | 2 | 05/10/2026–30/10/2026 | 85% | 60% | 0,80 | atrasado: 1 de 2 blocos, até 5 dias úteis',
@@ -648,6 +650,12 @@ test('consultar_lob: o IDP segue a linha de base manual mais recente e diz o nom
   // em 70% no cronograma atual; empurrado uma semana (a 26/10) na base, em 20%: (10×100 + 10×20) ÷ 25 = 48%.
   assert.ok(
     lines.includes('Esperado para hoje pela linha de base "Prevision — Atmos.xml": 48% (em linha com a linha de base).'),
+    lines.join('\n'),
+  );
+  // 02/12/2026: a duração da mesma linha de base do IDP. Na foto o 1º pavimento vai de 26/10 a 06/11, junto com a
+  // Pintura: a obra termina no mesmo dia, e as duas durações empatam.
+  assert.ok(
+    lines.includes('Duração da linha de base 1,1 mês (“Prevision — Atmos.xml”) · planejamento 1,1 mês (igual à linha de base).'),
     lines.join('\n'),
   );
 });

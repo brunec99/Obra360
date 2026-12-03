@@ -2,7 +2,7 @@ import type { PlanningData, PlanTask, Team, WeeklyCommitment } from './entities'
 import { isMonthlyPlan, newestPlanFirst } from './legalization';
 import { daysBetween, floorSchedule, latestPercents, physicalProgress, planSpan, type LongTermPlanDocument } from './long-term-plan';
 import type { LobData } from './lob';
-import { lobAgentSummary } from './lob-agent-summary';
+import { lobAgentSummary, lobDurationsText } from './lob-agent-summary';
 import { analyzeSchedule, DEFAULT_CALENDAR } from './plan-schedule';
 import { causePareto, isOverdue, ppc, ppcSeries, rollUpPlan, targetPercent, wagonStatus } from './rules';
 import { baselineVariance, weeklyTeamLoad } from './schedule-analysis';
@@ -450,8 +450,10 @@ export function buildBriefing(input: BriefingInput): AgentBriefing {
       const measurement = lob.lastClosed
         ? `última medição fechada nº ${lob.lastClosed.number}, de ${dmy(lob.lastClosed.date)}`
         : 'nenhuma medição fechada';
+      // As durações da linha de base e do planejamento em meses (02/12/2026, cartões da aba 1.1).
+      const durations = lobDurationsText(lob.durations);
       lines.push(
-        `- Linha de Balanço (aba 1.1, serviço × local): ${plural(lob.services.length, 'serviço', 'serviços')} com blocos em ${plural(lob.locals, 'local', 'locais')} (${plural(lob.blocks, 'bloco', 'blocos')}), de ${dmy(lob.start)} a ${dmy(lob.finish)}. Avanço medido ${num(lob.measured)}% × previsto ${num(lob.planned)}% para hoje (${lob.weighting}); ${measurement}; ${plural(lob.lateBlocks, 'bloco atrasado', 'blocos atrasados')}. Cada serviço, com início, fim e locais, sai em listar_servicos_macro.`,
+        `- Linha de Balanço (aba 1.1, serviço × local): ${plural(lob.services.length, 'serviço', 'serviços')} com blocos em ${plural(lob.locals, 'local', 'locais')} (${plural(lob.blocks, 'bloco', 'blocos')}), de ${dmy(lob.start)} a ${dmy(lob.finish)}.${durations ? ` ${durations}.` : ''} Avanço medido ${num(lob.measured)}% × previsto ${num(lob.planned)}% para hoje (${lob.weighting}); ${measurement}; ${plural(lob.lateBlocks, 'bloco atrasado', 'blocos atrasados')}. Cada serviço, com início, fim e locais, sai em listar_servicos_macro.`,
       );
     } else if (input.lobUnread) lines.push('- Linha de Balanço: não foi possível ler agora (não conclua que a obra não a tem).');
     if (!input.longTermPlan || !s.services) {

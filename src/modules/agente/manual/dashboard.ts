@@ -353,6 +353,7 @@ A regra do período é a mesma: o que é fluxo soma o período escolhido; o que 
 ## Linha de Balanço e legalização (aba 1.1)
 
 - **IDP**: o índice de desempenho de prazo da última medição fechada até a data, avanço real ÷ planejado, ponderado por custo (sem custo cadastrado, por duração). 1,00 ou mais é "em dia"; de 0,90 a 0,99, "atenção"; abaixo, "atrasado". O quadro mostra também o real × planejado, a linha de base e a medição usada. Este quadro não mostra reais; os valores ficam no quadro Custo (desde 01/12/2026).
+- **Duração da linha de base** e **Duração do planejamento** (desde 02/12/2026, os mesmos cartões da aba 1.1): em meses corridos, com uma casa (do primeiro início ao último dia trabalhado, dias corridos ÷ 30,4375), a linha de base com o nome e as datas, e o planejamento com a diferença ("+1,2 mês vs linha de base"). A linha de base é a mesma do IDP (a manual mais recente); sem ela, o cartão diz "sem linha de base manual". Aparecem mesmo sem medição fechada. No PDF saem numa linha ("Duração da linha de base 24,5 meses ("Nome") · planejamento 25,7 meses (+1,2 mês)"), no lugar da legenda do IDP, e o subtítulo do quadro traz "planejamento N meses (…)".
 - **Gantt de legalização**: marcos concluídos sobre o total, tarefas atrasadas na data, a entrega prevista contra a contratual e o próximo marco.
 - Quem vê: quem tem o longo prazo. O quadro aparece se a obra tem Linha de Balanço **ou** Gantt de legalização.
 

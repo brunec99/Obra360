@@ -2544,4 +2544,59 @@ Pedido do Daniel (Blentt) em 02/12/2026, por WhatsApp, com um vídeo da tela e u
 ### Pendências
 
 - Uso real logado pelo Daniel no cronograma do Blentt.
-- No dia 01/12 ele pediu, também por WhatsApp, para definir a data de início do projeto como nas "Informações sobre o projeto" do Project (todas as tarefas sem predecessora começando em 01/12/2026). Não foi tratado aqui.
+- No dia 01/12 ele pediu, também por WhatsApp, para definir a data de início do projeto como nas "Informações sobre o projeto" do Project (todas as tarefas sem predecessora começando em 01/12/2026). Tratado na seção seguinte ([data de início do projeto](#médio-prazo-data-de-início-do-projeto-e-longo-prazo-duração-em-meses-02122026)).
+
+
+## Médio prazo: data de início do projeto, e longo prazo: duração em meses (02/12/2026)
+
+Dois pedidos no mesmo trabalho. O primeiro é do Daniel (Blentt), por WhatsApp em 01/12/2026: definir a data de início do projeto como em Projeto › Informações sobre o projeto do MS Project, com todas as tarefas sem predecessora começando nessa data (no exemplo dele, 01/12/2026). Ele reclamou que "Informações" no sistema só mostrava a tarefa selecionada. O segundo é do usuário: na Linha de Balanço (aba 1.1), trocar os cartões "Serviços" e "Locais" por "Duração da linha de base" e "Duração do planejamento", em meses.
+
+### Comportamento entregue: médio prazo
+
+- **Botão "Projeto"** na barra do cronograma, ao lado de "Informações" (que continua sendo da tarefa). Abre a janela **"Informações do projeto"** e não precisa de linha selecionada. A janela tem a data de início (editável, com "Limpar"), a data de término calculada, o início do cronograma, a data atual e o calendário (dias úteis, horas por dia e dias sem trabalho). Ao lado vão as regras numeradas ("Como a data vale"). No rodapé, antes de aplicar, aparece a prévia: "Ao aplicar, N tarefas mudam de data e o término vai para …". "Aplicar" reagenda tudo num passo só do desfazer, e o salvamento automático grava. Sem a edição liberada, a janela só mostra.
+- **Regras, as do Project** (conferidas no doc de engenharia reversa: "digitar o início cria NIAD, NIDD se a data for anterior ao início do projeto", e as tarefas "o mais breve possível" sem predecessora vão para o `StartDate`):
+  1. Toda tarefa sem predecessora que ainda não começou começa na data de início, ou no dia útil seguinte se a data cair em fim de semana ou dia sem trabalho.
+  2. As predecessoras continuam mandando: se a rede exigir data posterior, ela prevalece.
+  3. "Não iniciar antes de" e "Não terminar antes de" posteriores à data seguram a tarefa. Anteriores a ela, não seguram, e a tarefa vai para a data de início. Como digitar o início cria NIAD, a tarefa digitada para depois da data fica onde foi digitada.
+  4. Data real, DIE, DTE, NIDD e NTDD prendem a data mesmo antes do início do projeto.
+  5. TT não puxa tarefa para antes da data (o piso que já existia passa a usar a data fixa). TI, II e IT com antecipação puxam, como no Project.
+  6. Limpar a data não volta nada para trás: as tarefas soltas ficam onde estão, e passa a valer o início guardado de cada uma.
+- A **barra de status** mostra "Início do projeto: Seg 07/12/26" quando há data, e clicar nela abre a janela. No painel da tarefa (abaixo da grade), a tarefa posicionada pela data mostra "Começa na data de início do projeto".
+- A **exportação .xml** grava a data como `<StartDate>`.
+- Vale também no Gantt de legalização, que usa a mesma grade.
+
+### Comportamento entregue: longo prazo
+
+- Na Linha de Balanço, os dois primeiros cartões passaram a ser:
+  - **"Duração da linha de base"**: meses corridos do primeiro início ao último término da linha de base, com o nome e as datas. A linha de base é a escolhida no seletor "Linha de base" ou, sem escolha, a manual mais recente, a mesma do IDP. Sem nenhuma, o cartão pede para gravar uma.
+  - **"Duração do planejamento"**: os mesmos meses no cronograma atual, com as datas e a diferença para a linha de base ("+0,9 mês sobre a linha de base" em vermelho quando passa, "0,8 mês abaixo da linha de base" em verde quando fica abaixo).
+- A conta é: dias corridos contando os dois extremos ÷ 30,4375 (o mês médio do ano), com uma casa decimal. Um ano inteiro dá 12,0. Abaixo de 2 o texto fica no singular ("1,5 mês").
+
+### Decisões
+
+- A data de início mora em `WorkCalendar.projectStart`. O calendário já é gravado inteiro em `schedule_meta.calendar` do plano e copiado com ele, então **não há migração** nem mudança no servidor: o `save_plan_revision` recalcula com o calendário recebido e confere as datas com o mesmo motor.
+- Sem data, o motor se comporta exatamente como antes: os testes de bancada do Project (`plan-cpm`) não mudaram.
+- `drivenBy` ganhou o valor `'project'` (a tarefa está na data de início do projeto), ao lado de `'stored'`.
+- O `ScheduleAnalysis.projectStart` passa a ser o mais cedo entre a data fixa e o início das tarefas: uma tarefa com data real anterior continua aparecendo na faixa da linha do tempo.
+- Importar um .xml do Project **não** preenche a data sozinho (o `PlanImportDraft.projectStart` já é lido, mas ligá-lo mudaria as datas de cronogramas importados). Fica para quando alguém pedir.
+- Meses corridos, e não dias úteis ÷ "dias por mês", porque é a conta que a engenharia faz do prazo da obra em meses e não depende do calendário de cada obra.
+- Os cartões novos entram também no Dashboard da obra (aba 0), no Dashboard geral, nos PDFs e no que a Claudia lê (premissa de 01/12/2026). Detalhes em [dashboard.md](dashboard.md).
+
+### Arquivos
+
+- Motor: `src/domain/plan-schedule.ts` (`WorkCalendar.projectStart`, `validateCalendar`, âncora e piso no `analyzeSchedule`, `withProjectStart`, `previewProjectStart`). Exportação: `src/domain/mspdi.ts`.
+- Tela: `src/modules/medio-prazo/project-info-dialog.tsx` (novo) e `schedule-sheet.tsx` (botão, barra de status, painel da tarefa).
+- Linha de Balanço: `baselineSpan`, `monthsBetween` e `formatMonths` em `src/domain/lob.ts`; `lobDurations`, `durationGap` e as frases em `src/domain/lob-agent-summary.ts` (as mesmas dos dashboards); cartões em `src/modules/longo-prazo/lob/lob-view.tsx`.
+- Manual da Claudia: seção nova `medio-prazo-informacoes-projeto` (o teto do índice do manual subiu de 20000 para 20500) e indicadores da `longo-prazo-linha-de-balanco`. Tour: passos `medio-informacoes-projeto` e `longo-lob-indicadores`.
+
+### Validação
+
+- `tests/plan-project-start.test.ts` (8 testes): sem data nada muda; com data as soltas vão para ela e a rede segue; NIAD/NTAD antes e depois da data; data em fim de semana; real, DIE e NIDD antes da data; piso do TT; data inválida recusada; `<StartDate>` na exportação.
+- `tests/lob-durations.test.ts` (3 testes): `monthsBetween`, `formatMonths` e `baselineSpan` com término gravado e calculado.
+- Navegador (`next dev` com Supabase falso). No médio prazo, com data de início 07/12/2026, a prévia disse "3 tarefas mudam de data". Andaime (NIAD 30/11) e Limpeza (solta em 02/12) foram para 07/12, Reboco seguiu a predecessora para 09/12 e a Pintura (NIAD 14/12) ficou. A barra mostrou "Início do projeto: Seg 07/12/26", o salvamento automático mandou `calendar.projectStart = 2026-12-07`, o painel da Limpeza mostrou "Começa na data de início do projeto" e um Ctrl+Z voltou tudo. Na Linha de Balanço, os cartões mostraram "5,7 meses" (linha de base "LB contrato", 05/01 a 26/06/2026) e "6,6 meses", com "+0,9 mês sobre a linha de base". Nenhum erro na página.
+
+### Pendências
+
+- Uso real logado pelo Daniel no Blentt (data de início 01/12/2026).
+- Conferir no Project real (VM) uma tarefa com NIAD anterior ao início do projeto aberta do .xml exportado.
+

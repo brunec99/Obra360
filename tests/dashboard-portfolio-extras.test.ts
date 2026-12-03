@@ -134,6 +134,11 @@ const lob = (idp: number | undefined, over: Partial<LobBlock> = {}): LobBlock =>
   baselineName: 'LB março',
   ...over,
 });
+/** As durações de 02/12/2026: linha de base "LB março" com 24,5 meses e planejamento com 25,7. */
+const DURATIONS: Partial<LobBlock> = {
+  planDuration: { start: '2025-06-02', finish: '2027-07-22', months: 25.7 },
+  baselineDuration: { name: 'LB março', start: '2025-06-02', finish: '2027-06-15', months: 24.5 },
+};
 const legalization: LegalizationBlock = {
   milestones: { done: 9, total: 31 },
   late: 2,
@@ -219,7 +224,7 @@ const rows = (): PortfolioRow[] => [
       ],
       byTag: tags({ mat: [10, 2], mo: [6, 1], metodo: [4, 0] }, [3, 1]),
     }),
-    balance: { lob: lob(0.93), legalization },
+    balance: { lob: lob(0.93, DURATIONS), legalization },
     checklist: checklist(4, 21),
   }),
   row(mirante, {
@@ -585,6 +590,33 @@ test('quadros por módulo renderizam com os números de exemplo', () => {
   assert.match(idp, /IDP 1,02 · em dia/);
   assert.match(idp, /peso por custo/);
   assert.doesNotMatch(idp, /R\$/);
+  // 02/12/2026: as durações na linha de baixo, depois da medição; o nome da linha de base vem nelas e não se repete. A
+  // resposta antiga, sem as durações, continua com a linha de antes.
+  assert.match(
+    idp,
+    /<span class="sub2">Medição 7 de 28\/10\/2026 · Duração da linha de base 24,5 meses \(“LB março”\) · planejamento 25,7 meses \(\+1,2 mês\)<\/span>/,
+  );
+  assert.equal(idp.match(/Duração da linha de base/g)?.length, 2, 'na linha e na dica, só na obra que tem');
+  assert.match(idp, /title="[^"]*\nDuração da linha de base 24,5 meses/);
+  assert.match(idp, /<span class="sub2">Medição 7 de 28\/10\/2026 · linha de base LB março<\/span>/);
+  // Sem linha de base: a referência do IDP e a duração do planejamento.
+  const noBaseline = render(
+    createElement(IdpRows, {
+      rows: [{ ...data.rows[0], balance: { lob: lob(0.93, { baselineName: undefined, planDuration: DURATIONS.planDuration }) } }],
+    }),
+  );
+  assert.match(
+    noBaseline,
+    /<span class="sub2">Medição 7 de 28\/10\/2026 · sem linha de base, pelo cronograma atual · Duração do planejamento 25,7 meses<\/span>/,
+  );
+  // Obra ainda sem medição fechada: a duração aparece do mesmo jeito.
+  const waiting = render(
+    createElement(IdpRows, {
+      rows: [{ ...data.rows[0], balance: { lob: lob(undefined, { planDuration: DURATIONS.planDuration }) } }],
+    }),
+  );
+  assert.match(waiting, /sem medição fechada até o fim do período/);
+  assert.match(waiting, /class="sub2">Duração do planejamento 25,7 meses \(sem linha de base\)</);
   const legal = render(createElement(LegalizationRows, { rows: data.rows }));
   assert.match(legal, /9\/31/);
   assert.match(legal, /<b>2<\/b> atrasadas/);
@@ -616,7 +648,7 @@ test('servidor (Claudia): composePortfolio com a resposta da rota dos quadros no
       headcount: index === 0 ? { kind: 'ready', data: headcount(84, 20) } : { kind: 'absent' },
       production: index === 0 ? { kind: 'ready', data: production(146, 91, 19) } : { kind: 'absent' },
       restrictions: index === 0 ? { kind: 'ready', data: restrictions(23, 4) } : { kind: 'absent' },
-      lob: index === 0 ? { kind: 'ready', data: lob(0.93) } : { kind: 'absent' },
+      lob: index === 0 ? { kind: 'ready', data: lob(0.93, DURATIONS) } : { kind: 'absent' },
       checklist: index === 0 ? { kind: 'ready', data: checklist(4, 21) } : { kind: 'absent' },
     })),
   };
@@ -638,6 +670,15 @@ test('servidor (Claudia): composePortfolio com a resposta da rota dos quadros no
   assert.match(said, /- SST: 0 em aberto, 0 vencidos\n/);
   assert.doesNotMatch(said, /- Sem etiqueta:/);
   assert.match(said, /IDP 0,93 \(atenção\)/);
+  // 02/12/2026: as durações na mesma linha da Linha de Balanço, depois do IDP.
+  assert.match(
+    said,
+    /IDP 0,93 \(atenção\)[^\n;]*; duração da linha de base 24,5 meses \(“LB março”\) · planejamento 25,7 meses \(\+1,2 mês\)/,
+  );
+  // Na versão curta (texto acima do limite), só o planejamento contra a linha de base.
+  const short = portfolioText(composed, said.length - 1);
+  assert.match(short, /IDP 0,93 \(atenção\)[^\n;]*; planejamento 25,7 meses \(\+1,2 mês vs linha de base\)/);
+  assert.doesNotMatch(short, /duração da linha de base/);
   assert.match(said, /Checklist de equipamentos: vencidos hoje 4 de 21 \(17 em dia\)/);
   assert.doesNotMatch(said, /R\$/);
 

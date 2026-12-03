@@ -234,13 +234,14 @@ export function buildMspdi(input: MspdiInput): string {
     analysis.projectStart && analysis.projectFinish
       ? { start: analysis.projectStart, end: analysis.projectFinish }
       : planWindow(plan.month);
-  // O início do projeto do Project: o primeiro início entre as folhas sem predecessora.
+  // O início do projeto do Project: a data de "Informações do projeto" (02/12/2026) ou, sem ela, o
+  // primeiro início entre as folhas sem predecessora.
   const leafRows = rows.filter(t => !rollUp.get(t.id)?.summary);
   const anchor = leafRows
     .filter(t => !hasPredecessor(t.id))
     .map(t => t.actualStart ?? t.plannedStart)
     .sort()[0];
-  const projectStart = anchor ?? bounds.start;
+  const projectStart = c.projectStart ?? anchor ?? bounds.start;
   const time = (edge: DayEdge | undefined, fallback: 'start' | 'end') => ((edge ?? fallback) === 'start' ? START_TIME : journey.finishTime);
   const title = [input.workName?.trim(), plan.name?.trim()].filter(Boolean).join(' · ') || 'Plano';
 

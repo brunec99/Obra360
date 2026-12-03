@@ -41,6 +41,18 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.14.1',
+    date: '2026-12-03',
+    level: 'feature',
+    title: 'Médio prazo: data de início do projeto; longo prazo: duração em meses',
+    changes: [
+      'Cronograma do mês (aba 1.2) e Gantt de legalização: botão “Projeto”, ao lado de “Informações”, abre as Informações do projeto, como no MS Project. Defina a data de início e toda tarefa sem predecessora que ainda não começou passa a começar nela; se a rede exigir data posterior, ela prevalece. Antes de aplicar, a janela diz quantas tarefas mudam de data.',
+      '“Não iniciar antes de” depois da data segura a tarefa; antes dela, a tarefa vai para a data de início. Data real e “Deve iniciar em” não mudam. A barra de status mostra o início do projeto, e a exportação para o Project leva a data.',
+      'Linha de Balanço (aba 1.1): os cartões “Serviços” e “Locais” deram lugar a “Duração da linha de base” e “Duração do planejamento”, em meses, com as datas e a diferença entre as duas.',
+      'As mesmas durações aparecem no Dashboard da obra (aba 0), no Dashboard geral, nos dois PDFs, no resumo semanal por e-mail e no que a Claudia responde.',
+    ],
+  },
+  {
     version: '1.13.1',
     date: '2026-12-02',
     level: 'feature',
@@ -51,6 +63,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Botão “Ordenar por início”: cada grupo fica em ordem de data de início, como o Classificar do Project. Grupos, datas e vínculos não mudam; o Id das predecessoras se renumera sozinho.',
       'Tudo é salvo sozinho e se desfaz com Ctrl+Z.',
     ],
+    commit: '7c52c32c6172',
   },
   {
     version: '1.12.3',

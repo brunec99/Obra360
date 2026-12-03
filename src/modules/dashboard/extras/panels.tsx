@@ -11,6 +11,8 @@ import {
   type DailyWeather,
 } from '@/domain/daily-report';
 import { FREQUENCY_LABEL } from '@/domain/equipment-checklist';
+import { formatMonths } from '@/domain/lob';
+import { durationGap, durationGapText, lobDurationsText } from '@/domain/lob-agent-summary';
 import { formatMoney, idpTone } from '@/domain/lob-performance';
 import { PENDING_TAG_NAMES } from '@/domain/pending-board';
 import { SAFETY_CONSEQUENCES } from '@/domain/safety';
@@ -22,6 +24,7 @@ import { dayMonth, pct, plural, signedDays, type Tone } from '../model';
 import { SAFETY_CONSEQUENCE_COLORS } from '../portfolio/portfolio-charts';
 import type { PortfolioSafety } from '../portfolio/types';
 import {
+  blockDurations,
   coverageLabel,
   coverageTone,
   coverageValue,
@@ -44,6 +47,7 @@ import type {
   DailyBlock,
   HeadcountBlock,
   HeadcountRankItem,
+  LobBlock,
   ProductionBlock,
   RestrictionsBlock,
   WorkdayCoverage,
@@ -382,6 +386,43 @@ function ScreenTable({ table, gender }: { table: GridTable; gender: 'f' | 'm' })
 }
 
 // ─── 1.1 · Linha de Balanço e legalização ───────────────────────────────────────────────────────────
+/** As durações da linha de base e do planejamento (02/12/2026, os cartões que trocaram "Serviços" e "Locais" na aba
+ * 1.1). Na tela, dois cartões como os da aba; no papel, uma linha: a folha "Linha de Balanço, Custo e Quadro de
+ * Restrições" tem altura fixa e o quadro divide a altura com o Custo, então mais uma fileira de cartões passaria
+ * do painel. Aparecem com ou sem IDP (a duração não depende de medição). No papel a linha toma o lugar da legenda
+ * "O IDP só muda quando…" (medido no Chromium em A4: as duas juntas passavam 18 px do painel); a descrição do quadro
+ * já diz que vale a última medição fechada até a data. */
+const hasDurations = (lob: LobBlock) => !!lob.planDuration || !!lob.baselineDuration;
+function LobDurationLine({ lob, paper }: { lob: LobBlock; paper: boolean }) {
+  if (!hasDurations(lob)) return null;
+  const durations = blockDurations(lob);
+  const { plan, baseline } = durations;
+  if (paper)
+    return (
+      <p className="dsh-legend">
+        <span>{lobDurationsText(durations)}.</span>
+      </p>
+    );
+  const gap = durationGap(durations);
+  const span = (d: { start: string; finish: string }) => `${formatDate(d.start)} a ${formatDate(d.finish)}`;
+  return (
+    <div className="dsh-mini" style={{ marginTop: 8 }}>
+      <Mini
+        label="Duração da linha de base"
+        value={baseline ? formatMonths(baseline.months) : '—'}
+        hint={baseline ? `“${baseline.name}” · ${span(baseline)}` : 'sem linha de base manual'}
+      />
+      <Mini
+        label="Duração do planejamento"
+        value={plan ? formatMonths(plan.months) : '—'}
+        hint={
+          plan ? `${gap === undefined ? '' : `${durationGapText(gap)}${gap === 0 ? '' : ' vs linha de base'} · `}${span(plan)}` : undefined
+        }
+      />
+    </div>
+  );
+}
+
 export function BalancePanel({ data, variant, ctx }: { data: BalancePanelData; variant: Variant; ctx: ExtrasPanelContext }) {
   const { lob, legalization } = data;
   const idp = lob ? idpView(lob) : undefined;
@@ -394,13 +435,16 @@ export function BalancePanel({ data, variant, ctx }: { data: BalancePanelData; v
       ctx={ctx}
     >
       <Block
-        title="Linha de Balanço: IDP"
+        title="Linha de Balanço: IDP e duração"
         desc="Índice de desempenho de prazo: avanço real ÷ planejado na data da medição. 1,00 ou mais está em dia; de 0,90 a 0,99, atenção."
       >
         {!lob ? (
           <p className="dsh-empty">Sem Linha de Balanço nesta obra, ou módulo indisponível.</p>
         ) : !idp ? (
-          <p className="dsh-empty">{lobStatusText(lob)}</p>
+          <>
+            <p className="dsh-empty">{lobStatusText(lob)}</p>
+            <LobDurationLine lob={lob} paper={variant === 'paper'} />
+          </>
         ) : (
           <>
             <div className="dsh-mini">
@@ -425,9 +469,12 @@ export function BalancePanel({ data, variant, ctx }: { data: BalancePanelData; v
                 hint={lob.measurementDate ? `fechada em ${formatDate(lob.measurementDate)}` : undefined}
               />
             </div>
-            <p className="dsh-legend">
-              <span>O IDP só muda quando uma medição é fechada; medição depois de {refDay} não entra.</span>
-            </p>
+            <LobDurationLine lob={lob} paper={variant === 'paper'} />
+            {(variant === 'screen' || !hasDurations(lob)) && (
+              <p className="dsh-legend">
+                <span>O IDP só muda quando uma medição é fechada; medição depois de {refDay} não entra.</span>
+              </p>
+            )}
           </>
         )}
       </Block>

@@ -675,3 +675,40 @@ Tours (`src/modules/tour/pages/dashboard.ts`, `dashboard-geral.ts`) e o manual d
 - Qualidade da FVS (fichas, NCs, PQT) nos pilares quando a leitura da FVS estiver no servidor.
 - Corte antigo de cerca de 21 px no quadro 2.2 do PDF da aba 0 (folha "Controles de obra e SST"), que já existia antes desta mudança.
 - "Serviços medidos em mais de uma obra" pode cortar no PDF com mais de umas 17 obras.
+
+# Duração da linha de base e do planejamento nos dashboards (02/12/2026)
+
+Sexta parte do documento. Em 02/12/2026 o usuário pediu que, na aba 1.1 (Linha de Balanço), os cartões "Serviços" e "Locais" virassem "Duração da linha de base" e "Duração do planejamento", em meses. Pela premissa de 01/12/2026 (todo dado que aparece no sistema entra nos dashboards, nos PDFs e na Claudia no mesmo trabalho), as duas durações entraram também aqui. Os cartões da aba 1.1 estão descritos em `docs/planejamento-tres-niveis.md`.
+
+## Regras
+
+- **Conta** (`src/domain/lob.ts`): meses corridos com uma casa, do menor início ao último dia trabalhado, contando os dois dias (`monthsBetween`: dias corridos ÷ 30,4375). Não usa o calendário de dias úteis.
+- **Planejamento**: o plano atual da Linha de Balanço, pelos blocos (`lobSpan`). É o plano de hoje, não o do fim do período, porque a Linha de Balanço não guarda versões.
+- **Linha de base**: a mesma do IDP (`performanceBaseline`: a manual mais recente; os dashboards não escolhem outra), pela foto (`baselineSpan`). Sem linha de base manual, ou com a foto vazia, não há duração da linha de base.
+- **Diferença**: planejamento − linha de base, com uma casa ("+1,2 mês", "−0,8 mês", "igual à linha de base").
+- **Frase** (`lobDurationsText` em `src/domain/lob-agent-summary.ts`), a mesma em todo lugar: "Duração da linha de base 24,5 meses ("Nome") · planejamento 25,7 meses (+1,2 mês)"; sem linha de base, "Duração do planejamento 25,7 meses (sem linha de base)". A versão curta (`planDurationText`), para subtítulo e célula: "planejamento 25,7 meses (+1,2 mês vs linha de base)".
+- Nenhum valor em reais. As durações aparecem também na obra ainda sem medição fechada (não dependem do IDP).
+
+## Contrato
+
+`LobBlock` (`src/modules/dashboard/extras/types.ts`) ganhou `planDuration` e `baselineDuration` (início, término, meses e, na linha de base, o nome), opcionais: resposta antiga, sem os campos, desenha como antes. `buildLobBlock` (`extras/blocks.ts`) os preenche por `lobDurations`, com a linha de base do IDP. A rota `GET /api/dashboard/extras` não mudou: a leitura da Linha de Balanço já trazia as fotos das linhas de base.
+
+## Onde aparece
+
+- **Aba 0, tela** (`extras/panels.tsx`, `dashboard-overview.tsx`): no quadro "Linha de Balanço e legalização", o bloco passou a "Linha de Balanço: IDP e duração", com dois cartões abaixo dos do IDP, "Duração da linha de base" (meses, nome e datas; sem ela, "sem linha de base manual") e "Duração do planejamento" (meses, diferença e datas). O subtítulo do quadro traz a versão curta.
+- **Aba 0, PDF** (`dashboard-print.tsx`, pelo mesmo `BalancePanel`): a frase numa linha, no lugar da legenda "O IDP só muda quando…" (a descrição do painel já diz que vale a última medição fechada até a data). Medido no Chromium em A4, com Custo e Quadro de Restrições na mesma folha: as duas juntas passavam 18 px do painel; com a troca, sobram 15 px, como antes.
+- **Dashboard geral, tela** (`portfolio/extras-charts.tsx`, `portfolio-charts.tsx`, `portfolio-overview.tsx`): no quadro "IDP da Linha de Balanço", a linha de baixo de cada obra passou a "Medição N de dd/mm/aaaa · Duração da linha de base … · planejamento …" (o nome da linha de base vem na frase e não se repete; sem linha de base, "sem linha de base, pelo cronograma atual · Duração do planejamento N meses"); obra sem IDP ganha a linha com a frase. Na tabela do comparativo, a dica da coluna IDP traz a frase.
+- **Dashboard geral, PDF** (`portfolio-print.tsx`): o mesmo quadro. Na meia folha (ao lado do Quadro de Restrições) a linha de baixo quebra em duas; medido no Chromium, dez linhas (obras com Linha de Balanço mais obras com Gantt de legalização) cabem e onze passam. Por isso entrou `BALANCE_SIDE_MAX = 10`: acima disso, a Linha de Balanço vai para a folha inteira, onde a linha não quebra, como já acontecia com mais de cinco obras no Quadro de Restrições.
+- **Claudia:** `panorama_obras` (`portfolio-text.ts`) diz a frase depois do IDP de cada obra (na versão curta do texto, só o planejamento); `consultar_lob` (`lobReport` em `agent-global-tools.ts`) traz a frase depois do "Esperado pela linha de base"; o dossiê da obra (`agent-briefing.ts`, por `lobAgentSummary`) a diz na linha da Linha de Balanço. As descrições de `panorama_obras` e `consultar_lob` e o manual (`src/modules/agente/manual/dashboard.ts`, `dashboard-geral.ts`) foram atualizados.
+- **Relatório semanal por e-mail** (`src/domain/weekly-report.ts`): a célula "Físico (Linha de Balanço)" traz a versão curta no detalhe, só quando o físico vem da Linha de Balanço.
+
+## Validação (02/12/2026)
+
+- Testes novos ou estendidos: `tests/lob-agent-summary.test.ts` (novo: conta, linha de base escolhida, automática ignorada, foto vazia, frases), `dashboard-extras-blocks`, `dashboard-extras-panels`, `dashboard-portfolio-extras`, `weekly-report`, `agent-briefing` e `agent-global-tools`.
+- PDF medido no Chromium (Playwright) com dados fictícios: a folha da aba 0 com Custo e Quadro de Restrições e o quadro do geral de 4 a 12 obras, na meia folha e na folha inteira. Não impresso de verdade nem visto logado.
+
+## Pendências
+
+- Ver logado na tela e num PDF salvo de fato, com as obras reais.
+- Corte antigo no PDF do geral: na folha inteira, mais de doze linhas (por exemplo, sete obras com Linha de Balanço e sete com Gantt de legalização) passam do painel, com ou sem as durações.
+- Os cartões da aba 1.1 (`lob-view.tsx`) usam as mesmas `lobDurations` e `durationGap`, então a tela e os dashboards dão o mesmo número com a mesma linha de base. O manual geral da Claudia (`agente.ts`) cita as durações entre os quadros que o panorama lê.

@@ -363,6 +363,67 @@ test('os seis quadros renderizam na tela e no papel, com os números de exemplo'
   }
 });
 
+test('1.1 durações (02/12/2026): na tela, dois cartões; no papel, uma linha; com ou sem IDP; bloco antigo sem elas', () => {
+  const withDurations: LobBlock = {
+    ...lob,
+    planDuration: { start: '2025-06-02', finish: '2027-07-22', months: 25.7 },
+    baselineDuration: { name: 'LB 2', start: '2025-06-02', finish: '2027-06-15', months: 24.5 },
+  };
+  const screen = render(createElement(BalancePanel, { data: { lob: withDurations }, variant: 'screen', ctx }));
+  assert.match(screen, /Linha de Balanço: IDP e duração/);
+  assert.match(
+    screen,
+    /Duração da linha de base<\/div><div class="v ">24,5 meses<\/div><div class="h">“LB 2” · 02\/06\/2025 a 15\/06\/2027/,
+  );
+  assert.match(
+    screen,
+    /Duração do planejamento<\/div><div class="v ">25,7 meses<\/div><div class="h">\+1,2 mês vs linha de base · 02\/06\/2025 a 22\/07\/2027/,
+  );
+  const paper = render(createElement(BalancePanel, { data: { lob: withDurations }, variant: 'paper', ctx }));
+  assert.match(paper, /Duração da linha de base 24,5 meses \(“LB 2”\) · planejamento 25,7 meses \(\+1,2 mês\)\./);
+  assert.doesNotMatch(paper, /class="l">Duração/);
+  assert.doesNotMatch(paper, /R\$/);
+  // No papel a linha toma o lugar da legenda do IDP (a folha tem altura fixa); na tela, a legenda fica.
+  assert.doesNotMatch(paper, /O IDP só muda/);
+  assert.match(screen, /O IDP só muda quando uma medição é fechada/);
+
+  // Sem medição fechada a duração aparece assim mesmo; sem linha de base, o cartão diz isso.
+  const noIdp = render(
+    createElement(BalancePanel, {
+      data: { lob: { status: 'no-measurement', weighting: 'duration', planDuration: withDurations.planDuration } },
+      variant: 'screen',
+      ctx,
+    }),
+  );
+  assert.match(noIdp, /Nenhuma medição fechada até a data/);
+  assert.match(noIdp, /Duração da linha de base<\/div><div class="v ">—<\/div><div class="h">sem linha de base manual/);
+  assert.match(noIdp, /25,7 meses<\/div><div class="h">02\/06\/2025 a 22\/07\/2027/);
+  const noIdpPaper = render(
+    createElement(BalancePanel, {
+      data: { lob: { status: 'no-measurement', weighting: 'duration', planDuration: withDurations.planDuration } },
+      variant: 'paper',
+      ctx,
+    }),
+  );
+  assert.match(noIdpPaper, /Duração do planejamento 25,7 meses \(sem linha de base\)\./);
+
+  // Mesma duração: "igual à linha de base", sem sinal.
+  const same = render(
+    createElement(BalancePanel, {
+      data: { lob: { ...withDurations, planDuration: { ...withDurations.planDuration!, months: 24.5 } } },
+      variant: 'screen',
+      ctx,
+    }),
+  );
+  assert.match(same, /igual à linha de base · 02\/06\/2025/);
+
+  // Resposta antiga, sem as durações: nada de cartão vazio, e a legenda do IDP volta ao papel.
+  assert.doesNotMatch(render(createElement(BalancePanel, { data: { lob }, variant: 'screen', ctx })), /Duração/);
+  const oldPaper = render(createElement(BalancePanel, { data: { lob }, variant: 'paper', ctx }));
+  assert.doesNotMatch(oldPaper, /Duração/);
+  assert.match(oldPaper, /O IDP só muda/);
+});
+
 test('quadros com recorte ativo avisam que mostram a obra inteira; sem dado, dizem o motivo', () => {
   const filtered = { ...ctx, filtered: true };
   for (const variant of ['screen', 'paper'] as const)

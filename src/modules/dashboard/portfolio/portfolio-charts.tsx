@@ -1,9 +1,11 @@
 'use client';
 import Link from 'next/link';
 import { useId, type ReactNode } from 'react';
+import { lobDurationsText } from '@/domain/lob-agent-summary';
 import { addDays } from '@/domain/validation';
 import { formatDate } from '@/shared/format';
 import { Legend } from '../charts';
+import { blockDurations } from '../extras/extras-summary';
 import { PORTFOLIO_MODULES, monthShort, pct, plural, signedDays, signedPoints, type PortfolioModule, type Tone } from '../model';
 import type { BucketPpc } from '../period-views';
 import {
@@ -800,6 +802,8 @@ const COLUMNS: Column[] = [
             }
           />
         );
+      // As durações da linha de base e do planejamento (02/12/2026) entram na dica.
+      const durations = lobDurationsText(blockDurations(lob));
       return (
         <span
           className={`dsh-tag ${idpToneOf(lob.idp)}`}
@@ -807,7 +811,7 @@ const COLUMNS: Column[] = [
             lob.real !== undefined && lob.planned !== undefined ? `\nReal ${pct(lob.real)} × planejado ${pct(lob.planned)}` : ''
           }${lob.measurementDate ? `\nMedição de ${formatDate(lob.measurementDate)}` : ''}\n${
             lob.weighting === 'cost' ? 'Peso por custo' : 'Peso por duração'
-          }`}
+          }${durations ? `\n${durations}` : ''}`}
         >
           {idpLabel(lob.idp).split(' · ')[0]}
           <span className="sr-only"> ({idpLabel(lob.idp).split(' · ')[1]})</span>

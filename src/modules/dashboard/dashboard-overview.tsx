@@ -6,6 +6,7 @@ import { TabHeader } from '@/modules/layout/tab-header';
 import { LoadState, Missing } from '@/modules/planejamento/ui';
 import { TourMark } from '@/modules/planejamento/wagon-actions';
 import { FilterPicker } from '@/modules/curto-prazo/closing-filter';
+import { planDurationText } from '@/domain/lob-agent-summary';
 import { addDays } from '@/domain/validation';
 import { periodSearchEntries, type PeriodSelection } from './period';
 import { PeriodControl, ScaleButtons } from './period-picker';
@@ -33,7 +34,7 @@ import { WagonsPanel } from './panels/wagons';
 import { MediumTermPanel } from './panels/medium-term';
 import { ShortTermPanel } from './panels/short-term';
 import { TerminalityPanel } from './panels/terminality';
-import { coverageValue, idpView, periodIn, weightingText } from './extras/extras-summary';
+import { blockDurations, coverageValue, idpView, periodIn, weightingText } from './extras/extras-summary';
 import {
   BalancePanel,
   ChecklistPanel,
@@ -168,6 +169,8 @@ function subtitleOf(key: keyof DashboardPanels, panels: DashboardPanels, dash: D
       const idp = d.lob ? idpView(d.lob) : undefined;
       const parts = [
         idp ? `IDP ${idp.value} (${idp.label})` : d.lob ? 'sem IDP até a data' : '',
+        // Duração do planejamento contra a linha de base (02/12/2026).
+        d.lob ? planDurationText(blockDurations(d.lob)) : '',
         d.legalization
           ? `legalização: ${d.legalization.milestones.done} de ${plural(d.legalization.milestones.total, 'marco', 'marcos')}`
           : '',

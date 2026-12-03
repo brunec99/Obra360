@@ -404,6 +404,44 @@ O botão "Ordenar por início" põe as linhas de **cada grupo** em ordem de data
 Nada disso funciona com a grade bloqueada, com filtro ou busca ativos ou com uma célula em edição. Vale também no Gantt de legalização.`,
   },
   {
+    id: 'medio-prazo-informacoes-projeto',
+    title: 'Informações do projeto: data de início do cronograma',
+    summary: 'Como definir a data de início do projeto (botão "Projeto"), para onde vão as tarefas sem predecessora e o que não muda.',
+    keywords: [
+      'informações do projeto',
+      'informações sobre o projeto',
+      'data de início do projeto',
+      'início do projeto',
+      'data de início',
+      'começar o cronograma',
+      'tarefas sem predecessora',
+      'agendar a partir de',
+      'botão projeto',
+    ],
+    screen: 'medio-prazo',
+    body: `## Onde fica
+
+Desde 02/12/2026 (pedido do Daniel, no Blentt), o botão **"Projeto"** da barra do cronograma, ao lado de "Informações", abre a janela "Informações do projeto", como Projeto › Informações sobre o projeto do MS Project. "Informações" continua sendo da tarefa selecionada; "Projeto" vale para o cronograma inteiro e não precisa de linha selecionada. Com uma data definida, a barra de status (embaixo) mostra "Início do projeto: dd/mm/aa", e clicar nela abre a mesma janela.
+
+## O que a janela mostra
+
+- **Data de início**: o campo que se edita (com "Limpar" para tirar a data). Vazio, vale o que já era antes: cada tarefa sem predecessora fica no início que tem.
+- **Data de término**: calculada pelo cronograma (não se digita, como no Project com "Agendar a partir da data de início").
+- **Início do cronograma**, **Data atual** e o **Calendário** (dias úteis, horas por dia e dias sem trabalho; muda em "Calendário de trabalho", no fim da página).
+- No rodapé, antes de aplicar: "Ao aplicar, N tarefas mudam de data e o término vai para …". Nada muda até "Aplicar"; Cancelar, o X ou Esc fecham sem mudar. Sem a edição liberada, a janela só mostra.
+
+## Como a data vale (regras do Project)
+
+1. Toda tarefa **sem predecessora que ainda não começou** passa a começar na data de início (num sábado, domingo ou dia sem trabalho, no dia útil seguinte).
+2. As predecessoras continuam mandando: se a rede exigir data posterior, ela prevalece.
+3. "Não iniciar antes de" e "Não terminar antes de" **depois** da data seguram a tarefa na data delas; **antes** da data, a tarefa vai para a data de início. Como digitar o "Início" cria "Não iniciar antes de", uma tarefa digitada para depois da data fica onde foi digitada.
+4. Data real (tarefa iniciada ou concluída), "Deve iniciar em", "Deve terminar em", "Não iniciar depois de" e "Não terminar depois de" não mudam, mesmo antes da data.
+5. Término-Término não puxa tarefa para antes da data de início; Término-Início, Início-Início e Início-Término com antecipação puxam, como no Project.
+6. Limpar a data não volta nada para trás: cada tarefa solta fica onde está e passa a valer o início dela.
+
+Aplicar reagenda tudo de uma vez (um passo só no Desfazer, Ctrl+Z) e é salvo sozinho. No painel da tarefa (abaixo da grade), a tarefa posicionada pela data mostra "Começa na data de início do projeto". A exportação para o Project (.xml) leva a data como início do projeto. A data fica gravada no calendário do cronograma (sem migração) e vale também no Gantt de legalização. Importar um .xml do Project não preenche a data sozinho: defina no botão "Projeto" depois de importar.`,
+  },
+  {
     id: 'medio-prazo-predecessoras-agendamento',
     title: 'Predecessoras, duração e agendamento automático',
     summary:
@@ -482,7 +520,7 @@ Aceita "10 dias" (úteis), "10 dias corridos", "8h", "1 mês" (converte pelos "D
 - "Início" e "Término" vêm da rede de predecessoras e das durações, no calendário do plano. Mudar a duração ou uma predecessora **empurra as sucessoras** na hora, ainda no rascunho; o servidor refaz a conta ao salvar.
 - **Digitar o "Início"** cria a restrição "Não iniciar antes de" nessa data: a tarefa não começa antes, mas a rede ainda pode empurrá-la para depois. **Digitar o "Término"** cria "Não terminar antes de" e refaz a duração até ele.
 - **Apagar o "Início"** de uma tarefa com predecessora devolve a data à rede ("O mais breve possível"). Sem predecessora, a data é obrigatória: "Informe o início."
-- Tarefa nova sem predecessora nasce na data da linha de cima (ou no início do horizonte, se for a primeira).
+- Tarefa nova sem predecessora nasce na data da linha de cima (ou no início do horizonte, se for a primeira); com data de início do projeto definida (botão "Projeto"), nasce nela. Ver "Informações do projeto".
 - "Período sem dia de trabalho.": o término digitado não deixa nenhum dia útil.
 - Tarefa com data real não se move pela rede (ver "Avanço, datas reais, % alvo e linha de base").
 

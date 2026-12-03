@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { DailyPhoto, DailyReport } from '../src/domain/daily-report';
 import type { ChecklistData, ChecklistEquipment, ChecklistModel, ChecklistRun } from '../src/domain/equipment-checklist';
 import type { HeadcountEntry } from '../src/domain/headcount';
-import type { LobActivity, LobCostItem, LobMeasurement, LobMeasurementItem, LobService } from '../src/domain/lob';
+import type { LobActivity, LobBaseline, LobCostItem, LobMeasurement, LobMeasurementItem, LobService } from '../src/domain/lob';
 import type { PendingCard } from '../src/domain/pending-board';
 import type { ProductionEntry } from '../src/domain/production';
 import {
@@ -602,6 +602,60 @@ test('Linha de Balanço: sem medição até a data, sem custo e sem bloco', () =
   assert.equal(before.idp, undefined);
   assert.equal(buildLobBlock({ ...LOB, costs: [] }, WEEK)!.weighting, 'duration');
   assert.equal(buildLobBlock({ ...LOB, activities: [] }, WEEK), undefined);
+});
+
+test('Linha de Balanço (02/12/2026): durações do planejamento e da linha de base do IDP, em meses', () => {
+  // Sem linha de base: só o planejamento. De 02/11 a 27/11 (último dia útil de a2 e b1) são 26 dias corridos.
+  const plain = buildLobBlock(LOB, WEEK)!;
+  assert.deepEqual(plain.planDuration, { start: '2026-11-02', finish: '2026-11-27', months: 0.9 });
+  assert.equal(plain.baselineDuration, undefined);
+
+  const baseline = (
+    id: string,
+    name: string,
+    automatic: boolean,
+    createdAt: string,
+    shift: Record<string, [string, number]>,
+  ): LobBaseline => ({
+    id,
+    workId: W,
+    name,
+    automatic,
+    createdBy: 'u1',
+    createdAt,
+    snapshot: LOB.activities.map(a => ({
+      activityId: a.id,
+      serviceId: a.serviceId,
+      localId: a.localId,
+      start: shift[a.id]?.[0] ?? a.start,
+      durationDays: shift[a.id]?.[1] ?? a.durationDays,
+    })),
+  });
+  // A manual mais recente é a do IDP: nela a2 começava em 09/11 e b1 durava 10 dias, então a obra ia até 20/11
+  // (19 dias corridos = 0,6 mês). A automática, mais nova, não conta; a manual mais antiga também não.
+  const block = buildLobBlock(
+    {
+      ...LOB,
+      baselines: [
+        baseline('bl-old', 'LB outubro', false, '2026-10-01T12:00:00Z', {}),
+        baseline('bl-new', 'LB novembro', false, '2026-10-20T12:00:00Z', { a2: ['2026-11-09', 10], b1: ['2026-11-02', 10] }),
+        baseline('bl-auto', 'Antes do lançamento', true, '2026-10-30T12:00:00Z', { b1: ['2026-11-02', 40] }),
+      ],
+    },
+    WEEK,
+  )!;
+  assert.equal(block.baselineName, 'LB novembro');
+  assert.deepEqual(block.baselineDuration, { name: 'LB novembro', start: '2026-11-02', finish: '2026-11-20', months: 0.6 });
+  assert.deepEqual(block.planDuration, plain.planDuration);
+  assert.ok(!JSON.stringify(block).includes('900'));
+
+  // Linha de base com a foto vazia: o nome segue (é a do IDP), a duração não.
+  const empty = buildLobBlock(
+    { ...LOB, baselines: [{ ...baseline('bl-0', 'Vazia', false, '2026-10-20T12:00:00Z', {}), snapshot: [] }] },
+    WEEK,
+  )!;
+  assert.equal(empty.baselineName, 'Vazia');
+  assert.equal(empty.baselineDuration, undefined);
 });
 
 // ─── Custo (01/12/2026) ──────────────────────────────────────────────────────────────────────────────

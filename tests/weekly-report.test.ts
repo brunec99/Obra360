@@ -378,6 +378,35 @@ test('sem a semana anterior, só terminalidade e segurança têm seta (contra a 
   assert.deepEqual(withDelta, ['Terminalidade', 'Segurança']);
 });
 
+test('físico (02/12/2026): com as durações da Linha de Balanço, o planejamento contra a linha de base no detalhe', () => {
+  const current = currentWeek();
+  const atmos = current.portfolio.rows.find(item => item.work.name === 'Atmos')!;
+  atmos.balance = {
+    ...atmos.balance!,
+    lob: {
+      ...atmos.balance!.lob!,
+      planDuration: { start: '2025-06-02', finish: '2027-07-22', months: 25.7 },
+      baselineDuration: { name: 'LB março', start: '2025-06-02', finish: '2027-06-15', months: 24.5 },
+    },
+  };
+  const tau = current.portfolio.rows.find(item => item.work.name === 'Tauá')!;
+  tau.balance = {
+    ...tau.balance!,
+    lob: { ...tau.balance!.lob!, planDuration: { start: '2025-06-02', finish: '2027-06-15', months: 24.5 } },
+  };
+  const prazo = section(buildWeeklyReport(sources({ current })).sections, 'prazo');
+  assert.deepEqual(cells(prazo, 'Atmos')?.[1], {
+    main: '−4,8 p.p.',
+    detail: '38,2% de 43,0% · IDP 0,89 · med. 27/11 · planejamento 25,7 meses (+1,2 mês vs linha de base)',
+    tone: 'warn',
+  });
+  assert.deepEqual(cells(prazo, 'Tauá')?.[1], {
+    main: '+2,1 p.p.',
+    detail: '88,1% de 86,0% · IDP 1,02 · med. 27/11 · planejamento 24,5 meses (sem linha de base)',
+    tone: 'ok',
+  });
+});
+
 test('cartão de módulo sem dado em nenhuma obra sai', () => {
   const report = buildWeeklyReport({
     week: WEEK,

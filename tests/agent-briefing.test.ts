@@ -605,9 +605,45 @@ test('Linha de Balanço no dossiê (01/12/2026): obra só com ela não é "sem p
   // Previsto hoje (27/10): b1 100%, b2 7 de 10 dias úteis → 85%; sem medição fechada, medido 0 e os dois blocos atrasados.
   assert.ok(
     withLob.text.includes(
-      '- Linha de Balanço (aba 1.1, serviço × local): 1 serviço com blocos em 2 locais (2 blocos), de 05/10/2026 a 30/10/2026. Avanço medido 0% × previsto 85% para hoje (peso por duração); nenhuma medição fechada; 2 blocos atrasados. Cada serviço, com início, fim e locais, sai em listar_servicos_macro.',
+      // 02/12/2026: a duração do planejamento em meses (26 dias corridos ÷ 30,4375 = 0,9), aqui sem linha de base.
+      '- Linha de Balanço (aba 1.1, serviço × local): 1 serviço com blocos em 2 locais (2 blocos), de 05/10/2026 a 30/10/2026. Duração do planejamento 0,9 mês (sem linha de base). Avanço medido 0% × previsto 85% para hoje (peso por duração); nenhuma medição fechada; 2 blocos atrasados. Cada serviço, com início, fim e locais, sai em listar_servicos_macro.',
     ),
     withLob.text,
+  );
+  // Com linha de base manual, as duas durações e a diferença: na foto o 1º pavimento começava em 12/10 e terminava
+  // em 23/10 (19 dias corridos = 0,6 mês); o planejamento vai até 30/10 (0,9 mês), 0,3 mês a mais.
+  const frozen = buildBriefing({
+    data,
+    workId: WORK,
+    today: TODAY,
+    levels: ALL,
+    weekOne: WEEK_ONE,
+    lob: {
+      ...lob,
+      baselines: [
+        {
+          id: 'LB1',
+          workId: WORK,
+          name: 'LB outubro',
+          automatic: false,
+          createdBy: 'u1',
+          createdAt: '2026-10-01T12:00:00Z',
+          snapshot: lob.activities.map(a => ({
+            activityId: a.id,
+            serviceId: a.serviceId,
+            localId: a.localId,
+            start: a.id === 'b2' ? '2026-10-12' : a.start,
+            durationDays: a.durationDays,
+          })),
+        },
+      ],
+    },
+  });
+  assert.ok(
+    frozen.text.includes(
+      'de 05/10/2026 a 30/10/2026. Duração da linha de base 0,6 mês (“LB outubro”) · planejamento 0,9 mês (+0,3 mês). Avanço',
+    ),
+    frozen.text,
   );
   assert.ok(withLob.text.includes('- Plano do Planejador (serviço por pavimentos): não preenchido.'));
   assert.ok(!withLob.text.includes('Sem plano de longo prazo'));
