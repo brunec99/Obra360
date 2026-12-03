@@ -856,7 +856,15 @@ test('launch_flow numa obra com blocos: linha de base automática (regra 10), re
       3,
       'u1',
       NOW,
-      { localIds: ['l1', 'l2', 'l3'], start: '2026-10-05', direction: 'bottom_up', rhythm: { kind: 'continuous' } },
+      {
+        localIds: ['l1', 'l2', 'l3'],
+        start: '2026-10-05',
+        direction: 'bottom_up',
+        rhythm: { kind: 'continuous' },
+        // 03/12/2026: a revisão e a foto do fluxo, para a atualização pelo fluxo.
+        flowRevision: 1,
+        flowServices: flow().services,
+      },
     ],
   );
   assert.ok(m.insert.activities.every(a => a.launchId === launch.id));

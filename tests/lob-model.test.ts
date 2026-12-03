@@ -6,6 +6,7 @@ import {
   DAY_LABEL_MIN_PX,
   dragShifts,
   filterPredecessorOptions,
+  predecessorChoices,
   GEOMETRY,
   HEADER_SCALE_PX,
   headerScaleFor,
@@ -531,4 +532,48 @@ test('busca de predecessora: ignora acento e maiúscula, e cada palavra precisa 
   assert.deepEqual(ids('12 alv'), ['a']);
   assert.deepEqual(ids('terreo'), ['d']);
   assert.deepEqual(ids('pintura'), []);
+});
+
+test('predecessorChoices: blocos de qualquer serviço ou fluxo, na ordem do gráfico; o que fecharia ciclo aparece com o motivo', () => {
+  // Dois "fluxos": pavimentos (Alvenaria → Esquadria no 2º) e fachada (Reboco externo na Fachada, local do alto).
+  const at = (id: string, serviceId: string, localId: string) => ({
+    id,
+    workId: 'w',
+    serviceId,
+    localId,
+    start: '2027-03-01',
+    durationDays: 5,
+    createdAt: 'x',
+    updatedAt: 'x',
+  });
+  const data = {
+    locals: [
+      { id: 'P2', workId: 'w', name: '2º pavto', orderIndex: 1, createdAt: 'x', updatedAt: 'x' },
+      { id: 'T', workId: 'w', name: 'Térreo', orderIndex: 0, createdAt: 'x', updatedAt: 'x' },
+      { id: 'F', workId: 'w', name: 'Fachada Norte', orderIndex: 9, createdAt: 'x', updatedAt: 'x' },
+    ],
+    services: [
+      { id: 'ALV', workId: 'w', name: 'Alvenaria', color: '#000', orderIndex: 0, createdAt: 'x', updatedAt: 'x' },
+      { id: 'ESQ', workId: 'w', name: 'Esquadria', color: '#000', orderIndex: 1, createdAt: 'x', updatedAt: 'x' },
+      { id: 'REB', workId: 'w', name: 'Reboco externo', color: '#000', orderIndex: 2, createdAt: 'x', updatedAt: 'x' },
+    ],
+    activities: [at('esq2', 'ESQ', 'P2'), at('alv2', 'ALV', 'P2'), at('alvT', 'ALV', 'T'), at('reb', 'REB', 'F'), at('pint', 'REB', 'P2')],
+    dependencies: [
+      { id: 'd1', workId: 'w', predecessorId: 'alv2', successorId: 'esq2', lagDays: 0, kind: 'fs' as const, createdAt: 'x' },
+      // Esquadria → Reboco externo da fachada → "pint": os dois vêm depois da esquadria.
+      { id: 'd2', workId: 'w', predecessorId: 'esq2', successorId: 'reb', lagDays: 0, kind: 'fs' as const, createdAt: 'x' },
+      { id: 'd3', workId: 'w', predecessorId: 'reb', successorId: 'pint', lagDays: 0, kind: 'fs' as const, createdAt: 'x' },
+    ],
+  };
+  // Da esquadria do 2º: a alvenaria do 2º já é predecessora e sai; a fachada (local do alto) entra, no fim.
+  assert.deepEqual(predecessorChoices(data, 'esq2'), [
+    { id: 'alvT', label: 'Alvenaria · Térreo' },
+    { id: 'pint', label: 'Reboco externo · 2º pavto', blocked: 'já vem depois deste bloco: ligar fecharia um ciclo' },
+    { id: 'reb', label: 'Reboco externo · Fachada Norte', blocked: 'já vem depois deste bloco: ligar fecharia um ciclo' },
+  ]);
+  // Do reboco da fachada: os blocos dos pavimentos (outro fluxo) podem ser escolhidos; "pint" vem depois.
+  assert.deepEqual(
+    predecessorChoices(data, 'reb').map(o => `${o.id}${o.blocked ? ' (ciclo)' : ''}`),
+    ['alvT', 'alv2', 'pint (ciclo)'],
+  );
 });

@@ -172,6 +172,8 @@ export function FlowEditor({
   const [busy, setBusy] = useState<'duplicate' | 'delete'>();
   const [lagDraft, setLagDraft] = useState('0');
   const [predDraft, setPredDraft] = useState('');
+  /** Alguma alteração foi salva nesta visita (03/12/2026): aparece o aviso de atualizar a Linha de Balanço. */
+  const [changedHere, setChangedHere] = useState(false);
   const revision = useRef(flow.revision);
   const pending = useRef<ServiceFlowDocument | undefined>(undefined);
   /** Gravação em andamento, como promessa: a gravação na saída da tela encadeia depois dela. */
@@ -212,8 +214,9 @@ export function FlowEditor({
         setSavedBy(saved.updatedBy);
         setSaveError('');
         // A resposta do PUT não traz `usedIn`; a lista continua com o que tinha.
-        latest.current.onSaved({ ...saved, usedIn: latest.current.flow.usedIn });
+        latest.current.onSaved({ ...saved, usedIn: latest.current.flow.usedIn, usedInWorkIds: latest.current.flow.usedInWorkIds });
         setSaveState(pending.current ? 'pending' : 'saved');
+        setChangedHere(true);
         retry = true;
       })
       .catch(error => {
@@ -258,7 +261,9 @@ export function FlowEditor({
       // Depois da gravação em andamento, se houver: ela atualiza a revisão que esta vai usar.
       (inFlight.current ?? Promise.resolve())
         .then(() => updateFlow(flow.id, revision.current, leftover))
-        .then(saved => latest.current.onSaved({ ...saved, usedIn: latest.current.flow.usedIn }))
+        .then(saved =>
+          latest.current.onSaved({ ...saved, usedIn: latest.current.flow.usedIn, usedInWorkIds: latest.current.flow.usedInWorkIds }),
+        )
         .catch(error =>
           latest.current.toast({
             title: `Não foi possível salvar "${leftover.name}"`,
@@ -442,7 +447,7 @@ export function FlowEditor({
     setBusy('duplicate');
     try {
       const created = await createFlow(copy);
-      onSaved({ ...created, usedIn: [] });
+      onSaved({ ...created, usedIn: [], usedInWorkIds: [] });
       toast({ title: `Fluxo "${created.name}" criado`, description: 'A cópia está aberta no editor.' });
     } catch (error) {
       toast({
@@ -494,6 +499,12 @@ export function FlowEditor({
       ? 'Recarregue o fluxo antes de lançar.'
       : launchBlock || (problem ? 'Corrija o fluxo antes de lançar.' : unsaved ? 'Aguardando salvar as alterações…' : '');
   const launchHref = `${workPath(workId, 'longo-prazo')}?lancar=${encodeURIComponent(flow.id)}`;
+  // Atualizar a Linha de Balanço pelo fluxo (03/12/2026): o aviso aparece depois de salvar uma alteração,
+  // com o atalho para a obra aberta e os nomes das outras obras em que o fluxo foi lançado.
+  const usedIds = flow.usedInWorkIds ?? [];
+  const launchedHere = usedIds.includes(workId);
+  const otherWorks = (flow.usedIn ?? []).filter((_, i) => usedIds[i] !== workId);
+  const syncHref = `${workPath(workId, 'longo-prazo')}?atualizar=${encodeURIComponent(flow.id)}`;
 
   const status = problem
     ? 'Não salvo'
@@ -603,6 +614,21 @@ export function FlowEditor({
         {problem && (
           <Callout tone="danger" role="alert">
             {problem} Nada foi salvo: corrija para a gravação continuar.
+          </Callout>
+        )}
+        {changedHere && !readOnly && !problem && saveState !== 'conflict' && (launchedHere || otherWorks.length > 0) && (
+          <Callout tone="info">
+            {launchedHere && (
+              <>
+                Este fluxo já foi lançado nesta obra.{' '}
+                <Link href={syncHref} className="text-link font-semibold">
+                  Atualizar a Linha de Balanço
+                </Link>
+                : o sistema mostra o que muda e pergunta antes de gravar.{' '}
+              </>
+            )}
+            {otherWorks.length > 0 &&
+              `${launchedHere ? 'Também foi lançado' : 'Este fluxo já foi lançado'} em ${listNames(otherWorks)}: ao abrir a Linha de Balanço de cada uma, o sistema pergunta se atualiza.`}
           </Callout>
         )}
         {!problem && launchBlock && !readOnly && saveState !== 'conflict' && (

@@ -101,6 +101,11 @@ export interface LobLaunchParams {
   start: LocalDate;
   direction: LobDirection;
   rhythm: LobRhythm;
+  /** Revisão do fluxo no lançamento ou na última atualização pela tela (03/12/2026): fluxo com revisão maior
+   * mudou depois, e a Linha de Balanço pergunta se atualiza (`lob-flow-sync.ts`). */
+  flowRevision?: number;
+  /** Os serviços do fluxo como estavam então: a atualização leva só o que mudou no fluxo desde essa foto. */
+  flowServices?: FlowService[];
 }
 /** Registro de um lançamento de fluxo na obra (de onde vieram os blocos e com que parâmetros). */
 export interface LobLaunch {
@@ -228,6 +233,8 @@ export interface ServiceFlow {
   updatedAt: string;
   /** Nomes das obras em que o fluxo já foi lançado; preenchido pela API. */
   usedIn?: string[];
+  /** Os ids dessas obras, na mesma ordem (03/12/2026): o editor diz se o fluxo está lançado na obra aberta. */
+  usedInWorkIds?: string[];
 }
 export type ServiceFlowDocument = Pick<ServiceFlow, 'name' | 'direction' | 'services'>;
 
@@ -1253,6 +1260,10 @@ export type LobCommand =
   | { type: 'remove_dependency'; dependencyId: LobId }
   /** Lança um fluxo da empresa; a rota carrega o fluxo e passa ao planejador. */
   | { type: 'launch_flow'; workId: LobId; flowId: LobId; params: LobLaunchParams }
+  /** Atualiza a obra pelo fluxo que mudou depois de lançado (03/12/2026), em todos os lançamentos dele;
+   * ver `planFlowSync` em `lob-flow-sync.ts`. `removeDropped` exclui os blocos dos serviços que saíram do
+   * fluxo (só os não iniciados e não medidos). */
+  | { type: 'sync_flow'; workId: LobId; flowId: LobId; removeDropped: boolean }
   | { type: 'import_planner'; workId: LobId }
   | { type: 'create_baseline'; workId: LobId; name: string }
   | { type: 'restore_baseline'; baselineId: LobId }

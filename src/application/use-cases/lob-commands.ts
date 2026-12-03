@@ -43,6 +43,7 @@ import {
 } from '../../domain/lob';
 import { normalizeLobCalendar, sameLobCalendar } from '../../domain/lob-calendar';
 import { isStartedActivity, PACKAGE_LIMITS, planPackageEdit, planPackageMove } from '../../domain/lob-package';
+import { planFlowSync } from '../../domain/lob-flow-sync';
 import { isLocalDate, type LongTermPlanDocument } from '../../domain/long-term-plan';
 import { formatDate } from '../../shared/format';
 
@@ -122,6 +123,7 @@ export const LOB_COMMAND_TYPES = [
   'update_dependency',
   'remove_dependency',
   'launch_flow',
+  'sync_flow',
   'import_planner',
   'create_baseline',
   'restore_baseline',
@@ -485,6 +487,8 @@ export function parseLobCommand(input: unknown): LobCommand {
         },
       };
     }
+    case 'sync_flow':
+      return { type, workId: workId(), flowId: requiredId(c.flowId, 'Fluxo não informado.'), removeDropped: c.removeDropped === true };
     case 'import_planner':
       return { type, workId: workId() };
     case 'create_baseline':
@@ -1007,13 +1011,51 @@ export function planLobCommand(data: LobData, command: LobCommand, context: LobC
         workId,
         flowId: flow.id,
         flowName: flow.name,
-        params: command.params,
+        // A revisão e a foto do fluxo (03/12/2026): a atualização pelo fluxo leva só o que mudar depois.
+        params: { ...command.params, flowRevision: flow.revision, flowServices: flow.services },
         activityCount: plan.activities.length,
         launchedBy: context.actorId,
         launchedAt: now,
       });
       // Regra 11: a tela diz quantos blocos entraram e quantos já existiam e foram mantidos.
       mutation.summary = { launched: plan.activities.length, skipped: plan.skipped.length };
+      return mutation;
+    }
+    case 'sync_flow': {
+      // Atualizar pelo fluxo (03/12/2026): a mesma conta da pergunta que a tela faz (`planFlowSync`).
+      const flow = extras.flow ?? fail('Fluxo não encontrado. Ele pode ter sido excluído.');
+      const plan = planFlowSync({ workId, flow, data, today, now, newId: context.newId, removeDropped: command.removeDropped });
+      if (plan.empty) fail(`A Linha de Balanço já está igual ao fluxo ${flow.name}.`);
+      if (data.activities.length + plan.activities.insert.length > LOB_LIMITS.activities)
+        fail(`A obra passaria de ${LOB_LIMITS.activities} blocos.`);
+      // Regra 10: antes de mexer, a foto automática do cronograma.
+      if (data.activities.length) {
+        if (data.baselines.length >= LOB_LIMITS.baselines)
+          fail(`A obra já tem ${LOB_LIMITS.baselines} linhas de base. Exclua alguma antes de atualizar pelo fluxo.`);
+        const name = automaticBaselineName(data, `Antes de atualizar pelo fluxo ${flow.name} ${formatDate(today)}`);
+        mutation.insert.baselines.push(snapshotBaseline(data, name, true, context));
+      }
+      mutation.insert.services.push(...plan.services.insert);
+      mutation.update.services.push(...plan.services.update);
+      mutation.insert.activities.push(...plan.activities.insert);
+      mutation.update.activities.push(...plan.activities.update);
+      mutation.delete.activities.push(...plan.activities.delete);
+      mutation.insert.dependencies.push(...plan.dependencies.insert);
+      mutation.update.dependencies.push(...plan.dependencies.update);
+      mutation.delete.dependencies.push(...plan.dependencies.delete);
+      mutation.update.launches.push(...plan.launches);
+      const r = plan.report;
+      mutation.summary = {
+        added: plan.activities.insert.length,
+        renamed: r.renamed.length,
+        durations: r.durations.reduce((sum, d) => sum + d.blocks, 0),
+        linksAdded: r.links.added,
+        linksUpdated: r.links.updated,
+        linksRemoved: r.links.removed,
+        cycles: r.links.cycles,
+        pushed: r.pushed,
+        removed: r.removedBlocks,
+      };
       return mutation;
     }
     case 'import_planner': {

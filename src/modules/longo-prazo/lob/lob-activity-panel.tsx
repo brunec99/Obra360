@@ -10,7 +10,6 @@ import {
   descendants,
   isLate,
   plannedPercent,
-  wouldCycle,
   type LobActivity,
   type LobBaseline,
   type LobCommand,
@@ -22,7 +21,7 @@ import { isLocalDate } from '@/domain/long-term-plan';
 import { useConfirm } from '@/modules/layout/confirm';
 import { useToast } from '@/modules/layout/toast';
 import { formatDate, formatTimestamp } from '@/shared/format';
-import { DEVIATION_COLORS, deviationText } from './lob-model';
+import { DEVIATION_COLORS, deviationText, predecessorChoices } from './lob-model';
 import { PredecessorPicker } from './predecessor-picker';
 import { ServiceRestrictions, type ServiceRestrictionsState } from './service-restrictions';
 
@@ -219,20 +218,12 @@ export function LobActivityPanel({
     .pop();
 
   // ─── Dependências ─────────────────────────────────────────────────────────
-  const localOrder = new Map(data.locals.map(l => [l.id, l.orderIndex]));
-  const serviceOrder = new Map(data.services.map(s => [s.id, s.orderIndex]));
-  const byPosition = (a: LobActivity, b: LobActivity) =>
-    (localOrder.get(a.localId) ?? 0) - (localOrder.get(b.localId) ?? 0) ||
-    (serviceOrder.get(a.serviceId) ?? 0) - (serviceOrder.get(b.serviceId) ?? 0);
   const predecessors = data.dependencies.filter(d => d.successorId === activity.id);
   const successors = data.dependencies.filter(d => d.predecessorId === activity.id);
   const followers = descendants(data.dependencies, activity.id);
-  // Candidatas a predecessora: qualquer bloco que não feche ciclo e ainda não seja predecessora.
-  const candidates = data.activities
-    .filter(
-      a => a.id !== activity.id && !predecessors.some(d => d.predecessorId === a.id) && !wouldCycle(data.dependencies, a.id, activity.id),
-    )
-    .sort(byPosition);
+  // Candidatas a predecessora: qualquer outro bloco da obra, de qualquer fluxo, que ainda não seja
+  // predecessora; o que fecharia um ciclo aparece apagado, com o motivo (03/12/2026).
+  const candidates = predecessorChoices(data, activity.id);
 
   const addPredecessor = async () => {
     const lag = Number(newLag || 0);
@@ -472,7 +463,7 @@ export function LobActivityPanel({
               <PredecessorPicker
                 key={`${activity.id}:${pickerVersion}`}
                 id="lob-new-predecessor"
-                options={candidates.map(a => ({ id: a.id, label: label(a) }))}
+                options={candidates}
                 value={newPredecessor}
                 disabled={disabled}
                 onChange={setNewPredecessor}

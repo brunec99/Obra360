@@ -2664,3 +2664,69 @@ Três pedidos do usuário feitos antes de publicar a V1.14.1: "no longo prazo qu
 
 - Uso real logado.
 
+## Linha de Balanço: atualizar pelo fluxo e ligar blocos de fluxos diferentes (03/12/2026)
+
+Dois pedidos do usuário, com a captura da janela "Nova tarefa": "ao mudar o fluxo, quero que o sistema automaticamente pergunte se pode atualizar na linha de balanço" e "ao tentar ligar uma tarefa de fluxos diferentes não está dando certo. Permita que role". A tela é a visão "Linha de Balanço" da aba 1.1; o atalho fica no editor da visão "Fluxos de serviços".
+
+### Comportamento entregue
+
+- **Pergunta automática.** Ao abrir a Linha de Balanço, cada fluxo lançado na obra que mudou depois do lançamento (ou da última atualização) vira a pergunta "O fluxo X mudou. Atualizar a Linha de Balanço?", só para quem edita e só quando algo mudaria. A lista diz o que muda, pela mesma conta que grava:
+  - **serviço novo no fluxo**: blocos novos nos locais de cada lançamento, com os parâmetros dele (sentido e ritmo), ligados como no lançamento (predecessoras no mesmo local e "equipe segue" entre locais), nunca antes de hoje;
+  - **duração**: muda nos blocos não iniciados; bloco iniciado fica, e a lista diz quantos;
+  - **predecessora nova, espera alterada ou predecessora tirada**: a ligação término → início do mesmo local entra, muda ou sai. Ligação que fecharia um ciclo com as feitas à mão fica de fora, com aviso;
+  - **serviço renomeado**: o pacote da obra troca de nome; cor, equipe e unidade seguem o fluxo quando o pacote ainda estava como o fluxo era;
+  - **cascata**: as sucessoras andam para frente quando preciso (duração menor abre folga; "Remover folgas" fecha);
+  - **serviço que saiu do fluxo**: os blocos ficam. Uma caixa permite excluir os não iniciados e não medidos.
+- "Atualizar a Linha de Balanço" grava tudo de uma vez (comando `sync_flow`), com a linha de base automática "Antes de atualizar pelo fluxo <nome> <data>" antes, e o aviso repete o que mudou. "Agora não" guarda, no navegador, a revisão dispensada: a pergunta volta quando o fluxo mudar de novo.
+- **Editor do fluxo.** Depois de salvar uma alteração de um fluxo já lançado, aparece "Este fluxo já foi lançado nesta obra. Atualizar a Linha de Balanço", com os nomes das outras obras em que ele foi lançado. O atalho abre a Linha de Balanço com `?atualizar=<fluxo>`, que pergunta mesmo depois de "Agora não". Para um fluxo sem nada a mudar, ou não lançado na obra, aparece só um aviso.
+- **Histórico**: "Atualizou a Linha de Balanço pelo fluxo X (N blocos novos, duração nova em N blocos, …, linha de base automática …)".
+- **Lista de predecessoras do painel do bloco** (pedido "permita que role"): antes parava nos 50 primeiros blocos, ordenados de baixo para cima, e os locais do alto (as fachadas, onde ficam os blocos de outro fluxo) não apareciam. Agora a lista desenha 100 de cada vez e carrega mais conforme se rola, pelas setas do teclado ou pelo rodapé "Role para ver mais N blocos", até o último bloco da obra. Digitar continua filtrando.
+  - O bloco que já vem depois do bloco aberto aparece apagado, com o motivo "já vem depois deste bloco: ligar fecharia um ciclo", e não pode ser escolhido. Antes ele sumia da lista sem explicação, o que parecia "não deixa ligar".
+  - A janela "Nova tarefa" deixou de ter rolagem própria, e a lista sai por cima da borda em vez de ficar cortada.
+
+### Decisões
+
+- **Só o que mudou no fluxo.** O lançamento passa a guardar a revisão e os serviços do fluxo de então (`params.flowRevision` e `params.flowServices`, no `jsonb` de `lob_launches`, sem migração). A atualização compara o fluxo de hoje com essa foto e leva à obra só o que mudou no fluxo: duração ajustada à mão num bloco, ligação tirada à mão e espera acertada à mão ficam. Depois de atualizar, a foto passa a ser o fluxo de hoje.
+- **Lançamento antigo, sem a foto** (todos os feitos até 03/12/2026): a primeira atualização alinha a obra ao fluxo de hoje, e a pergunta mostra cada mudança antes. A pergunta só aparece se o fluxo foi editado depois do lançamento (data da última edição × data do lançamento). Sem a foto não há como saber o nome antigo: um serviço renomeado aparece como serviço novo mais um "saiu do fluxo".
+- Bloco de serviço que saiu do fluxo **não é excluído por padrão**: a linha de base automática devolve datas, não blocos. Bloco iniciado ou medido nunca sai.
+- A dispensa ("Agora não") fica no navegador, por obra, fluxo e revisão: dispensar não muda nada para os outros usuários.
+- A Claudia não atualiza pelo chat. A pergunta depende de ver a lista antes, e o caminho é a tela.
+- A conta (`planFlowSync`) é pura e a mesma no navegador (a pergunta) e no servidor (a gravação), como o "Editar o pacote".
+
+### Arquivos
+
+- Domínio: `src/domain/lob-flow-sync.ts` (novo: `planFlowSync`, `flowChangedSince`, `flowSyncLines`), o comando `sync_flow` e os campos novos de `LobLaunchParams` e `ServiceFlow.usedInWorkIds` em `src/domain/lob.ts`.
+- Servidor:
+  - `lob-commands.ts`: a validação e a gravação; o `launch_flow` passa a guardar a revisão e a foto;
+  - `lob-history.ts`;
+  - a rota `/api/lob/commands`, que carrega o fluxo também para o `sync_flow`;
+  - `listFlows`, em `lob-repository.ts`, que devolve os ids das obras de cada fluxo.
+- Tela:
+  - `lob-flow-sync-dialog.tsx` (novo): a pergunta e o gancho que escolhe o fluxo da vez;
+  - `lob-view.tsx`: a pergunta e o `?atualizar=`;
+  - `flow-editor.tsx` e `flows-view.tsx`: o aviso e os textos da antiga regra 12;
+  - `lob-model.ts` (`predecessorChoices`), `predecessor-picker.tsx`, `lob-activity-panel.tsx` e `lob-new-activity-dialog.tsx`: a lista de predecessoras.
+- Manual da Claudia: seção nova `longo-prazo-atualizar-pelo-fluxo` e textos das seções de fluxos e de lançamento.
+
+### Validação
+
+- Testes: `tests/lob-flow-sync.test.ts` (novo, 10 casos), `tests/lob-model.test.ts` (`predecessorChoices`), e `tests/lob-commands.test.ts` com o lançamento guardando a revisão e a foto. Os 10 casos cobrem:
+  - serviço novo, duração (bloco ajustado à mão e bloco iniciado);
+  - lançamento sem foto, espera, predecessora tirada e nova;
+  - ciclo, renomeação, serviço que saiu (com medido), fluxo não lançado e Histórico.
+- Navegador (03/12/2026, página de prévia com as APIs da Linha de Balanço e dos fluxos simuladas aplicando as regras do servidor). Obra de 4 locais com o fluxo Alvenaria → Reboco (8 d) → Contrapiso lançado na revisão 1 e o Contrapiso do térreo medido; o fluxo foi para a revisão 3 com Reboco 10 d, Gesso novo depois do Reboco (+2 d) e sem o Contrapiso.
+  - A pergunta abriu sozinha: "Gesso: 4 blocos novos · Reboco: duração 10 dias úteis em 4 blocos · 4 blocos mudam de data em cascata", e "Saíram do fluxo: Contrapiso: 4 blocos (1 iniciado ou medido)", com a caixa "Excluir os 3 blocos não iniciados".
+  - "Agora não" fechou e, ao recarregar, a pergunta não voltou. O endereço com `?atualizar=flow-1` abriu de novo, e o parâmetro saiu do endereço.
+  - Marcada a exclusão, a lista passou a "1 bloco muda de data em cascata · 3 blocos excluídos". "Atualizar" mandou um `sync_flow` com `removeDropped: true`. Resultado:
+    - Gesso nos 4 locais, o do térreo em 03/02/2027 (fim do Reboco + 2 dias úteis);
+    - Reboco com 10 dias;
+    - só o Contrapiso medido ficou;
+    - linha de base "Antes de atualizar pelo fluxo Residencial padrão 03/12/2026", e o lançamento na revisão 3.
+
+    A pergunta não voltou.
+  - Editor do fluxo: mudar a duração do Gesso para 7 mostrou o aviso com o atalho e "Também foi lançado em Tauá". O atalho abriu a pergunta só com "Gesso: duração 7 dias úteis em 4 blocos" (a foto guardada na atualização segurou o resto).
+  - Lista de predecessoras numa obra de 30 locais e 120 blocos: abriu com 100 e o rodapé "Role para ver mais 17 blocos"; rolando até o fim, chegou a 117, com a "Fachada" no fim. Os 86 blocos que fechariam ciclo aparecem apagados com o motivo, e clicar num deles não escolhe. "fachada" filtra os 4 da fachada.
+
+### Pendências
+
+- Publicar (V1.15.1) e uso real logado.

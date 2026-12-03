@@ -139,10 +139,10 @@ export function NewActivityDialog({ data, today, initialLocalId, initialStart, o
         e.preventDefault();
         if (!saving) onClose();
       }}
-      className="m-auto max-h-[92vh] w-[min(95vw,46rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 shadow-xl backdrop:bg-slate-900/55"
+      className="m-auto w-[min(95vw,46rem)] overflow-visible rounded-2xl border border-slate-200 bg-white p-0 shadow-xl backdrop:bg-slate-900/55"
     >
       <form
-        className="flex max-h-[92vh] flex-col"
+        className="flex flex-col"
         onSubmit={e => {
           e.preventDefault();
           void submit();
@@ -163,7 +163,9 @@ export function NewActivityDialog({ data, today, initialLocalId, initialStart, o
           </button>
         </div>
 
-        <div className="min-h-[22rem] flex-1 divide-y divide-slate-100 overflow-auto px-5 py-2 text-sm">
+        {/* Sem rolagem própria (03/12/2026): a lista de predecessoras sai por cima da borda da janela em vez de
+            ficar cortada; a janela é curta e cabe na tela. */}
+        <div className="divide-y divide-slate-100 px-5 py-2 text-sm">
           <div className={row}>
             <label htmlFor="lob-new-service" className="font-semibold text-slate-700">
               Serviço

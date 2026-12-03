@@ -96,7 +96,7 @@ export function FlowsView({ workId }: { workId: string }) {
           ),
         ),
       );
-      upsert({ ...created, usedIn: [] });
+      upsert({ ...created, usedIn: [], usedInWorkIds: [] });
       setSelectedId(created.id);
       toast({ title: 'Fluxo criado', description: 'Dê um nome, ajuste os serviços e lance na Linha de Balanço.' });
     } catch (error) {
@@ -129,8 +129,9 @@ export function FlowsView({ workId }: { workId: string }) {
               serviços, um só serviço inicial e nenhum ciclo; fora disso o botão fica desabilitado com o motivo.
             </p>
             <p>
-              <strong>Lançar na Linha de Balanço</strong> leva o fluxo para os locais da obra, com data de início, sentido e ritmo. Depois
-              disso fluxo e obra ficam independentes: mudar o fluxo não mexe nos blocos já lançados.
+              <strong>Lançar na Linha de Balanço</strong> leva o fluxo para os locais da obra, com data de início, sentido e ritmo. Mudar o
+              fluxo depois não mexe sozinho nos blocos já lançados: ao abrir a Linha de Balanço de uma obra em que ele foi lançado, o
+              sistema mostra o que mudou e <strong>pergunta se atualiza</strong> (blocos novos, durações, predecessoras e nomes).
             </p>
           </HelpNote>
         </div>
@@ -217,7 +218,7 @@ export function FlowsView({ workId }: { workId: string }) {
             <p className="px-3 py-2 text-sm text-slate-500">Nenhum fluxo ainda.</p>
           )}
           <p className="mt-3 px-3 text-xs leading-5 text-slate-500">
-            Um fluxo é um molde. Depois de lançado, a obra não muda quando o fluxo muda (regra 12).
+            Um fluxo é um molde. Depois de lançado, a obra só muda quando o fluxo muda se você aceitar a atualização na Linha de Balanço.
           </p>
         </nav>
 

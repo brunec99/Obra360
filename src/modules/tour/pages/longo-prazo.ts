@@ -201,7 +201,7 @@ export const steps: TourStep[] = [
   {
     target: 'longo-fluxos-lancar',
     title: 'Lançar na Linha de Balanço',
-    body: 'Abre o lançamento já com este fluxo. Fica desabilitado, com o motivo, se o fluxo tem um serviço só, mais de um serviço inicial ou um ciclo.',
+    body: 'Abre o lançamento já com este fluxo. Fica desabilitado, com o motivo, se o fluxo tem um serviço só, mais de um serviço inicial ou um ciclo. Se o fluxo mudar depois de lançado, a Linha de Balanço da obra pergunta se atualiza.',
   },
 
   // ─── Medições ─────────────────────────────────────────────────────────────────

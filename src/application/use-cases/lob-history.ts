@@ -111,6 +111,8 @@ export interface LobHistoryChanges {
   };
   /** Lançamento de fluxo. */
   launch?: { flowId: string; flowName?: string; localCount: number; start: LocalDate; direction: LobDirection; rhythm: LobRhythm };
+  /** Atualização pelo fluxo (03/12/2026): o fluxo e se os blocos dos serviços que saíram foram excluídos. */
+  sync?: { flowId: string; flowName?: string; removeDropped: boolean };
   calendar?: LobHistoryCalendarChange;
   /** Itens de custo novos, alterados e excluídos: só contagens. */
   costs?: { inserted: number; updated: number; removed: number };
@@ -402,6 +404,11 @@ export function buildLobHistoryEntry(
       };
       changes.created = { locals: mutation.insert.locals.length, services: mutation.insert.services.length };
       break;
+    case 'sync_flow':
+      // Os números vêm em `summary` e o nome da linha de base automática em `automaticBaseline`.
+      changes.sync = { flowId: command.flowId, flowName: mutation.update.launches[0]?.flowName, removeDropped: command.removeDropped };
+      changes.created = { locals: 0, services: mutation.insert.services.length };
+      break;
     case 'import_planner':
       changes.created = { locals: mutation.insert.locals.length, services: mutation.insert.services.length };
       break;
@@ -653,6 +660,23 @@ export function describeLobHistory(record: LobHistoryRecord, names: LobHistoryNa
           blocksPart(launched),
           skipped ? `${skipped} já ${skipped === 1 ? 'existia' : 'existiam'}` : undefined,
           services ? plural(services, 'pacote novo', 'pacotes novos') : undefined,
+        ])}.`;
+      }
+      case 'sync_flow': {
+        const added = num(summary.added);
+        const durations = num(summary.durations);
+        const links = num(summary.linksAdded) + num(summary.linksUpdated) + num(summary.linksRemoved);
+        const pushed = num(summary.pushed);
+        const removed = num(summary.removed);
+        const renamed = num(summary.renamed);
+        return `Atualizou a Linha de Balanço pelo fluxo ${str(c.sync?.flowName) ?? 'excluído'}${details([
+          added ? plural(added, 'bloco novo', 'blocos novos') : undefined,
+          renamed ? plural(renamed, 'pacote renomeado', 'pacotes renomeados') : undefined,
+          durations ? `duração nova em ${plural(durations, 'bloco', 'blocos')}` : undefined,
+          links ? plural(links, 'ligação acertada', 'ligações acertadas') : undefined,
+          pushed ? plural(pushed, 'bloco empurrado', 'blocos empurrados') : undefined,
+          removed ? plural(removed, 'bloco excluído', 'blocos excluídos') : undefined,
+          str(c.automaticBaseline) ? `linha de base automática "${str(c.automaticBaseline)}"` : undefined,
         ])}.`;
       }
       case 'import_planner': {

@@ -422,7 +422,7 @@ export function LobLaunchDialog({
 
         <footer className="flex flex-wrap items-center gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3">
           <p className="min-w-[12rem] flex-1 text-xs text-slate-500">
-            Depois de lançado, o fluxo e a obra ficam independentes: mudar o fluxo não mexe nestes blocos.
+            Se o fluxo mudar depois, a Linha de Balanço pergunta se atualiza estes blocos; nada muda sem a sua confirmação.
           </p>
           <button type="button" className="button-ghost" onClick={close} disabled={busy}>
             Cancelar

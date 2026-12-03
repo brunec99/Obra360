@@ -88,7 +88,7 @@ export async function POST(request: Request) {
     if (!profile.workIds.includes(workId)) return responseError('Você não tem acesso a esta obra.', 403);
 
     const extras: LobExtras = {};
-    if (command.type === 'launch_flow') extras.flow = (await getFlow(command.flowId)) ?? undefined;
+    if (command.type === 'launch_flow' || command.type === 'sync_flow') extras.flow = (await getFlow(command.flowId)) ?? undefined;
     if (command.type === 'import_planner') extras.plannerDocument = await loadPlannerDocument(workId);
 
     if (isLobScheduleCommand(command)) {

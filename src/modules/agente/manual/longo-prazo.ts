@@ -498,7 +498,7 @@ O Blentt foi atualizado pela exportação em Excel do Agilean, o sistema de plan
     ],
     screen: 'longo-prazo',
     body: `## O que é um fluxo
-Um fluxo de serviços é o molde da empresa: a sequência padrão de serviços de um tipo de obra (por exemplo, "Residencial padrão"), com a duração de cada serviço em cada local, a equipe, a unidade de medição e as dependências. Ele não pertence a uma obra: é criado uma vez e lançado em qualquer obra pela visão "Linha de Balanço". Depois de lançado, o fluxo e a obra ficam independentes: mudar o fluxo não mexe nos blocos já lançados.
+Um fluxo de serviços é o molde da empresa: a sequência padrão de serviços de um tipo de obra (por exemplo, "Residencial padrão"), com a duração de cada serviço em cada local, a equipe, a unidade de medição e as dependências. Ele não pertence a uma obra: é criado uma vez e lançado em qualquer obra pela visão "Linha de Balanço". Depois de lançado, mudar o fluxo não mexe sozinho nos blocos: a Linha de Balanço de cada obra em que ele foi lançado pergunta se atualiza (veja "Atualizar a Linha de Balanço pelo fluxo").
 
 ## A lista
 À esquerda ficam os fluxos da empresa, com o número de serviços e em quais obras cada um já foi lançado ("usado em …" ou "nunca lançado"). Clique num fluxo para abrir o editor; "Novo fluxo" cria um com dois serviços de exemplo encadeados para você ajustar.
@@ -509,6 +509,7 @@ Um fluxo de serviços é o molde da empresa: a sequência padrão de serviços d
 - Na tabela, cada linha é um serviço: setas para reordenar, nome, cor (clique no quadrado para escolher uma das oito cores), duração por local em dias úteis (os do calendário da obra em que o fluxo for lançado), equipe (com sugestões das equipes cadastradas na obra), unidade e "Depois de": as predecessoras, cada uma com a espera em dias úteis ("+5 d"; pode ser negativa, para antecipar). O "+" na coluna adiciona uma predecessora; só aparecem os serviços que não fechariam um ciclo. Toda dependência é término → início no mesmo local.
 - "Adicionar serviço" cria uma linha nova; as ações da linha duplicam ou excluem o serviço.
 - "Duplicar" copia o fluxo inteiro ("(cópia)" no nome); "Excluir" apaga o fluxo (as obras onde ele foi lançado não mudam).
+- Depois de salvar uma alteração de um fluxo já lançado, aparece o aviso "Este fluxo já foi lançado nesta obra" com o atalho "Atualizar a Linha de Balanço", e os nomes das outras obras em que ele foi lançado.
 
 ## Salvamento
 Cada alteração é salva sozinha cerca de um segundo depois; o texto no canto diz "Salvando…", "Salvo às hh:mm", "Não salvo" ou "Somente leitura". Um erro de validação (nome vazio, duração inválida, ciclo) aparece em vermelho e segura o salvamento até ser corrigido, sem perder o que você digitou. "Somente leitura" com aviso de que outra pessoa salvou o fluxo: clique em "Recarregar" para ver a versão atual.
@@ -542,7 +543,6 @@ Planejador, gestor e admin criam, editam e lançam fluxos; o perfil de consulta 
       'não duplica',
       'linha de base automática',
       'antes do lançamento',
-      'independente',
     ],
     screen: 'longo-prazo',
     body: `## Como lançar
@@ -562,7 +562,55 @@ Antes de confirmar, o diálogo calcula no navegador quantos blocos entram, o pri
 Para cada serviço, em ordem de precedência, e cada local, no sentido escolhido, o bloco começa na data mais tardia entre: o início pedido, o fim das predecessoras no mesmo local mais a espera, e o ritmo (o fim do mesmo serviço no local anterior, no contínuo). Cada dependência fica gravada no bloco ("Depois de", no painel), inclusive a ligação "equipe segue" do ritmo.
 
 ## Depois
-"Lançar N blocos" grava tudo e o gráfico mostra os blocos novos. A partir daí o fluxo e a obra ficam independentes: ajuste as datas arrastando os blocos ou pelo painel; mudar o fluxo não altera a obra. Serviço com o mesmo nome já existente na obra é reaproveitado (mesma cor); os demais entram como serviços novos.`,
+"Lançar N blocos" grava tudo e o gráfico mostra os blocos novos. Ajuste as datas arrastando os blocos ou pelo painel. Se o fluxo mudar depois, a obra só muda quando você aceitar a atualização (veja "Atualizar a Linha de Balanço pelo fluxo"). Serviço com o mesmo nome já existente na obra é reaproveitado (mesma cor); os demais entram como serviços novos.`,
+  },
+  {
+    id: 'longo-prazo-atualizar-pelo-fluxo',
+    title: 'Atualizar a Linha de Balanço pelo fluxo que mudou, e ligar blocos de fluxos diferentes',
+    summary: 'Fluxo alterado depois de lançado: a Linha de Balanço pergunta e atualiza. Lista de predecessoras com todos os blocos.',
+    keywords: [
+      'atualizar pelo fluxo',
+      'fluxo mudou',
+      'mudar o fluxo',
+      'alterar o fluxo',
+      'atualizar linha de balanço',
+      'sincronizar fluxo',
+      'serviço novo no fluxo',
+      'agora não',
+      'saíram do fluxo',
+      'antes de atualizar pelo fluxo',
+      'fluxos diferentes',
+      'ligar fluxos',
+      'fachada',
+      'lista de predecessoras',
+      'rolar a lista',
+      'fecharia um ciclo',
+    ],
+    screen: 'longo-prazo',
+    body: `Desde 03/12/2026 (pedidos do usuário), na visão "Linha de Balanço", para quem edita.
+
+## Quando o sistema pergunta
+Ao abrir a Linha de Balanço de uma obra, cada fluxo lançado nela que foi alterado depois do lançamento (ou da última atualização) vira uma pergunta: "O fluxo X mudou. Atualizar a Linha de Balanço?". Ela só aparece se algo mudaria na obra. No editor do fluxo, depois de salvar uma alteração, o aviso "Este fluxo já foi lançado nesta obra" traz o atalho "Atualizar a Linha de Balanço", que abre a mesma pergunta.
+
+## O que a pergunta mostra e o que muda
+A lista diz o que muda, pela mesma conta que grava:
+- **Serviço novo no fluxo**: blocos novos nos locais de cada lançamento, ligados como no lançamento (predecessoras no mesmo local e a equipe seguindo de um local ao outro), nunca antes de hoje.
+- **Duração**: muda nos blocos não iniciados do serviço; bloco já iniciado fica como está.
+- **Predecessora nova, espera alterada ou predecessora tirada**: a ligação entra, muda ou sai nos blocos do mesmo local. Ligação que fecharia um ciclo com as ligações feitas à mão fica de fora, e a lista avisa.
+- **Serviço renomeado**: o pacote da obra troca de nome; cor, equipe e unidade seguem o fluxo quando o pacote ainda estava como o fluxo era.
+- **Blocos que mudam de data em cascata**: as sucessoras andam para frente quando preciso. Duração menor abre folga, que o botão "Remover folgas" fecha.
+- **Serviços que saíram do fluxo**: os blocos continuam na obra. Uma caixa permite excluir os não iniciados; bloco iniciado ou medido nunca é excluído.
+Só vai para a obra o que mudou no fluxo desde o lançamento (ou a última atualização): o que foi ajustado à mão na Linha de Balanço fica. Lançamento feito antes de 03/12/2026 não guardava o fluxo de então; na primeira atualização a obra é alinhada ao fluxo de hoje, e a pergunta mostra cada mudança antes.
+
+## Responder
+- "Atualizar a Linha de Balanço" guarda antes a linha de base automática "Antes de atualizar pelo fluxo <nome> <data>" e grava tudo de uma vez; o aviso diz o que mudou. Para desfazer, restaure essa linha de base (datas) ou exclua os blocos novos.
+- "Agora não" fecha. A pergunta volta quando o fluxo mudar de novo, ou pelo atalho do editor do fluxo. A dispensa vale para este navegador.
+- O Histórico registra "Atualizou a Linha de Balanço pelo fluxo X" com os números.
+
+## Ligar blocos de fluxos diferentes
+No painel do bloco, o campo "buscar predecessora…" lista todos os blocos da obra, de qualquer fluxo ou criados à mão, na ordem dos locais (de baixo para cima) e dos serviços. A lista desenha 100 de cada vez e carrega mais conforme se rola (ou pelas setas do teclado) até o último bloco, inclusive os locais do alto, como as fachadas; digitar filtra. O bloco que já vem depois do bloco aberto aparece apagado, com o motivo "ligar fecharia um ciclo", e não pode ser escolhido.
+
+A Claudia não atualiza a Linha de Balanço pelo fluxo pelo chat; quem pedir deve abrir a Linha de Balanço da obra e responder à pergunta.`,
   },
   {
     id: 'longo-prazo-medicoes-fotograficas',

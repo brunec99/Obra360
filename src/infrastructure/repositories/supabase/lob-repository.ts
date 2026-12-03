@@ -690,14 +690,18 @@ export async function listFlows(): Promise<ServiceFlow[]> {
     check(works.error, 'ler works');
     for (const w of (works.data ?? []) as { id: string; name: string }[]) names.set(w.id, w.name);
   }
-  const byFlow = new Map<string, Set<string>>();
+  // Obra (id) → nome, por fluxo; os nomes em ordem alfabética e os ids na mesma ordem.
+  const byFlow = new Map<string, Map<string, string>>();
   for (const u of (usage.data ?? []) as { flow_id: string | null; work_id: string }[]) {
     if (!u.flow_id) continue;
-    const set = byFlow.get(u.flow_id) ?? new Set();
-    set.add(names.get(u.work_id) ?? u.work_id);
-    byFlow.set(u.flow_id, set);
+    const works = byFlow.get(u.flow_id) ?? new Map<string, string>();
+    works.set(u.work_id, names.get(u.work_id) ?? u.work_id);
+    byFlow.set(u.flow_id, works);
   }
-  return flows.map(f => ({ ...f, usedIn: [...(byFlow.get(f.id) ?? [])].sort((a, b) => a.localeCompare(b, 'pt-BR')) }));
+  return flows.map(f => {
+    const used = [...(byFlow.get(f.id) ?? new Map<string, string>())].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
+    return { ...f, usedIn: used.map(([, name]) => name), usedInWorkIds: used.map(([id]) => id) };
+  });
 }
 export async function getFlow(id: string): Promise<ServiceFlow | null> {
   const { data, error } = await getServiceClient().from('service_flows').select('*').eq('id', id).maybeSingle();

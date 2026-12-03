@@ -87,6 +87,7 @@ import { LobCalendarDialog } from './lob-calendar-dialog';
 import { LobPackageDialog } from './lob-package-dialog';
 import { LobHistoryPanel } from './lob-history-panel';
 import { NewActivityDialog, type NewActivityInput } from './lob-new-activity-dialog';
+import { FlowSyncDialog, useFlowSyncPrompt } from './lob-flow-sync-dialog';
 import { Pill } from './measurement-sheet';
 
 /** Visão "Linha de Balanço" da aba 1 (modelo aprovado em 04/11/2026, tela 1): barra de ferramentas,
@@ -601,6 +602,9 @@ function LobViewInner({ workId }: { workId: string }) {
   const launchParam = searchParams.get('lancar');
   const [panel, setPanel] = useState<Panel | undefined>(() => (launchParam ? 'launch' : undefined));
   const [launchFlowId, setLaunchFlowId] = useState<string | undefined>(() => launchParam ?? undefined);
+  // `?atualizar=<fluxo>` (o atalho do editor do fluxo, 03/12/2026) pergunta se atualiza pelo fluxo mesmo
+  // depois de "Agora não"; sai do endereço como o `?lancar=`.
+  const syncParam = searchParams.get('atualizar') ?? undefined;
   const [todayToken, setTodayToken] = useState(0);
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
   const [busy, setBusy] = useState(false);
@@ -743,12 +747,23 @@ function LobViewInner({ workId }: { workId: string }) {
   }, []);
 
   useEffect(() => {
-    if (!launchParam) return;
+    if (!launchParam && !syncParam) return;
     const url = new URL(window.location.href);
-    if (!url.searchParams.has('lancar')) return;
+    if (!url.searchParams.has('lancar') && !url.searchParams.has('atualizar')) return;
     url.searchParams.delete('lancar');
+    url.searchParams.delete('atualizar');
     window.history.replaceState(null, '', url.toString());
-  }, [launchParam]);
+  }, [launchParam, syncParam]);
+
+  // Fluxo que mudou depois de lançado nesta obra (03/12/2026): a tela pergunta se atualiza a Linha de Balanço.
+  const flowSync = useFlowSyncPrompt({
+    workId,
+    data,
+    today,
+    enabled: !readOnly && !!data,
+    forcedFlowId: syncParam,
+    onNotice: text => toast({ title: text }),
+  });
 
   const pushUndo = (entry: UndoEntry) => setUndoStack(stack => [...stack.slice(-(UNDO_DEPTH - 1)), entry]);
   /** Executa um comando e guarda, para "Desfazer", as datas dos blocos que ele mudou. Só comandos
@@ -1967,6 +1982,29 @@ function LobViewInner({ workId }: { workId: string }) {
         <LobCalendarDialog data={data} today={today} canEdit={!readOnly} onApply={applyCalendar} onClose={() => setPanel(undefined)} />
       )}
       <LobHistoryPanel workId={workId} open={panel === 'history'} onClose={() => setPanel(undefined)} refreshToken={historyToken} />
+      {flowSync.prompt && !readOnly && !panel && !newActivity && !editServiceId && (
+        <FlowSyncDialog
+          key={`${flowSync.prompt.flow.id}:${flowSync.prompt.flow.revision}`}
+          workId={workId}
+          flow={flowSync.prompt.flow}
+          data={data}
+          today={today}
+          onLater={() => flowSync.dismiss(flowSync.prompt!.flow)}
+          onConfirm={async (removeDropped, lines) => {
+            const flow = flowSync.prompt!.flow;
+            const baselineIds = new Set(data.baselines.map(b => b.id));
+            const response = await run({ type: 'sync_flow', workId, flowId: flow.id, removeDropped });
+            flowSync.done();
+            const created = response?.available ? response.baselines.find(b => !baselineIds.has(b.id)) : undefined;
+            toast({
+              title: `Linha de Balanço atualizada pelo fluxo ${flow.name}`,
+              description:
+                `${lines.join('. ')}.` + (created ? ` A linha de base automática “${created.name}” guarda as datas de antes.` : ''),
+              duration: 12000,
+            });
+          }}
+        />
+      )}
       {newActivity && !readOnly && (
         <NewActivityDialog
           data={data}

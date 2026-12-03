@@ -857,14 +857,56 @@ export const labelChars = (width: number) => Math.floor((width - 10) / 6);
 
 // ─── Busca de predecessora no painel do bloco (23/11/2026) ───────────────────
 
-/** Opção do campo "adicionar predecessora": um bloco, com o rótulo "Serviço · Local". */
+/** Opção do campo "adicionar predecessora": um bloco, com o rótulo "Serviço · Local". `blocked` diz por
+ * que ele aparece na lista mas não pode ser escolhido (03/12/2026: antes ele sumia, e a pessoa não
+ * entendia por que o bloco de outro fluxo não estava lá). */
 export interface PredecessorOption {
   id: string;
   label: string;
+  blocked?: string;
 }
 
-/** Quantas opções a lista mostra de uma vez; o resto aparece ao refinar a busca. */
-export const PREDECESSOR_OPTIONS_LIMIT = 50;
+/** Quantas opções a lista desenha de cada vez. Rolar até o fim desenha mais, até a última (03/12/2026,
+ * pedido do usuário: antes a lista parava em 50, e os blocos dos locais do alto, como as fachadas de outro
+ * fluxo, só apareciam digitando). */
+export const PREDECESSOR_OPTIONS_PAGE = 100;
+
+/** Candidatas a predecessora de um bloco, na ordem do gráfico (local de baixo para cima, depois serviço):
+ * todos os outros blocos da obra, de qualquer fluxo ou serviço, menos os que já são predecessoras dele. O
+ * que fecharia um ciclo (já vem depois dele na rede) aparece com o motivo em `blocked`. */
+export function predecessorChoices(
+  data: Pick<LobData, 'activities' | 'dependencies' | 'services' | 'locals'>,
+  activityId: string,
+): PredecessorOption[] {
+  const localOrder = new Map(data.locals.map(l => [l.id, l.orderIndex]));
+  const serviceOrder = new Map(data.services.map(s => [s.id, s.orderIndex]));
+  const serviceName = new Map(data.services.map(s => [s.id, s.name]));
+  const localName = new Map(data.locals.map(l => [l.id, l.name]));
+  const already = new Set(data.dependencies.filter(d => d.successorId === activityId).map(d => d.predecessorId));
+  // Quem vem depois do bloco (sucessoras diretas e indiretas): ligá-los antes dele fecharia um ciclo.
+  const after = new Set<string>();
+  const next = new Map<string, string[]>();
+  for (const d of data.dependencies) next.set(d.predecessorId, [...(next.get(d.predecessorId) ?? []), d.successorId]);
+  const queue = [...(next.get(activityId) ?? [])];
+  while (queue.length) {
+    const id = queue.pop()!;
+    if (after.has(id)) continue;
+    after.add(id);
+    queue.push(...(next.get(id) ?? []));
+  }
+  return data.activities
+    .filter(a => a.id !== activityId && !already.has(a.id))
+    .sort(
+      (a, b) =>
+        (localOrder.get(a.localId) ?? 0) - (localOrder.get(b.localId) ?? 0) ||
+        (serviceOrder.get(a.serviceId) ?? 0) - (serviceOrder.get(b.serviceId) ?? 0),
+    )
+    .map(a => ({
+      id: a.id,
+      label: `${serviceName.get(a.serviceId) ?? 'Serviço'} · ${localName.get(a.localId) ?? 'local'}`,
+      ...(after.has(a.id) ? { blocked: 'já vem depois deste bloco: ligar fecharia um ciclo' } : {}),
+    }));
+}
 
 const searchKey = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 

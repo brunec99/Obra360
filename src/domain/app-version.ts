@@ -41,6 +41,18 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.15.1',
+    date: '2026-12-03',
+    level: 'feature',
+    title: 'Linha de Balanço: pergunta se atualiza quando o fluxo muda, e lista de predecessoras com todos os blocos',
+    changes: [
+      'Linha de Balanço (aba 1.1): quando um fluxo lançado na obra é alterado, a tela pergunta se atualiza e mostra o que muda: blocos novos, durações, predecessoras, nomes e blocos que andam em cascata. Só vai para a obra o que mudou no fluxo; o ajuste feito à mão fica.',
+      'Antes de atualizar, o sistema guarda uma linha de base automática. Blocos já iniciados não mudam de duração. Serviço que saiu do fluxo continua na obra, a não ser que você marque para excluir os blocos não iniciados.',
+      '“Agora não” fecha a pergunta até o fluxo mudar de novo. No editor do fluxo, depois de salvar, o aviso “Atualizar a Linha de Balanço” leva direto à pergunta.',
+      'Painel do bloco: a lista de predecessoras rola até o último bloco da obra, inclusive os de outro fluxo, como as fachadas. O bloco que fecharia um ciclo aparece apagado, com o motivo.',
+    ],
+  },
+  {
     version: '1.14.1',
     date: '2026-12-03',
     level: 'feature',
@@ -54,6 +66,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Linha de Balanço: botão “Remover folgas” recalcula o cronograma, com cada bloco não iniciado começando logo depois das predecessoras. Antes, mostra o que muda e guarda uma linha de base automática; Ctrl+Z desfaz.',
       'Linha de Balanço: para excluir vários blocos de uma vez, marque com Ctrl+clique (⌘+clique no Mac) ou Shift+clique, ou pelas caixas da Tabela, e use “Excluir” (ou a tecla Delete). Bloco já medido fica de fora.',
     ],
+    commit: '120139d0efbb',
   },
   {
     version: '1.13.1',
