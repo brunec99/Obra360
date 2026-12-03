@@ -85,7 +85,8 @@ test('toda tela do sistema tem ao menos uma seção do manual, e o índice lista
   // 19000 para 19500 em 01/12/2026: a seção dos pilares, do custo, do Diário e das listas completas do Dashboard geral.
   // 19500 para 20000 em 01/12/2026 (noite): a seção da tela do dia, do mensal de 30 dias, do embargo e do PDF no checklist.
   // 20000 para 20500 em 02/12/2026: a seção das Informações do projeto (data de início) no médio prazo.
-  assert.ok(index.length <= 20500, `índice grande demais: ${index.length} caracteres`);
+  // 20500 para 21000 em 03/12/2026: as seções de atualizar pelo fluxo e de imprimir a Linha de Balanço.
+  assert.ok(index.length <= 21000, `índice grande demais: ${index.length} caracteres`);
 });
 
 test('busca pelo id exato e pelo id dentro da frase devolve só aquela seção', () => {

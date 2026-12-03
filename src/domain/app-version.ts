@@ -41,6 +41,18 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.16.1',
+    date: '2026-12-03',
+    level: 'feature',
+    title: 'Linha de Balanço: imprimir em A3',
+    changes: [
+      'Linha de Balanço (aba 1.1): botão “Imprimir”, ao lado de “Tabela” (ou Ctrl+P), imprime o gráfico em A3 deitada ou salva em PDF com o nome “Linha de Balanço <obra> - <data>”.',
+      'A folha sai como a tela está: período, serviços e locais dos filtros (escritos no cabeçalho), linha de base escolhida (barra fina cinza sob cada bloco) e caminho crítico, quando ligado (contorno vermelho).',
+      'No topo, os cartões de duração da linha de base e do planejamento, previsto até hoje, medido e IDP. À direita, o quadro dos pacotes com cor, início, término e % medido. No gráfico, a linha de hoje, as medições M1, M2… e o círculo vermelho nos blocos atrasados.',
+      'Até 40 locais cabem numa folha; acima disso, a folha seguinte repete o cabeçalho e a régua, sem partir um local, e o rodapé diz “Folha n de m”.',
+    ],
+  },
+  {
     version: '1.15.1',
     date: '2026-12-03',
     level: 'feature',
@@ -51,6 +63,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       '“Agora não” fecha a pergunta até o fluxo mudar de novo. No editor do fluxo, depois de salvar, o aviso “Atualizar a Linha de Balanço” leva direto à pergunta.',
       'Painel do bloco: a lista de predecessoras rola até o último bloco da obra, inclusive os de outro fluxo, como as fachadas. O bloco que fecharia um ciclo aparece apagado, com o motivo.',
     ],
+    commit: 'a716d25a43fa',
   },
   {
     version: '1.14.1',

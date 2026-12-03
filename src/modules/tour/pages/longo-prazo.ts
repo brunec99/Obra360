@@ -110,6 +110,11 @@ export const steps: TourStep[] = [
     body: 'Troca o gráfico por uma lista ordenável com local, serviço, datas, duração, previsto, medido, situação e datas reais.',
   },
   {
+    target: 'longo-lob-imprimir',
+    title: 'Imprimir',
+    body: 'Imprime a Linha de Balanço em A3 deitada, como está na tela: período, serviços e locais dos filtros, linha de base escolhida e caminho crítico. No topo vão os cartões e, à direita, o quadro dos pacotes; acima de 40 locais, a folha seguinte repete o cabeçalho. Ctrl+P também abre. Para PDF, escolha "Salvar como PDF" no destino.',
+  },
+  {
     target: 'longo-lob-atrasos',
     title: 'Atrasos',
     body: 'Os blocos em que o previsto até hoje passa do medido, com o atraso em dias úteis. Clique num deles para selecioná-lo no gráfico.',

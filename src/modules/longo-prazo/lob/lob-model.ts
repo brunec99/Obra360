@@ -101,7 +101,7 @@ export const CRITICAL_COLOR = '#7e22ce';
 
 /** "Hoje" só entra na janela do eixo se estiver a até este tanto de dias do plano: uma obra
  * concluída há anos não precisa de um eixo até hoje. */
-const TODAY_REACH_DAYS = 120;
+export const TODAY_REACH_DAYS = 120;
 
 export const MONTHS_SHORT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const MONTHS_LONG = [

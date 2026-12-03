@@ -613,6 +613,49 @@ No painel do bloco, o campo "buscar predecessora…" lista todos os blocos da ob
 A Claudia não atualiza a Linha de Balanço pelo fluxo pelo chat; quem pedir deve abrir a Linha de Balanço da obra e responder à pergunta.`,
   },
   {
+    id: 'longo-prazo-imprimir-linha-de-balanco',
+    title: 'Imprimir a Linha de Balanço (A3 ou PDF)',
+    summary: 'Botão Imprimir (ou Ctrl+P) na Linha de Balanço: folha A3 deitada com os filtros da tela, cartões e quadro dos pacotes.',
+    keywords: [
+      'imprimir',
+      'impressão',
+      'imprimir linha de balanço',
+      'imprimir lob',
+      'pdf',
+      'salvar em pdf',
+      'a3',
+      'ctrl+p',
+      'impressora',
+      'folha n de m',
+      'quadro dos pacotes',
+    ],
+    screen: 'longo-prazo',
+    body: `Desde 03/12/2026 (pedido do usuário, modelo aprovado), na visão "Linha de Balanço" da aba 1.1, para quem vê a obra (não precisa editar).
+
+## Como imprimir
+O botão "Imprimir", ao lado de "Tabela", abre a janela de impressão do navegador com a folha pronta; Ctrl+P (⌘+P no Mac) na Linha de Balanço abre a mesma folha. O papel é A3 deitado. Para guardar em PDF, escolha "Salvar como PDF" no destino: o nome sugerido é "Linha de Balanço <código da obra> - <dia-mês-ano>", por exemplo "Linha de Balanço EXE - 03-12-2026". Numa impressora A4, escolha "Ajustar à página" e a folha sai reduzida.
+
+## O que sai na folha
+- Faixa azul com os logos, o nome e o código da obra, o período, a linha de base comparada, a data e a hora da impressão e quem imprimiu.
+- Cinco cartões: duração da linha de base, duração do planejamento (com a diferença para a linha de base), previsto até hoje, medido (com a última medição fechada) e IDP.
+- Uma linha com o resumo (serviços, locais, blocos, atrasados, início e término) e os filtros da tela por extenso, por exemplo "serviços 3 de 12 · locais todos · caminho crítico ligado".
+- O gráfico: os locais de cima para baixo como na tela; a régua com anos e meses (acima de 30 meses, trimestres); os blocos nas cores dos serviços, com o nome dentro quando cabe, a parte já medida clara e a que falta cheia; o círculo vermelho no bloco atrasado; a linha âmbar de hoje e as marcas M1, M2… das medições fechadas. As setas de dependência não saem.
+- À direita, o quadro dos pacotes na ordem do fluxo: cor, início, término e % medido de cada serviço à vista (pesado pela duração dos blocos). Com muitos serviços, o quadro corta e diz "e mais N serviços".
+- No rodapé, a legenda e "Folha n de m".
+
+## A folha segue a tela
+- Período: o do filtro "Período". Em "obra inteira", vai do mês do primeiro início ao mês do último término (inclusive na linha de base), e até hoje quando hoje está a até 120 dias da obra, como na tela. Cabe sempre na largura de uma folha: o zoom da tela não muda a impressão.
+- Serviços e locais escondidos pelos filtros não saem.
+- Com uma linha de base escolhida, cada bloco ganha embaixo uma barra fina cinza, onde ele estava na linha de base.
+- Com "Caminho crítico" ligado, os blocos críticos saem com contorno vermelho; desligado, sem contorno.
+- A impressão é sempre do gráfico, mesmo com a Tabela aberta.
+
+## Muitos locais
+Até 40 locais, tudo numa folha. Acima disso, a folha seguinte repete o cabeçalho, os cartões e a régua e continua pelos locais de baixo; nenhum local é partido entre duas folhas.
+
+A Claudia não imprime pelo chat: quem pedir deve abrir a Linha de Balanço da obra e usar "Imprimir" (ou Ctrl+P).`,
+  },
+  {
     id: 'longo-prazo-medicoes-fotograficas',
     title: 'Medições: rodadas com data, realizado acumulado por bloco, foto obrigatória no avanço, motivo do atraso e datas reais',
     summary:

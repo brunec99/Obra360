@@ -2734,4 +2734,56 @@ Dois pedidos do usuário, com a captura da janela "Nova tarefa": "ao mudar o flu
 ### Pendências
 
 - Uso real logado: a primeira atualização de um fluxo lançado antes de 03/12/2026 alinha a obra ao fluxo de hoje (sem a foto do lançamento); conferir a lista da pergunta antes de aceitar.
-- Impressão da Linha de Balanço: modelo publicado (https://claude.ai/artifact/RxkG9XYRWY56hYEkciPXBg), aguardando aprovação.
+- Impressão da Linha de Balanço: modelo aprovado e feita no mesmo dia (seção seguinte).
+
+## Linha de Balanço: imprimir em A3 (03/12/2026)
+
+Pedido do usuário: "gere também uma funcionalidade de imprimir linha de balanço". Modelo publicado antes de codar (https://claude.ai/artifact/RxkG9XYRWY56hYEkciPXBg) e aprovado sem mudanças ("modelo da impressão aprovado, pode fazer"), com 12 regras numeradas. A tela é a visão "Linha de Balanço" da aba 1.1, para qualquer pessoa que vê a obra.
+
+### Comportamento entregue (as 12 regras)
+
+1. Botão **"Imprimir"** ao lado de "Tabela"; Ctrl+P (⌘+P) na Linha de Balanço abre a mesma impressão, e a impressão pelo menu do navegador também sai na folha.
+2. **A3 deitada** (`@page`), como a impressão do médio prazo.
+3. **Período** do filtro da tela. Em "obra inteira", do mês do primeiro início ao fim do mês do último término (blocos à vista e a linha de base deles), estendido até hoje quando hoje está a até 120 dias da obra, a mesma regra da tela. Sempre na largura de uma folha; a régua mostra anos e meses e, acima de 30 meses, trimestres.
+4. **Serviços e locais** pelos filtros da tela, com os filtros escritos no cabeçalho ("Filtros: serviços 3 de 12 · locais todos · caminho crítico ligado").
+5. **Até 40 locais numa folha**, de cima para baixo como na tela. Acima disso, a folha seguinte repete faixa, cartões, resumo e régua, sem partir um local, e o rodapé diz "Folha n de m".
+6. **Cores da tela**, com o nome dentro do bloco quando cabe (encurtado com "…"). A parte medida sai clara e a que falta, cheia. Sobre a parte medida, a letra escurece para ser lida. Bloco atrasado leva o círculo vermelho.
+7. Com **linha de base** escolhida, uma barra fina cinza sob cada bloco, onde ele estava.
+8. **Contorno vermelho** nos blocos do caminho crítico, só com "Caminho crítico" ligado.
+9. **Cartões do topo**: duração da linha de base, duração do planejamento (com a diferença), previsto até hoje, medido (com a última medição fechada) e IDP (com a faixa).
+10. **Quadro dos pacotes** à direita, na ordem do fluxo: cor, início, término (dd/mm/aa) e % medido, este pesado pela duração dos blocos à vista. Com mais serviços do que cabem, o quadro corta em "e mais N serviços (veja a Tabela na tela)".
+11. Linha âmbar **"Hoje"** e marcas tracejadas **M1, M2…** das medições fechadas dentro do período; sem setas de dependência.
+12. **Nome do arquivo** "Linha de Balanço EXE - 03-12-2026" (o título da aba vira o nome sugerido do PDF durante a impressão).
+
+### Decisões
+
+- Mesmo padrão da impressão do médio prazo: as folhas só existem enquanto se imprime (portal no `body`, `beforeprint`/`afterprint`), o botão espera os logos decodificarem antes de chamar `window.print()`, e a tela inteira fica escondida na impressão.
+- A conta da folha é pura (`lob-print-layout.ts`) e as alturas das faixas são fixas: a altura de cada local é uma divisão, não uma medição do navegador. A largura do período é sempre uma folha, então o zoom da tela não muda a impressão.
+- A segunda folha mantém a altura de linha da primeira, para a escala vertical ser a mesma entre folhas.
+- Contorno do caminho crítico em vermelho, como no modelo aprovado (na tela, o destaque é roxo).
+- A impressão é sempre do gráfico, mesmo com a Tabela aberta. A Claudia não imprime pelo chat.
+- Sem migração, sem rota nova, sem pacote novo: tudo sai dos dados que a tela já carrega.
+
+### Arquivos
+
+- `src/modules/longo-prazo/lob/lob-print-layout.ts` (novo): período, régua, folhas de 40 locais com as faixas de serviços simultâneos, quadro dos pacotes, cartões, resumo, filtros e nome do arquivo.
+- `src/modules/longo-prazo/lob/lob-print.tsx` (novo): a folha (CSS de impressão e o gráfico em SVG).
+- `src/modules/longo-prazo/lob/lob-view.tsx`: botão, Ctrl+P, eventos de impressão e o texto da ajuda; `lob-model.ts` exporta `TODAY_REACH_DAYS` (regra do "hoje" na janela).
+- Tour: passo `longo-lob-imprimir`. Manual da Claudia: seção nova `longo-prazo-imprimir-linha-de-balanco` (a seção da Linha de Balanço já está no teto de 9.000 caracteres, e o teto do índice subiu de 20.500 para 21.000 em `tests/agent-manual.test.ts`).
+
+### Validação
+
+- Testes: `tests/lob-print-layout.test.ts` (novo, 9 casos, um por regra ou par de regras): janela com e sem filtro e com hoje perto ou longe, régua em meses e trimestres, folhas de 40 locais (95 locais → 40 + 40 + 15), filtros, medido, atraso, linha de base, caminho crítico, nome no bloco, faixas de serviços simultâneos, marcas de medição, quadro dos pacotes, cartões, resumo, filtros e nome do arquivo.
+- Navegador (03/12/2026, página de prévia com as APIs da Linha de Balanço simuladas), obra com o fluxo Estrutura → Alvenaria → Reboco interno → Contrapiso lançado em takt de 5 dias desde 01/06/2026, linha de base 15 dias antes e medições M1 (05/10) e M2 (30/11, com a Alvenaria em 60%):
+  - **45 locais (180 blocos)**, linha de base "LB contratual" e caminho crítico ligado. "Imprimir" montou 2 folhas (40 + 5 locais, "Folha 1 de 2" e "Folha 2 de 2") e chamou a impressão com o título "Linha de Balanço RH-01 - 03-12-2026". Cartões: 11,6 meses / 11,6 meses, igual à linha de base / 53,0% / 44,6%, medição nº 2 · 30/11/2026 / 0,79 atrasado. Resumo: "4 serviços · 45 locais · 180 blocos · 29 atrasados · início 01/06/2026 · término 19/05/2027". O PDF saiu com 2 páginas de 1191 × 842 pt (A3 deitada). Na impressão, a tela fica escondida (`display: none`).
+  - Depois do `afterprint`, as folhas saem e o título da aba volta. Ctrl+P abriu a mesma impressão, e o `beforeprint` do menu do navegador montou as folhas.
+  - **8 locais**: nomes dentro dos blocos e a obra terminada em 02/09 com a régua estendida até dezembro, mostrando M1, M2 e Hoje, como a tela.
+  - Corrigido na conferência: as datas do quadro dos pacotes cortavam ("01/06/2…") e passaram a dd/mm/aa; o nome em branco sobre a parte medida ficava apagado e passou a sair escuro.
+
+### Publicação
+
+- Ainda não publicada (aguarda o OK do usuário). Sobe como V1.16.1.
+
+### Pendências
+
+- Impressão real numa impressora A3 e o PDF salvo de uma obra logada (Atmos, com 48 locais, sai em 2 folhas).

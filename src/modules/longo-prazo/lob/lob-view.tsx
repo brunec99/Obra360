@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal, flushSync } from 'react-dom';
 import {
   Building2,
   CalendarDays,
@@ -18,6 +19,7 @@ import {
   Minus,
   MoreHorizontal,
   Plus,
+  Printer,
   Ruler,
   Search,
   SquarePlus,
@@ -88,6 +90,17 @@ import { LobPackageDialog } from './lob-package-dialog';
 import { LobHistoryPanel } from './lob-history-panel';
 import { NewActivityDialog, type NewActivityInput } from './lob-new-activity-dialog';
 import { FlowSyncDialog, useFlowSyncPrompt } from './lob-flow-sync-dialog';
+import { LOB_PRINT_LOGOS, LobPrint } from './lob-print';
+import {
+  lobPrintFileName,
+  periodText,
+  printCards,
+  printChart,
+  printFilters,
+  printPackages,
+  printSummary,
+  visibleActivities,
+} from './lob-print-layout';
 import { Pill } from './measurement-sheet';
 
 /** Visão "Linha de Balanço" da aba 1 (modelo aprovado em 04/11/2026, tela 1): barra de ferramentas,
@@ -910,6 +923,77 @@ function LobViewInner({ workId }: { workId: string }) {
     deleteMarkedRef.current = deleteMarked;
   });
 
+  // Impressão (03/12/2026, modelo aprovado): as folhas existem só enquanto `printing`, como no médio prazo.
+  // `printAsked` diferencia o botão e o Ctrl+P (que chamam a impressão depois de montar as folhas) da
+  // impressão pelo menu do navegador.
+  const [printing, setPrinting] = useState(false);
+  const printAsked = useRef(false);
+  const printingNow = useRef(false);
+  const work = ready?.planning.data.works.find(w => w.id === workId);
+  const printFile = lobPrintFileName(work?.code, today);
+  /** "Imprimir" (botão e Ctrl+P, regra 1): monta as folhas; a janela do navegador abre quando elas e os
+   * logos estão prontos (efeito abaixo). */
+  const openPrint = () => {
+    if (!data) return;
+    // Navegador que não avisou o fim da impressão anterior: as folhas ainda estão montadas.
+    if (printing) return window.print();
+    printAsked.current = true;
+    setPrinting(true);
+  };
+  useLayoutEffect(() => {
+    if (!printing) return;
+    printingNow.current = true;
+    const previous = document.title;
+    // O título da aba vira o nome sugerido do PDF (regra 12).
+    document.title = printFile;
+    let cancelled = false;
+    if (printAsked.current) {
+      printAsked.current = false;
+      const images = Array.from(document.querySelectorAll<HTMLImageElement>('.lob-print-root img'));
+      void Promise.all(images.map(img => img.decode().catch(() => undefined))).then(() => {
+        if (!cancelled) window.print();
+      });
+    }
+    return () => {
+      cancelled = true;
+      printingNow.current = false;
+      document.title = previous;
+    };
+  }, [printing]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Logos em cache desde a abertura: a impressão pelo menu do navegador não espera imagem carregar.
+  useEffect(() => {
+    for (const src of LOB_PRINT_LOGOS) new Image().src = src;
+  }, []);
+  const openPrintRef = useRef(openPrint);
+  useEffect(() => {
+    openPrintRef.current = openPrint;
+  });
+  useEffect(() => {
+    // Imprimir pelo menu do navegador: as folhas entram antes do retrato da página.
+    const before = () => {
+      if (!printingNow.current) flushSync(() => setPrinting(true));
+    };
+    const after = () => {
+      printAsked.current = false;
+      setPrinting(false);
+    };
+    // Ctrl+P (Cmd+P no Mac) na Linha de Balanço abre a mesma impressão (regra 1).
+    const key = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        openPrintRef.current();
+      }
+    };
+    window.addEventListener('beforeprint', before);
+    window.addEventListener('afterprint', after);
+    window.addEventListener('keydown', key, true);
+    return () => {
+      window.removeEventListener('beforeprint', before);
+      window.removeEventListener('afterprint', after);
+      window.removeEventListener('keydown', key, true);
+    };
+  }, []);
+
   if (state.status === 'error')
     return (
       <div className="panel p-6">
@@ -961,6 +1045,64 @@ function LobViewInner({ workId }: { workId: string }) {
   const visibleLocals = localFilter ? locals.filter(l => localFilter.has(l.id)).length : locals.length;
   const base = workPath(workId, 'longo-prazo');
   const costsHref = `${base}?visao=custos`;
+  // As folhas da impressão (regras 3 a 11) saem do que está na tela: filtros de serviço e local, período,
+  // linha de base escolhida e "Caminho crítico".
+  const printSheets = (() => {
+    if (!printing) return null;
+    const chart = printChart({
+      data,
+      today,
+      percents,
+      hiddenServiceIds,
+      visibleLocalIds: localFilter,
+      range,
+      baseline,
+      criticalIds: showCritical ? critical?.criticalIds : undefined,
+      measurementDates,
+    });
+    const shown = visibleActivities({ data, hiddenServiceIds, visibleLocalIds: localFilter });
+    const packages = printPackages(data.services, shown, percents, calendar);
+    const lastRound = closedMeasurements(data.measurements).at(-1);
+    const point = performance.status === 'ok' ? performance.point : undefined;
+    const tone = point?.idp !== undefined ? idpTone(point.idp) : undefined;
+    const now = new Date();
+    const clock = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
+    const day = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(now);
+    return createPortal(
+      <LobPrint
+        title={`Linha de Balanço${work ? ` · ${work.name}${work.code ? ` (${work.code})` : ''}` : ''}`}
+        subtitle={[
+          'Cronograma de longo prazo',
+          periodText(chart.window, !!range),
+          baseline ? `comparada com a linha de base “${baseline.name}”` : 'sem linha de base escolhida',
+        ].join(' · ')}
+        printedAt={`Impresso em ${day} às ${clock}`}
+        printedBy={actor?.name}
+        cards={printCards({
+          durations,
+          durationDiff,
+          planned,
+          physical,
+          lastMeasurement: lastRound ? { number: lastRound.number, date: lastRound.date } : undefined,
+          idp:
+            point?.idp !== undefined && tone
+              ? { value: formatIdp(point.idp), label: IDP_TONE_LABEL[tone].toLowerCase(), alert: tone === 'bad' }
+              : undefined,
+        })}
+        summary={printSummary(chart, packages)}
+        filters={printFilters({
+          services: services.length,
+          visibleServices,
+          locals: locals.length,
+          visibleLocals,
+          critical: showCritical,
+        })}
+        chart={chart}
+        packages={packages}
+      />,
+      document.body,
+    );
+  })();
   /** Arrasto do pacote inteiro valendo (25/11/2026): modo Pacote, com permissão e datas liberadas. */
   const packageMode = dragMode === 'package' && !readOnly && !locked;
   /** Rodapé do gráfico com o pacote em destaque (o do bloco selecionado). */
@@ -1445,7 +1587,8 @@ function LobViewInner({ workId }: { workId: string }) {
           <p>
             <strong>Zoom:</strong> Semana, Mês, Trimestre ou a obra inteira na largura da tela; os botões − e + (ou Ctrl + roda do mouse
             sobre o gráfico) fazem o ajuste fino. <strong>Caminho crítico</strong> destaca os blocos sem folga: os que, se atrasarem,
-            empurram o término da obra pelas dependências.
+            empurram o término da obra pelas dependências. <strong>Imprimir</strong> (ou Ctrl+P) monta a folha em A3 deitada com o que está
+            na tela: período, filtros, linha de base e caminho crítico; para PDF, escolha “Salvar como PDF” no destino.
           </p>
           <p>
             <strong>Nova tarefa</strong> cria um bloco à mão, sem lançar um fluxo (serviço existente ou novo, local, início, duração e
@@ -1855,6 +1998,15 @@ function LobViewInner({ workId }: { workId: string }) {
           >
             <Table2 size={15} aria-hidden /> Tabela
           </button>
+          <button
+            data-tour="longo-lob-imprimir"
+            type="button"
+            className="button-ghost"
+            title="Imprimir a Linha de Balanço em A3 deitada, como está na tela (Ctrl+P)"
+            onClick={openPrint}
+          >
+            <Printer size={15} aria-hidden /> Imprimir
+          </button>
         </div>
         {!readOnly && markedBlocks.length > 0 && (
           <div
@@ -1982,6 +2134,7 @@ function LobViewInner({ workId }: { workId: string }) {
         <LobCalendarDialog data={data} today={today} canEdit={!readOnly} onApply={applyCalendar} onClose={() => setPanel(undefined)} />
       )}
       <LobHistoryPanel workId={workId} open={panel === 'history'} onClose={() => setPanel(undefined)} refreshToken={historyToken} />
+      {printSheets}
       {flowSync.prompt && !readOnly && !panel && !newActivity && !editServiceId && (
         <FlowSyncDialog
           key={`${flowSync.prompt.flow.id}:${flowSync.prompt.flow.revision}`}
