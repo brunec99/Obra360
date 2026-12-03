@@ -2727,6 +2727,11 @@ Dois pedidos do usuário, com a captura da janela "Nova tarefa": "ao mudar o flu
   - Editor do fluxo: mudar a duração do Gesso para 7 mostrou o aviso com o atalho e "Também foi lançado em Tauá". O atalho abriu a pergunta só com "Gesso: duração 7 dias úteis em 4 blocos" (a foto guardada na atualização segurou o resto).
   - Lista de predecessoras numa obra de 30 locais e 120 blocos: abriu com 100 e o rodapé "Role para ver mais 17 blocos"; rolando até o fim, chegou a 117, com a "Fachada" no fim. Os 86 blocos que fechariam ciclo aparecem apagados com o motivo, e clicar num deles não escolhe. "fachada" filtra os 4 da fachada.
 
+### Publicação
+
+- Commit `a716d25a43fa` (V1.15.1), publicado em produção em 03/12/2026 pelo roteiro do `PUBLICAR.md`: CI e Imagem verdes, sem migração, sem variável nova, sem pacote novo, sem rota nova (o comando `sync_flow` passa pela `/api/lob/commands`, que já confere login e acesso à obra), audit sem alerta alto. No ar antes: `120139d0efbb` (V1.14.1).
+
 ### Pendências
 
-- Publicar (V1.15.1) e uso real logado.
+- Uso real logado: a primeira atualização de um fluxo lançado antes de 03/12/2026 alinha a obra ao fluxo de hoje (sem a foto do lançamento); conferir a lista da pergunta antes de aceitar.
+- Impressão da Linha de Balanço: modelo publicado (https://claude.ai/artifact/RxkG9XYRWY56hYEkciPXBg), aguardando aprovação.
