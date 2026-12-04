@@ -30,6 +30,8 @@ export const sections: ManualSection[] = [
       'tracking',
       'quem pode',
       'não aparece',
+      'tela cheia',
+      'tela inteira',
     ],
     screen: 'medio-prazo',
     body: `## Para que serve
@@ -61,6 +63,7 @@ A barra de seções fica no cabeçalho da aba. A seção vai no endereço da pá
 - **"Modo de exibição"** (lista na barra de ferramentas e ícones na barra de status): "Gantt de controle", "Planejador de Equipe", "Uso dos Recursos" e "Planilha de Recursos". O nome da visão fica em pé na borda esquerda, e a escolha fica salva.
 - **"Gantt de controle"** é a visão em que a tela abre e é o Gantt de controle do Project em português (Gantt de acompanhamento, Tracking Gantt): tabela e Gantt com a barra cinza da linha de base, o % concluída e o início e o término reais. Até 23/11/2026 a tela a chamava de "Gráfico de Gantt". Sem linha de base definida a barra cinza não aparece: use "Definir linha de base". É dela que sai o botão "Levar para o curto prazo".
 - **"Linha do tempo"** (caixa): mostra ou esconde a faixa acima da visão. Vem ligada.
+- **"Tela cheia"** (botão ao lado de "Linha do tempo", desde 04/12/2026, pedido do Jorge): o cronograma inteiro (barras, Linha do Tempo, tabela, Gantt e barra de status) passa a ocupar a tela toda, sem a lateral, a barra de cima e as bordas do navegador. O botão vira "Sair da tela cheia"; o Esc também sai (no iPad, onde o navegador não entra em tela cheia, a página fica coberta do mesmo jeito e sai pelo botão). Edição, calendário, lista de predecessoras, Informações da tarefa e avisos continuam funcionando. Não fica salvo: recarregar a página volta ao normal. As seções de apoio abaixo do cronograma (como "Detalhes da tarefa") ficam escondidas enquanto isso.
 - **Barra de status**: "Pronto", "Editando", "Alterações não salvas" ou "Salvando…"; "Novas tarefas: Agendadas automaticamente"; contagem de tarefas, vínculos e críticas; "Fim do projeto"; atalhos das visões, apresentação e zoom.
 - **"Configurar recursos"** (cabeçalho) leva às Configurações da obra, onde se cadastram empreiteiros, equipes e capacidades.
 - O **"?"** ao lado da descrição ("Como funciona: médio prazo") resume as regras.
@@ -467,6 +470,9 @@ Aplicar reagenda tudo de uma vez (um passo só no Desfazer, Ctrl+Z) e é salvo s
       'recesso',
       'vínculo com resumo',
       'vincular grupo',
+      'lista de predecessoras',
+      'menu suspenso',
+      'escolher predecessora',
     ],
     screen: 'medio-prazo',
     body: `## Como escrever predecessoras
@@ -481,6 +487,16 @@ Na coluna "Predecessoras" (ou na aba "Predecessoras" das Informações), use o *
 - Formas curtas: "2d" é dias úteis e "2dd" é dias corridos ("27TI+2d").
 
 Sem tipo, vale TI; sem unidade, a defasagem é em **dias úteis** do calendário do plano. Célula vazia apaga todas as predecessoras da linha.
+
+## Escolher na lista (sem procurar o Id na tabela)
+
+Desde 04/12/2026 (pedido do Jorge, para não ter que rolar o cronograma atrás do número), ao editar a célula "Predecessoras" (duplo clique, F2, digitar direto, a seta que aparece na célula ou Alt+↓) abre embaixo dela a **lista das tarefas**, com Id e nome, recuada como a grade e com os resumos em negrito:
+- A lista abre na altura da própria tarefa (marcada "esta tarefa"), porque as predecessoras costumam estar logo acima.
+- Digitar filtra: algarismos acham o Id que começa por eles (1 acha 1, 10 a 19, 100…); palavras acham o nome, sem acento e sem diferença de maiúscula. A busca é o trecho depois do último ";".
+- Um clique **inclui** a tarefa no texto da célula; clicar numa já marcada (com o visto) **tira**. A lista fica aberta para escolher mais de uma.
+- **"Tipo do vínculo"**, no topo da lista: TI (padrão), II, TT ou IT, aplicado às próximas escolhas. Numa linha de resumo, TT e IT ficam desabilitados.
+- Teclado: ↑ e ↓ percorrem a lista e o Enter escolhe a tarefa marcada; sem tarefa marcada, o Enter grava a célula como sempre. Esc cancela a edição.
+- A defasagem continua digitada depois do número ("5II+2 dias"). Ficam fora da lista a própria tarefa, as subtarefas dela e os resumos acima dela (vínculos que o cronograma recusa). Nada é gravado até sair da célula (Enter, Tab ou clique fora), com as mesmas validações de antes.
 
 ## Os quatro tipos
 

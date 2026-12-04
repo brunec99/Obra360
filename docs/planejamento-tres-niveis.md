@@ -2787,3 +2787,56 @@ Pedido do usuário: "gere também uma funcionalidade de imprimir linha de balan�
 ### Pendências
 
 - Impressão real numa impressora A3 e o PDF salvo de uma obra logada (Atmos, com 48 locais, sai em 2 folhas).
+
+## Médio prazo: lista de predecessoras na célula e cronograma em tela cheia (04/12/2026)
+
+Pedido do Jorge (e-mail "Feedback Obra 360", 03/12/2026): "Na coluna de predecessoras conseguimos inserir um menu suspenso com a lista de predecessoras? Ajuda muito para não termos que ficar rodando o MP" e "Conseguimos adicionar uma opção de colocar o MP em tela cheia?".
+
+### Comportamento entregue
+
+**Lista de predecessoras na célula**
+
+1. Ao editar a célula "Predecessoras" (duplo clique, F2, digitar direto, Alt+↓ ou a seta que aparece na célula ao passar o mouse e na célula ativa), abre embaixo dela a lista das tarefas, com Id e nome, recuada como a grade e com os resumos em negrito. Sem espaço embaixo, abre em cima.
+2. A lista abre rolada até a altura da própria tarefa, marcada como "esta tarefa", porque as predecessoras costumam estar logo acima.
+3. Digitar filtra: algarismos acham o Id que começa por eles (1 acha 1, 10 a 19, 100…); palavras acham o nome, sem acento e sem diferença de maiúscula. A busca é o trecho depois do último ";".
+4. Um clique inclui o Id no texto da célula; clicar numa tarefa já escrita (com o visto) tira, com o tipo e a defasagem que ela tinha. A lista continua aberta para escolher mais de uma.
+5. "Tipo do vínculo", no topo da lista: TI (padrão, escrito só como o número), II, TT ou IT, aplicado às próximas escolhas. Numa linha de resumo, TT e IT ficam desabilitados (o cronograma recusa).
+6. ↑ e ↓ percorrem a lista e o Enter escolhe a tarefa marcada pelas setas; sem tarefa marcada, o Enter grava a célula, como antes. Esc cancela a edição.
+7. A célula continua sendo texto no formato do Project ("3;5II+2 dias"): a defasagem se digita depois do número, e nada é gravado até sair da célula (Enter, Tab ou clique fora), com as mesmas validações de antes.
+8. Ficam fora da lista a própria tarefa, as subtarefas dela e os resumos acima dela, a mesma regra da aba Predecessoras das Informações da tarefa.
+
+**Tela cheia**
+
+1. Botão "Tela cheia" na barra de ferramentas do cronograma, ao lado de "Linha do tempo", e o mesmo ícone na barra de status, antes dos modos de exibição.
+2. O cronograma (barras, Linha do Tempo, tabela, Gantt e barra de status) cobre a página inteira, sem a lateral e a barra de cima, e o navegador sai das bordas dele.
+3. A mesa (Linha do Tempo, visão e barra de status) fica do tamanho da tela, como na página, e a tela cheia abre rolada até ela: a tabela e o Gantt ocupam a tela toda; as barras de ferramentas ficam uma rolagem acima.
+4. "Sair da tela cheia" (nos dois lugares) ou o Esc voltam para a página. No iPad, onde o navegador recusa a tela cheia, a página fica coberta do mesmo jeito e sai pelo botão.
+5. Edição, calendário, lista de predecessoras, Informações da tarefa e avisos continuam funcionando por cima. Não fica salvo: recarregar volta ao normal.
+
+### Decisões
+
+- A lista é um apoio à célula de texto, não um editor novo: o texto é o mesmo que se digita e que a importação e a exportação .xml usam, e a lista só escreve nele. Assim colar, preencher e digitar continuam iguais.
+- O foco fica no campo da célula (o mousedown na lista é cancelado), como no calendário das datas: clicar na lista não grava a célula antes da escolha.
+- A tela cheia é uma camada fixa por cima da página, e não a tela cheia do navegador num elemento: o calendário, a lista, os avisos e os diálogos são desenhados no `body` e sumiriam. A tela cheia do navegador é pedida para o documento inteiro, só para tirar as bordas, e sair dela (Esc) também sai da camada.
+- A mesa continua do tamanho da tela em vez de tudo caber em 100% da altura: com as barras dentro da conta, a tabela ficava menor do que na página normal rolada.
+- Sem migração, sem rota nova, sem pacote novo.
+
+### Arquivos
+
+- `src/modules/medio-prazo/predecessor-list.ts` (novo): busca, Ids já escritos, incluir e tirar no texto, filtro das tarefas.
+- `src/modules/medio-prazo/predecessor-popover.tsx` (novo): a lista (portal no `body`, posição sob a célula, teclado pelas setas repassadas pela grade).
+- `src/modules/medio-prazo/schedule-sheet.tsx`: lista aberta no editor da coluna Predecessoras, seta na célula, `linkOptions` (mesma regra das Informações da tarefa), botão e camada da tela cheia.
+- Tour: passo `medio-tela-cheia` e textos de "Editar na grade" e "Predecessoras". Manual da Claudia: "Tela cheia" em "Dentro do Cronograma" e "Escolher na lista" em "Predecessoras, duração e agendamento automático".
+
+### Validação
+
+- Testes: `tests/predecessor-list.test.ts` (novo, 7 casos): busca só depois de digitar, Ids escritos sem o trecho em digitação, incluir com o tipo, substituir a busca pela escolha, tirar com tipo e defasagem, texto gerado aceito pelo `parseLinks`, filtro por Id e por nome sem acento.
+- Navegador (`next dev` com Supabase falso e um cronograma de exemplo de 36 linhas, seis pavimentos com cinco serviços em cadeia), na linha "Alvenaria 3º pav." (Id 14): a seta apareceu na célula ativa; a lista abriu com 34 tarefas (sem ela e sem o resumo "3º pavimento"), rolada até "14 esta tarefa"; o clique em "Contrapiso 2º pav." escreveu "12"; com II escolhido, ";eletr" deixou as seis "Instalações elétricas"; ↓ ↓ Enter escreveu "12;9II" com a lista ainda aberta; o clique de novo em "Contrapiso 2º pav." deixou "9II"; o Enter gravou "9II" e fechou a lista; digitar "1" abriu a lista filtrada (14 tarefas); o Esc cancelou. "Tela cheia": a camada cobriu 1440 × 900 a partir do canto, o navegador entrou em tela cheia, a barra de status terminou no pé da tela e as barras ficaram 384 px acima; a lista de predecessoras abriu por cima; "Sair da tela cheia" na barra de status voltou a página e a tela cheia do navegador. Nenhum erro na página.
+
+### Publicação
+
+- V1.19.1. Sem migração, sem variável nova, sem pacote novo.
+
+### Pendências
+
+- Uso real logado pelo Jorge no Atmos.

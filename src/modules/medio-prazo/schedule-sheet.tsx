@@ -35,6 +35,8 @@ import {
   LocateFixed,
   Lock,
   LockOpen,
+  Maximize2,
+  Minimize2,
   Minus,
   PanelLeft,
   Plus,
@@ -120,6 +122,8 @@ import { ResourceUsageView } from './resource-usage-view';
 import { ResourceSheetView } from './resource-sheet-view';
 import { NewPlanDrawer } from './new-plan-drawer';
 import { DatePopover } from './date-picker';
+import { PredecessorPopover, type PredecessorPopoverHandle } from './predecessor-popover';
+import type { LinkOption } from './predecessor-list';
 import { NonWorkingDaysDialog } from './non-working-days-dialog';
 import { ProjectInfoDialog } from './project-info-dialog';
 import { offDaysSummary } from './non-working-days';
@@ -874,6 +878,11 @@ export function Sheet({
     // A faixa da tabela + divisória + Gantt: "Dividir ao meio" mede a largura dela.
     splitArea = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState<number | null>(null);
+  // Tela cheia do cronograma (04/12/2026, pedido do Jorge): a área de trabalho cobre a página inteira.
+  // `fullScreenArea` é a camada que cobre a página e rola; `toStage` pede a rolagem até a mesa ao entrar.
+  const [fullScreen, setFullScreen] = useState(false);
+  const fullScreenArea = useRef<HTMLDivElement>(null),
+    toStage = useRef(false);
   useEffect(() => {
     staged.current = null;
   });
@@ -884,7 +893,15 @@ export function Sheet({
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
   const [selected, setSelected] = useState<{ row: number; col: number }>({ row: 0, col: 3 }),
     [anchor, setAnchor] = useState<{ row: number; col: number }>({ row: 0, col: 3 });
-  const [editor, setEditor] = useState<{ id: string; key: Col; text: string; seeded?: boolean; calendar?: boolean } | null>(null);
+  // `calendar`: o calendário das células de data está aberto; `list`: a lista suspensa da coluna Predecessoras.
+  const [editor, setEditor] = useState<{
+    id: string;
+    key: Col;
+    text: string;
+    seeded?: boolean;
+    calendar?: boolean;
+    list?: boolean;
+  } | null>(null);
   const baselines = data.plans.filter(p => p.baselineOf === plan.id).sort((a, b) => (b.frozenAt ?? '').localeCompare(a.frozenAt ?? ''));
   // Como no Project, a linha de base aparece sempre; a mais recente é a padrão.
   const [baseId, setBaseId] = useState(() => baselines[0]?.id ?? ''),
@@ -914,6 +931,7 @@ export function Sheet({
   const planningContext = usePlanning();
   const gridRef = useRef<HTMLTableElement>(null);
   const editRef = useRef<HTMLInputElement & HTMLSelectElement>(null);
+  const linkListRef = useRef<PredecessorPopoverHandle>(null);
   const tableScroll = useRef<HTMLDivElement>(null),
     chartScroll = useRef<HTMLDivElement>(null);
   const prefKey = `cronograma:${actorId}:${plan.id}`;
@@ -1777,6 +1795,8 @@ export function Sheet({
         seeded: seed !== undefined && !select,
         text: select ? current : (seed ?? current),
         calendar: seed === undefined && CALENDAR_COLS.includes(key),
+        // A lista de predecessoras abre sempre: digitar já filtra por Id ou nome (04/12/2026, pedido do Jorge).
+        list: key === 'links',
       });
     }
   }
@@ -2171,12 +2191,19 @@ export function Sheet({
   }
   function editorKey(e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>, r: number, c: number) {
     e.stopPropagation();
-    // Alt+↓ abre e fecha o calendário da célula de data, como a lista suspensa do Project.
+    // Alt+↓ abre e fecha o calendário da célula de data e a lista de predecessoras, como a lista suspensa do Project.
     if (e.altKey && e.key === 'ArrowDown' && editor && CALENDAR_COLS.includes(editor.key)) {
       e.preventDefault();
       setEditor({ ...editor, calendar: !editor.calendar });
       return;
     }
+    if (e.altKey && e.key === 'ArrowDown' && editor?.key === 'links') {
+      e.preventDefault();
+      setEditor({ ...editor, list: !editor.list });
+      return;
+    }
+    // Setas e o Enter sobre uma tarefa marcada pelas setas ficam com a lista de predecessoras.
+    if (editor?.list && linkListRef.current?.key(e)) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       committedEditor.current = editor;
@@ -2378,7 +2405,7 @@ export function Sheet({
   }, [data, plan, original]);
   const tableTotal = visibleCols.reduce((n, c) => n + (widths[c.key] ?? c.width), 0);
   // As linhas fixas da área de trabalho mudam com a visão, a Linha do Tempo e os avisos.
-  const workspaceRows = `${view}:${showTimeline}:${!!error}:${normalized > 0}:${outside > 0}`;
+  const workspaceRows = `${view}:${showTimeline}:${!!error}:${normalized > 0}:${outside > 0}:${fullScreen}`;
   /* A "mesa" do cronograma — Linha do Tempo, visão e barra de status — tem a altura de uma tela inteira,
    * abaixo da barra fixa da trilha: rolando a página até ela, a tabela e o Gantt ocupam a tela toda, e as
    * barras de ferramentas de cima (título, comandos, Exibir, filtros e avisos) ficam acima, fora da
@@ -2401,8 +2428,8 @@ export function Sheet({
         const start = rows.findIndex(el => el === viewArea.current || el.dataset.workspaceStage !== undefined);
         const head = sum(rows.slice(0, Math.max(0, start))),
           stage = sum(rows.slice(Math.max(0, start)));
-        // A página rola num contêiner do layout, não na janela.
-        const scroller = scrollParent(node);
+        // A página rola num contêiner do layout, não na janela; na tela cheia, rola a camada que cobre a página.
+        const scroller = fullScreen ? fullScreenArea.current : scrollParent(node);
         const height = scroller ? scroller.clientHeight : window.innerHeight;
         // A barra da trilha é fixa no topo do contêiner e cobre a área de trabalho quando a página rola.
         const cover = scroller
@@ -2414,6 +2441,13 @@ export function Sheet({
         const screen = height - cover - 16;
         const next = Math.round(head + Math.max(stage + MIN_VIEW, screen));
         setFit(f => (f === next ? f : next));
+        // Ao entrar na tela cheia, a camada rola até a mesa: a tabela e o Gantt ocupam a tela; as barras ficam acima.
+        if (fullScreen && toStage.current) {
+          toStage.current = false;
+          requestAnimationFrame(() => {
+            if (fullScreenArea.current) fullScreenArea.current.scrollTop = head;
+          });
+        }
       });
     };
     measure();
@@ -2425,7 +2459,34 @@ export function Sheet({
       observer.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [workspaceRows]);
+  }, [workspaceRows, fullScreen]);
+
+  /* Tela cheia: a área de trabalho (barras, Linha do Tempo, visão e barra de status) passa a cobrir a
+   * página, sem a lateral e a barra de cima, e o navegador some com as bordas dele. A mesa (Linha do
+   * Tempo, visão e barra de status) fica do tamanho da tela, como na página, e a camada abre rolada até
+   * ela; as barras de ferramentas ficam acima, a uma rolagem. A cobertura é feita
+   * aqui, e não pela tela cheia do navegador num elemento: o calendário, a lista de predecessoras, os
+   * avisos e os diálogos são desenhados no body e sumiriam. Sair da tela cheia do navegador (Esc) também
+   * sai daqui; sem a do navegador (recusada, como no iPad), o botão sai. */
+  useEffect(() => {
+    if (!fullScreen) return;
+    const leave = () => {
+      if (!document.fullscreenElement) setFullScreen(false);
+    };
+    document.addEventListener('fullscreenchange', leave);
+    return () => {
+      document.removeEventListener('fullscreenchange', leave);
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    };
+  }, [fullScreen]);
+  function toggleFullScreen() {
+    if (editor && !commit()) return;
+    if (!fullScreen) {
+      toStage.current = true;
+      void document.documentElement.requestFullscreen?.().catch(() => undefined);
+    }
+    setFullScreen(!fullScreen);
+  }
 
   /** Edição vinda de fora da grade (Gantt, Planejador de Equipe, Informações da tarefa): o erro vai
    * para a mesma faixa de aviso da grade. */
@@ -2508,6 +2569,17 @@ export function Sheet({
     stage({ ...base, tasks: base.tasks.map(t => (chosen.has(t.id) ? withTimeline(t, on) : t)) });
   }
   const summaryOf = (id: string) => !!roll.get(id)?.summary;
+  /** As tarefas que podem ser predecessoras de `taskId`: fora a própria, as subtarefas dela e os resumos
+   * acima (vínculo recusado pelo motor). Servem às Informações da tarefa e à lista da coluna Predecessoras. */
+  function linkOptions(taskId: string): LinkOption[] {
+    const own = roll.get(taskId)?.number ?? '';
+    return draft.tasks.flatMap((t, i) => {
+      const other = roll.get(t.id)?.number ?? '';
+      return t.id === taskId || other.startsWith(`${own}.`) || own.startsWith(`${other}.`)
+        ? []
+        : [{ number: i + 1, name: t.name, summary: summaryOf(t.id), level: t.level }];
+    });
+  }
   /** Arrastar a barra (Gantt ou Planejador de Equipe): é digitar o início na célula, que grava "Não
    * iniciar antes de" nessa data. */
   function moveTask(id: string, start: string) {
@@ -2955,1384 +3027,1453 @@ export function Sheet({
     // Ctrl+Z e Ctrl+Y valem na tela inteira (barra do Gantt, bloco do Planejador, botões), não só na grade.
     <div onKeyDown={screenKey}>
       {variant?.summary?.(api)}
-      <div ref={workspaceRef} className="flex flex-col" style={{ height: fit ?? 'calc(100dvh - 12rem)' }}>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 p-3">
-          <div className="mr-auto">
-            <h2 className="font-semibold text-slate-900">{variant?.title ?? 'Cronograma do mês'}</h2>
+      <div
+        ref={fullScreenArea}
+        data-testid="tela-cheia"
+        className={fullScreen ? 'fixed inset-0 z-40 overflow-y-auto overscroll-contain bg-white' : undefined}
+      >
+        <div ref={workspaceRef} className="flex flex-col" style={{ height: fit ?? 'calc(100dvh - 12rem)' }}>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 p-3">
+            <div className="mr-auto">
+              <h2 className="font-semibold text-slate-900">{variant?.title ?? 'Cronograma do mês'}</h2>
+              {variant ? (
+                <div className="text-xs text-slate-500">{variant.subtitle}</div>
+              ) : (
+                <p className="text-xs text-slate-500">
+                  Horizonte de três meses: {projectDate(win.start)} a {projectDate(win.end)}
+                  {copiedFrom
+                    ? ` · copiado de ${monthLabel(copiedFrom.month)}${copiedFrom.month === plan.month ? ` · ${copiedFrom.name}` : ''}`
+                    : ''}
+                </p>
+              )}
+            </div>
             {variant ? (
-              <div className="text-xs text-slate-500">{variant.subtitle}</div>
+              typeof variant.headerExtra === 'function' ? (
+                variant.headerExtra(api)
+              ) : (
+                variant.headerExtra
+              )
             ) : (
-              <p className="text-xs text-slate-500">
-                Horizonte de três meses: {projectDate(win.start)} a {projectDate(win.end)}
-                {copiedFrom
-                  ? ` · copiado de ${monthLabel(copiedFrom.month)}${copiedFrom.month === plan.month ? ` · ${copiedFrom.name}` : ''}`
-                  : ''}
+              <label data-tour="medio-mes" className="text-xs font-semibold text-slate-600">
+                Mês{' '}
+                <select
+                  className="field w-auto py-1.5"
+                  value={plan.id}
+                  disabled={dirty || !!editor || busy}
+                  onChange={e => choose(e.target.value)}
+                >
+                  {plans.map(p => (
+                    <option key={p.id} value={p.id}>
+                      {monthLabel(p.month)} · {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div data-tour="medio-salvar" className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <span
+                role="status"
+                aria-live="polite"
+                data-testid="estado-salvamento"
+                title="O cronograma é salvo sozinho a cada alteração. O histórico de versões fica na linha de base."
+                className={`text-xs ${saveError || recovered?.staleHash ? 'font-semibold text-danger' : dirty ? 'font-semibold text-warning' : 'text-slate-500'}`}
+              >
+                {saveError
+                  ? `Não salvo: ${saveError}`
+                  : recovered?.staleHash && dirty
+                    ? 'Não salvo: o cronograma mudou no sistema'
+                    : busy || dirty
+                      ? 'Salvando…'
+                      : 'Tudo salvo'}
+              </span>
+              {saveError && (
+                <button type="button" className="button-ghost" onClick={retrySave}>
+                  Tentar salvar de novo
+                </button>
+              )}
+            </div>
+          </div>
+          {recovered?.staleHash && dirty && (
+            <div
+              role="alert"
+              data-testid="rascunho-recuperado"
+              className="callout callout-warning mx-3 my-2 flex flex-wrap items-center gap-x-3 gap-y-2 py-2 text-xs"
+            >
+              <p className="mr-auto min-w-0 max-w-4xl leading-5">
+                <strong>Alterações não salvas</strong> (de {formatSavedAt(recovered.savedAt)}). O cronograma foi salvo no sistema por outra
+                pessoa, em outro computador ou em outra aba depois que estas alterações começaram, e gravá-las como estão passaria por cima.
+                Descarte-as para ficar com a versão do sistema, ou use-as sobre a versão atual: aí elas são gravadas por cima do que está
+                lá.
               </p>
-            )}
-          </div>
-          {variant ? (
-            typeof variant.headerExtra === 'function' ? (
-              variant.headerExtra(api)
-            ) : (
-              variant.headerExtra
-            )
-          ) : (
-            <label data-tour="medio-mes" className="text-xs font-semibold text-slate-600">
-              Mês{' '}
-              <select
-                className="field w-auto py-1.5"
-                value={plan.id}
-                disabled={dirty || !!editor || busy}
-                onChange={e => choose(e.target.value)}
-              >
-                {plans.map(p => (
-                  <option key={p.id} value={p.id}>
-                    {monthLabel(p.month)} · {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <div data-tour="medio-salvar" className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <span
-              role="status"
-              aria-live="polite"
-              data-testid="estado-salvamento"
-              title="O cronograma é salvo sozinho a cada alteração. O histórico de versões fica na linha de base."
-              className={`text-xs ${saveError || recovered?.staleHash ? 'font-semibold text-danger' : dirty ? 'font-semibold text-warning' : 'text-slate-500'}`}
-            >
-              {saveError
-                ? `Não salvo: ${saveError}`
-                : recovered?.staleHash && dirty
-                  ? 'Não salvo: o cronograma mudou no sistema'
-                  : busy || dirty
-                    ? 'Salvando…'
-                    : 'Tudo salvo'}
-            </span>
-            {saveError && (
-              <button type="button" className="button-ghost" onClick={retrySave}>
-                Tentar salvar de novo
+              <button type="button" className="button-ghost" disabled={readOnly} onClick={adoptRecoveredDraft}>
+                Usar sobre a versão atual
               </button>
-            )}
-          </div>
-        </div>
-        {recovered?.staleHash && dirty && (
+              <button type="button" className="button-ghost" onClick={() => void discardDraft()}>
+                Descartar alterações
+              </button>
+            </div>
+          )}
+          {!plan.frozenAt && !plan.baselineOf && !baselines.length && draft.tasks.length > 0 && (
+            <div
+              role="note"
+              data-testid="lembrete-linha-de-base"
+              className="callout callout-info mx-3 my-2 flex flex-wrap items-center gap-x-3 gap-y-2 py-2 text-xs"
+            >
+              <p className="mr-auto min-w-0 max-w-4xl leading-5">
+                <strong>Este cronograma ainda não tem linha de base.</strong> As alterações são salvas sozinhas e não guardam versões: é a
+                linha de base que mantém o planejamento de referência e mostra os atrasos. A barra cinza do Gantt de controle e a variação
+                em dias só aparecem depois de “Definir linha de base”. Defina uma agora e outra a cada replanejamento.
+              </p>
+              {!readOnly && !dirty && !editor && baselineForm('Definir linha de base agora')}
+            </div>
+          )}
           <div
-            role="alert"
-            data-testid="rascunho-recuperado"
-            className="callout callout-warning mx-3 my-2 flex flex-wrap items-center gap-x-3 gap-y-2 py-2 text-xs"
+            className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-1.5"
+            role="toolbar"
+            aria-label="Ferramentas do cronograma"
           >
-            <p className="mr-auto min-w-0 max-w-4xl leading-5">
-              <strong>Alterações não salvas</strong> (de {formatSavedAt(recovered.savedAt)}). O cronograma foi salvo no sistema por outra
-              pessoa, em outro computador ou em outra aba depois que estas alterações começaram, e gravá-las como estão passaria por cima.
-              Descarte-as para ficar com a versão do sistema, ou use-as sobre a versão atual: aí elas são gravadas por cima do que está lá.
-            </p>
-            <button type="button" className="button-ghost" disabled={readOnly} onClick={adoptRecoveredDraft}>
-              Usar sobre a versão atual
-            </button>
-            <button type="button" className="button-ghost" onClick={() => void discardDraft()}>
-              Descartar alterações
-            </button>
-          </div>
-        )}
-        {!plan.frozenAt && !plan.baselineOf && !baselines.length && draft.tasks.length > 0 && (
-          <div
-            role="note"
-            data-testid="lembrete-linha-de-base"
-            className="callout callout-info mx-3 my-2 flex flex-wrap items-center gap-x-3 gap-y-2 py-2 text-xs"
-          >
-            <p className="mr-auto min-w-0 max-w-4xl leading-5">
-              <strong>Este cronograma ainda não tem linha de base.</strong> As alterações são salvas sozinhas e não guardam versões: é a
-              linha de base que mantém o planejamento de referência e mostra os atrasos. A barra cinza do Gantt de controle e a variação em
-              dias só aparecem depois de “Definir linha de base”. Defina uma agora e outra a cada replanejamento.
-            </p>
-            {!readOnly && !dirty && !editor && baselineForm('Definir linha de base agora')}
-          </div>
-        )}
-        <div
-          className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-1.5"
-          role="toolbar"
-          aria-label="Ferramentas do cronograma"
-        >
-          {/* "Modo de exibição" do Project: a visão principal e, logo ao lado, a Linha do Tempo por cima dela. */}
-          <div className={group}>
-            <label data-tour="medio-modo-exibicao" className="flex items-center gap-1 text-xs text-slate-600">
-              <span className="sr-only">Modo de exibição</span>
-              <select
-                className="field w-auto py-1 text-xs font-semibold"
-                value={view}
-                title="Modo de exibição"
-                onChange={e => switchView(e.target.value as View)}
+            {/* "Modo de exibição" do Project: a visão principal e, logo ao lado, a Linha do Tempo por cima dela. */}
+            <div className={group}>
+              <label data-tour="medio-modo-exibicao" className="flex items-center gap-1 text-xs text-slate-600">
+                <span className="sr-only">Modo de exibição</span>
+                <select
+                  className="field w-auto py-1 text-xs font-semibold"
+                  value={view}
+                  title="Modo de exibição"
+                  onChange={e => switchView(e.target.value as View)}
+                >
+                  {VIEWS.map(v => (
+                    <option key={v.id} value={v.id}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label
+                data-tour="medio-linha-tempo-exibir"
+                className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                title="Mostra ou esconde a Linha do Tempo acima da visão"
               >
-                {VIEWS.map(v => (
-                  <option key={v.id} value={v.id}>
-                    {v.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label
-              data-tour="medio-linha-tempo-exibir"
-              className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
-              title="Mostra ou esconde a Linha do Tempo acima da visão"
-            >
-              <input type="checkbox" className="accent-primary" checked={showTimeline} onChange={e => setShowTimeline(e.target.checked)} />
-              Linha do tempo
-            </label>
-          </div>
-          <div className={group} data-tour="medio-edicao">
-            <button
-              className={tool}
-              disabled={readOnly || !!plan.frozenAt}
-              aria-pressed={!locked}
-              onClick={() => {
-                if (editor && !commit()) return;
-                setLocked(!locked);
-              }}
-              title="A grade abre bloqueada, contra alteração acidental em reunião"
-            >
-              {locked ? <Lock size={14} aria-hidden /> : <LockOpen size={14} aria-hidden />}
-              {locked ? 'Liberar edição' : 'Bloquear'}
-            </button>
-            <button className={tool} disabled={!canEdit || !past.length} onClick={undo} title="Desfazer (Ctrl+Z)">
-              <Undo2 size={14} aria-hidden />
-              <span className="sr-only">Desfazer</span>
-            </button>
-            <button className={tool} disabled={!canEdit || !future.length} onClick={redo} title="Refazer (Ctrl+Y)">
-              <Redo2 size={14} aria-hidden />
-              <span className="sr-only">Refazer</span>
-            </button>
-          </div>
-          {variant?.tools && <div className={group}>{variant.tools(api)}</div>}
-          {view !== 'resources' && (
-            <div className={group} aria-label="Tarefa">
-              {view === 'gantt' && (
-                <>
+                <input
+                  type="checkbox"
+                  className="accent-primary"
+                  checked={showTimeline}
+                  onChange={e => setShowTimeline(e.target.checked)}
+                />
+                Linha do tempo
+              </label>
+              <button
+                data-tour="medio-tela-cheia"
+                className={tool}
+                aria-pressed={fullScreen}
+                onClick={toggleFullScreen}
+                title={fullScreen ? 'Volta o cronograma para o lugar dele na página (Esc)' : 'Abre o cronograma ocupando a tela inteira'}
+              >
+                {fullScreen ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}
+                {fullScreen ? 'Sair da tela cheia' : 'Tela cheia'}
+              </button>
+            </div>
+            <div className={group} data-tour="medio-edicao">
+              <button
+                className={tool}
+                disabled={readOnly || !!plan.frozenAt}
+                aria-pressed={!locked}
+                onClick={() => {
+                  if (editor && !commit()) return;
+                  setLocked(!locked);
+                }}
+                title="A grade abre bloqueada, contra alteração acidental em reunião"
+              >
+                {locked ? <Lock size={14} aria-hidden /> : <LockOpen size={14} aria-hidden />}
+                {locked ? 'Liberar edição' : 'Bloquear'}
+              </button>
+              <button className={tool} disabled={!canEdit || !past.length} onClick={undo} title="Desfazer (Ctrl+Z)">
+                <Undo2 size={14} aria-hidden />
+                <span className="sr-only">Desfazer</span>
+              </button>
+              <button className={tool} disabled={!canEdit || !future.length} onClick={redo} title="Refazer (Ctrl+Y)">
+                <Redo2 size={14} aria-hidden />
+                <span className="sr-only">Refazer</span>
+              </button>
+            </div>
+            {variant?.tools && <div className={group}>{variant.tools(api)}</div>}
+            {view !== 'resources' && (
+              <div className={group} aria-label="Tarefa">
+                {view === 'gantt' && (
+                  <>
+                    <button
+                      className={tool}
+                      data-tour="medio-inserir"
+                      disabled={!canEdit || !!editor || filtering}
+                      onClick={() => structural('insert')}
+                      title="Inserir tarefa abaixo da selecionada (Insert)"
+                    >
+                      <ListPlus size={14} aria-hidden />
+                      Inserir tarefa
+                    </button>
+                    <span data-tour="medio-recuo" className="inline-flex items-center gap-0.5">
+                      <button
+                        className={tool}
+                        disabled={!canEdit || !active || !!editor || filtering}
+                        onClick={() => structural('outdent')}
+                        title="Diminuir o recuo das linhas selecionadas (Alt+Shift+←)"
+                      >
+                        <IndentDecrease size={14} aria-hidden />
+                        <span className="sr-only">Diminuir recuo</span>
+                      </button>
+                      <button
+                        className={tool}
+                        disabled={!canEdit || !active || !!editor || filtering}
+                        onClick={() => structural('indent')}
+                        title="Recuar as linhas selecionadas, tornando-as subitens da de cima (Alt+Shift+→)"
+                      >
+                        <IndentIncrease size={14} aria-hidden />
+                        <span className="sr-only">Recuar tarefa</span>
+                      </button>
+                    </span>
+                    <span data-tour="medio-mover-linhas" className="inline-flex items-center gap-0.5">
+                      <button
+                        className={tool}
+                        disabled={!canEdit || !active || !!editor || filtering}
+                        onClick={() => stepRows(-1)}
+                        title="Subir as linhas selecionadas uma posição (Alt+Shift+↑). Também dá para arrastar a linha pela coluna Id"
+                      >
+                        <ArrowUp size={14} aria-hidden />
+                        <span className="sr-only">Subir linha</span>
+                      </button>
+                      <button
+                        className={tool}
+                        disabled={!canEdit || !active || !!editor || filtering}
+                        onClick={() => stepRows(1)}
+                        title="Descer as linhas selecionadas uma posição (Alt+Shift+↓). Também dá para arrastar a linha pela coluna Id"
+                      >
+                        <ArrowDown size={14} aria-hidden />
+                        <span className="sr-only">Descer linha</span>
+                      </button>
+                      <button
+                        className={tool}
+                        disabled={!canEdit || !rows.length || !!editor || filtering}
+                        onClick={() => void sortRows()}
+                        title="Põe as linhas de cada grupo em ordem de data de início, como o Classificar por Data de início do Project; os grupos, as datas e os vínculos não mudam"
+                      >
+                        <CalendarArrowDown size={14} aria-hidden />
+                        Ordenar por início
+                      </button>
+                    </span>
+                    <span data-tour="medio-vinculos" className="inline-flex items-center gap-0.5">
+                      <button
+                        className={tool}
+                        disabled={!canEdit || !active || !!editor || filtering}
+                        onClick={() => structural('link')}
+                        title="Vincular as tarefas selecionadas em Término-Início (Ctrl+F2)"
+                      >
+                        <Link2 size={14} aria-hidden />
+                        Vincular
+                      </button>
+                      <button
+                        className={tool}
+                        disabled={!canEdit || !active || !!editor || filtering}
+                        onClick={() => structural('unlink')}
+                        title="Desvincular as tarefas selecionadas (Ctrl+Shift+F2)"
+                      >
+                        <Unlink2 size={14} aria-hidden />
+                        <span className="sr-only">Desvincular</span>
+                      </button>
+                    </span>
+                    <button
+                      data-tour="medio-excluir"
+                      className={`${tool} text-danger`}
+                      disabled={!canEdit || !active || !!editor || filtering}
+                      onClick={() => structural('remove')}
+                      title={
+                        bounds.r1 > bounds.r0
+                          ? `Excluir as ${bounds.r1 - bounds.r0 + 1} tarefas selecionadas e os subitens (Delete)`
+                          : 'Excluir tarefa e subitens (Delete). Para excluir várias, selecione as linhas com Shift+clique ou Shift+setas'
+                      }
+                    >
+                      <Trash2 size={14} aria-hidden />
+                      <span className="sr-only">{bounds.r1 > bounds.r0 ? 'Excluir tarefas selecionadas' : 'Excluir tarefa'}</span>
+                    </button>
+                  </>
+                )}
+                <button
+                  data-tour="medio-informacoes"
+                  className={tool}
+                  disabled={!active || !!editor}
+                  onClick={() => active && openInfo(active.id)}
+                  title="Informações da tarefa: geral, predecessoras, recursos, avançado e anotações (Shift+F2 ou duplo clique na barra)"
+                >
+                  <Info size={14} aria-hidden />
+                  Informações
+                </button>
+                <button
+                  data-tour="medio-informacoes-projeto"
+                  className={tool}
+                  disabled={!!editor}
+                  onClick={() => setProjectInfoOpen(true)}
+                  title="Informações do projeto: data de início do cronograma inteiro, término e calendário, como em Projeto › Informações sobre o projeto do MS Project"
+                >
+                  <CalendarCog size={14} aria-hidden />
+                  Projeto
+                </button>
+                {canPend && (
                   <button
+                    data-tour="medio-criar-pendencia"
                     className={tool}
-                    data-tour="medio-inserir"
-                    disabled={!canEdit || !!editor || filtering}
-                    onClick={() => structural('insert')}
-                    title="Inserir tarefa abaixo da selecionada (Insert)"
-                  >
-                    <ListPlus size={14} aria-hidden />
-                    Inserir tarefa
-                  </button>
-                  <span data-tour="medio-recuo" className="inline-flex items-center gap-0.5">
-                    <button
-                      className={tool}
-                      disabled={!canEdit || !active || !!editor || filtering}
-                      onClick={() => structural('outdent')}
-                      title="Diminuir o recuo das linhas selecionadas (Alt+Shift+←)"
-                    >
-                      <IndentDecrease size={14} aria-hidden />
-                      <span className="sr-only">Diminuir recuo</span>
-                    </button>
-                    <button
-                      className={tool}
-                      disabled={!canEdit || !active || !!editor || filtering}
-                      onClick={() => structural('indent')}
-                      title="Recuar as linhas selecionadas, tornando-as subitens da de cima (Alt+Shift+→)"
-                    >
-                      <IndentIncrease size={14} aria-hidden />
-                      <span className="sr-only">Recuar tarefa</span>
-                    </button>
-                  </span>
-                  <span data-tour="medio-mover-linhas" className="inline-flex items-center gap-0.5">
-                    <button
-                      className={tool}
-                      disabled={!canEdit || !active || !!editor || filtering}
-                      onClick={() => stepRows(-1)}
-                      title="Subir as linhas selecionadas uma posição (Alt+Shift+↑). Também dá para arrastar a linha pela coluna Id"
-                    >
-                      <ArrowUp size={14} aria-hidden />
-                      <span className="sr-only">Subir linha</span>
-                    </button>
-                    <button
-                      className={tool}
-                      disabled={!canEdit || !active || !!editor || filtering}
-                      onClick={() => stepRows(1)}
-                      title="Descer as linhas selecionadas uma posição (Alt+Shift+↓). Também dá para arrastar a linha pela coluna Id"
-                    >
-                      <ArrowDown size={14} aria-hidden />
-                      <span className="sr-only">Descer linha</span>
-                    </button>
-                    <button
-                      className={tool}
-                      disabled={!canEdit || !rows.length || !!editor || filtering}
-                      onClick={() => void sortRows()}
-                      title="Põe as linhas de cada grupo em ordem de data de início, como o Classificar por Data de início do Project; os grupos, as datas e os vínculos não mudam"
-                    >
-                      <CalendarArrowDown size={14} aria-hidden />
-                      Ordenar por início
-                    </button>
-                  </span>
-                  <span data-tour="medio-vinculos" className="inline-flex items-center gap-0.5">
-                    <button
-                      className={tool}
-                      disabled={!canEdit || !active || !!editor || filtering}
-                      onClick={() => structural('link')}
-                      title="Vincular as tarefas selecionadas em Término-Início (Ctrl+F2)"
-                    >
-                      <Link2 size={14} aria-hidden />
-                      Vincular
-                    </button>
-                    <button
-                      className={tool}
-                      disabled={!canEdit || !active || !!editor || filtering}
-                      onClick={() => structural('unlink')}
-                      title="Desvincular as tarefas selecionadas (Ctrl+Shift+F2)"
-                    >
-                      <Unlink2 size={14} aria-hidden />
-                      <span className="sr-only">Desvincular</span>
-                    </button>
-                  </span>
-                  <button
-                    data-tour="medio-excluir"
-                    className={`${tool} text-danger`}
-                    disabled={!canEdit || !active || !!editor || filtering}
-                    onClick={() => structural('remove')}
+                    disabled={!!editor || !!pendingBlock(active)}
+                    onClick={() => active && setPending(pendingSource(active))}
                     title={
-                      bounds.r1 > bounds.r0
-                        ? `Excluir as ${bounds.r1 - bounds.r0 + 1} tarefas selecionadas e os subitens (Delete)`
-                        : 'Excluir tarefa e subitens (Delete). Para excluir várias, selecione as linhas com Shift+clique ou Shift+setas'
+                      pendingBlock(active) ||
+                      'Cria um card no Quadro de Restrições (aba 1.4) ligado a esta tarefa: a entrega é o dia útil anterior ao início e acompanha a reprogramação'
                     }
                   >
-                    <Trash2 size={14} aria-hidden />
-                    <span className="sr-only">{bounds.r1 > bounds.r0 ? 'Excluir tarefas selecionadas' : 'Excluir tarefa'}</span>
+                    <ClipboardList size={14} aria-hidden />
+                    Criar pendência
                   </button>
-                </>
-              )}
-              <button
-                data-tour="medio-informacoes"
-                className={tool}
-                disabled={!active || !!editor}
-                onClick={() => active && openInfo(active.id)}
-                title="Informações da tarefa: geral, predecessoras, recursos, avançado e anotações (Shift+F2 ou duplo clique na barra)"
-              >
-                <Info size={14} aria-hidden />
-                Informações
-              </button>
-              <button
-                data-tour="medio-informacoes-projeto"
-                className={tool}
-                disabled={!!editor}
-                onClick={() => setProjectInfoOpen(true)}
-                title="Informações do projeto: data de início do cronograma inteiro, término e calendário, como em Projeto › Informações sobre o projeto do MS Project"
-              >
-                <CalendarCog size={14} aria-hidden />
-                Projeto
-              </button>
-              {canPend && (
+                )}
+                {canCarry && view === 'gantt' && (
+                  <button
+                    data-tour="medio-levar-curto"
+                    className={tool}
+                    disabled={!!editor}
+                    onClick={() => setCarrying(true)}
+                    title="Cria linhas na planilha da semana (aba 1.3) a partir das tarefas selecionadas ou de todas as previstas na semana, com o nome, a empresa, a equipe e os dias da tarefa"
+                  >
+                    <CalendarPlus size={14} aria-hidden />
+                    Levar para o curto prazo
+                  </button>
+                )}
                 <button
-                  data-tour="medio-criar-pendencia"
+                  data-tour="medio-linha-tempo-adicionar"
                   className={tool}
-                  disabled={!!editor || !!pendingBlock(active)}
-                  onClick={() => active && setPending(pendingSource(active))}
+                  disabled={!canEdit || !active || !!editor}
+                  onClick={() =>
+                    setTimeline(
+                      selectedTasks.map(t => t.id),
+                      !onTimeline,
+                    )
+                  }
                   title={
-                    pendingBlock(active) ||
-                    'Cria um card no Quadro de Restrições (aba 1.4) ligado a esta tarefa: a entrega é o dia útil anterior ao início e acompanha a reprogramação'
+                    onTimeline
+                      ? 'Tira as tarefas selecionadas da Linha do Tempo'
+                      : 'Põe as tarefas selecionadas na Linha do Tempo, acima da visão'
                   }
                 >
-                  <ClipboardList size={14} aria-hidden />
-                  Criar pendência
+                  <GalleryHorizontalEnd size={14} aria-hidden />
+                  {onTimeline ? 'Remover da Linha do Tempo' : 'Adicionar à Linha do Tempo'}
                 </button>
-              )}
-              {canCarry && view === 'gantt' && (
-                <button
-                  data-tour="medio-levar-curto"
-                  className={tool}
-                  disabled={!!editor}
-                  onClick={() => setCarrying(true)}
-                  title="Cria linhas na planilha da semana (aba 1.3) a partir das tarefas selecionadas ou de todas as previstas na semana, com o nome, a empresa, a equipe e os dias da tarefa"
-                >
-                  <CalendarPlus size={14} aria-hidden />
-                  Levar para o curto prazo
-                </button>
-              )}
-              <button
-                data-tour="medio-linha-tempo-adicionar"
-                className={tool}
-                disabled={!canEdit || !active || !!editor}
-                onClick={() =>
-                  setTimeline(
-                    selectedTasks.map(t => t.id),
-                    !onTimeline,
-                  )
-                }
-                title={
-                  onTimeline
-                    ? 'Tira as tarefas selecionadas da Linha do Tempo'
-                    : 'Põe as tarefas selecionadas na Linha do Tempo, acima da visão'
-                }
-              >
-                <GalleryHorizontalEnd size={14} aria-hidden />
-                {onTimeline ? 'Remover da Linha do Tempo' : 'Adicionar à Linha do Tempo'}
-              </button>
-              {view === 'gantt' && presentation !== 'table' && (
-                <button
-                  data-tour="medio-rolar-tarefa"
-                  className={tool}
-                  disabled={!active}
-                  onClick={() => scrollToTask()}
-                  title="Rolar até a tarefa: leva o Gantt até a barra da linha selecionada (Ctrl+Shift+F5)"
-                >
-                  <LocateFixed size={14} aria-hidden />
-                  <span className="sr-only">Rolar até a tarefa</span>
-                </button>
-              )}
-            </div>
-          )}
-          {view === 'gantt' && (
-            <div className={group} aria-label="Exibir">
-              {presentation !== 'table' && (
-                <span
-                  data-tour="medio-escala"
-                  role="group"
-                  aria-label="Escala de tempo do Gantt"
-                  className="mr-1 inline-flex items-center gap-1 text-xs text-slate-600"
-                  title="Escala de tempo do Gantt, a mesma do zoom da barra de status. Em “Dias”, a faixa de cima mostra as semanas"
-                >
-                  Escala
-                  <span className="inline-flex rounded-md border border-slate-200 bg-white">
-                    {(['dia', 'semana', 'mes'] as const).map((z, i) => (
-                      <button
-                        key={z}
-                        type="button"
-                        aria-pressed={zoom === z}
-                        className={`h-7 px-2 font-medium ${i ? 'border-l border-slate-200' : 'rounded-l-md'} ${i === 2 ? 'rounded-r-md' : ''} ${zoom === z ? 'bg-primary-soft text-primary-ink' : 'text-slate-700 hover:bg-slate-100'}`}
-                        onClick={() => setZoom(z)}
-                      >
-                        {ZOOM_LABELS[z]}
-                      </button>
-                    ))}
-                  </span>
-                </span>
-              )}
-              <label data-tour="medio-base-exibida" className="flex items-center gap-1 text-xs text-slate-600">
-                Linha de base
-                <select className="field w-auto py-1 text-xs" value={baseId} onChange={e => setBaseId(e.target.value)}>
-                  <option value="">Nenhuma</option>
-                  {baselines.map(b => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                      {b.frozenAt ? ` · ${formatDate(b.frozenAt.slice(0, 10))}` : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <span data-tour="medio-expandir" className="inline-flex items-center gap-0.5">
-                <button className={tool} disabled={filtering} onClick={() => setFolded([])}>
-                  Expandir
-                </button>
-                <button
-                  className={tool}
-                  disabled={filtering}
-                  onClick={() => setFolded(draft.tasks.filter(t => roll.get(t.id)?.summary).map(t => t.id))}
-                >
-                  Recolher
-                </button>
-              </span>
-              <label
-                data-tour="medio-nivel"
-                className="flex items-center gap-1 text-xs text-slate-600"
-                title="Como “Mostrar subtarefas” do Project: deixa à vista as linhas até o nível escolhido. Depois, a seta de cada resumo continua valendo"
-              >
-                Mostrar até
-                <select
-                  className="field w-auto py-1 text-xs"
-                  aria-label="Mostrar até o nível"
-                  disabled={filtering || depth < 2}
-                  value={levelShown === undefined ? '' : String(levelShown)}
-                  onChange={e => {
-                    if (!e.target.value) return;
-                    setFolded(e.target.value === 'all' ? [] : foldedForLevel(outline, Number(e.target.value)));
-                    setSelected({ row: 0, col: selected.col });
-                    setAnchor({ row: 0, col: selected.col });
-                  }}
-                >
-                  {levelShown === undefined && <option value="">Personalizado</option>}
-                  {Array.from({ length: Math.max(0, depth - 1) }, (_, i) => (
-                    <option key={i + 1} value={i + 1}>
-                      Nível {i + 1}
-                    </option>
-                  ))}
-                  <option value="all">{depth > 1 ? `Todos (nível ${depth})` : 'Todos'}</option>
-                </select>
-              </label>
-              <details className="relative" data-tour="medio-colunas">
-                <summary className={`${tool} cursor-pointer list-none`}>Colunas</summary>
-                <div className="absolute left-0 z-40 mt-1 grid w-56 gap-1.5 rounded-lg border border-slate-200 bg-white p-3 text-xs shadow-xl">
-                  {columns.map(c => (
-                    <label key={c.key} className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={!hidden.includes(c.key) || c.key === 'name'}
-                        disabled={c.key === 'name'}
-                        onChange={e => setHidden(e.target.checked ? hidden.filter(k => k !== c.key) : [...hidden, c.key])}
-                      />{' '}
-                      {c.label}
-                    </label>
-                  ))}
+                {view === 'gantt' && presentation !== 'table' && (
                   <button
-                    className="button-ghost mt-1"
-                    onClick={() => {
-                      setHidden(DEFAULT_HIDDEN);
-                      setOrder(DEFAULT_ORDER);
-                      setWidths({});
-                    }}
+                    data-tour="medio-rolar-tarefa"
+                    className={tool}
+                    disabled={!active}
+                    onClick={() => scrollToTask()}
+                    title="Rolar até a tarefa: leva o Gantt até a barra da linha selecionada (Ctrl+Shift+F5)"
                   >
-                    Restaurar padrão
+                    <LocateFixed size={14} aria-hidden />
+                    <span className="sr-only">Rolar até a tarefa</span>
                   </button>
-                </div>
-              </details>
-              <span data-tour="medio-critico" className="inline-flex items-center gap-0.5">
-                <button
-                  className={tool}
-                  aria-pressed={showCritical}
-                  onClick={() => setShowCritical(!showCritical)}
-                  title="Pinta de vermelho as tarefas sem folga no Gantt"
-                >
-                  Caminho crítico
-                </button>
-                <button
-                  className={tool}
-                  aria-pressed={showSlack}
-                  onClick={() => setShowSlack(!showSlack)}
-                  title="Linha de folga depois da barra, até o término tardio"
-                >
-                  Folga
-                </button>
-              </span>
-              <button
-                data-tour="medio-nomes-recursos"
-                className={tool}
-                aria-pressed={showResourceNames}
-                onClick={() => setShowResourceNames(!showResourceNames)}
-                title="Escreve o nome da equipe ao lado de cada barra, como o Gantt do Project"
-              >
-                Recursos nas barras
-              </button>
-              <button
-                data-tour="medio-caminho"
-                className={tool}
-                aria-pressed={showPath}
-                onClick={() => setShowPath(!showPath)}
-                title="Realça predecessoras e sucessoras da tarefa selecionada; as determinantes em tom mais forte"
-              >
-                Caminho da tarefa
-              </button>
-              <button data-tour="medio-reuniao" className={tool} aria-pressed={meeting} onClick={() => setMeeting(!meeting)}>
-                Modo reunião
-              </button>
-            </div>
-          )}
-        </div>
-        {view === 'gantt' && (
-          <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-3 py-1.5 text-xs">
-            <span data-tour="medio-filtros" className="flex flex-wrap items-center gap-2">
-              <label className="relative">
-                <span className="sr-only">Buscar tarefas</span>
-                <input
-                  type="search"
-                  className="field w-56 py-1 text-xs"
-                  placeholder="Buscar tarefa, recurso ou anotação"
-                  value={query}
-                  disabled={!!editor}
-                  onChange={e => {
-                    setQuery(e.target.value);
-                    setSelected({ row: 0, col: selected.col });
-                  }}
-                />
-              </label>
-              <label>
-                <span className="sr-only">Filtrar por situação</span>
-                <select
-                  className="field w-auto py-1 text-xs"
-                  value={status}
-                  disabled={!!editor}
-                  onChange={e => {
-                    setStatus(e.target.value);
-                    setSelected({ row: 0, col: selected.col });
-                  }}
-                >
-                  {statusOptions(!!variant).map(([v, l]) => (
-                    <option key={v} value={v}>
-                      {l}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label
-                data-tour="medio-realcar"
-                className="flex items-center gap-1 text-slate-600"
-                title="Como o “Realçar” do Project: pinta de amarelo na tabela as tarefas da situação escolhida, sem esconder as outras. “Críticas” realça o caminho crítico"
-              >
-                Realçar
-                <select
-                  className={`field w-auto py-1 text-xs ${highlight ? 'border-amber-400 bg-amber-50' : ''}`}
-                  aria-label="Realçar na tabela"
-                  value={highlight}
-                  onChange={e => setHighlight(e.target.value)}
-                >
-                  <option value="">Nada</option>
-                  {statusOptions(!!variant)
-                    .filter(([v]) => v !== 'all')
-                    .map(([v, l]) => (
-                      <option key={v} value={v}>
-                        {v === 'critical' ? 'Caminho crítico' : l}
-                      </option>
-                    ))}
-                </select>
-                {highlight && (
-                  <span role="status" className="tabular-nums" data-testid="contagem-realce">
-                    {highlightCount === 1 ? '1 tarefa' : `${highlightCount} tarefas`}
+                )}
+              </div>
+            )}
+            {view === 'gantt' && (
+              <div className={group} aria-label="Exibir">
+                {presentation !== 'table' && (
+                  <span
+                    data-tour="medio-escala"
+                    role="group"
+                    aria-label="Escala de tempo do Gantt"
+                    className="mr-1 inline-flex items-center gap-1 text-xs text-slate-600"
+                    title="Escala de tempo do Gantt, a mesma do zoom da barra de status. Em “Dias”, a faixa de cima mostra as semanas"
+                  >
+                    Escala
+                    <span className="inline-flex rounded-md border border-slate-200 bg-white">
+                      {(['dia', 'semana', 'mes'] as const).map((z, i) => (
+                        <button
+                          key={z}
+                          type="button"
+                          aria-pressed={zoom === z}
+                          className={`h-7 px-2 font-medium ${i ? 'border-l border-slate-200' : 'rounded-l-md'} ${i === 2 ? 'rounded-r-md' : ''} ${zoom === z ? 'bg-primary-soft text-primary-ink' : 'text-slate-700 hover:bg-slate-100'}`}
+                          onClick={() => setZoom(z)}
+                        >
+                          {ZOOM_LABELS[z]}
+                        </button>
+                      ))}
+                    </span>
                   </span>
                 )}
-              </label>
-              <label>
-                <span className="sr-only">Filtrar por recurso</span>
-                <select
-                  className="field w-auto py-1 text-xs"
-                  value={team}
-                  disabled={!!editor}
-                  onChange={e => {
-                    setTeam(e.target.value);
-                    setSelected({ row: 0, col: selected.col });
-                  }}
+                <label data-tour="medio-base-exibida" className="flex items-center gap-1 text-xs text-slate-600">
+                  Linha de base
+                  <select className="field w-auto py-1 text-xs" value={baseId} onChange={e => setBaseId(e.target.value)}>
+                    <option value="">Nenhuma</option>
+                    {baselines.map(b => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                        {b.frozenAt ? ` · ${formatDate(b.frozenAt.slice(0, 10))}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <span data-tour="medio-expandir" className="inline-flex items-center gap-0.5">
+                  <button className={tool} disabled={filtering} onClick={() => setFolded([])}>
+                    Expandir
+                  </button>
+                  <button
+                    className={tool}
+                    disabled={filtering}
+                    onClick={() => setFolded(draft.tasks.filter(t => roll.get(t.id)?.summary).map(t => t.id))}
+                  >
+                    Recolher
+                  </button>
+                </span>
+                <label
+                  data-tour="medio-nivel"
+                  className="flex items-center gap-1 text-xs text-slate-600"
+                  title="Como “Mostrar subtarefas” do Project: deixa à vista as linhas até o nível escolhido. Depois, a seta de cada resumo continua valendo"
                 >
-                  <option value="">Todos os recursos</option>
-                  <option value={NO_TEAM}>Sem recurso</option>
-                  {teamOptions.map(t => (
-                    <option key={t.id} value={t.id}>
-                      {t.company} · {t.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <span data-tour="medio-filtro-data" className="flex items-center gap-1 text-slate-600">
-                <label className="flex items-center gap-1">
-                  De
+                  Mostrar até
+                  <select
+                    className="field w-auto py-1 text-xs"
+                    aria-label="Mostrar até o nível"
+                    disabled={filtering || depth < 2}
+                    value={levelShown === undefined ? '' : String(levelShown)}
+                    onChange={e => {
+                      if (!e.target.value) return;
+                      setFolded(e.target.value === 'all' ? [] : foldedForLevel(outline, Number(e.target.value)));
+                      setSelected({ row: 0, col: selected.col });
+                      setAnchor({ row: 0, col: selected.col });
+                    }}
+                  >
+                    {levelShown === undefined && <option value="">Personalizado</option>}
+                    {Array.from({ length: Math.max(0, depth - 1) }, (_, i) => (
+                      <option key={i + 1} value={i + 1}>
+                        Nível {i + 1}
+                      </option>
+                    ))}
+                    <option value="all">{depth > 1 ? `Todos (nível ${depth})` : 'Todos'}</option>
+                  </select>
+                </label>
+                <details className="relative" data-tour="medio-colunas">
+                  <summary className={`${tool} cursor-pointer list-none`}>Colunas</summary>
+                  <div className="absolute left-0 z-40 mt-1 grid w-56 gap-1.5 rounded-lg border border-slate-200 bg-white p-3 text-xs shadow-xl">
+                    {columns.map(c => (
+                      <label key={c.key} className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={!hidden.includes(c.key) || c.key === 'name'}
+                          disabled={c.key === 'name'}
+                          onChange={e => setHidden(e.target.checked ? hidden.filter(k => k !== c.key) : [...hidden, c.key])}
+                        />{' '}
+                        {c.label}
+                      </label>
+                    ))}
+                    <button
+                      className="button-ghost mt-1"
+                      onClick={() => {
+                        setHidden(DEFAULT_HIDDEN);
+                        setOrder(DEFAULT_ORDER);
+                        setWidths({});
+                      }}
+                    >
+                      Restaurar padrão
+                    </button>
+                  </div>
+                </details>
+                <span data-tour="medio-critico" className="inline-flex items-center gap-0.5">
+                  <button
+                    className={tool}
+                    aria-pressed={showCritical}
+                    onClick={() => setShowCritical(!showCritical)}
+                    title="Pinta de vermelho as tarefas sem folga no Gantt"
+                  >
+                    Caminho crítico
+                  </button>
+                  <button
+                    className={tool}
+                    aria-pressed={showSlack}
+                    onClick={() => setShowSlack(!showSlack)}
+                    title="Linha de folga depois da barra, até o término tardio"
+                  >
+                    Folga
+                  </button>
+                </span>
+                <button
+                  data-tour="medio-nomes-recursos"
+                  className={tool}
+                  aria-pressed={showResourceNames}
+                  onClick={() => setShowResourceNames(!showResourceNames)}
+                  title="Escreve o nome da equipe ao lado de cada barra, como o Gantt do Project"
+                >
+                  Recursos nas barras
+                </button>
+                <button
+                  data-tour="medio-caminho"
+                  className={tool}
+                  aria-pressed={showPath}
+                  onClick={() => setShowPath(!showPath)}
+                  title="Realça predecessoras e sucessoras da tarefa selecionada; as determinantes em tom mais forte"
+                >
+                  Caminho da tarefa
+                </button>
+                <button data-tour="medio-reuniao" className={tool} aria-pressed={meeting} onClick={() => setMeeting(!meeting)}>
+                  Modo reunião
+                </button>
+              </div>
+            )}
+          </div>
+          {view === 'gantt' && (
+            <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-3 py-1.5 text-xs">
+              <span data-tour="medio-filtros" className="flex flex-wrap items-center gap-2">
+                <label className="relative">
+                  <span className="sr-only">Buscar tarefas</span>
+                  <input
+                    type="search"
+                    className="field w-56 py-1 text-xs"
+                    placeholder="Buscar tarefa, recurso ou anotação"
+                    value={query}
+                    disabled={!!editor}
+                    onChange={e => {
+                      setQuery(e.target.value);
+                      setSelected({ row: 0, col: selected.col });
+                    }}
+                  />
+                </label>
+                <label>
+                  <span className="sr-only">Filtrar por situação</span>
+                  <select
+                    className="field w-auto py-1 text-xs"
+                    value={status}
+                    disabled={!!editor}
+                    onChange={e => {
+                      setStatus(e.target.value);
+                      setSelected({ row: 0, col: selected.col });
+                    }}
+                  >
+                    {statusOptions(!!variant).map(([v, l]) => (
+                      <option key={v} value={v}>
+                        {l}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label
+                  data-tour="medio-realcar"
+                  className="flex items-center gap-1 text-slate-600"
+                  title="Como o “Realçar” do Project: pinta de amarelo na tabela as tarefas da situação escolhida, sem esconder as outras. “Críticas” realça o caminho crítico"
+                >
+                  Realçar
+                  <select
+                    className={`field w-auto py-1 text-xs ${highlight ? 'border-amber-400 bg-amber-50' : ''}`}
+                    aria-label="Realçar na tabela"
+                    value={highlight}
+                    onChange={e => setHighlight(e.target.value)}
+                  >
+                    <option value="">Nada</option>
+                    {statusOptions(!!variant)
+                      .filter(([v]) => v !== 'all')
+                      .map(([v, l]) => (
+                        <option key={v} value={v}>
+                          {v === 'critical' ? 'Caminho crítico' : l}
+                        </option>
+                      ))}
+                  </select>
+                  {highlight && (
+                    <span role="status" className="tabular-nums" data-testid="contagem-realce">
+                      {highlightCount === 1 ? '1 tarefa' : `${highlightCount} tarefas`}
+                    </span>
+                  )}
+                </label>
+                <label>
+                  <span className="sr-only">Filtrar por recurso</span>
+                  <select
+                    className="field w-auto py-1 text-xs"
+                    value={team}
+                    disabled={!!editor}
+                    onChange={e => {
+                      setTeam(e.target.value);
+                      setSelected({ row: 0, col: selected.col });
+                    }}
+                  >
+                    <option value="">Todos os recursos</option>
+                    <option value={NO_TEAM}>Sem recurso</option>
+                    {teamOptions.map(t => (
+                      <option key={t.id} value={t.id}>
+                        {t.company} · {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <span data-tour="medio-filtro-data" className="flex items-center gap-1 text-slate-600">
+                  <label className="flex items-center gap-1">
+                    De
+                    <input
+                      className="field w-auto py-1 text-xs"
+                      type="date"
+                      value={range.from}
+                      disabled={!!editor}
+                      title="Mostra só as tarefas com algum dia a partir desta data"
+                      onClick={openNativePicker}
+                      onChange={e => {
+                        setRange(r => ({ ...r, from: e.target.value }));
+                        setSelected({ row: 0, col: selected.col });
+                      }}
+                    />
+                  </label>
+                  <label className="flex items-center gap-1">
+                    até
+                    <input
+                      className={`field w-auto py-1 text-xs ${rangeInverted ? 'border-danger-ring' : ''}`}
+                      type="date"
+                      value={range.to}
+                      min={range.from || undefined}
+                      disabled={!!editor}
+                      aria-invalid={rangeInverted}
+                      title={
+                        rangeInverted
+                          ? 'A data final é anterior à inicial: o filtro de data não está valendo'
+                          : 'Mostra só as tarefas com algum dia até esta data'
+                      }
+                      onClick={openNativePicker}
+                      onChange={e => {
+                        setRange(r => ({ ...r, to: e.target.value }));
+                        setSelected({ row: 0, col: selected.col });
+                      }}
+                    />
+                  </label>
+                  <span
+                    data-tour="medio-semana"
+                    role="group"
+                    aria-label="Semana a semana"
+                    className="ml-1 inline-flex items-center rounded-md border border-slate-200 bg-white"
+                  >
+                    <button
+                      type="button"
+                      className="flex h-7 w-7 items-center justify-center rounded-l-md hover:bg-slate-100 disabled:opacity-40"
+                      disabled={!!editor}
+                      aria-label="Semana anterior"
+                      title="Semana anterior: mostra só as tarefas com algum dia nela, de segunda a domingo"
+                      onClick={() => showWeek(stepWeek(range, -1, today))}
+                    >
+                      <ChevronLeft size={14} aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      className={`h-7 border-x border-slate-200 px-2 font-medium hover:bg-slate-100 disabled:opacity-40 ${weekShown ? 'bg-primary-soft text-primary-ink' : 'text-slate-700'}`}
+                      disabled={!!editor}
+                      aria-pressed={weekShown && range.from === weekRange(today).from}
+                      title="Mostra só as tarefas com algum dia nesta semana, de segunda a domingo; as setas andam semana a semana"
+                      onClick={() => showWeek(weekRange(today))}
+                    >
+                      {weekShown ? `Semana ${formatDate(range.from).slice(0, 5)} a ${formatDate(range.to).slice(0, 5)}` : 'Esta semana'}
+                    </button>
+                    <button
+                      type="button"
+                      className="flex h-7 w-7 items-center justify-center rounded-r-md hover:bg-slate-100 disabled:opacity-40"
+                      disabled={!!editor}
+                      aria-label="Próxima semana"
+                      title="Próxima semana: mostra só as tarefas com algum dia nela, de segunda a domingo"
+                      onClick={() => showWeek(stepWeek(range, 1, today))}
+                    >
+                      <ChevronRight size={14} aria-hidden />
+                    </button>
+                  </span>
+                  {(range.from || range.to) && (
+                    <button
+                      type="button"
+                      className="text-link"
+                      disabled={!!editor}
+                      onClick={() => {
+                        setRange({ from: '', to: '' });
+                        setSelected({ row: 0, col: selected.col });
+                      }}
+                    >
+                      {weekShown ? 'Ver todas as semanas' : 'Limpar datas'}
+                    </button>
+                  )}
+                </span>
+              </span>
+              {!hidden.includes('target') && (
+                <label data-tour="medio-referencia" className="flex items-center gap-1 text-slate-600">
+                  Referência do % alvo
                   <input
                     className="field w-auto py-1 text-xs"
                     type="date"
-                    value={range.from}
-                    disabled={!!editor}
-                    title="Mostra só as tarefas com algum dia a partir desta data"
+                    value={reference}
                     onClick={openNativePicker}
                     onChange={e => {
-                      setRange(r => ({ ...r, from: e.target.value }));
-                      setSelected({ row: 0, col: selected.col });
+                      if (e.target.value) setReference(e.target.value);
                     }}
                   />
                 </label>
-                <label className="flex items-center gap-1">
-                  até
-                  <input
-                    className={`field w-auto py-1 text-xs ${rangeInverted ? 'border-danger-ring' : ''}`}
-                    type="date"
-                    value={range.to}
-                    min={range.from || undefined}
-                    disabled={!!editor}
-                    aria-invalid={rangeInverted}
-                    title={
-                      rangeInverted
-                        ? 'A data final é anterior à inicial: o filtro de data não está valendo'
-                        : 'Mostra só as tarefas com algum dia até esta data'
-                    }
-                    onClick={openNativePicker}
-                    onChange={e => {
-                      setRange(r => ({ ...r, to: e.target.value }));
-                      setSelected({ row: 0, col: selected.col });
-                    }}
-                  />
-                </label>
-                <span
-                  data-tour="medio-semana"
-                  role="group"
-                  aria-label="Semana a semana"
-                  className="ml-1 inline-flex items-center rounded-md border border-slate-200 bg-white"
-                >
-                  <button
-                    type="button"
-                    className="flex h-7 w-7 items-center justify-center rounded-l-md hover:bg-slate-100 disabled:opacity-40"
-                    disabled={!!editor}
-                    aria-label="Semana anterior"
-                    title="Semana anterior: mostra só as tarefas com algum dia nela, de segunda a domingo"
-                    onClick={() => showWeek(stepWeek(range, -1, today))}
-                  >
-                    <ChevronLeft size={14} aria-hidden />
-                  </button>
-                  <button
-                    type="button"
-                    className={`h-7 border-x border-slate-200 px-2 font-medium hover:bg-slate-100 disabled:opacity-40 ${weekShown ? 'bg-primary-soft text-primary-ink' : 'text-slate-700'}`}
-                    disabled={!!editor}
-                    aria-pressed={weekShown && range.from === weekRange(today).from}
-                    title="Mostra só as tarefas com algum dia nesta semana, de segunda a domingo; as setas andam semana a semana"
-                    onClick={() => showWeek(weekRange(today))}
-                  >
-                    {weekShown ? `Semana ${formatDate(range.from).slice(0, 5)} a ${formatDate(range.to).slice(0, 5)}` : 'Esta semana'}
-                  </button>
-                  <button
-                    type="button"
-                    className="flex h-7 w-7 items-center justify-center rounded-r-md hover:bg-slate-100 disabled:opacity-40"
-                    disabled={!!editor}
-                    aria-label="Próxima semana"
-                    title="Próxima semana: mostra só as tarefas com algum dia nela, de segunda a domingo"
-                    onClick={() => showWeek(stepWeek(range, 1, today))}
-                  >
-                    <ChevronRight size={14} aria-hidden />
-                  </button>
-                </span>
-                {(range.from || range.to) && (
-                  <button
-                    type="button"
-                    className="text-link"
-                    disabled={!!editor}
-                    onClick={() => {
-                      setRange({ from: '', to: '' });
-                      setSelected({ row: 0, col: selected.col });
-                    }}
-                  >
-                    {weekShown ? 'Ver todas as semanas' : 'Limpar datas'}
-                  </button>
-                )}
+              )}
+              <span data-tour="medio-atalhos" className="ml-auto flex items-center gap-0.5 text-slate-500">
+                Atalhos
+                <HelpNote title="Atalhos do teclado" label="Atalhos do teclado" compact align="end">
+                  <p>
+                    <kbd className={kbd}>F2</kbd> ou <kbd className={kbd}>Enter</kbd> edita a célula; digitar direto também começa a edição.{' '}
+                    <kbd className={kbd}>Esc</kbd> cancela.
+                  </p>
+                  <p>
+                    <kbd className={kbd}>Insert</kbd> insere uma tarefa abaixo da selecionada; <kbd className={kbd}>Enter</kbd> na última
+                    linha grava e cria a próxima. <kbd className={kbd}>Alt+Shift+→</kbd> ou <kbd className={kbd}>Cmd+Alt+→</kbd> recua,{' '}
+                    <kbd className={kbd}>Alt+Shift+←</kbd> ou <kbd className={kbd}>Cmd+Alt+←</kbd> diminui o recuo; com um intervalo
+                    selecionado, os dois agem em todas as linhas dele.
+                  </p>
+                  <p>
+                    <kbd className={kbd}>Ctrl+F2</kbd> vincula as tarefas selecionadas em Término-Início;{' '}
+                    <kbd className={kbd}>Ctrl+Shift+F2</kbd> desvincula.
+                  </p>
+                  <p>
+                    <kbd className={kbd}>Shift+setas</kbd> seleciona um intervalo; <kbd className={kbd}>Ctrl+C</kbd> e{' '}
+                    <kbd className={kbd}>Ctrl+V</kbd> copiam e colam como na planilha; <kbd className={kbd}>Ctrl+D</kbd> preenche abaixo.
+                  </p>
+                  <p>
+                    <kbd className={kbd}>Ctrl+Z</kbd> desfaz e <kbd className={kbd}>Ctrl+Y</kbd> refaz. <kbd className={kbd}>Ctrl+Home</kbd>{' '}
+                    e <kbd className={kbd}>Ctrl+End</kbd> vão à primeira e à última linha.
+                  </p>
+                  <p>
+                    <kbd className={kbd}>Shift+F2</kbd> abre as Informações da tarefa; o duplo clique na barra do Gantt, ou numa célula que
+                    não se edita (Id, Indicadores, calculadas, ou com a grade bloqueada), também. <kbd className={kbd}>Ctrl+Shift+F5</kbd>{' '}
+                    rola o Gantt até a barra da tarefa selecionada.
+                  </p>
+                  <p>
+                    No Gantt, com a edição liberada: arrastar a barra muda o início (cria “Não iniciar antes de”), esticar a ponta direita
+                    muda a duração, puxar o avanço muda o % concluída e ligar uma barra a outra cria um vínculo Término-Início. Tudo entra
+                    no rascunho e se desfaz com <kbd className={kbd}>Ctrl+Z</kbd>.
+                  </p>
+                  <p>
+                    Arraste o cabeçalho para mudar a ordem das colunas; com o foco no cabeçalho, <kbd className={kbd}>Alt+←</kbd> e{' '}
+                    <kbd className={kbd}>Alt+→</kbd> também movem a coluna.
+                  </p>
+                </HelpNote>
               </span>
-            </span>
-            {!hidden.includes('target') && (
-              <label data-tour="medio-referencia" className="flex items-center gap-1 text-slate-600">
-                Referência do % alvo
-                <input
-                  className="field w-auto py-1 text-xs"
-                  type="date"
-                  value={reference}
-                  onClick={openNativePicker}
-                  onChange={e => {
-                    if (e.target.value) setReference(e.target.value);
-                  }}
-                />
-              </label>
-            )}
-            <span data-tour="medio-atalhos" className="ml-auto flex items-center gap-0.5 text-slate-500">
-              Atalhos
-              <HelpNote title="Atalhos do teclado" label="Atalhos do teclado" compact align="end">
-                <p>
-                  <kbd className={kbd}>F2</kbd> ou <kbd className={kbd}>Enter</kbd> edita a célula; digitar direto também começa a edição.{' '}
-                  <kbd className={kbd}>Esc</kbd> cancela.
-                </p>
-                <p>
-                  <kbd className={kbd}>Insert</kbd> insere uma tarefa abaixo da selecionada; <kbd className={kbd}>Enter</kbd> na última
-                  linha grava e cria a próxima. <kbd className={kbd}>Alt+Shift+→</kbd> ou <kbd className={kbd}>Cmd+Alt+→</kbd> recua,{' '}
-                  <kbd className={kbd}>Alt+Shift+←</kbd> ou <kbd className={kbd}>Cmd+Alt+←</kbd> diminui o recuo; com um intervalo
-                  selecionado, os dois agem em todas as linhas dele.
-                </p>
-                <p>
-                  <kbd className={kbd}>Ctrl+F2</kbd> vincula as tarefas selecionadas em Término-Início;{' '}
-                  <kbd className={kbd}>Ctrl+Shift+F2</kbd> desvincula.
-                </p>
-                <p>
-                  <kbd className={kbd}>Shift+setas</kbd> seleciona um intervalo; <kbd className={kbd}>Ctrl+C</kbd> e{' '}
-                  <kbd className={kbd}>Ctrl+V</kbd> copiam e colam como na planilha; <kbd className={kbd}>Ctrl+D</kbd> preenche abaixo.
-                </p>
-                <p>
-                  <kbd className={kbd}>Ctrl+Z</kbd> desfaz e <kbd className={kbd}>Ctrl+Y</kbd> refaz. <kbd className={kbd}>Ctrl+Home</kbd> e{' '}
-                  <kbd className={kbd}>Ctrl+End</kbd> vão à primeira e à última linha.
-                </p>
-                <p>
-                  <kbd className={kbd}>Shift+F2</kbd> abre as Informações da tarefa; o duplo clique na barra do Gantt, ou numa célula que
-                  não se edita (Id, Indicadores, calculadas, ou com a grade bloqueada), também. <kbd className={kbd}>Ctrl+Shift+F5</kbd>{' '}
-                  rola o Gantt até a barra da tarefa selecionada.
-                </p>
-                <p>
-                  No Gantt, com a edição liberada: arrastar a barra muda o início (cria “Não iniciar antes de”), esticar a ponta direita
-                  muda a duração, puxar o avanço muda o % concluída e ligar uma barra a outra cria um vínculo Término-Início. Tudo entra no
-                  rascunho e se desfaz com <kbd className={kbd}>Ctrl+Z</kbd>.
-                </p>
-                <p>
-                  Arraste o cabeçalho para mudar a ordem das colunas; com o foco no cabeçalho, <kbd className={kbd}>Alt+←</kbd> e{' '}
-                  <kbd className={kbd}>Alt+→</kbd> também movem a coluna.
-                </p>
-              </HelpNote>
-            </span>
-          </div>
-        )}
-        {normalized > 0 && (
-          <p className="border-b border-primary-ring bg-primary-soft px-3 py-2 text-xs text-primary-ink">
-            {normalized} {normalized === 1 ? 'tarefa foi ajustada' : 'tarefas foram ajustadas'} à regra do Project ao abrir: % concluída sem
-            início real recebe o início previsto, e o “Não iniciar antes de” antigo vira “Tipo de restrição” e passa a valer junto das
-            predecessoras. O ajuste é gravado junto com a próxima alteração.
-          </p>
-        )}
-        {error && (
-          <p id="schedule-error" role="alert" className="border-b border-danger-ring bg-danger-soft p-3 text-sm text-danger">
-            {error}
-          </p>
-        )}
-        {/* No Gantt de legalização, tarefa antes da janela é normal (regra 6: só fica fora da sombra);
+            </div>
+          )}
+          {normalized > 0 && (
+            <p className="border-b border-primary-ring bg-primary-soft px-3 py-2 text-xs text-primary-ink">
+              {normalized} {normalized === 1 ? 'tarefa foi ajustada' : 'tarefas foram ajustadas'} à regra do Project ao abrir: % concluída
+              sem início real recebe o início previsto, e o “Não iniciar antes de” antigo vira “Tipo de restrição” e passa a valer junto das
+              predecessoras. O ajuste é gravado junto com a próxima alteração.
+            </p>
+          )}
+          {error && (
+            <p id="schedule-error" role="alert" className="border-b border-danger-ring bg-danger-soft p-3 text-sm text-danger">
+              {error}
+            </p>
+          )}
+          {/* No Gantt de legalização, tarefa antes da janela é normal (regra 6: só fica fora da sombra);
             o filtro e o indicador continuam, sem a faixa de aviso. */}
-        {outside > 0 && !variant && (
-          <p className="border-b border-warning-ring bg-warning-soft px-3 py-2 text-xs text-amber-900">
-            <CircleAlert size={13} className="mr-1 inline text-warning" aria-hidden />
-            {outside} {outside === 1 ? 'tarefa está' : 'tarefas estão'} fora do horizonte de três meses ({projectDate(win.start)} a{' '}
-            {projectDate(win.end)}). O filtro “Fora do horizonte” mostra quais.
-          </p>
-        )}
+          {outside > 0 && !variant && (
+            <p className="border-b border-warning-ring bg-warning-soft px-3 py-2 text-xs text-amber-900">
+              <CircleAlert size={13} className="mr-1 inline text-warning" aria-hidden />
+              {outside} {outside === 1 ? 'tarefa está' : 'tarefas estão'} fora do horizonte de três meses ({projectDate(win.start)} a{' '}
+              {projectDate(win.end)}). O filtro “Fora do horizonte” mostra quais.
+            </p>
+          )}
 
-        {/* Linha do Tempo do Project, por cima da visão: as tarefas marcadas, o período que o Gantt mostra
-         * (arraste para rolar o Gantt) e o início e o término do projeto. */}
-        {showTimeline && (
-          <div className="flex bg-white" data-workspace-stage>
-            {/* A borda de baixo é a da própria faixa; o rótulo traz a dele, para as duas alinharem. */}
-            <SideLabel className="border-b">Linha do tempo</SideLabel>
-            <TimelineSlot
-              scrollRef={chartScroll}
-              track={view === 'gantt' && presentation !== 'table' ? presentation : ''}
-              rangeStart={chartRange.start}
-              zoom={zoom}
-              items={timelineItems}
-              projectStart={analysis.projectStart}
-              projectFinish={analysis.projectFinish}
-              today={today}
-              calendar={draft.calendar}
-              selectedId={active?.id}
-              onSelect={id => selectTask(id, view === 'gantt')}
-              canEdit={canEdit}
-              onRemove={id => setTimeline([id], false)}
-              showSideLabel={false}
-              className="min-w-0 flex-1"
-            />
-          </div>
-        )}
-        <div ref={viewArea} className="flex min-h-0 flex-1 border-b border-slate-200">
-          <SideLabel>{VIEWS.find(v => v.id === view)!.label}</SideLabel>
-          {view === 'gantt' ? (
-            <div
-              ref={splitArea}
-              className="flex min-w-0 flex-1"
-              onCopy={e => {
-                if (editor) return;
-                e.preventDefault();
-                const text = encodeGrid(
-                  rows.slice(bounds.r0, bounds.r1 + 1).map(t => visibleCols.slice(bounds.c0, bounds.c1 + 1).map(c => raw(t, c.key))),
-                );
-                e.clipboardData.setData('text/plain', text);
-              }}
-              onPaste={e => {
-                if (editor) return;
-                e.preventDefault();
-                // Área de transferência sem texto (uma imagem, por exemplo) não apaga a célula.
-                const text = e.clipboardData.getData('text/plain');
-                if (!text) return;
-                try {
-                  pasteGrid(decodeGrid(text));
-                } catch (err) {
-                  setError((err as Error).message);
-                }
-              }}
-            >
-              {presentation !== 'chart' && (
-                <div
-                  ref={tableScroll}
-                  onScroll={e => sync(e.currentTarget, chartScroll.current)}
-                  className="min-w-0 overflow-auto"
-                  style={{
-                    width: presentation === 'split' ? Math.min(tableWidth, tableTotal + 2) : '100%',
-                    flex: presentation === 'split' ? 'none' : '1',
-                    overflowX: 'scroll',
-                  }}
-                  role="region"
-                  aria-label="Tabela do cronograma"
-                  data-tour="medio-tabela"
-                  tabIndex={-1}
-                >
-                  <table
-                    ref={gridRef}
-                    className="schedule-grid project-grid"
-                    role="grid"
-                    aria-label="Cronograma de médio prazo"
-                    aria-multiselectable="true"
-                    style={{ width: tableTotal }}
+          {/* Linha do Tempo do Project, por cima da visão: as tarefas marcadas, o período que o Gantt mostra
+           * (arraste para rolar o Gantt) e o início e o término do projeto. */}
+          {showTimeline && (
+            <div className="flex bg-white" data-workspace-stage>
+              {/* A borda de baixo é a da própria faixa; o rótulo traz a dele, para as duas alinharem. */}
+              <SideLabel className="border-b">Linha do tempo</SideLabel>
+              <TimelineSlot
+                scrollRef={chartScroll}
+                track={view === 'gantt' && presentation !== 'table' ? presentation : ''}
+                rangeStart={chartRange.start}
+                zoom={zoom}
+                items={timelineItems}
+                projectStart={analysis.projectStart}
+                projectFinish={analysis.projectFinish}
+                today={today}
+                calendar={draft.calendar}
+                selectedId={active?.id}
+                onSelect={id => selectTask(id, view === 'gantt')}
+                canEdit={canEdit}
+                onRemove={id => setTimeline([id], false)}
+                showSideLabel={false}
+                className="min-w-0 flex-1"
+              />
+            </div>
+          )}
+          <div ref={viewArea} className="flex min-h-0 flex-1 border-b border-slate-200">
+            <SideLabel>{VIEWS.find(v => v.id === view)!.label}</SideLabel>
+            {view === 'gantt' ? (
+              <div
+                ref={splitArea}
+                className="flex min-w-0 flex-1"
+                onCopy={e => {
+                  if (editor) return;
+                  e.preventDefault();
+                  const text = encodeGrid(
+                    rows.slice(bounds.r0, bounds.r1 + 1).map(t => visibleCols.slice(bounds.c0, bounds.c1 + 1).map(c => raw(t, c.key))),
+                  );
+                  e.clipboardData.setData('text/plain', text);
+                }}
+                onPaste={e => {
+                  if (editor) return;
+                  e.preventDefault();
+                  // Área de transferência sem texto (uma imagem, por exemplo) não apaga a célula.
+                  const text = e.clipboardData.getData('text/plain');
+                  if (!text) return;
+                  try {
+                    pasteGrid(decodeGrid(text));
+                  } catch (err) {
+                    setError((err as Error).message);
+                  }
+                }}
+              >
+                {presentation !== 'chart' && (
+                  <div
+                    ref={tableScroll}
+                    onScroll={e => sync(e.currentTarget, chartScroll.current)}
+                    className="min-w-0 overflow-auto"
+                    style={{
+                      width: presentation === 'split' ? Math.min(tableWidth, tableTotal + 2) : '100%',
+                      flex: presentation === 'split' ? 'none' : '1',
+                      overflowX: 'scroll',
+                    }}
+                    role="region"
+                    aria-label="Tabela do cronograma"
+                    data-tour="medio-tabela"
+                    tabIndex={-1}
                   >
-                    <thead>
-                      <tr>
-                        {visibleCols.map((c, i) => {
-                          // Id e Indicadores ficam presas no começo (FIXED_COLS); as outras se arrastam pelo
-                          // cabeçalho e caem antes ou depois da coluna alvo conforme a metade em que forem soltas.
-                          const fixed = FIXED_COLS.includes(c.key);
-                          const side = (e: React.DragEvent<HTMLElement>) => {
-                            const r = e.currentTarget.getBoundingClientRect();
-                            return fixed || e.clientX > r.left + r.width / 2;
-                          };
-                          const target = drop?.key === c.key ? drop : undefined;
+                    <table
+                      ref={gridRef}
+                      className="schedule-grid project-grid"
+                      role="grid"
+                      aria-label="Cronograma de médio prazo"
+                      aria-multiselectable="true"
+                      style={{ width: tableTotal }}
+                    >
+                      <thead>
+                        <tr>
+                          {visibleCols.map((c, i) => {
+                            // Id e Indicadores ficam presas no começo (FIXED_COLS); as outras se arrastam pelo
+                            // cabeçalho e caem antes ou depois da coluna alvo conforme a metade em que forem soltas.
+                            const fixed = FIXED_COLS.includes(c.key);
+                            const side = (e: React.DragEvent<HTMLElement>) => {
+                              const r = e.currentTarget.getBoundingClientRect();
+                              return fixed || e.clientX > r.left + r.width / 2;
+                            };
+                            const target = drop?.key === c.key ? drop : undefined;
+                            return (
+                              <th
+                                key={c.key}
+                                scope="col"
+                                data-col={c.key}
+                                tabIndex={0}
+                                draggable={!fixed}
+                                aria-label={
+                                  fixed ? `Coluna ${c.label}, fixa` : `Coluna ${c.label}; arraste ou use Alt com as setas para mover`
+                                }
+                                title={fixed ? undefined : 'Arraste para mover a coluna; com o foco aqui, Alt+← e Alt+→ também movem'}
+                                style={{ width: widths[c.key] ?? c.width }}
+                                className={`${c.right ? 'text-right' : ''} ${fixed ? '' : 'cursor-grab'} ${dragCol === c.key ? 'opacity-50' : ''} ${
+                                  target
+                                    ? target.after
+                                      ? 'shadow-[inset_-3px_0_var(--color-primary)]'
+                                      : 'shadow-[inset_3px_0_var(--color-primary)]'
+                                    : ''
+                                }`}
+                                onDragStart={e => {
+                                  e.dataTransfer.setData('text/plain', c.key);
+                                  e.dataTransfer.effectAllowed = 'move';
+                                  setDragCol(c.key);
+                                }}
+                                onDragEnd={() => {
+                                  setDragCol(null);
+                                  setDrop(null);
+                                }}
+                                onDragOver={e => {
+                                  if (!dragCol || dragCol === c.key) return;
+                                  e.preventDefault();
+                                  e.dataTransfer.dropEffect = 'move';
+                                  const after = side(e);
+                                  setDrop(d => (d && d.key === c.key && d.after === after ? d : { key: c.key, after }));
+                                }}
+                                onDragLeave={e => {
+                                  if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+                                    setDrop(d => (d?.key === c.key ? null : d));
+                                }}
+                                onDrop={e => {
+                                  e.preventDefault();
+                                  const key = dragCol ?? (e.dataTransfer.getData('text/plain') as Col);
+                                  if (key && key in COLUMN && key !== c.key) reorder(moveColumn(order, key, c.key, side(e)));
+                                  setDragCol(null);
+                                  setDrop(null);
+                                }}
+                                onKeyDown={e => {
+                                  // Só com o foco no próprio cabeçalho: no separador, as setas mudam a largura.
+                                  if (e.target !== e.currentTarget || !e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight'))
+                                    return;
+                                  e.preventDefault();
+                                  const neighbor = visibleCols[e.key === 'ArrowRight' ? i + 1 : i - 1];
+                                  if (!neighbor) return;
+                                  reorder(moveColumn(order, c.key, neighbor.key, e.key === 'ArrowRight'));
+                                  // Mover o nó no DOM tira o foco dele; devolve depois da nova pintura.
+                                  requestAnimationFrame(() =>
+                                    gridRef.current?.querySelector<HTMLElement>(`th[data-col="${c.key}"]`)?.focus(),
+                                  );
+                                }}
+                              >
+                                {c.key === 'ind' ? (
+                                  <span title="Indicadores" data-tour="medio-col-indicadores">
+                                    <span aria-hidden>ⓘ</span>
+                                    <span className="sr-only">Indicadores</span>
+                                  </span>
+                                ) : (
+                                  <ColumnLabel column={c} />
+                                )}
+                                <span
+                                  role="separator"
+                                  aria-label={`Largura de ${c.label}`}
+                                  aria-orientation="vertical"
+                                  aria-valuemin={36}
+                                  aria-valuemax={600}
+                                  aria-valuenow={widths[c.key] ?? c.width}
+                                  tabIndex={0}
+                                  draggable={false}
+                                  className="schedule-resize"
+                                  // O arrasto para redimensionar usa captura de ponteiro; cancelar o mousedown impede
+                                  // que o navegador comece o arrasto de coluna a partir do separador.
+                                  onMouseDown={e => e.preventDefault()}
+                                  onKeyDown={e => {
+                                    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                                      e.preventDefault();
+                                      setWidths(w => ({
+                                        ...w,
+                                        [c.key]: Math.max(36, Math.min(600, (w[c.key] ?? c.width) + (e.key === 'ArrowRight' ? 10 : -10))),
+                                      }));
+                                    }
+                                  }}
+                                  onPointerDown={e => {
+                                    e.currentTarget.setPointerCapture(e.pointerId);
+                                    e.currentTarget.dataset.x = String(e.clientX);
+                                    e.currentTarget.dataset.width = String(widths[c.key] ?? c.width);
+                                  }}
+                                  onPointerMove={e => {
+                                    const handle = e.currentTarget;
+                                    if (!handle.hasPointerCapture(e.pointerId)) return;
+                                    // A largura sai daqui, já calculada: o React zera `currentTarget` ao fim do
+                                    // evento, e o atualizador do estado pode rodar só na pintura seguinte. Lido lá
+                                    // dentro, `currentTarget.dataset` estourava e derrubava a tela inteira.
+                                    const width = Math.max(
+                                      36,
+                                      Math.min(600, Number(handle.dataset.width) + e.clientX - Number(handle.dataset.x)),
+                                    );
+                                    setWidths(w => (w[c.key] === width ? w : { ...w, [c.key]: width }));
+                                  }}
+                                />
+                              </th>
+                            );
+                          })}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {planRow && (
+                          <tr className="project-plan-row" data-tour="medio-linha-resumo" aria-label={`Resumo do cronograma: ${plan.name}`}>
+                            {visibleCols.map(col => (
+                              <td
+                                key={col.key}
+                                aria-readonly
+                                className={cellClass(col.key, true)}
+                                title={col.key === 'name' ? 'Resumo do cronograma inteiro, calculado das tarefas' : undefined}
+                              >
+                                {col.key === 'name' ? (
+                                  <span className="flex items-center gap-1">
+                                    <ChevronDown size={13} className="shrink-0 text-slate-400" aria-hidden />
+                                    {planRaw(col.key)}
+                                  </span>
+                                ) : (
+                                  planRaw(col.key)
+                                )}
+                              </td>
+                            ))}
+                          </tr>
+                        )}
+                        {rows.map((t, r) => {
+                          const v = roll.get(t.id)!;
+                          const isSelected = r === selected.row;
+                          const index = draft.tasks.indexOf(t);
+                          const dragged = !!rowDrag && index >= rowDrag.from && index < dragEnd;
+                          const dropClass =
+                            rowDrop?.id === t.id && !dragged
+                              ? rowDrop.edge === 'before'
+                                ? 'schedule-drop-before'
+                                : 'schedule-drop-after'
+                              : '';
                           return (
-                            <th
-                              key={c.key}
-                              scope="col"
-                              data-col={c.key}
-                              tabIndex={0}
-                              draggable={!fixed}
-                              aria-label={
-                                fixed ? `Coluna ${c.label}, fixa` : `Coluna ${c.label}; arraste ou use Alt com as setas para mover`
-                              }
-                              title={fixed ? undefined : 'Arraste para mover a coluna; com o foco aqui, Alt+← e Alt+→ também movem'}
-                              style={{ width: widths[c.key] ?? c.width }}
-                              className={`${c.right ? 'text-right' : ''} ${fixed ? '' : 'cursor-grab'} ${dragCol === c.key ? 'opacity-50' : ''} ${
-                                target
-                                  ? target.after
-                                    ? 'shadow-[inset_-3px_0_var(--color-primary)]'
-                                    : 'shadow-[inset_3px_0_var(--color-primary)]'
-                                  : ''
-                              }`}
-                              onDragStart={e => {
-                                e.dataTransfer.setData('text/plain', c.key);
-                                e.dataTransfer.effectAllowed = 'move';
-                                setDragCol(c.key);
-                              }}
-                              onDragEnd={() => {
-                                setDragCol(null);
-                                setDrop(null);
-                              }}
+                            <tr
+                              key={t.id}
+                              className={`${isSelected ? 'project-row-selected' : ''} ${highlighted(t) ? 'schedule-highlight' : ''} ${dragged ? 'schedule-dragging' : ''} ${dropClass}`}
                               onDragOver={e => {
-                                if (!dragCol || dragCol === c.key) return;
+                                if (!rowDrag || !e.dataTransfer.types.includes(ROW_DRAG)) return;
                                 e.preventDefault();
                                 e.dataTransfer.dropEffect = 'move';
-                                const after = side(e);
-                                setDrop(d => (d && d.key === c.key && d.after === after ? d : { key: c.key, after }));
-                              }}
-                              onDragLeave={e => {
-                                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(d => (d?.key === c.key ? null : d));
+                                const edge = dropEdge(e);
+                                setRowDrop(d => (d?.id === t.id && d.edge === edge ? d : { id: t.id, edge }));
                               }}
                               onDrop={e => {
+                                if (!rowDrag || !e.dataTransfer.types.includes(ROW_DRAG)) return;
                                 e.preventDefault();
-                                const key = dragCol ?? (e.dataTransfer.getData('text/plain') as Col);
-                                if (key && key in COLUMN && key !== c.key) reorder(moveColumn(order, key, c.key, side(e)));
-                                setDragCol(null);
-                                setDrop(null);
-                              }}
-                              onKeyDown={e => {
-                                // Só com o foco no próprio cabeçalho: no separador, as setas mudam a largura.
-                                if (e.target !== e.currentTarget || !e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
-                                e.preventDefault();
-                                const neighbor = visibleCols[e.key === 'ArrowRight' ? i + 1 : i - 1];
-                                if (!neighbor) return;
-                                reorder(moveColumn(order, c.key, neighbor.key, e.key === 'ArrowRight'));
-                                // Mover o nó no DOM tira o foco dele; devolve depois da nova pintura.
-                                requestAnimationFrame(() =>
-                                  gridRef.current?.querySelector<HTMLElement>(`th[data-col="${c.key}"]`)?.focus(),
-                                );
+                                const block = rowDrag;
+                                setRowDrag(null);
+                                setRowDrop(null);
+                                moveRows(block.from, block.to, t.id, dropEdge(e), !folded.includes(t.id));
                               }}
                             >
-                              {c.key === 'ind' ? (
-                                <span title="Indicadores" data-tour="medio-col-indicadores">
-                                  <span aria-hidden>ⓘ</span>
-                                  <span className="sr-only">Indicadores</span>
-                                </span>
-                              ) : (
-                                <ColumnLabel column={c} />
-                              )}
-                              <span
-                                role="separator"
-                                aria-label={`Largura de ${c.label}`}
-                                aria-orientation="vertical"
-                                aria-valuemin={36}
-                                aria-valuemax={600}
-                                aria-valuenow={widths[c.key] ?? c.width}
-                                tabIndex={0}
-                                draggable={false}
-                                className="schedule-resize"
-                                // O arrasto para redimensionar usa captura de ponteiro; cancelar o mousedown impede
-                                // que o navegador comece o arrasto de coluna a partir do separador.
-                                onMouseDown={e => e.preventDefault()}
-                                onKeyDown={e => {
-                                  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-                                    e.preventDefault();
-                                    setWidths(w => ({
-                                      ...w,
-                                      [c.key]: Math.max(36, Math.min(600, (w[c.key] ?? c.width) + (e.key === 'ArrowRight' ? 10 : -10))),
-                                    }));
-                                  }
-                                }}
-                                onPointerDown={e => {
-                                  e.currentTarget.setPointerCapture(e.pointerId);
-                                  e.currentTarget.dataset.x = String(e.clientX);
-                                  e.currentTarget.dataset.width = String(widths[c.key] ?? c.width);
-                                }}
-                                onPointerMove={e => {
-                                  const handle = e.currentTarget;
-                                  if (!handle.hasPointerCapture(e.pointerId)) return;
-                                  // A largura sai daqui, já calculada: o React zera `currentTarget` ao fim do
-                                  // evento, e o atualizador do estado pode rodar só na pintura seguinte. Lido lá
-                                  // dentro, `currentTarget.dataset` estourava e derrubava a tela inteira.
-                                  const width = Math.max(
-                                    36,
-                                    Math.min(600, Number(handle.dataset.width) + e.clientX - Number(handle.dataset.x)),
-                                  );
-                                  setWidths(w => (w[c.key] === width ? w : { ...w, [c.key]: width }));
-                                }}
-                              />
-                            </th>
-                          );
-                        })}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {planRow && (
-                        <tr className="project-plan-row" data-tour="medio-linha-resumo" aria-label={`Resumo do cronograma: ${plan.name}`}>
-                          {visibleCols.map(col => (
-                            <td
-                              key={col.key}
-                              aria-readonly
-                              className={cellClass(col.key, true)}
-                              title={col.key === 'name' ? 'Resumo do cronograma inteiro, calculado das tarefas' : undefined}
-                            >
-                              {col.key === 'name' ? (
-                                <span className="flex items-center gap-1">
-                                  <ChevronDown size={13} className="shrink-0 text-slate-400" aria-hidden />
-                                  {planRaw(col.key)}
-                                </span>
-                              ) : (
-                                planRaw(col.key)
-                              )}
-                            </td>
-                          ))}
-                        </tr>
-                      )}
-                      {rows.map((t, r) => {
-                        const v = roll.get(t.id)!;
-                        const isSelected = r === selected.row;
-                        const index = draft.tasks.indexOf(t);
-                        const dragged = !!rowDrag && index >= rowDrag.from && index < dragEnd;
-                        const dropClass =
-                          rowDrop?.id === t.id && !dragged
-                            ? rowDrop.edge === 'before'
-                              ? 'schedule-drop-before'
-                              : 'schedule-drop-after'
-                            : '';
-                        return (
-                          <tr
-                            key={t.id}
-                            className={`${isSelected ? 'project-row-selected' : ''} ${highlighted(t) ? 'schedule-highlight' : ''} ${dragged ? 'schedule-dragging' : ''} ${dropClass}`}
-                            onDragOver={e => {
-                              if (!rowDrag || !e.dataTransfer.types.includes(ROW_DRAG)) return;
-                              e.preventDefault();
-                              e.dataTransfer.dropEffect = 'move';
-                              const edge = dropEdge(e);
-                              setRowDrop(d => (d?.id === t.id && d.edge === edge ? d : { id: t.id, edge }));
-                            }}
-                            onDrop={e => {
-                              if (!rowDrag || !e.dataTransfer.types.includes(ROW_DRAG)) return;
-                              e.preventDefault();
-                              const block = rowDrag;
-                              setRowDrag(null);
-                              setRowDrop(null);
-                              moveRows(block.from, block.to, t.id, dropEdge(e), !folded.includes(t.id));
-                            }}
-                          >
-                            {visibleCols.map((col, c) => {
-                              const editing = editor?.id === t.id && editor.key === col.key;
-                              const selectedCell = r >= bounds.r0 && r <= bounds.r1 && c >= bounds.c0 && c <= bounds.c1;
-                              const old = original.tasks.find(o => o.id === t.id);
-                              const field =
-                                ({ start: 'plannedStart', end: 'plannedEnd', team: 'teamId' } as Record<string, string>)[col.key] ??
-                                col.key;
-                              const modified =
-                                col.key === 'links'
-                                  ? JSON.stringify(original.links.filter(l => l.successorId === t.id)) !==
-                                    JSON.stringify(draft.links.filter(l => l.successorId === t.id))
-                                  : JSON.stringify(old?.[field as keyof PlanTask]) !== JSON.stringify(t[field as keyof PlanTask]);
-                              const text = raw(t, col.key);
-                              return (
-                                <td
-                                  key={col.key}
-                                  role="gridcell"
-                                  data-pos={`${r}:${c}`}
-                                  tabIndex={selected.row === r && selected.col === c ? 0 : -1}
-                                  aria-selected={selectedCell}
-                                  aria-readonly={!editable(t, col.key)}
-                                  title={`${text}${v.summary && LEAF_ONLY.includes(col.key) ? ' · Resumo calculado das subtarefas' : ''}${modified ? ' · Alteração não salva' : ''}${col.key === 'id' && rowsMovable ? ' · Arraste para mover a linha (Alt+Shift+↑/↓)' : ''}`}
-                                  className={`group ${cellClass(col.key, v.summary)} ${selectedCell ? 'schedule-selected' : ''} ${modified ? 'schedule-modified' : ''} ${col.key === 'id' && rowsMovable ? 'cursor-grab' : ''}`}
-                                  // Arrastar pela coluna Id leva a linha (ou o intervalo selecionado, se ela está nele) com as
-                                  // subtarefas, como pegar a linha pelo Id no Project (02/12/2026).
-                                  draggable={col.key === 'id' && rowsMovable ? true : undefined}
-                                  onDragStart={
-                                    col.key === 'id' && rowsMovable
-                                      ? e => {
-                                          if (r < bounds.r0 || r > bounds.r1) {
-                                            setSelected({ row: r, col: c });
-                                            setAnchor({ row: r, col: c });
+                              {visibleCols.map((col, c) => {
+                                const editing = editor?.id === t.id && editor.key === col.key;
+                                const selectedCell = r >= bounds.r0 && r <= bounds.r1 && c >= bounds.c0 && c <= bounds.c1;
+                                const old = original.tasks.find(o => o.id === t.id);
+                                const field =
+                                  ({ start: 'plannedStart', end: 'plannedEnd', team: 'teamId' } as Record<string, string>)[col.key] ??
+                                  col.key;
+                                const modified =
+                                  col.key === 'links'
+                                    ? JSON.stringify(original.links.filter(l => l.successorId === t.id)) !==
+                                      JSON.stringify(draft.links.filter(l => l.successorId === t.id))
+                                    : JSON.stringify(old?.[field as keyof PlanTask]) !== JSON.stringify(t[field as keyof PlanTask]);
+                                const text = raw(t, col.key);
+                                return (
+                                  <td
+                                    key={col.key}
+                                    role="gridcell"
+                                    data-pos={`${r}:${c}`}
+                                    tabIndex={selected.row === r && selected.col === c ? 0 : -1}
+                                    aria-selected={selectedCell}
+                                    aria-readonly={!editable(t, col.key)}
+                                    title={`${text}${v.summary && LEAF_ONLY.includes(col.key) ? ' · Resumo calculado das subtarefas' : ''}${modified ? ' · Alteração não salva' : ''}${col.key === 'id' && rowsMovable ? ' · Arraste para mover a linha (Alt+Shift+↑/↓)' : ''}`}
+                                    className={`group ${cellClass(col.key, v.summary)} ${selectedCell ? 'schedule-selected' : ''} ${modified ? 'schedule-modified' : ''} ${col.key === 'id' && rowsMovable ? 'cursor-grab' : ''}`}
+                                    // Arrastar pela coluna Id leva a linha (ou o intervalo selecionado, se ela está nele) com as
+                                    // subtarefas, como pegar a linha pelo Id no Project (02/12/2026).
+                                    draggable={col.key === 'id' && rowsMovable ? true : undefined}
+                                    onDragStart={
+                                      col.key === 'id' && rowsMovable
+                                        ? e => {
+                                            if (r < bounds.r0 || r > bounds.r1) {
+                                              setSelected({ row: r, col: c });
+                                              setAnchor({ row: r, col: c });
+                                            }
+                                            setRowDrag(rowBlock(r));
+                                            e.dataTransfer.effectAllowed = 'move';
+                                            e.dataTransfer.setData(ROW_DRAG, t.id);
+                                            // A imagem do arrasto é a linha inteira, não só o Id.
+                                            const line = e.currentTarget.closest('tr');
+                                            if (line) e.dataTransfer.setDragImage(line, 16, line.offsetHeight / 2);
                                           }
-                                          setRowDrag(rowBlock(r));
-                                          e.dataTransfer.effectAllowed = 'move';
-                                          e.dataTransfer.setData(ROW_DRAG, t.id);
-                                          // A imagem do arrasto é a linha inteira, não só o Id.
-                                          const line = e.currentTarget.closest('tr');
-                                          if (line) e.dataTransfer.setDragImage(line, 16, line.offsetHeight / 2);
-                                        }
-                                      : undefined
-                                  }
-                                  onDragEnd={
-                                    col.key === 'id' && rowsMovable
-                                      ? () => {
-                                          setRowDrag(null);
-                                          setRowDrop(null);
-                                        }
-                                      : undefined
-                                  }
-                                  onClick={e => {
-                                    if (editor && !editing && !commit()) return;
-                                    setSelected({ row: r, col: c });
-                                    if (!e.shiftKey) setAnchor({ row: r, col: c });
-                                  }}
-                                  // Célula que se edita abre o editor; a calculada (Id, Indicadores, folgas…) ou a
-                                  // grade bloqueada abrem as Informações da tarefa, como o duplo clique do Project.
-                                  onDoubleClick={() => (editable(t, col.key) ? begin(t, col.key) : openInfo(t.id, INFO_TAB[col.key]))}
-                                  onKeyDown={e => keyDown(e, t, r, c)}
-                                >
-                                  {editing ? (
-                                    col.key === 'team' ? (
-                                      <select
-                                        ref={editRef}
-                                        aria-label={`Recurso de ${t.name}`}
-                                        value={editor.text}
-                                        onChange={e => {
-                                          // "Mais de um recurso…" abre a aba Recursos das Informações da tarefa.
-                                          if (e.target.value === MORE_TEAMS) {
-                                            setEditor(null);
-                                            openInfo(t.id, 'recursos');
-                                          } else pickTeam(e.target.value, r, c);
-                                        }}
-                                        onBlur={commit}
-                                        onKeyDown={e => editorKey(e, r, c)}
-                                      >
-                                        <option value="">Sem recurso</option>
-                                        {editor.text.includes(';') && <option value={editor.text}>{teamsLabel(t)} (atual)</option>}
-                                        {teamOptions.map(team => (
-                                          <option key={team.id} value={team.id}>
-                                            {team.company} · {team.name}
-                                          </option>
-                                        ))}
-                                        <option value={MORE_TEAMS}>Mais de um recurso…</option>
-                                      </select>
-                                    ) : col.key === 'constraintType' ? (
-                                      <select
-                                        ref={editRef}
-                                        aria-label={`Tipo de restrição de ${t.name}`}
-                                        value={editor.text}
-                                        onChange={e => setEditor({ ...editor, text: e.target.value })}
-                                        onBlur={commit}
-                                        onKeyDown={e => editorKey(e, r, c)}
-                                      >
-                                        {CONSTRAINT_TYPES.map(type => (
-                                          <option key={type} value={type}>
-                                            {CONSTRAINT_LABELS[type]}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    ) : (
-                                      <>
-                                        <input
+                                        : undefined
+                                    }
+                                    onDragEnd={
+                                      col.key === 'id' && rowsMovable
+                                        ? () => {
+                                            setRowDrag(null);
+                                            setRowDrop(null);
+                                          }
+                                        : undefined
+                                    }
+                                    onClick={e => {
+                                      if (editor && !editing && !commit()) return;
+                                      setSelected({ row: r, col: c });
+                                      if (!e.shiftKey) setAnchor({ row: r, col: c });
+                                    }}
+                                    // Célula que se edita abre o editor; a calculada (Id, Indicadores, folgas…) ou a
+                                    // grade bloqueada abrem as Informações da tarefa, como o duplo clique do Project.
+                                    onDoubleClick={() => (editable(t, col.key) ? begin(t, col.key) : openInfo(t.id, INFO_TAB[col.key]))}
+                                    onKeyDown={e => keyDown(e, t, r, c)}
+                                  >
+                                    {editing ? (
+                                      col.key === 'team' ? (
+                                        <select
                                           ref={editRef}
-                                          aria-label={`${col.label} de ${t.name}`}
-                                          aria-invalid={!!error}
-                                          aria-describedby={error ? 'schedule-error' : undefined}
+                                          aria-label={`Recurso de ${t.name}`}
                                           value={editor.text}
-                                          placeholder={DATE_COLS.includes(col.key) ? 'dd/mm/aa ou vazio' : undefined}
+                                          onChange={e => {
+                                            // "Mais de um recurso…" abre a aba Recursos das Informações da tarefa.
+                                            if (e.target.value === MORE_TEAMS) {
+                                              setEditor(null);
+                                              openInfo(t.id, 'recursos');
+                                            } else pickTeam(e.target.value, r, c);
+                                          }}
+                                          onBlur={commit}
+                                          onKeyDown={e => editorKey(e, r, c)}
+                                        >
+                                          <option value="">Sem recurso</option>
+                                          {editor.text.includes(';') && <option value={editor.text}>{teamsLabel(t)} (atual)</option>}
+                                          {teamOptions.map(team => (
+                                            <option key={team.id} value={team.id}>
+                                              {team.company} · {team.name}
+                                            </option>
+                                          ))}
+                                          <option value={MORE_TEAMS}>Mais de um recurso…</option>
+                                        </select>
+                                      ) : col.key === 'constraintType' ? (
+                                        <select
+                                          ref={editRef}
+                                          aria-label={`Tipo de restrição de ${t.name}`}
+                                          value={editor.text}
                                           onChange={e => setEditor({ ...editor, text: e.target.value })}
                                           onBlur={commit}
                                           onKeyDown={e => editorKey(e, r, c)}
-                                        />
-                                        {editor.calendar && (
-                                          <DatePopover
-                                            anchor={editRef}
-                                            value={typedDate(editor.text)}
-                                            today={today}
-                                            calendar={draft.calendar}
-                                            clearable={DATE_COLS.includes(col.key)}
-                                            label={`Calendário de ${col.label} de ${t.name}`}
-                                            onPick={date => pickDate(date, r, c)}
+                                        >
+                                          {CONSTRAINT_TYPES.map(type => (
+                                            <option key={type} value={type}>
+                                              {CONSTRAINT_LABELS[type]}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      ) : (
+                                        <>
+                                          <input
+                                            ref={editRef}
+                                            aria-label={`${col.label} de ${t.name}`}
+                                            aria-invalid={!!error}
+                                            aria-describedby={error ? 'schedule-error' : undefined}
+                                            value={editor.text}
+                                            placeholder={DATE_COLS.includes(col.key) ? 'dd/mm/aa ou vazio' : undefined}
+                                            onChange={e => setEditor({ ...editor, text: e.target.value })}
+                                            onBlur={commit}
+                                            onKeyDown={e => editorKey(e, r, c)}
                                           />
+                                          {editor.calendar && (
+                                            <DatePopover
+                                              anchor={editRef}
+                                              value={typedDate(editor.text)}
+                                              today={today}
+                                              calendar={draft.calendar}
+                                              clearable={DATE_COLS.includes(col.key)}
+                                              label={`Calendário de ${col.label} de ${t.name}`}
+                                              onPick={date => pickDate(date, r, c)}
+                                            />
+                                          )}
+                                          {editor.list && col.key === 'links' && (
+                                            <PredecessorPopover
+                                              ref={linkListRef}
+                                              anchor={editRef}
+                                              text={editor.text}
+                                              seeded={editor.seeded}
+                                              options={linkOptions(t.id)}
+                                              self={draft.tasks.findIndex(task => task.id === t.id) + 1}
+                                              summary={summaryOf(t.id)}
+                                              label={`Predecessoras de ${t.name}`}
+                                              onChange={text => setEditor(current => (current ? { ...current, text } : current))}
+                                            />
+                                          )}
+                                        </>
+                                      )
+                                    ) : col.key === 'name' ? (
+                                      <div className="flex items-center gap-1 truncate" style={{ paddingLeft: t.level * 16 }}>
+                                        {v.summary ? (
+                                          <button
+                                            tabIndex={-1}
+                                            aria-label={`${folded.includes(t.id) ? 'Expandir' : 'Recolher'} ${t.name}`}
+                                            className="shrink-0 text-slate-500 hover:text-slate-900 disabled:opacity-40"
+                                            disabled={filtering}
+                                            onClick={e => {
+                                              e.stopPropagation();
+                                              setFolded(f => (f.includes(t.id) ? f.filter(id => id !== t.id) : [...f, t.id]));
+                                            }}
+                                          >
+                                            {folded.includes(t.id) ? (
+                                              <ChevronRight size={13} aria-hidden />
+                                            ) : (
+                                              <ChevronDown size={13} aria-hidden />
+                                            )}
+                                          </button>
+                                        ) : (
+                                          <span className="w-[13px] shrink-0" />
                                         )}
-                                      </>
-                                    )
-                                  ) : col.key === 'name' ? (
-                                    <div className="flex items-center gap-1 truncate" style={{ paddingLeft: t.level * 16 }}>
-                                      {v.summary ? (
+                                        <span className="shrink-0 text-slate-400">{v.number}</span>
+                                        <span className="truncate">{t.name}</span>
+                                      </div>
+                                    ) : col.key === 'ind' ? (
+                                      <Indicators
+                                        done={v.progress === 100}
+                                        constraint={v.summary ? undefined : constraintOf(t)}
+                                        holding={info(t.id)?.drivenBy === 'constraint'}
+                                        deadline={info(t.id)?.deadlineMissed ? t.deadline : undefined}
+                                        conflict={!!info(t.id)?.conflict}
+                                        outside={outOfWindow(t.id)}
+                                        outsideLabel={variant ? `Fora da ${variant.windowLabel}` : undefined}
+                                        notes={!!t.notes}
+                                        lob={!!t.lobServiceId}
+                                      />
+                                    ) : col.key === 'id' && rowsMovable ? (
+                                      <span className="flex items-center justify-end gap-0.5 text-slate-400">
+                                        <GripVertical size={11} aria-hidden className="shrink-0 opacity-0 group-hover:opacity-100" />
+                                        {text}
+                                      </span>
+                                    ) : CALENDAR_COLS.includes(col.key) && editable(t, col.key) ? (
+                                      // O ícone aparece ao passar o mouse e na célula ativa; um clique nele abre o calendário.
+                                      <span className="relative block">
+                                        {text}
                                         <button
+                                          type="button"
                                           tabIndex={-1}
-                                          aria-label={`${folded.includes(t.id) ? 'Expandir' : 'Recolher'} ${t.name}`}
-                                          className="shrink-0 text-slate-500 hover:text-slate-900 disabled:opacity-40"
-                                          disabled={filtering}
+                                          aria-label={`Abrir calendário de ${col.label} de ${t.name}`}
+                                          title="Abrir calendário"
+                                          // -right-1.5 ocupa o recuo da célula, para não cobrir o fim de "Qua 25/11/26" na largura padrão.
+                                          className={`absolute -right-1.5 top-1/2 grid -translate-y-1/2 place-items-center rounded-sm bg-white p-px text-slate-500 hover:text-primary ${selected.row === r && selected.col === c ? '' : 'opacity-0 group-hover:opacity-100'}`}
                                           onClick={e => {
                                             e.stopPropagation();
-                                            setFolded(f => (f.includes(t.id) ? f.filter(id => id !== t.id) : [...f, t.id]));
+                                            if (editor && !commit()) return;
+                                            setSelected({ row: r, col: c });
+                                            setAnchor({ row: r, col: c });
+                                            begin(t, col.key);
                                           }}
+                                          onDoubleClick={e => e.stopPropagation()}
                                         >
-                                          {folded.includes(t.id) ? (
-                                            <ChevronRight size={13} aria-hidden />
-                                          ) : (
-                                            <ChevronDown size={13} aria-hidden />
-                                          )}
+                                          <CalendarDays size={12} aria-hidden />
                                         </button>
-                                      ) : (
-                                        <span className="w-[13px] shrink-0" />
-                                      )}
-                                      <span className="shrink-0 text-slate-400">{v.number}</span>
-                                      <span className="truncate">{t.name}</span>
-                                    </div>
-                                  ) : col.key === 'ind' ? (
-                                    <Indicators
-                                      done={v.progress === 100}
-                                      constraint={v.summary ? undefined : constraintOf(t)}
-                                      holding={info(t.id)?.drivenBy === 'constraint'}
-                                      deadline={info(t.id)?.deadlineMissed ? t.deadline : undefined}
-                                      conflict={!!info(t.id)?.conflict}
-                                      outside={outOfWindow(t.id)}
-                                      outsideLabel={variant ? `Fora da ${variant.windowLabel}` : undefined}
-                                      notes={!!t.notes}
-                                      lob={!!t.lobServiceId}
-                                    />
-                                  ) : col.key === 'id' && rowsMovable ? (
-                                    <span className="flex items-center justify-end gap-0.5 text-slate-400">
-                                      <GripVertical size={11} aria-hidden className="shrink-0 opacity-0 group-hover:opacity-100" />
-                                      {text}
-                                    </span>
-                                  ) : CALENDAR_COLS.includes(col.key) && editable(t, col.key) ? (
-                                    // O ícone aparece ao passar o mouse e na célula ativa; um clique nele abre o calendário.
-                                    <span className="relative block">
-                                      {text}
-                                      <button
-                                        type="button"
-                                        tabIndex={-1}
-                                        aria-label={`Abrir calendário de ${col.label} de ${t.name}`}
-                                        title="Abrir calendário"
-                                        // -right-1.5 ocupa o recuo da célula, para não cobrir o fim de "Qua 25/11/26" na largura padrão.
-                                        className={`absolute -right-1.5 top-1/2 grid -translate-y-1/2 place-items-center rounded-sm bg-white p-px text-slate-500 hover:text-primary ${selected.row === r && selected.col === c ? '' : 'opacity-0 group-hover:opacity-100'}`}
-                                        onClick={e => {
-                                          e.stopPropagation();
-                                          if (editor && !commit()) return;
-                                          setSelected({ row: r, col: c });
-                                          setAnchor({ row: r, col: c });
-                                          begin(t, col.key);
-                                        }}
-                                        onDoubleClick={e => e.stopPropagation()}
-                                      >
-                                        <CalendarDays size={12} aria-hidden />
-                                      </button>
-                                    </span>
-                                  ) : (
-                                    <span className={col.key === 'id' ? 'text-slate-400' : ''}>{text}</span>
-                                  )}
-                                </td>
-                              );
-                            })}
-                          </tr>
+                                      </span>
+                                    ) : col.key === 'links' && editable(t, col.key) ? (
+                                      // Como o calendário das datas: a seta abre a lista de predecessoras (04/12/2026, pedido do Jorge).
+                                      <span className="relative block">
+                                        {text}
+                                        <button
+                                          type="button"
+                                          tabIndex={-1}
+                                          aria-label={`Escolher predecessoras de ${t.name} na lista`}
+                                          title="Escolher predecessoras na lista (Alt+↓)"
+                                          className={`absolute -right-1.5 top-1/2 grid -translate-y-1/2 place-items-center rounded-sm bg-white p-px text-slate-500 hover:text-primary ${selected.row === r && selected.col === c ? '' : 'opacity-0 group-hover:opacity-100'}`}
+                                          onClick={e => {
+                                            e.stopPropagation();
+                                            if (editor && !commit()) return;
+                                            setSelected({ row: r, col: c });
+                                            setAnchor({ row: r, col: c });
+                                            begin(t, col.key);
+                                          }}
+                                          onDoubleClick={e => e.stopPropagation()}
+                                        >
+                                          <ChevronDown size={12} aria-hidden />
+                                        </button>
+                                      </span>
+                                    ) : (
+                                      <span className={col.key === 'id' ? 'text-slate-400' : ''}>{text}</span>
+                                    )}
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                    {!rows.length && (
+                      <p className="p-5 text-sm text-slate-600">
+                        {filtering ? 'Nenhuma tarefa neste filtro.' : 'Cronograma vazio. Libere a edição e use “Inserir tarefa”.'}
+                      </p>
+                    )}
+                  </div>
+                )}
+                {presentation === 'split' && (
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="Divisão entre tabela e Gantt"
+                    aria-valuenow={tableWidth}
+                    aria-valuemin={240}
+                    aria-valuemax={2400}
+                    tabIndex={0}
+                    title="Arraste para mudar a divisão; duplo clique divide a tela ao meio"
+                    className="w-1.5 shrink-0 cursor-col-resize bg-slate-200 hover:bg-primary-ring focus:bg-primary focus:outline-none"
+                    onDoubleClick={splitInHalf}
+                    onKeyDown={e => {
+                      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                        e.preventDefault();
+                        setTableWidth(w => Math.max(240, Math.min(2400, w + (e.key === 'ArrowRight' ? 40 : -40))));
+                      }
+                    }}
+                    onPointerDown={e => {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      e.currentTarget.dataset.x = String(e.clientX);
+                      e.currentTarget.dataset.width = String(Math.min(tableWidth, tableTotal + 2));
+                    }}
+                    onPointerMove={e => {
+                      if (e.currentTarget.hasPointerCapture(e.pointerId))
+                        setTableWidth(
+                          Math.max(
+                            240,
+                            Math.min(2400, Number(e.currentTarget.dataset.width) + e.clientX - Number(e.currentTarget.dataset.x)),
+                          ),
                         );
-                      })}
-                    </tbody>
-                  </table>
-                  {!rows.length && (
-                    <p className="p-5 text-sm text-slate-600">
-                      {filtering ? 'Nenhuma tarefa neste filtro.' : 'Cronograma vazio. Libere a edição e use “Inserir tarefa”.'}
-                    </p>
-                  )}
-                </div>
-              )}
-              {presentation === 'split' && (
-                <div
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label="Divisão entre tabela e Gantt"
-                  aria-valuenow={tableWidth}
-                  aria-valuemin={240}
-                  aria-valuemax={2400}
-                  tabIndex={0}
-                  title="Arraste para mudar a divisão; duplo clique divide a tela ao meio"
-                  className="w-1.5 shrink-0 cursor-col-resize bg-slate-200 hover:bg-primary-ring focus:bg-primary focus:outline-none"
-                  onDoubleClick={splitInHalf}
-                  onKeyDown={e => {
-                    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-                      e.preventDefault();
-                      setTableWidth(w => Math.max(240, Math.min(2400, w + (e.key === 'ArrowRight' ? 40 : -40))));
-                    }
-                  }}
-                  onPointerDown={e => {
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    e.currentTarget.dataset.x = String(e.clientX);
-                    e.currentTarget.dataset.width = String(Math.min(tableWidth, tableTotal + 2));
-                  }}
-                  onPointerMove={e => {
-                    if (e.currentTarget.hasPointerCapture(e.pointerId))
-                      setTableWidth(
-                        Math.max(
-                          240,
-                          Math.min(2400, Number(e.currentTarget.dataset.width) + e.clientX - Number(e.currentTarget.dataset.x)),
-                        ),
-                      );
-                  }}
-                />
-              )}
-              {presentation !== 'table' && (
-                <GanttChart
-                  rows={ganttRows}
-                  links={ganttLinks}
+                    }}
+                  />
+                )}
+                {presentation !== 'table' && (
+                  <GanttChart
+                    rows={ganttRows}
+                    links={ganttLinks}
+                    window={win}
+                    today={today}
+                    zoom={zoom}
+                    rowHeight={metrics.row}
+                    headerHeight={metrics.head}
+                    calendar={draft.calendar}
+                    showBaseline={!!baseId}
+                    showCritical={showCritical}
+                    showSlack={showSlack}
+                    showPath={showPath}
+                    selectedId={active?.id}
+                    onSelect={id => selectTask(id)}
+                    scrollRef={chartScroll}
+                    onScroll={e => sync(e.currentTarget, tableScroll.current)}
+                    showResourceNames={showResourceNames}
+                    canEdit={canEdit}
+                    onMoveTask={moveTask}
+                    onResizeTask={resizeTask}
+                    onProgressTask={progressTask}
+                    onLinkTasks={linkTasks}
+                    onOpenTask={id => openInfo(id)}
+                    className="min-w-0 flex-1"
+                  />
+                )}
+              </div>
+            ) : view === 'team' ? (
+              <div className="flex min-w-0 flex-1 flex-col overflow-hidden" role="region" aria-label="Planejador de Equipe">
+                <TeamPlanner
+                  tasks={draft.tasks}
+                  info={analysis.info}
+                  teams={teams}
+                  calendar={draft.calendar}
                   window={win}
                   today={today}
                   zoom={zoom}
-                  rowHeight={metrics.row}
-                  headerHeight={metrics.head}
-                  calendar={draft.calendar}
-                  showBaseline={!!baseId}
-                  showCritical={showCritical}
-                  showSlack={showSlack}
-                  showPath={showPath}
                   selectedId={active?.id}
                   onSelect={id => selectTask(id)}
-                  scrollRef={chartScroll}
-                  onScroll={e => sync(e.currentTarget, tableScroll.current)}
-                  showResourceNames={showResourceNames}
                   canEdit={canEdit}
-                  onMoveTask={moveTask}
-                  onResizeTask={resizeTask}
-                  onProgressTask={progressTask}
-                  onLinkTasks={linkTasks}
+                  onAssign={assignTeam}
+                  onMove={moveTask}
                   onOpenTask={id => openInfo(id)}
-                  className="min-w-0 flex-1"
+                  className="min-h-0 flex-1"
                 />
-              )}
-            </div>
-          ) : view === 'team' ? (
-            <div className="flex min-w-0 flex-1 flex-col overflow-hidden" role="region" aria-label="Planejador de Equipe">
-              <TeamPlanner
-                tasks={draft.tasks}
-                info={analysis.info}
-                teams={teams}
-                calendar={draft.calendar}
-                window={win}
-                today={today}
-                zoom={zoom}
-                selectedId={active?.id}
-                onSelect={id => selectTask(id)}
-                canEdit={canEdit}
-                onAssign={assignTeam}
-                onMove={moveTask}
-                onOpenTask={id => openInfo(id)}
-                className="min-h-0 flex-1"
-              />
-            </div>
-          ) : view === 'usage' ? (
-            <div className="flex min-w-0 flex-1 flex-col overflow-hidden" role="region" aria-label="Uso dos Recursos">
-              <ResourceUsageView
-                tasks={draft.tasks}
-                info={analysis.info}
-                teams={teams}
-                calendar={draft.calendar}
-                window={win}
-                today={today}
-                zoom={zoom}
-                selectedId={active?.id}
-                onSelect={id => selectTask(id)}
-                onOpenTask={id => openInfo(id)}
-                className="min-h-0 flex-1"
-              />
-            </div>
-          ) : (
-            <div className="flex min-w-0 flex-1 flex-col overflow-hidden" role="region" aria-label="Planilha de Recursos">
-              <ResourceSheetView
-                tasks={draft.tasks}
-                info={analysis.info}
-                teams={teams}
-                calendar={draft.calendar}
-                workId={plan.workId}
-                className="min-h-0 flex-1"
-              />
-            </div>
-          )}
-        </div>
-        {/* Barra de status do Project: estado à esquerda; atalhos das visões e zoom à direita. */}
-        <div
-          data-tour="medio-status"
-          className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-slate-100 px-3 py-1 text-xs text-slate-600"
-          role="group"
-          aria-label="Barra de status"
-        >
-          <span className={busy || dirty || editor ? 'font-semibold text-slate-800' : ''}>
-            {editor ? 'Editando' : saveError || recovered?.staleHash ? 'Alterações não salvas' : busy || dirty ? 'Salvando…' : 'Pronto'}
-          </span>
-          <span>
-            Novas tarefas: <strong>Agendadas automaticamente</strong>
-          </span>
-          <span>
-            {draft.tasks.length} tarefas · {draft.links.length} vínculos · {criticalCount} críticas
-          </span>
-          {draft.calendar.projectStart && (
-            <button
-              type="button"
-              className="underline-offset-2 hover:underline"
-              onClick={() => setProjectInfoOpen(true)}
-              title="Data de início do projeto: toda tarefa sem predecessora começa nela"
-            >
-              Início do projeto: {projectDate(draft.calendar.projectStart)}
-            </button>
-          )}
-          {analysis.projectFinish && <span>Fim do projeto: {projectDate(analysis.projectFinish)}</span>}
-          {!draft.tasks.some(t => t.progress > 0) && <span>Sem avanço lançado ainda</span>}
-          <div className="ml-auto flex flex-wrap items-center gap-1">
-            <span data-tour="medio-status-visoes" role="group" aria-label="Modos de exibição" className="flex items-center gap-0.5">
-              {VIEWS.map(v => (
-                <button
-                  key={v.id}
-                  type="button"
-                  className={`flex h-7 w-8 items-center justify-center rounded ${view === v.id ? 'bg-white text-primary-ink shadow-sm' : 'hover:bg-white/70'}`}
-                  aria-label={v.label}
-                  title={v.label}
-                  aria-pressed={view === v.id}
-                  onClick={() => switchView(v.id)}
-                >
-                  <v.Icon size={15} aria-hidden />
-                </button>
-              ))}
+              </div>
+            ) : view === 'usage' ? (
+              <div className="flex min-w-0 flex-1 flex-col overflow-hidden" role="region" aria-label="Uso dos Recursos">
+                <ResourceUsageView
+                  tasks={draft.tasks}
+                  info={analysis.info}
+                  teams={teams}
+                  calendar={draft.calendar}
+                  window={win}
+                  today={today}
+                  zoom={zoom}
+                  selectedId={active?.id}
+                  onSelect={id => selectTask(id)}
+                  onOpenTask={id => openInfo(id)}
+                  className="min-h-0 flex-1"
+                />
+              </div>
+            ) : (
+              <div className="flex min-w-0 flex-1 flex-col overflow-hidden" role="region" aria-label="Planilha de Recursos">
+                <ResourceSheetView
+                  tasks={draft.tasks}
+                  info={analysis.info}
+                  teams={teams}
+                  calendar={draft.calendar}
+                  workId={plan.workId}
+                  className="min-h-0 flex-1"
+                />
+              </div>
+            )}
+          </div>
+          {/* Barra de status do Project: estado à esquerda; atalhos das visões e zoom à direita. */}
+          <div
+            data-tour="medio-status"
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-slate-100 px-3 py-1 text-xs text-slate-600"
+            role="group"
+            aria-label="Barra de status"
+          >
+            <span className={busy || dirty || editor ? 'font-semibold text-slate-800' : ''}>
+              {editor ? 'Editando' : saveError || recovered?.staleHash ? 'Alterações não salvas' : busy || dirty ? 'Salvando…' : 'Pronto'}
             </span>
-            {view === 'gantt' && (
-              <span
-                data-tour="medio-apresentacao"
-                role="group"
-                aria-label="Tabela e Gantt"
-                className="ml-1 flex items-center gap-0.5 border-l border-slate-300 pl-1"
+            <span>
+              Novas tarefas: <strong>Agendadas automaticamente</strong>
+            </span>
+            <span>
+              {draft.tasks.length} tarefas · {draft.links.length} vínculos · {criticalCount} críticas
+            </span>
+            {draft.calendar.projectStart && (
+              <button
+                type="button"
+                className="underline-offset-2 hover:underline"
+                onClick={() => setProjectInfoOpen(true)}
+                title="Data de início do projeto: toda tarefa sem predecessora começa nela"
               >
-                {(
-                  [
-                    { id: 'split', label: 'Tabela e Gantt', Icon: PanelLeft },
-                    { id: 'table', label: 'Somente tabela', Icon: Table2 },
-                    { id: 'chart', label: 'Somente Gantt', Icon: ChartGantt },
-                  ] as const
-                ).map(m => (
+                Início do projeto: {projectDate(draft.calendar.projectStart)}
+              </button>
+            )}
+            {analysis.projectFinish && <span>Fim do projeto: {projectDate(analysis.projectFinish)}</span>}
+            {!draft.tasks.some(t => t.progress > 0) && <span>Sem avanço lançado ainda</span>}
+            <div className="ml-auto flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                className={`flex h-7 w-8 items-center justify-center rounded ${fullScreen ? 'bg-white text-primary-ink shadow-sm' : 'hover:bg-white/70'}`}
+                aria-label={fullScreen ? 'Sair da tela cheia (barra de status)' : 'Tela cheia (barra de status)'}
+                title={fullScreen ? 'Sair da tela cheia (Esc)' : 'Tela cheia'}
+                aria-pressed={fullScreen}
+                onClick={toggleFullScreen}
+              >
+                {fullScreen ? <Minimize2 size={15} aria-hidden /> : <Maximize2 size={15} aria-hidden />}
+              </button>
+              <span data-tour="medio-status-visoes" role="group" aria-label="Modos de exibição" className="flex items-center gap-0.5">
+                {VIEWS.map(v => (
                   <button
-                    key={m.id}
+                    key={v.id}
                     type="button"
-                    className={`flex h-7 w-8 items-center justify-center rounded ${presentation === m.id ? 'bg-white text-primary-ink shadow-sm' : 'hover:bg-white/70'}`}
-                    aria-label={m.label}
-                    title={m.label}
-                    aria-pressed={presentation === m.id}
-                    onClick={() => setPresentation(m.id)}
+                    className={`flex h-7 w-8 items-center justify-center rounded ${view === v.id ? 'bg-white text-primary-ink shadow-sm' : 'hover:bg-white/70'}`}
+                    aria-label={v.label}
+                    title={v.label}
+                    aria-pressed={view === v.id}
+                    onClick={() => switchView(v.id)}
                   >
-                    <m.Icon size={15} aria-hidden />
+                    <v.Icon size={15} aria-hidden />
                   </button>
                 ))}
-                <button
-                  type="button"
-                  data-testid="dividir-ao-meio"
-                  className="flex h-7 w-8 items-center justify-center rounded hover:bg-white/70"
-                  aria-label="Dividir ao meio: tabela à esquerda e Gantt à direita"
-                  title="Dividir ao meio: tabela à esquerda e Gantt à direita"
-                  onClick={splitInHalf}
-                >
-                  <Columns2 size={15} aria-hidden />
-                </button>
               </span>
-            )}
-            {((view === 'gantt' && presentation !== 'table') || view === 'team' || view === 'usage') && (
-              <ZoomSlider zoom={zoom} onChange={setZoom} />
-            )}
+              {view === 'gantt' && (
+                <span
+                  data-tour="medio-apresentacao"
+                  role="group"
+                  aria-label="Tabela e Gantt"
+                  className="ml-1 flex items-center gap-0.5 border-l border-slate-300 pl-1"
+                >
+                  {(
+                    [
+                      { id: 'split', label: 'Tabela e Gantt', Icon: PanelLeft },
+                      { id: 'table', label: 'Somente tabela', Icon: Table2 },
+                      { id: 'chart', label: 'Somente Gantt', Icon: ChartGantt },
+                    ] as const
+                  ).map(m => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className={`flex h-7 w-8 items-center justify-center rounded ${presentation === m.id ? 'bg-white text-primary-ink shadow-sm' : 'hover:bg-white/70'}`}
+                      aria-label={m.label}
+                      title={m.label}
+                      aria-pressed={presentation === m.id}
+                      onClick={() => setPresentation(m.id)}
+                    >
+                      <m.Icon size={15} aria-hidden />
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    data-testid="dividir-ao-meio"
+                    className="flex h-7 w-8 items-center justify-center rounded hover:bg-white/70"
+                    aria-label="Dividir ao meio: tabela à esquerda e Gantt à direita"
+                    title="Dividir ao meio: tabela à esquerda e Gantt à direita"
+                    onClick={splitInHalf}
+                  >
+                    <Columns2 size={15} aria-hidden />
+                  </button>
+                </span>
+              )}
+              {((view === 'gantt' && presentation !== 'table') || view === 'team' || view === 'usage') && (
+                <ZoomSlider zoom={zoom} onChange={setZoom} />
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -4608,13 +4749,7 @@ export function Sheet({
             timeline: canEdit,
           }}
           // Fora da lista: a própria tarefa, as subtarefas dela e os resumos acima (vínculo recusado pelo motor).
-          options={draft.tasks.flatMap((t, i) => {
-            const own = roll.get(infoTask.id)!.number,
-              other = roll.get(t.id)!.number;
-            return t.id === infoTask.id || other.startsWith(`${own}.`) || own.startsWith(`${other}.`)
-              ? []
-              : [{ number: i + 1, name: t.name, summary: summaryOf(t.id) }];
-          })}
+          options={linkOptions(infoTask.id)}
           teams={teamOptions}
           onApply={(changes, timeline) => applyInfo(infoTask.id, changes, timeline)}
           onClose={closeInfo}

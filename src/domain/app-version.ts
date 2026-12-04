@@ -41,6 +41,17 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.19.1',
+    date: '2026-12-04',
+    level: 'feature',
+    title: 'Médio prazo: lista de predecessoras na célula e cronograma em tela cheia',
+    changes: [
+      'Médio prazo (aba 1.2): ao editar a célula Predecessoras, abre embaixo dela a lista das tarefas com Id e nome, já na altura da tarefa. Um clique inclui a predecessora, outro clique tira; digitar o Id ou parte do nome filtra. O tipo do vínculo (TI, II, TT, IT) se escolhe no topo da lista.',
+      'A lista também abre pela seta que aparece na célula e por Alt+↓; ↑ ↓ e Enter escolhem pelo teclado. A defasagem continua escrita depois do número (5II+2 dias).',
+      'Botão “Tela cheia” na barra do cronograma (e na barra de status): a tabela e o Gantt ocupam a tela inteira, sem a lateral e as bordas do navegador. Esc ou “Sair da tela cheia” voltam.',
+    ],
+  },
+  {
     version: '1.18.1',
     date: '2026-12-04',
     level: 'feature',
@@ -51,6 +62,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Copiar a lista faz o efetivo do dia ficar igual a ela, bloqueados incluídos. Para corrigir, ajuste a lista e copie de novo.',
       'Diário de Obra (aba 2.4): a mão de obra vem da lista de presença do dia e não se edita mais no diário; o link leva à lista. O diário só vai ao Sienge quando o dia tem efetivo.',
     ],
+    commit: 'c2dc38fe06c8',
   },
   {
     version: '1.17.1',

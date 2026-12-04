@@ -56,6 +56,11 @@ export const steps: TourStep[] = [
     body: 'Liga ou desliga a faixa da Linha do Tempo acima da visão, como a caixa "Linha do Tempo" da guia Exibir do Project. Vem ligada, vale para todas as visões e a escolha fica salva.',
   },
   {
+    target: 'medio-tela-cheia',
+    title: 'Tela cheia',
+    body: 'Abre o cronograma (barras, Linha do Tempo, tabela, Gantt e barra de status) ocupando a tela inteira, sem a lateral, a barra de cima e as bordas do navegador. "Sair da tela cheia" ou o Esc voltam para a página. Tudo continua funcionando: edição, calendário, lista de predecessoras e Informações da tarefa.',
+  },
+  {
     target: 'medio-edicao',
     title: 'Liberar edição',
     body: 'A grade abre bloqueada, contra alteração acidental em reunião: "Liberar edição" destrava as células e "Bloquear" trava de novo. As setas ao lado desfazem e refazem as edições do rascunho (Ctrl+Z e Ctrl+Y).',
@@ -193,7 +198,7 @@ export const steps: TourStep[] = [
   {
     target: 'medio-tabela',
     title: 'Editar na grade',
-    body: 'Funciona como planilha: clique para selecionar, Shift+setas para um intervalo, duplo clique, F2 ou digitar direto para editar, Esc cancela. Nas datas, o ícone de calendário da célula (ou Alt+↓ na edição) abre o calendário para escolher o dia. Duplo clique numa célula calculada, ou com a grade bloqueada, abre as Informações da tarefa. Dá para colar do Excel ou do Project.',
+    body: 'Funciona como planilha: clique para selecionar, Shift+setas para um intervalo, duplo clique, F2 ou digitar direto para editar, Esc cancela. Nas datas, o ícone de calendário da célula (ou Alt+↓ na edição) abre o calendário para escolher o dia; nas predecessoras, abre a lista das tarefas. Duplo clique numa célula calculada, ou com a grade bloqueada, abre as Informações da tarefa. Dá para colar do Excel ou do Project.',
   },
   {
     target: 'medio-linha-resumo',
@@ -228,7 +233,7 @@ export const steps: TourStep[] = [
   {
     target: 'medio-col-predecessoras',
     title: 'Predecessoras',
-    body: 'Use o Id da linha, como no Project: 12, 12;14, 27TI+6 dias, 12II+2 dias corridos, 5TT-1 dia. Sem tipo, vale Término-Início; sem unidade, a defasagem é em dias úteis. Um resumo também se vincula: como sucessora, todas as subtarefas esperam a predecessora (só Término-Início e Início-Início); como predecessora, vale o término ou o início do grupo inteiro.',
+    body: 'Use o Id da linha, como no Project: 12, 12;14, 27TI+6 dias, 12II+2 dias corridos, 5TT-1 dia. Ao editar a célula (ou pela seta dela, ou Alt+↓) abre a lista das tarefas com Id e nome: digitar o Id ou parte do nome filtra, um clique inclui ou tira a predecessora, o tipo do vínculo se escolhe no topo da lista, e ↑ ↓ com Enter escolhem pelo teclado. Sem tipo, vale Término-Início; sem unidade, a defasagem é em dias úteis. Um resumo também se vincula: como sucessora, todas as subtarefas esperam a predecessora (só Término-Início e Início-Início); como predecessora, vale o término ou o início do grupo inteiro.',
   },
   {
     target: 'medio-col-recursos',
