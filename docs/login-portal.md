@@ -152,9 +152,25 @@ do `empreiteiro-session.ts` e o `next` fixo) estão no PROJETO.md do SGI.
   `cdd26783d7e3`); `ver` enviado a ele.
 - Respostas enviadas ao Thiago nas duas conversas (login único e FVS).
 
+## Contas externas da Normatiza (04/12/2026)
+
+Os TSTs da Normatiza (empresa terceirizada de SST, contas `obrasnormatiza@gmail.com` e `obras4normatiza@gmail.com`)
+avisaram no grupo de SST do Brizz que o Portal mostrava "Esta conta não tem acesso ao portal". A recusa era do Portal:
+o convite das duas contas, previsto na lista acima, não tinha sido feito.
+
+- O Thiago liberou as duas contas na Central de Inteligência, com o Obra 360, a pedido do usuário (e-mail de 04/12/2026).
+- As contas do Auth existem desde 13/11/2026 (Google e e-mail, sem marca de origem) e passam no kit pela regra
+  `anterior_ao_corte` (criadas antes de `CORTE_CONTA_EXISTENTE`).
+- **Nenhuma das duas tinha perfil no Obra 360**: o perfil de 13/11 tinha sumido. Não foi apurado quando nem por quê.
+  Com a autorização do usuário, os perfis foram criados direto no banco, numa transação, iguais aos dos TSTs da ATR
+  que têm uma obra só: papel consulta + `tst`, obra Brizz, módulos `seguranca` (3.1) e `checklist` (3.2). Nomes vindos do
+  Google: "Consultoria Normatiza" e "Obras4 Normatiza". Sem código nem migração.
+- Falta: confirmar que eles entram e lançam a vistoria. Se fizerem vistoria em outras obras, liberar em Configurações.
+
 ## Pendências
 
-- O usuário libera no Portal as pessoas da lista acima (até lá, elas não entram).
+- O usuário libera no Portal as pessoas da lista acima (até lá, elas não entram). As duas contas da Normatiza
+  foram liberadas em 04/12/2026 (seção acima).
 - Conferir logado: entrada pelo Portal, volta para a página de um link de e-mail, "Sair do
   sistema" voltando ao Portal e o primeiro acesso de alguém sem perfil aparecendo em "Aguardando liberação".
 - O texto da página de privacidade ainda é sobre o login com Google do Takt Hub e do BI (revisão jurídica pendente).
