@@ -67,7 +67,8 @@ import type {
  * diários, clima, turnos, atividades, ocorrências, equipamentos e fotos). As tabelas longas recebem `limit`: na
  * tela mostram as `LONG_LIST_SHOWN` primeiras e o botão "Ver todas (N)"; no PDF (sem `limit`) saem todas, em
  * pedaços que a impressão distribui pelas folhas. Os quadros por obra aceitam `withTotal={false}` para o PDF
- * repetir só no último pedaço a linha "Todas". */
+ * repetir só no último pedaço a linha "Todas". `ListTable` e `ListColumn` são exportados desde 03/12/2026 para as
+ * tabelas da lista de presença (`presence-charts.tsx`). */
 
 const int = (value: number) => Math.round(value).toLocaleString('pt-BR');
 const decimal = (value: number) =>
@@ -682,7 +683,7 @@ export function ChecklistRows({
 
 // ─── Tabelas longas (01/12/2026) ────────────────────────────────────────────────────────────────────────
 
-interface ListColumn<T> {
+export interface ListColumn<T> {
   label: string;
   /** Coluna de texto (à esquerda); as demais são números, à direita. */
   text?: boolean;
@@ -719,7 +720,7 @@ export function paperRowHeights<T>(columns: readonly ListColumn<T>[], items: rea
 /** Uma tabela de lista (sobre `pf-cmp`: a primeira coluna fica fixa ao rolar de lado no celular). Com `limit`, a
  * tela mostra as primeiras linhas e o botão "Ver todas (N)", que alterna com "Ver menos"; sem `limit`, todas as
  * linhas recebidas. `paper` fixa a largura das colunas (o PDF divide a tabela pela altura estimada das linhas). */
-function ListTable<T>({
+export function ListTable<T>({
   caption,
   columns,
   items,

@@ -338,6 +338,9 @@ Os filtros "Empreiteiro" (Responsável terceiro) e "Pavimento" (Local) recortam 
       'empreiteiros da produtividade',
       'serviços a medir',
       'prazo custo qualidade sst',
+      'lista de presença no dashboard',
+      'bloqueados no dashboard da obra',
+      'marcas à mão no dashboard',
     ],
     screen: 'dashboard',
     body: `## Grupos da página (01/12/2026)
@@ -368,6 +371,10 @@ Desde 01/12/2026 toda restrição tem uma **etiqueta** (MAT = material, MO = mã
 Efetivo médio por dia útil lançado, pico, parcela de empreiteiros nos homens-dia e **dias lançados**: os dias úteis com lançamento sobre os dias úteis do período até ontem (segunda a sexta, sem feriado nacional; o dia de hoje ainda pode ser lançado e não conta como falta). 90% ou mais sai em verde, de 70% a 89% em âmbar, abaixo em vermelho, e o quadro lista os dias que faltaram. Mostra também o efetivo médio por semana (ou por mês, em períodos longos) e as cinco maiores equipes.
 
 Desde 01/12/2026, também as tabelas **Empresas** e **Funções** com todas do período: homens-dia, dias presentes, média nos dias presentes, pico e, nas empresas, próprio (ATR/Takt) ou empreiteiro; e as **observações** lançadas (falta, atestado, day off).
+
+## Lista de presença (aba 2.2, desde 03/12/2026)
+
+Quadro próprio, "2.2 · Lista de presença", logo depois do histograma, só para quem tem o histograma (os nomes só aparecem para essas pessoas). Conta as listas **copiadas** para o grupo no período, por turno: vale a última cópia de cada lista (lista corrigida conta uma vez) e rascunho nunca copiado fica fora das contas, citado em "Rascunhos não copiados". Mostra os **dias úteis com lista** (mesma regra e cores dos dias lançados, com os dias sem lista), os **presentes por dia** (a lista da manhã ou, sem ela, a da tarde) com média e pico, e as marcas ✅ liberado, ⭕ com ressalva, ❌ bloqueado ou sem cadastro e 🟡 falta integração, em pessoas-dia. As tabelas trazem tudo: presentes e marcas por dia e por empresa; **quem trabalhou bloqueado** (❌ ou 🟡 em qualquer lista copiada, com os dias e o motivo); as **marcas trocadas à mão** pelo almoxarife (de qual marca para qual, motivo e quem marcou; "liberou" é o caso que manda e-mail à SST) e quantas cada um trocou; as **listas vistas no grupo** do WhatsApp (com código = geradas pelo módulo, sem código = digitadas à mão) com as **pessoas a conferir**; e os e-mails à SST. "Abrir aba 2.2 →" leva direto à visão "Lista de presença".
 
 ## Produtividade (aba 2.3)
 
@@ -424,7 +431,7 @@ Equipamentos ativos, checklists em dia sobre os devidos **hoje** (o diário de h
 - **Papel**: A4 paisagem, cores fixas (é papel), cada seção numa folha.
 - **Cabeçalho**, igual ao do PDF do fechamento: os logos da ATR e da Takt, o título "DASHBOARD DA OBRA <NOME DA OBRA>", a escala e o período (no Semanal, a semana analisada) e a semana atual.
 - **Folha 1**: a frase de resumo, os cartões e o quadro do curto prazo (a série ou o PPC do período com as barras, a nota do ranking, o Pareto da obra e o histórico desde a semana 1). As causas da semana ou do período ficam só na tela.
-- **Depois, uma folha por módulo presente**: longo prazo e vagões juntos numa folha; "Linha de Balanço, legalização e Quadro de Restrições" (com o Custo, desde 01/12/2026); médio prazo; terminalidade; "Controles de obra e SST", com o histograma, a produtividade, a segurança e o checklist de equipamentos; e, desde 01/12/2026, a folha "Diário de Obra" e as folhas "Listas completas" (todas as empresas, funções, serviços, empreiteiros e serviços a medir, em duas colunas, com "(continuação)" quando não cabem numa folha). Módulo sem dado, sem permissão ou desmarcado em "Quadros" não gera folha.
+- **Depois, uma folha por módulo presente**: longo prazo e vagões juntos numa folha; "Linha de Balanço, legalização e Quadro de Restrições" (com o Custo, desde 01/12/2026); médio prazo; terminalidade; "Controles de obra e SST", com o histograma, a produtividade, a segurança e o checklist de equipamentos; e, desde 01/12/2026, a folha "Diário de Obra" e as folhas "Listas completas" (todas as empresas, funções, serviços, empreiteiros e serviços a medir, em duas colunas, com "(continuação)" quando não cabem numa folha). Desde 03/12/2026, para quem tem o histograma, a folha "Lista de presença" (o resumo, os últimos dias com lista e as maiores empresas) e as folhas "Lista de presença · listas completas", com todas as tabelas do quadro numa coluna larga; motivo ou nome longo continua na linha de baixo, sem corte. Módulo sem dado, sem permissão ou desmarcado em "Quadros" não gera folha.
 - **Rodapé** de cada folha: a data de referência ("Dados até sáb dd/mm"), os filtros ativos, quem gerou e quando, e "Folha N de M".
 
 Um quadro cujo dado não chegou a tempo sai como "indisponível" naquela folha, e o resto do PDF sai normalmente; gere de novo em instantes.

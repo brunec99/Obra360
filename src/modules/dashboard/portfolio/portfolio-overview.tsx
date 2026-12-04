@@ -46,6 +46,20 @@ import {
 } from './extras-charts';
 import { coverageText, LONG_LIST_SHOWN } from './extras';
 import {
+  PresenceAuthorsTable,
+  PresenceBlockedTable,
+  PresenceCompaniesTable,
+  PresenceDaysTable,
+  PresenceDraftsTable,
+  presenceFlagLines,
+  PresenceFlagsTable,
+  PresenceManualTable,
+  PresencePostsTable,
+  PresenceSummary,
+  presenceWorkLines,
+  PresenceWorksTable,
+} from './presence-charts';
+import {
   CausesPareto,
   ComparisonTable,
   CompaniesHeat,
@@ -116,8 +130,11 @@ const HELP = (
       (segunda a sexta, fora feriado nacional, até ontem) com lançamento no histograma e na produtividade, e com diário no Diário de Obra:
       90% ou mais em verde, 70% a 89% em âmbar, abaixo em vermelho. Histograma, produtividade e diário trazem tudo o que foi lançado no
       período: empresas, funções, serviços, empreiteiros, clima, ocorrências, equipamentos e fotos, somando as obras; tabela longa mostra as
-      dez primeiras linhas e “Ver todas”. Cards vencidos e o IDP da Linha de Balanço são o retrato no fim do período; os checklists vencidos
-      são sempre os de hoje. Esses quadros mostram a obra inteira, mesmo com empreiteiro escolhido.
+      dez primeiras linhas e “Ver todas”. A lista de presença (2.2) soma as listas copiadas para o grupo (vale a última cópia; rascunho fica
+      de fora), os dias sem lista, os presentes por dia (manhã, ou a tarde sem a manhã), as marcas ✅ ⭕ ❌ 🟡 por obra, dia e empresa, quem
+      trabalhou bloqueado, as marcas trocadas à mão com o motivo, as listas vistas no grupo (com ou sem código e as pessoas a conferir) e os
+      e-mails à SST; os nomes aparecem só para quem tem o histograma. Cards vencidos e o IDP da Linha de Balanço são o retrato no fim do
+      período; os checklists vencidos são sempre os de hoje. Esses quadros mostram a obra inteira, mesmo com empreiteiro escolhido.
     </p>
     <p>
       <strong>Prazo · Custo · Qualidade · SST.</strong> Logo abaixo dos cartões, uma linha por obra com os quatro pilares e o tom de cada
@@ -332,8 +349,8 @@ function Ready({
   const prazoShown = boards['curto-prazo'].kind !== 'hidden' || lowerBoards.length > 0;
   const custoShown = boards.custo.kind !== 'hidden';
   const qualidadeShown = boards.terminalidade.kind !== 'hidden';
-  const controlBoards = (['histograma', 'produtividade', 'diario'] as const).filter(m => boards[m].kind !== 'hidden');
-  const extrasShown = (['balanco', 'custo', 'restricoes', 'histograma', 'produtividade', 'diario', 'checklist'] as const).some(
+  const controlBoards = (['histograma', 'presenca', 'produtividade', 'diario'] as const).filter(m => boards[m].kind !== 'hidden');
+  const extrasShown = (['balanco', 'custo', 'restricoes', 'histograma', 'presenca', 'produtividade', 'diario', 'checklist'] as const).some(
     m => boards[m].kind !== 'hidden',
   );
   // Regra 3 do modelo de 12/11/2026: empreiteiro não recorta os quadros novos; cada um avisa no subtítulo.
@@ -457,8 +474,10 @@ function Ready({
                 {state.withoutCompany.length > 0 &&
                   `; não ${state.withoutCompany.length === 1 ? 'aparece' : 'aparecem'} em ${state.withoutCompany.map(work => work.name).join(', ')}`}
                 ; longo prazo, PPC geral{safetyShown ? ', segurança do trabalho' : ''}
-                {extrasShown ? ' e os quadros de balanço, custo, restrições, histograma, produtividade, diário e checklist' : ''} consideram
-                a obra inteira
+                {extrasShown
+                  ? ' e os quadros de balanço, custo, restrições, histograma, lista de presença, produtividade, diário e checklist'
+                  : ''}{' '}
+                consideram a obra inteira
               </>
             )}
             {data.notStarted.length > 0 &&
@@ -759,6 +778,85 @@ function Ready({
                     <h5>Funções, somando as obras</h5>
                     <p className="dsh-d">Todas as funções do período (coluna Função da aba 2.2), com as mesmas contas das empresas.</p>
                     <CrewRankTable kind="funcao" rows={data.crewRoles.rows} limit={LONG_LIST_SHOWN} />
+                  </div>
+                </div>
+              </Board>
+            )}
+            {boards.presenca.kind !== 'hidden' && (
+              <Board
+                module="presenca"
+                subtitle={`${period.label} · ${plural(data.presence.lists, 'lista copiada', 'listas copiadas')} · ${plural(data.presence.blocked, 'pessoa trabalhou bloqueada', 'pessoas trabalharam bloqueadas')}${whole}`}
+                board={boards.presenca}
+              >
+                <div className="dsh-mod-b dsh-cols-21">
+                  <div className="dsh-blk pf-span2">
+                    <h5>Resumo das obras</h5>
+                    <p className="dsh-d">
+                      Vale a última cópia de cada lista (o que foi para o grupo); rascunho nunca copiado fica fora das contas. Presentes do
+                      dia = a lista da manhã ou, sem ela, a da tarde. ❌ inclui quem não tem cadastro no portal.
+                    </p>
+                    <PresenceSummary total={data.presence} />
+                  </div>
+                  <div className="dsh-blk pf-span2">
+                    <h5>Por obra</h5>
+                    <p className="dsh-d">
+                      Listas copiadas (manhã e tarde), dias úteis com lista sobre os esperados, presentes por dia, marcas em pessoas-dia,
+                      quem trabalhou bloqueado, marcas à mão (as que liberaram), listas do grupo, sem código, pessoas a conferir, e-mails e
+                      rascunhos.
+                    </p>
+                    <PresenceWorksTable lines={presenceWorkLines(data)} />
+                    <NoDataNote module="presenca" data={data} />
+                  </div>
+                  <div className="dsh-blk pf-span2">
+                    <h5>Presentes por dia</h5>
+                    <p className="dsh-d">Um dia por linha e as obras lado a lado; T = só havia a lista da tarde.</p>
+                    <PresenceDaysTable total={data.presence} limit={LONG_LIST_SHOWN} />
+                  </div>
+                  <div className="dsh-blk pf-span2">
+                    <h5>Empresas, somando as obras</h5>
+                    <p className="dsh-d">Todas as empresas das listas que valem, pelo nome sem acento, com as marcas em pessoas-dia.</p>
+                    <PresenceCompaniesTable rows={data.presence.companies} limit={LONG_LIST_SHOWN} />
+                  </div>
+                  <div className="dsh-blk pf-span2">
+                    <h5>Quem trabalhou bloqueado</h5>
+                    <p className="dsh-d">
+                      Pessoas com ❌ (bloqueado ou sem cadastro) ou 🟡 (falta integração) em qualquer lista copiada, manhã ou tarde, com os
+                      dias e o motivo (o da marca à mão ou o do portal).
+                    </p>
+                    <PresenceBlockedTable rows={data.presence.blockedPeople} limit={LONG_LIST_SHOWN} />
+                  </div>
+                  <div className="dsh-blk pf-span2">
+                    <h5>Marcas trocadas à mão</h5>
+                    <p className="dsh-d">
+                      Cada troca do almoxarife sobre a marca do portal, com o motivo e quem marcou; &quot;liberou&quot; = de ❌/🟡 para
+                      ✅/⭕, o caso que manda e-mail à SST.
+                    </p>
+                    <PresenceManualTable rows={data.presence.manualMarks} limit={LONG_LIST_SHOWN} />
+                  </div>
+                  <div className="dsh-blk">
+                    <h5>Por almoxarife</h5>
+                    <p className="dsh-d">Quantas marcas cada pessoa trocou, quantas liberando e em quantos dias.</p>
+                    <PresenceAuthorsTable rows={data.presence.authors} limit={LONG_LIST_SHOWN} />
+                  </div>
+                  <div className="dsh-blk">
+                    <h5>Rascunhos não copiados</h5>
+                    <p className="dsh-d">Listas abertas e nunca copiadas para o grupo: ficam fora de todas as contas.</p>
+                    <PresenceDraftsTable rows={data.presence.draftList} limit={LONG_LIST_SHOWN} />
+                  </div>
+                  <div className="dsh-blk pf-span2">
+                    <h5>Listas vistas no grupo</h5>
+                    <p className="dsh-d">
+                      As listas que apareceram nos grupos do WhatsApp: com código = geradas pelo módulo; sem código = digitadas à mão.
+                    </p>
+                    <PresencePostsTable rows={data.presence.postList} limit={LONG_LIST_SHOWN} />
+                  </div>
+                  <div className="dsh-blk pf-span2">
+                    <h5>Pessoas a conferir</h5>
+                    <p className="dsh-d">
+                      Quem a conferência das listas do grupo apontou: marcado diferente do portal, não achado no portal ou com nome
+                      repetido.
+                    </p>
+                    <PresenceFlagsTable rows={presenceFlagLines(data.presence)} limit={LONG_LIST_SHOWN} />
                   </div>
                 </div>
               </Board>

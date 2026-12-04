@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
-import { useState, type FormEvent } from 'react';
+import { Suspense, useState, type FormEvent, type MouseEvent } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { ChevronLeft, ChevronRight, CopyPlus, Link2, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import {
   CONTRACTOR_LABEL,
@@ -36,12 +37,15 @@ import { useConfirm } from '@/modules/layout/confirm';
 import { CHART, seriesColor } from '@/shared/palette';
 import { workPath } from '@/shared/format';
 import { useHeadcount } from './api';
+import { PresenceView } from './presence-view';
 
 /** Tela da aba 7, Histograma de mão de obra (11/11/2026). De cima para baixo: a folha do dia (onde se
  * lança, como na planilha), os cartões do período, o histograma empilhado e os rankings por empresa e
  * função. Tudo é calculado no navegador sobre o efetivo inteiro da obra.
  * Desde 30/11/2026 o campo Empresa sugere também os empreiteiros do cadastro da obra (Configurações), e o
- * quadro "Ligação com o cadastro da obra" mostra as empresas lançadas com nome fora dele e as unifica. */
+ * quadro "Ligação com o cadastro da obra" mostra as empresas lançadas com nome fora dele e as unifica.
+ * Desde 03/12/2026 o seletor abaixo do cabeçalho alterna entre "Efetivo" (esta página) e "Lista de presença"
+ * (`presence-view.tsx`), guardado na URL como `?visao=presenca`. */
 
 type Preset = '30' | '90' | '180' | '365' | 'tudo';
 const PRESETS: { id: Preset; label: string }[] = [
@@ -92,6 +96,47 @@ function Segmented<T extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+/** As duas visões da aba (03/12/2026). A escolha vai na URL (`?visao=presenca`), para links, para o manual e para o
+ * Voltar do navegador: `pushState` entra no roteador do Next e atualiza o `useSearchParams`. Clique do meio e
+ * Ctrl/Cmd+clique ficam com o `<a href>` real, como nas seções do curto prazo. */
+const VIEWS = [
+  { id: 'efetivo', label: 'Efetivo' },
+  { id: 'presenca', label: 'Lista de presença' },
+] as const;
+type View = (typeof VIEWS)[number]['id'];
+
+function ViewSwitch({ workId, view }: { workId: string; view: View }) {
+  const base = workPath(workId, 'histograma');
+  const open = (event: MouseEvent<HTMLAnchorElement>, href: string, current: boolean) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (!current) window.history.pushState(null, '', href);
+  };
+  return (
+    <nav
+      data-tour="headcount-views"
+      aria-label="Visões do histograma"
+      className="mb-5 inline-flex max-w-full rounded-lg border border-slate-200 bg-slate-100/70 p-1"
+    >
+      {VIEWS.map(option => {
+        const href = option.id === 'efetivo' ? base : `${base}?visao=${option.id}`;
+        const current = view === option.id;
+        return (
+          <a
+            key={option.id}
+            href={href}
+            onClick={event => open(event, href, current)}
+            aria-current={current ? 'page' : undefined}
+            className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-semibold transition-colors ${current ? 'bg-white text-primary-ink shadow-sm ring-1 ring-primary-ring' : 'text-slate-600 hover:text-slate-900'}`}
+          >
+            {option.label}
+          </a>
+        );
+      })}
+    </nav>
   );
 }
 
@@ -300,7 +345,17 @@ function RegistryLink({
   );
 }
 
+/** A página da aba. O `Suspense` é o que o Next pede para `useSearchParams` (a visão vem de `?visao=`). */
 export function HeadcountOverview({ workId }: { workId: string }) {
+  return (
+    <Suspense fallback={<LoadState rows={8} />}>
+      <HeadcountPage workId={workId} />
+    </Suspense>
+  );
+}
+
+function HeadcountPage({ workId }: { workId: string }) {
+  const view: View = useSearchParams().get('visao') === 'presenca' ? 'presenca' : 'efetivo';
   const context = usePlanning();
   const { state, reload, execute } = useHeadcount(workId);
   const { toast } = useToast();
@@ -347,16 +402,43 @@ export function HeadcountOverview({ workId }: { workId: string }) {
             do cadastro.
           </p>
           <p>Nas visões por semana e por mês, o número é a média por dia útil lançado; sábado e domingo ficam fora da média.</p>
+          <p>
+            Em “Lista de presença”, o almoxarife marca quem está na obra em cada turno; a marca da documentação de cada pessoa vem do
+            portal. Ele copia a mensagem pronta e cola no grupo da obra. Ao copiar, a lista preenche a Folha do dia (as linhas aparecem com
+            “da lista de presença”), e a responsável de SST recebe e-mail só quando uma marca trocada à mão libera quem o portal não libera.
+          </p>
         </>
       }
     />
   );
+
+  const views = <ViewSwitch workId={workId} view={view} />;
+  // Cadastro "Empreiteiros e equipes" das Configurações da obra: o mesmo que o médio e o curto prazo usam.
+  const registered = registeredCompanies(planning.data.teams.filter(team => team.workId === workId));
+
+  if (view === 'presenca')
+    return (
+      <>
+        {header}
+        {views}
+        <PresenceView
+          workId={workId}
+          work={work}
+          today={today}
+          actorName={actor.name}
+          registered={registered}
+          histogramRoles={state.status === 'ready' ? headcountCatalog(state.data.entries, registered).roles : []}
+          onHeadcountChanged={() => void reload()}
+        />
+      </>
+    );
 
   if (state.status === 'loading') return <LoadState rows={8} />;
   if (state.status === 'error')
     return (
       <>
         {header}
+        {views}
         <div className="panel space-y-4 p-6">
           <Callout tone="danger" role="alert">
             Não foi possível carregar o histograma. {state.message}
@@ -380,6 +462,7 @@ export function HeadcountOverview({ workId }: { workId: string }) {
     return (
       <>
         {header}
+        {views}
         <Callout tone="warning" role="status">
           O histograma ainda não foi ativado no banco: aplique a migração 0045.
         </Callout>
@@ -395,8 +478,6 @@ export function HeadcountOverview({ workId }: { workId: string }) {
   const series = headcountSeries(entries, filter, grain, cut);
   const companies = headcountRanking(entries, filter, 'empresa');
   const roles = headcountRanking(entries, filter, 'funcao');
-  // Cadastro "Empreiteiros e equipes" das Configurações da obra: o mesmo que o médio e o curto prazo usam.
-  const registered = registeredCompanies(planning.data.teams.filter(team => team.workId === workId));
   const catalog = headcountCatalog(entries, registered);
   const coverage = registryCoverage(entries, registered);
   const settingsHref = workPath(workId, 'configuracoes');
@@ -484,6 +565,7 @@ export function HeadcountOverview({ workId }: { workId: string }) {
   return (
     <>
       {header}
+      {views}
 
       <div data-tour="headcount-cards" className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
@@ -674,6 +756,11 @@ export function HeadcountOverview({ workId }: { workId: string }) {
                     <li key={entry.id} className="flex items-center gap-2 px-3 py-1.5">
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm text-slate-700">{entry.role}</span>
+                        {entry.origin === 'lista' && (
+                          <span className="block text-[11px] text-slate-400" title="Linha escrita pela lista de presença copiada neste dia">
+                            da lista de presença
+                          </span>
+                        )}
                         {entry.note && <span className="block truncate text-xs text-warning">{entry.note}</span>}
                       </span>
                       {canEdit ? (

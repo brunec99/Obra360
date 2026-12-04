@@ -46,6 +46,7 @@ import {
   type ModuleReportEntry,
 } from './agent-module-reports';
 import { FVS_TOOL_SPEC, fvsReport, parseFvsInput } from './agent-fvs-report';
+import { parsePresenceInput, PRESENCE_TOOL_SPEC, presenceReport, type PresenceInput, type PresenceRead } from './agent-presence-report';
 import type { LobHistoryItem } from './lob-history';
 import { selectWorkPlanning, type Planning } from './get-planning';
 
@@ -99,6 +100,10 @@ export interface AgentDataLoader {
    * servidor. Os estados sem dado (chave ausente, obra sem correspondente, FVS fora) voltam como `FvsRead`, não como
    * exceção. Opcional: sem ele (carregadores de teste e do smoke), `consultar_fvs` responde que não está disponível. */
   fvs?: (workId: string, request: FvsRequest) => Promise<FvsRead>;
+  /** Lista de presença do Histograma 2.2 (03/12/2026) no período, com as contas dos dashboards; null = indisponível
+   * (migração 0066 não aplicada) ou histograma não liberado à pessoa. Opcional: sem ele (carregadores de teste e do
+   * smoke), `consultar_lista_presenca` responde que não está disponível. */
+  presence?: (workId: string, period: PresenceInput) => Promise<PresenceRead | null>;
   /** As `limit` alterações mais recentes da Linha de Balanço (25/11/2026), da mais nova para a mais antiga; null =
    * histórico indisponível. Opcional: sem ele (carregadores de teste e do smoke), `consultar_lob` não traz o histórico. */
   lobHistory?: (workId: string, limit: number) => Promise<LobHistoryItem[] | null>;
@@ -288,7 +293,7 @@ const VAGOES_FILTERS = ['em_producao', 'atrasados', 'todos'] as const;
 /** O "até 3 obras" da descrição é o `DETAIL_MAX_WORKS` de `portfolio-text.ts` (um teste confere os dois). */
 const PANORAMA_SPEC: AgentToolSpec = {
   name: 'panorama_obras',
-  description: `Compara as obras lado a lado, uma linha por obra, com os mesmos números do Dashboard geral: PPC do curto prazo e posição entre as obras, avanço físico medido × previsto do longo prazo, vagões (takt e restrições vencidas), plano do mês, terminalidade e segurança do trabalho; e os quadros de controles: Linha de Balanço (IDP e, desde 02/12/2026, a duração da linha de base e a do planejamento, em meses) e legalização, Quadro de Restrições (cards em aberto e vencidos), histograma de mão de obra (efetivo médio, dias lançados no período e a data do último lançamento), controle de produtividade (dias lançados, produção medida e a data do último lançamento) e checklist de equipamentos (vencidos hoje e não conformidades). Desde 01/12/2026 traz também os pilares Prazo · Custo · Qualidade · SST de cada obra, o Diário de Obra (diários enviados ao Sienge, rascunhos, dias com diário, clima, ocorrências, equipamentos, fotos), o custo (orçamento carregado, % apropriado aos pacotes, valor agregado × planejado; reais só para quem não é do papel consulta) e as listas inteiras somando as obras: empresas e funções do histograma, serviços medidos, empreiteiros e serviços a medir da produtividade. É a única ferramenta que lê histograma, produtividade, Diário de Obra, custo, checklist de equipamentos e legalização: use-a também para uma obra só (passe-a em "obras"). Com até 3 obras, cada uma sai com o detalhe: as empresas com mais homens-dia no histograma, os serviços medidos da produtividade, os equipamentos com checklist vencido hoje, os cards do Quadro de Restrições por coluna, por responsável e por etiqueta (MAT, MO, SST, Método) e a entrega contratual × prevista da legalização. Use para perguntas que cruzam obras ("qual obra está pior", "como foram as obras em outubro", "quando cada obra lançou o histograma pela última vez"). Sem escala, vale o personalizado com as ${PANORAMA_DEFAULT_WEEKS} últimas semanas: da segunda-feira de ${PANORAMA_DEFAULT_WEEKS - 1} semanas atrás até hoje.`,
+  description: `Compara as obras lado a lado, uma linha por obra, com os mesmos números do Dashboard geral: PPC do curto prazo e posição entre as obras, avanço físico medido × previsto do longo prazo, vagões (takt e restrições vencidas), plano do mês, terminalidade e segurança do trabalho; e os quadros de controles: Linha de Balanço (IDP e, desde 02/12/2026, a duração da linha de base e a do planejamento, em meses) e legalização, Quadro de Restrições (cards em aberto e vencidos), histograma de mão de obra (efetivo médio, dias lançados no período e a data do último lançamento), controle de produtividade (dias lançados, produção medida e a data do último lançamento) e checklist de equipamentos (vencidos hoje e não conformidades). Desde 01/12/2026 traz também os pilares Prazo · Custo · Qualidade · SST de cada obra, o Diário de Obra (diários enviados ao Sienge, rascunhos, dias com diário, clima, ocorrências, equipamentos, fotos), o custo (orçamento carregado, % apropriado aos pacotes, valor agregado × planejado; reais só para quem não é do papel consulta) e as listas inteiras somando as obras: empresas e funções do histograma, serviços medidos, empreiteiros e serviços a medir da produtividade. É a única ferramenta que lê histograma, produtividade, Diário de Obra, custo, checklist de equipamentos e legalização: use-a também para uma obra só (passe-a em "obras"). Desde 03/12/2026, também a lista de presença do histograma (listas copiadas, dias com lista, presentes, marcas ✅ ⭕ ❌ 🟡, quem trabalhou bloqueado, marcas à mão, listas do grupo e e-mails à SST) de cada obra e somando as obras; os nomes e as listas inteiras saem por consultar_lista_presenca. Com até 3 obras, cada uma sai com o detalhe: as empresas com mais homens-dia no histograma, os serviços medidos da produtividade, os equipamentos com checklist vencido hoje, os cards do Quadro de Restrições por coluna, por responsável e por etiqueta (MAT, MO, SST, Método) e a entrega contratual × prevista da legalização. Use para perguntas que cruzam obras ("qual obra está pior", "como foram as obras em outubro", "quando cada obra lançou o histograma pela última vez"). Sem escala, vale o personalizado com as ${PANORAMA_DEFAULT_WEEKS} últimas semanas: da segunda-feira de ${PANORAMA_DEFAULT_WEEKS - 1} semanas atrás até hoje.`,
   input_schema: {
     type: 'object',
     properties: {
@@ -360,6 +365,7 @@ export const GLOBAL_TOOL_SPECS: AgentToolSpec[] = [
   SAFETY_TOOL_SPEC,
   STOCK_TOOL_SPEC,
   FVS_TOOL_SPEC,
+  PRESENCE_TOOL_SPEC,
 ];
 
 // ─── Ferramentas antigas, por obra ──────────────────────────────────────────────
@@ -982,6 +988,22 @@ async function dispatch(name: string, args: Record<string, unknown>, ctx: Global
           what: 'a FVS',
           load: async id => (ctx.loader.fvs ? ctx.loader.fvs(id, request) : null),
           report: fvsReport,
+        },
+        args,
+        ctx,
+      );
+    }
+    case PRESENCE_TOOL_SPEC.name: {
+      // O período é conferido antes de ler; o mesmo vale para todas as obras.
+      const parsed = parsePresenceInput(withoutObra(args), ctx.today);
+      if (!parsed.ok) return failure(parsed.error);
+      return runModuleTool<PresenceRead>(
+        {
+          tool: name,
+          label: 'Lista de presença',
+          what: 'a lista de presença',
+          load: async id => (ctx.loader.presence ? ctx.loader.presence(id, parsed.value) : null),
+          report: presenceReport,
         },
         args,
         ctx,

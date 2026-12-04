@@ -2,7 +2,7 @@ import type { ManualSection } from './types';
 
 /** Manual da aba 7, Histograma de mão de obra (11/11/2026): o efetivo diário por empresa e função, que
  * substitui a planilha "ATR Histograma - Todas as obras". Escrito a partir do código da tela e dos comandos;
- * descreve só o que está implementado. */
+ * descreve só o que está implementado. 03/12/2026: seção da lista de presença (visão nova da aba). */
 export const sections: ManualSection[] = [
   {
     id: 'histograma-visao-geral',
@@ -135,5 +135,92 @@ ATR e Takt não entram na lista e não são unificadas. A Claudia não unifica n
 ### Histórico da planilha
 
 Os lançamentos antigos da planilha entram por importação, feita pelo administrador do sistema. Linhas repetidas da planilha (mesmo dia, empresa e função) entram somadas.`,
+  },
+  {
+    id: 'histograma-lista-presenca',
+    title: 'Lista de presença: marcar quem está na obra, marcas do portal, troca à mão, cópia e e-mail',
+    summary: 'Lista de presença (2.2): marcas do portal, troca à mão, copiar para o grupo, e-mail e Folha do dia.',
+    keywords: [
+      'lista de presença',
+      'lista de presenca',
+      'presença do dia',
+      'quem está na obra hoje',
+      'almoxarife monta a lista',
+      'portal de documentação',
+      'documentação do funcionário',
+      'liberado com ressalva',
+      'falta integração',
+      'sem cadastro no portal',
+      'avulso',
+      'trocar a marca à mão',
+      'marca à mão',
+      'copiar a mensagem',
+      'mensagem para o grupo',
+      'grupo da obra no whatsapp',
+      'repetir a lista de ontem',
+      'repetir a lista da manhã',
+      'aviso da lista de presença',
+      'e-mail da lista de presença',
+      'lista corrigida',
+      'código da lista',
+      'da lista de presença',
+    ],
+    screen: 'histograma',
+    body: `## Lista de presença (desde 03/12/2026)
+
+Na aba 2.2, o seletor logo abaixo do cabeçalho alterna entre **Efetivo** (a Folha do dia, o histograma e os rankings) e **Lista de presença**. Na lista, o almoxarife marca quem está na obra em cada turno, e a marca da documentação de cada pessoa vem do **portal de documentação** (o app de SST do Hub de Engenharia). Ele copia a mensagem pronta e cola no grupo da obra no WhatsApp; o Obra 360 não posta nada no WhatsApp. O endereço da visão é /obras/{obraId}/histograma?visao=presenca: um link com ele abre direto na lista.
+
+### Quem pode o quê
+
+- Vê quem tem o módulo Histograma e a obra.
+- Monta, troca marca e copia quem pode lançar no histograma. O papel **consulta** só vê a lista, o histórico e, em "Ver a mensagem", o texto da última cópia.
+
+### Montar a lista
+
+1. Escolha o **dia** (abre em hoje; dia futuro não é aceito) e o turno **Manhã | Tarde**. Há uma lista por obra, dia e turno.
+2. À esquerda, **Funcionários da obra no portal**: todos os alocados na obra, com a marca de cada um. O alto mostra quantos estão na obra, quantas empresas e a soma das marcas de hoje. Busque por nome, empresa ou função (acento e maiúscula não contam) ou filtre pela empresa. **Marcar a caixa põe a pessoa na lista; desmarcar tira.** O rodapé diz quantas estão marcadas.
+3. **Repetir a lista de ontem** põe de uma vez quem estava na lista anterior (na tarde, o botão diz **Repetir a lista da manhã**). Quem já está fica, a marca vem da leitura de agora, os avulsos repetem e a troca à mão não passa de uma lista para outra. Depois é só desmarcar quem faltou.
+4. **Avulso** é para quem não está no portal: nome, empresa (lista com o cadastro de empreiteiros da obra e as empresas do portal) e função. Entra como ❌ sem cadastro no portal. Se o nome digitado existe no portal, a tela oferece **Marcar do portal**.
+5. À direita, **Lista de dd/mm · turno**: as pessoas por empresa, ATR primeiro, com a soma das marcas de cada empresa. A **função** vem do portal ou da última lista da pessoa e pode ser trocada na própria linha; a lista sugerida traz as funções do histograma da obra e do portal.
+6. O rascunho é salvo sozinho a cada mudança ("rascunho salvo 07:51"). Se outra pessoa gravou a mesma lista antes, a tela avisa e recarrega a versão gravada. **Descartar o rascunho** apaga uma lista que nunca foi copiada.
+
+### As marcas
+
+- ✅ **Liberado:** tudo em dia.
+- ⭕ **Liberado com ressalva:** ressalva dentro do prazo; vai com o prazo.
+- ❌ **Bloqueado:** documento vencido, ausente ou aguardando avaliação, reprovado, ou ressalva vencida; vai com o documento e a data. A pessoa aguarda no refeitório.
+- 🟡 **Falta integração:** o resto está em dia e só falta a integração desta obra.
+- ❌ **Sem cadastro no portal:** avulso, ou quem deixou de estar alocado na obra no portal.
+
+A linha "Marcas lidas do portal às 07:42 · atualizar" diz de quando é a leitura. Com o portal fora do ar, a tela avisa: o avulso continua funcionando e quem já está na lista fica com a marca da última leitura.
+
+### Trocar a marca à mão
+
+No ⋯ da linha, **Trocar a marca à mão**: escolha a marca e escreva o **motivo**, obrigatório (até 200 caracteres). Serve, por exemplo, quando a TST liberou na hora e o portal ainda não mostra. A linha fica destacada com "✋ à mão", mostra quem trocou e o motivo, e a marca do portal aparece riscada ao lado. O ✋ e o motivo vão na mensagem do grupo. **Voltar à marca do portal** desfaz a troca; **Tirar da lista** tira a pessoa (o aviso tem Desfazer).
+
+### Copiar a mensagem
+
+- **Ver a mensagem** mostra a prévia, sem gravar nada.
+- **Copiar a mensagem** (botão verde) lê o portal de novo, guarda a cópia e abre **Mensagem pronta**, já copiada quando o navegador deixa. O botão **Copiar** copia de novo; no celular, **Compartilhar** abre o WhatsApp para escolher o grupo.
+- A mensagem traz a obra, o dia, o turno e quem montou; os presentes e a soma de cada marca; as empresas com as pessoas numeradas, a função, a marca e o motivo; a legenda; a hora da leitura do portal; e um código no fim (MZN-0312-M: obra, dia e mês, M de manhã ou T de tarde).
+- Copiar de novo depois de mudar a lista gera "Lista de presença corrigida", com o que mudou no topo (entrou, saiu, marca). A tela avisa quando a lista mudou depois da última cópia.
+
+### Quando sai e-mail, e para quem
+
+- Só quando alguém que **não está liberado aparece como liberado**: marca trocada à mão de ❌ ou 🟡 para ✅ ou ⭕. Trocar para uma marca pior e pôr avulso não geram e-mail.
+- Sai na cópia, um e-mail para cada pessoa: quem tem a obra e a marca **Aviso da lista de presença** na grade de acessos (na prática, a responsável de SST, o engenheiro da obra e o Bruno) e o almoxarife que montou a lista. O corpo diz para quem mais foi.
+- A mesma troca, com o mesmo motivo, não repete o e-mail ao copiar de novo; uma troca nova gera e-mail só com a novidade. A janela "Mensagem pronta" avisa quando o e-mail saiu, e o histórico marca "e-mail enviado".
+
+### Conferência da lista postada no grupo
+
+A VM do Bruno lê os grupos das obras pelo WhatsApp dele e manda ao Obra 360 a lista de presença postada. O Obra 360 acha a lista pelo código do rodapé e compara. Gera o mesmo e-mail quem aparece liberado no grupo sem estar: texto mexido no WhatsApp, pessoa acrescentada que não está liberada no portal, ou lista postada **sem código** (digitada fora do módulo, conferida contra o portal pelo nome). Nome que não se acha no portal, ou que serve para mais de uma pessoa, vai como "a conferir". A VM não posta nada. No histórico aparece, por exemplo, "Vista no grupo às 08:05 (Tito) · sem código · 2 a conferir", com cada pessoa, a marca mostrada no grupo e a marca que vale.
+
+### Folha do dia preenchida pela lista
+
+Ao copiar, a lista vira as linhas da **Folha do dia** (visão Efetivo): empresa × função × quantidade de pessoas, **contando os bloqueados**, que estão na obra esperando no refeitório. Vale a lista da manhã; a da tarde só preenche quando o dia não tem lista da manhã copiada. Essas linhas aparecem com a etiqueta "da lista de presença". Os outros lançamentos à mão do dia continuam valendo. Mudar a quantidade de uma linha da lista na Folha do dia vale até a próxima cópia, que reescreve a linha. A janela "Mensagem pronta" diz quantas linhas foram preenchidas.
+
+### Histórico
+
+Abaixo da lista ficam as cópias ("Copiada às 07:53 por Silvio · corrigida · e-mail enviado", com o código e o texto copiado) e as listas vistas no grupo.`,
   },
 ];

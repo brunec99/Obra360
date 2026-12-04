@@ -33,6 +33,29 @@ import {
 } from './portfolio-charts';
 import { SafetyColumns, SafetyConsequencePie, SafetyKpis, SafetyTypePie, SafetyWorksTable } from './safety-charts';
 import {
+  presenceAuthorColumns,
+  PresenceAuthorsTable,
+  presenceBlockedColumns,
+  PresenceBlockedTable,
+  PresenceCompaniesTable,
+  presenceCompanyColumns,
+  presenceDayColumns,
+  PresenceDaysTable,
+  presenceDraftColumns,
+  PresenceDraftsTable,
+  presenceFlagColumns,
+  presenceFlagLines,
+  PresenceFlagsTable,
+  presenceManualColumns,
+  PresenceManualTable,
+  presencePostColumns,
+  PresencePostsTable,
+  PresenceSummary,
+  presenceWorkColumns,
+  presenceWorkLines,
+  PresenceWorksTable,
+} from './presence-charts';
+import {
   CardOwnersList,
   ChecklistRows,
   contractorColumns,
@@ -754,12 +777,22 @@ const LIST_KEYS = new Set([
   'prod-unmeasured',
   'daily-events',
   'daily-equipment',
+  'presence-days',
+  'presence-companies',
+  'presence-blocked',
+  'presence-manual',
+  'presence-authors',
+  'presence-drafts',
+  'presence-posts',
+  'presence-flags',
 ]);
 
 /** Os painéis da folha "Controles de obra e SST", na ordem da tela: o comparativo dos controles e os serviços em
  * mais de uma obra; o histograma (por obra, série, empresas, funções); a produtividade (por obra, profissionais ×
  * ajudantes, serviços medidos, empreiteiros, a medir); o Diário de Obra (por obra, clima, tabela, ocorrências,
- * equipamentos); o checklist. */
+ * equipamentos); o checklist. Desde 03/12/2026, logo depois do histograma, a lista de presença: o resumo, por obra,
+ * presentes por dia, empresas, quem trabalhou bloqueado, marcas à mão (e por almoxarife), rascunhos, listas do grupo e
+ * pessoas a conferir, todas inteiras. */
 export function controlFlowItems(
   data: PortfolioData,
   columns: ReadonlySet<PortfolioModule>,
@@ -845,6 +878,112 @@ export function controlFlowItems(
       base: LIST_HEAD,
       rows: paperRowHeights(crewRankColumns('funcao'), data.crewRoles.rows, FLOW_INNER[3]),
       render: (from, to) => <CrewRankTable kind="funcao" rows={data.crewRoles.rows.slice(from, to)} paper />,
+    });
+  }
+
+  if (shown('presenca')) {
+    const presence = data.presence;
+    const lines = presenceWorkLines(data);
+    const flags = presenceFlagLines(presence);
+    // Presentes por dia: uma coluna por obra; até cinco obras cabem em duas colunas da folha.
+    const daysSpan: FlowSpan = presence.dayWorks.length <= 5 ? 2 : 3;
+    items.push({
+      key: 'presence-summary',
+      newBand: true,
+      span: 3,
+      title: 'Lista de presença · resumo das obras',
+      desc: 'Vale a última cópia de cada lista; presentes do dia = a lista da manhã ou, sem ela, a da tarde. ❌ inclui sem cadastro.',
+      // Oito cartões numa linha (com a ajuda em até três linhas) e a barra das marcas com a legenda.
+      base: 170,
+      rows: [],
+      render: () => <PresenceSummary total={presence} />,
+    });
+    items.push({
+      key: 'presence-works',
+      span: 3,
+      title: 'Lista de presença por obra',
+      desc: 'Listas (M manhã, T tarde), dias úteis com lista, presentes por dia, marcas em pessoas-dia, bloqueados, marcas à mão (liberando), grupo, sem código, a conferir, e-mails, rascunhos e a última lista.',
+      base: LIST_HEAD + note('presenca') + (lines.length ? 0 : NODATA),
+      rows: paperRowHeights(presenceWorkColumns, lines, FLOW_INNER[3]),
+      render: (from, to, last) => (
+        <>
+          <PresenceWorksTable lines={lines.slice(from, to)} paper />
+          {last && <NoDataNote module="presenca" data={data} />}
+        </>
+      ),
+    });
+    items.push({
+      key: 'presence-days',
+      newBand: true,
+      span: daysSpan,
+      title: 'Presentes por dia, por obra',
+      desc: 'Um dia por linha e as obras lado a lado; T = só havia a lista da tarde.',
+      base: LIST_HEAD,
+      rows: paperRowHeights(presenceDayColumns(presence.dayWorks), presence.days, FLOW_INNER[daysSpan]),
+      render: (from, to) => <PresenceDaysTable total={{ ...presence, days: presence.days.slice(from, to) }} paper />,
+    });
+    items.push({
+      key: 'presence-companies',
+      span: 3,
+      title: 'Lista de presença · empresas, somando as obras',
+      desc: 'Todas as empresas das listas que valem, com as marcas em pessoas-dia e por obra.',
+      base: LIST_HEAD,
+      rows: paperRowHeights(presenceCompanyColumns, presence.companies, FLOW_INNER[3]),
+      render: (from, to) => <PresenceCompaniesTable rows={presence.companies.slice(from, to)} paper />,
+    });
+    items.push({
+      key: 'presence-blocked',
+      span: 3,
+      title: 'Lista de presença · quem trabalhou bloqueado',
+      desc: 'Pessoas com ❌ (bloqueado ou sem cadastro) ou 🟡 (falta integração) em qualquer lista copiada, com os dias e o motivo.',
+      base: LIST_HEAD,
+      rows: paperRowHeights(presenceBlockedColumns, presence.blockedPeople, FLOW_INNER[3]),
+      render: (from, to) => <PresenceBlockedTable rows={presence.blockedPeople.slice(from, to)} paper />,
+    });
+    items.push({
+      key: 'presence-manual',
+      span: 3,
+      title: 'Lista de presença · marcas trocadas à mão',
+      desc: 'Cada troca do almoxarife sobre a marca do portal, com o motivo e quem marcou; "liberou" = de ❌/🟡 para ✅/⭕ (e-mail à SST).',
+      base: LIST_HEAD,
+      rows: paperRowHeights(presenceManualColumns, presence.manualMarks, FLOW_INNER[3]),
+      render: (from, to) => <PresenceManualTable rows={presence.manualMarks.slice(from, to)} paper />,
+    });
+    items.push({
+      key: 'presence-authors',
+      span: 1,
+      title: 'Marcas à mão por almoxarife',
+      desc: 'Marcas trocadas, quantas liberando e em quantos dias.',
+      base: LIST_HEAD,
+      rows: paperRowHeights(presenceAuthorColumns, presence.authors, FLOW_INNER[1]),
+      render: (from, to) => <PresenceAuthorsTable rows={presence.authors.slice(from, to)} paper />,
+    });
+    items.push({
+      key: 'presence-drafts',
+      span: 1,
+      title: 'Rascunhos não copiados',
+      desc: 'Listas nunca copiadas para o grupo: fora das contas.',
+      base: LIST_HEAD,
+      rows: paperRowHeights(presenceDraftColumns, presence.draftList, FLOW_INNER[1]),
+      render: (from, to) => <PresenceDraftsTable rows={presence.draftList.slice(from, to)} paper />,
+    });
+    items.push({
+      key: 'presence-posts',
+      span: 3,
+      title: 'Lista de presença · listas vistas no grupo',
+      desc: 'Com código = geradas pelo módulo; sem código = digitadas à mão; a conferir = pessoas apontadas pela conferência.',
+      base: LIST_HEAD,
+      rows: paperRowHeights(presencePostColumns, presence.postList, FLOW_INNER[3]),
+      render: (from, to) => <PresencePostsTable rows={presence.postList.slice(from, to)} paper />,
+    });
+    items.push({
+      key: 'presence-flags',
+      span: 3,
+      title: 'Lista de presença · pessoas a conferir',
+      desc: 'Marcadas diferente do portal, não achadas no portal ou com nome repetido, nas listas do grupo.',
+      base: LIST_HEAD,
+      rows: paperRowHeights(presenceFlagColumns, flags, FLOW_INNER[3]),
+      render: (from, to) => <PresenceFlagsTable rows={flags.slice(from, to)} paper />,
     });
   }
 

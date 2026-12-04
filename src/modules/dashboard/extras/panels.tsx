@@ -65,7 +65,10 @@ import type {
  * de profissionais e ajudantes, os empreiteiros, os serviços a medir e as observações; e entra o quadro 2.4,
  * Diário de Obra (`DailyPanel`). Na tela as listas mostram 5 itens e "Ver todas (N)"; no PDF os quadros do
  * histograma e da produtividade continuam do tamanho de antes, o diário tem folha própria e as listas inteiras
- * saem nas folhas "Listas completas" (`controlDetailItems` + `DetailColumn`, quebradas por `flowColumns`). */
+ * saem nas folhas "Listas completas" (`controlDetailItems` + `DetailColumn`, quebradas por `flowColumns`).
+ *
+ * 03/12/2026: os pedaços comuns (`Frame`, `Block`, `Mini`, `Grid`, `ScreenTable`…) passam a ser exportados para o
+ * quadro da lista de presença, que fica em `presence-panels.tsx`. */
 
 export interface ExtrasPanelContext {
   /** "no mês", "na semana". */
@@ -77,11 +80,11 @@ export interface ExtrasPanelContext {
   /** Há recorte de empreiteiro ou de pavimento ativo (que estes quadros não seguem). */
   filtered: boolean;
 }
-type Variant = 'screen' | 'paper';
+export type Variant = 'screen' | 'paper';
 
 const toneText = (tone?: Tone) => (tone === 'good' ? 't-good' : tone === 'warn' ? 't-warn' : tone === 'bad' ? 't-bad' : '');
 
-function Mini({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: Tone }) {
+export function Mini({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: Tone }) {
   return (
     <div>
       <div className="l">{label}</div>
@@ -107,7 +110,7 @@ type Columns = keyof typeof COLUMNS_CLASS;
 /** Corpo comum: na tela, colunas de blocos; no papel, um painel com título, descrição e os mesmos blocos.
  * `more` (01/12/2026) é uma segunda faixa de blocos na tela, abaixo da primeira (as tabelas completas); no papel
  * ela entra no mesmo painel, em `paperColumns` colunas quando dado. */
-function Frame({
+export function Frame({
   variant,
   title,
   desc,
@@ -153,7 +156,7 @@ function Frame({
   );
 }
 
-function Block({ title, desc, children }: { title: string; desc?: string; children: ReactNode }) {
+export function Block({ title, desc, children }: { title: string; desc?: string; children: ReactNode }) {
   return (
     <div className="dsh-blk">
       <h5>{title}</h5>
@@ -163,7 +166,7 @@ function Block({ title, desc, children }: { title: string; desc?: string; childr
   );
 }
 
-function CoverageMini({ coverage, label = 'Dias lançados' }: { coverage: WorkdayCoverage; label?: string }) {
+export function CoverageMini({ coverage, label = 'Dias lançados' }: { coverage: WorkdayCoverage; label?: string }) {
   const tone = coverageTone(coverage);
   return (
     <Mini
@@ -177,7 +180,7 @@ function CoverageMini({ coverage, label = 'Dias lançados' }: { coverage: Workda
     />
   );
 }
-function MissingDays({ coverage, what }: { coverage: WorkdayCoverage; what: string }) {
+export function MissingDays({ coverage, what }: { coverage: WorkdayCoverage; what: string }) {
   const text = missingText(coverage, 6);
   if (!text) return null;
   const tone = coverageTone(coverage);
@@ -195,9 +198,9 @@ export const SCREEN_ROWS = 5;
  * completas". Oito é o que cabe na folha, medido no Chromium em A4 com a nota de recorte e sete dias faltando. */
 export const DAILY_PAPER_ROWS = 8;
 
-type CellKind = 'txt' | 'num' | 'plain' | 'muted';
+export type CellKind = 'txt' | 'num' | 'plain' | 'muted';
 const CELL_CLASS: Record<CellKind, string> = { txt: 'txt', num: 'num', plain: 'num plain', muted: 'muted' };
-interface GridColumn {
+export interface GridColumn {
   label: string;
   width: string;
   kind: CellKind;
@@ -211,7 +214,7 @@ export interface GridTable {
 }
 
 /** A tabela em grade de `styles.ts` (`.dsh-grid`), com os papéis de tabela para leitor de tela. */
-function Grid({ table, rows = table.rows }: { table: GridTable; rows?: readonly GridTable['rows'][number][] }) {
+export function Grid({ table, rows = table.rows }: { table: GridTable; rows?: readonly GridTable['rows'][number][] }) {
   const template = table.columns.map(column => column.width).join(' ');
   return (
     <div className="dsh-grid" role="table" aria-label={table.label}>
@@ -269,7 +272,7 @@ function Expandable<T>({
   );
 }
 
-const NAME = (label: string): GridColumn => ({ label, width: 'minmax(0, 1fr)', kind: 'txt' });
+export const NAME = (label: string): GridColumn => ({ label, width: 'minmax(0, 1fr)', kind: 'txt' });
 
 /** Empresas ou funções do histograma (2.2): homens-dia, dias presentes, média nos dias presentes e pico. */
 function rankTable(label: string, first: string, items: readonly HeadcountRankItem[], withOwn: boolean): GridTable {
@@ -377,7 +380,7 @@ export function equipmentTable(data: DailyBlock): GridTable {
 }
 
 /** Tabela completa na tela: 5 linhas e "Ver todas (N)". */
-function ScreenTable({ table, gender }: { table: GridTable; gender: 'f' | 'm' }) {
+export function ScreenTable({ table, gender }: { table: GridTable; gender: 'f' | 'm' }) {
   return (
     <Expandable items={table.rows} gender={gender}>
       {rows => <Grid table={table} rows={rows} />}

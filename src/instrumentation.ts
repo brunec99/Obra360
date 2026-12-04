@@ -1,5 +1,5 @@
-/** Chamado pelo Next uma vez, quando o servidor sobe. Só inicia o agendador do resumo semanal por e-mail
- * (12/11/2026): no runtime Node, em produção, fora do build (`weeklySchedulerEnabled`). O módulo é importado
+/** Chamado pelo Next uma vez, quando o servidor sobe. Inicia o agendador do resumo semanal por e-mail
+ * (12/11/2026) e a conferência das listas de presença do grupo (03/12/2026): no runtime Node, em produção, fora do build (`weeklySchedulerEnabled`). O módulo é importado
  * aqui dentro, e não no topo, para o runtime Edge não carregar código de Node. Falhar aqui não pode impedir o
  * servidor de subir. */
 export async function register() {
@@ -7,6 +7,15 @@ export async function register() {
   try {
     const { startWeeklySummaryScheduler } = await import('./infrastructure/weekly-summary-scheduler');
     startWeeklySummaryScheduler();
+  } catch (cause) {
+    console.error(
+      JSON.stringify({ level: 'error', route: 'instrumentation', message: cause instanceof Error ? cause.message : String(cause) }),
+    );
+  }
+  // 03/12/2026: conferência das listas de presença que a VM do WhatsApp vê nos grupos das obras.
+  try {
+    const { startPresenceGroupScheduler } = await import('./infrastructure/presence-group-scheduler');
+    startPresenceGroupScheduler();
   } catch (cause) {
     console.error(
       JSON.stringify({ level: 'error', route: 'instrumentation', message: cause instanceof Error ? cause.message : String(cause) }),

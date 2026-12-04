@@ -231,10 +231,14 @@ test('Catálogo: os abertos não são liberáveis, e a lista gravada é limpa e 
   // 15/11/2026: "Concluir apontamentos" é uma permissão dentro da segurança, não uma tela: fica na grade,
   // logo depois do módulo, e é gravável, mas não entra nas seções restritas (menu, proxy, páginas).
   // 01/12/2026: "Aviso de embargo" (e-mail da 3ª não conformidade seguida no checklist) é outra permissão, logo
-  // depois do checklist de equipamentos.
+  // depois do checklist de equipamentos. 03/12/2026: "Aviso da lista de presença", logo depois do histograma.
   assert.deepEqual(
     MODULES.filter(m => m.permission).map(m => m.section),
-    ['seguranca-concluir', 'checklist-embargo'],
+    ['seguranca-concluir', 'presenca-aviso', 'checklist-embargo'],
+  );
+  assert.equal(
+    MODULES.findIndex(m => m.section === 'presenca-aviso'),
+    MODULES.findIndex(m => m.section === 'histograma') + 1,
   );
   assert.equal(
     MODULES.findIndex(m => m.section === 'seguranca-concluir'),

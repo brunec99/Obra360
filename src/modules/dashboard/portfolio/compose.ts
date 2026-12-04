@@ -259,6 +259,7 @@ export function composePortfolio(input: ComposePortfolioInput): ComposedPortfoli
         checklist: fromExtra.checklist,
         daily: fromExtra.daily,
         cost: fromExtra.cost,
+        presence: fromExtra.presence,
         reasons: { ...fromRemote.reasons, ...fromExtra.reasons },
       },
       period,

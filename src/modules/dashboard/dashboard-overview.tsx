@@ -46,6 +46,7 @@ import {
   SafetyPanel,
   type ExtrasPanelContext,
 } from './extras/panels';
+import { PresencePanel } from './extras/presence-panels';
 
 /** Aba 0, Dashboard da obra (04/11/2026, modelo aprovado): os cinco níveis numa página, até a semana
  * analisada, só com os módulos que a pessoa pode abrir e que têm dado nesta obra. Filtros no topo (escala e
@@ -59,7 +60,9 @@ import {
  * 01/12/2026 (premissa do usuário: todo dado que existe aparece): doze quadros, com o 2.4, Diário de Obra, e as
  * listas inteiras do histograma e da produtividade (5 itens e "Ver todas (N)"). No mesmo dia, pedido "prazo, custo,
  * qualidade e SST": o quadro Custo (orçamento e valor agregado da visão Custos da 1.1) e os quadros em grupos,
- * com um título por grupo (Prazo, Custo, Controles de obra, Qualidade, SST; `PANEL_GROUPS`). */
+ * com um título por grupo (Prazo, Custo, Controles de obra, Qualidade, SST; `PANEL_GROUPS`).
+ * 03/12/2026: o quadro da lista de presença (2.2, `PresencePanel` em `extras/presence-panels.tsx`) em Controles de
+ * obra, logo depois do histograma, para quem tem o histograma. */
 
 export function Text({ segments }: { segments: Segment[] }) {
   return (
@@ -95,7 +98,7 @@ export function KpiCards({ kpis, paper = false }: { kpis: KpiCard[]; paper?: boo
 
 const MODULE_OF = PANEL_MODULE;
 /** O link "Abrir aba" que vai a uma visão da aba, e não à tela inicial dela (01/12/2026). */
-const MODULE_VIEW: Partial<Record<DashboardModule, string>> = { custo: '?visao=custos' };
+const MODULE_VIEW: Partial<Record<DashboardModule, string>> = { custo: '?visao=custos', presenca: '?visao=presenca' };
 
 /** O que os quadros novos precisam saber do período e do recorte (que eles não seguem). */
 export const extrasContext = (dash: Pick<DashboardReady, 'ref' | 'filters'>): ExtrasPanelContext => ({
@@ -196,6 +199,11 @@ function subtitleOf(key: keyof DashboardPanels, panels: DashboardPanels, dash: D
       if (!d) return '';
       return `${periodIn(dash.ref)} (${periodName(dash.ref)}) · ${plural(d.manDays, 'homem-dia', 'homens-dia')} · ${coverageValue(d.coverage)} dias úteis lançados`;
     }
+    case 'presence': {
+      const d = panels.presence.status === 'ready' ? panels.presence.data : undefined;
+      if (!d) return '';
+      return `${periodIn(dash.ref)} (${periodName(dash.ref)}) · ${plural(d.lists, 'lista copiada', 'listas copiadas')} · ${coverageValue(d.coverage)} dias úteis com lista · ${plural(d.blocked.length, 'pessoa trabalhou bloqueada', 'pessoas trabalharam bloqueadas')}`;
+    }
     case 'production': {
       const d = panels.production.status === 'ready' ? panels.production.data : undefined;
       if (!d) return '';
@@ -231,6 +239,8 @@ function panelBody(key: keyof DashboardPanels, panels: DashboardPanels, workId: 
       ) : null;
     case 'headcount':
       return panels.headcount.status === 'ready' ? <HeadcountPanel data={panels.headcount.data} variant="screen" ctx={ctx} /> : null;
+    case 'presence':
+      return panels.presence.status === 'ready' ? <PresencePanel data={panels.presence.data} variant="screen" ctx={ctx} /> : null;
     case 'production':
       return panels.production.status === 'ready' ? <ProductionPanel data={panels.production.data} variant="screen" ctx={ctx} /> : null;
     case 'daily':
@@ -341,6 +351,13 @@ const HELP = (
       <strong>Todos os dados.</strong> O histograma mostra todas as empresas e funções do período, a produtividade todos os serviços
       medidos, empreiteiros e serviços a medir, e o Diário de Obra todas as ocorrências e equipamentos. Na tela cada lista mostra as 5
       primeiras linhas e &quot;Ver todas&quot; abre o resto; no PDF elas saem inteiras, nas folhas &quot;Listas completas&quot;.
+    </p>
+    <p>
+      <strong>Lista de presença.</strong> Para quem tem o histograma, o quadro 2.2 · Lista de presença conta as listas copiadas para o grupo
+      no período (vale a última cópia de cada lista; rascunho nunca copiado fica de fora), os dias úteis sem lista, os presentes por dia (a
+      lista da manhã ou, sem ela, a da tarde), as marcas ✅ ⭕ ❌ 🟡 por dia e por empresa (❌ inclui quem não tem cadastro), quem trabalhou
+      bloqueado, as marcas trocadas à mão pelo almoxarife com o motivo, as listas vistas no grupo do WhatsApp (com ou sem código e as
+      pessoas a conferir) e os e-mails à SST. No PDF ela tem folha própria e as tabelas saem inteiras.
     </p>
     <p>
       <strong>Nada se edita aqui.</strong> Os números saem das abas de origem; "Abrir aba" leva até elas. "Gerar PDF" imprime a página com

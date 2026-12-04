@@ -18,7 +18,8 @@ export type { Segment };
  * quadros: os cinco de 04/11 e os seis de 12/11 (`balanco` = IDP da Linha de Balanço e Gantt de legalização). Em
  * 01/12/2026 entraram o 2.4, Diário de Obra (`diario`), com a premissa do usuário (todo dado que existe no sistema
  * aparece no Dashboard geral), e o `custo` (orçamento apropriado e valor agregado da visão Custos da aba 1.1), do
- * pedido "prazo, custo, qualidade e SST". */
+ * pedido "prazo, custo, qualidade e SST". Em 03/12/2026 entrou a lista de presença (`presenca`), que é do Histograma
+ * (2.2) e segue o acesso a ele, com quadro próprio para poder ser escolhida em "Quadros". */
 export type DashboardModule =
   | 'longo-prazo'
   | 'balanco'
@@ -29,6 +30,7 @@ export type DashboardModule =
   | 'restricoes'
   | 'terminalidade'
   | 'histograma'
+  | 'presenca'
   | 'produtividade'
   | 'diario'
   | 'seguranca'
@@ -56,15 +58,26 @@ export const DASHBOARD_MODULES: readonly DashboardModuleInfo[] = [
   { id: 'restricoes', number: '1.4', label: 'Quadro de Restrições', section: 'restricoes', path: 'restricoes' },
   { id: 'terminalidade', number: '2.1', label: 'Terminalidade', section: 'terminalidade', path: 'terminalidade' },
   { id: 'histograma', number: '2.2', label: 'Histograma', section: 'histograma', path: 'histograma' },
+  { id: 'presenca', number: '2.2', label: 'Lista de presença', section: 'histograma', path: 'histograma' },
   { id: 'produtividade', number: '2.3', label: 'Produtividade', section: 'produtividade', path: 'produtividade' },
   { id: 'diario', number: '2.4', label: 'Diário de Obra', section: 'diario', path: 'diario' },
   { id: 'seguranca', number: '3.1', label: 'Segurança do trabalho', section: 'seguranca', path: 'seguranca' },
   { id: 'checklist', number: '3.2', label: 'Checklist de equipamentos', section: 'checklist', path: 'checklist' },
 ];
 export const PORTFOLIO_MODULES: readonly DashboardModuleInfo<PortfolioModule>[] = DASHBOARD_MODULES;
-/** Os seis quadros de 12/11/2026 e o Diário de Obra (01/12/2026), que leem `GET /api/dashboard/extras` (e, no
- * `balanco`, o planejamento). */
-export const EXTRA_MODULES = ['balanco', 'custo', 'restricoes', 'histograma', 'produtividade', 'diario', 'seguranca', 'checklist'] as const;
+/** Os seis quadros de 12/11/2026, o Diário de Obra (01/12/2026) e a lista de presença (03/12/2026), que leem
+ * `GET /api/dashboard/extras` (e, no `balanco`, o planejamento). */
+export const EXTRA_MODULES = [
+  'balanco',
+  'custo',
+  'restricoes',
+  'histograma',
+  'presenca',
+  'produtividade',
+  'diario',
+  'seguranca',
+  'checklist',
+] as const;
 export type ExtraModule = (typeof EXTRA_MODULES)[number];
 export const isExtraModule = (value: unknown): value is ExtraModule => EXTRA_MODULES.includes(value as ExtraModule);
 export const isDashboardModule = (value: unknown): value is DashboardModule =>

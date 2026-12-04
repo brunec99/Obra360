@@ -1,6 +1,7 @@
 import type { Command } from './use-cases/commands';
 import { SAFETY_RESOLVE_PERMISSION } from '../domain/safety';
 import { CHECKLIST_EMBARGO_PERMISSION } from '../domain/checklist-streak';
+import { PRESENCE_NOTICE_PERMISSION } from '../domain/presence';
 
 /** Acesso aos módulos da obra. Abertos a todos que têm a obra: a lista de obras, o dashboard (aba 0) e as
  * configurações da obra. Os demais — inclusive o curto prazo e a terminalidade desde 08/11/2026 e, desde
@@ -121,6 +122,16 @@ export const MODULES: readonly ModuleInfo[] = [
   },
   // 11/11/2026: aba 7, liberada por pessoa; quem tem o módulo lança, o papel consulta só visualiza.
   { section: 'histograma', label: 'Histograma', hint: 'Efetivo diário por empresa e função', group: 'Planejamento' },
+  // 03/12/2026: quem recebe, com a obra, o e-mail da lista de presença quando alguém que não está liberado aparece como
+  // liberado (marca trocada à mão ou texto mexido no grupo). Não abre tela: só entra na lista do e-mail.
+  {
+    section: PRESENCE_NOTICE_PERMISSION,
+    label: 'Aviso da lista de presença',
+    hint: 'Histograma: recebe o e-mail quando alguém não liberado aparece como liberado na lista de presença',
+    group: 'Planejamento',
+    permission: true,
+    notice: true,
+  },
   // 11/11/2026: aba 8, liberada por pessoa; quem tem o módulo lança, o papel consulta só visualiza.
   { section: 'produtividade', label: 'Produtividade', hint: 'Serviço, equipe e produção por homem-dia', group: 'Planejamento' },
   // 24/11/2026: aba 2.4, liberada por pessoa; quem tem o módulo preenche e envia ao Sienge, o papel consulta só
@@ -149,8 +160,8 @@ export const MODULES: readonly ModuleInfo[] = [
 ];
 const RESTRICTED = new Set<string>(RESTRICTED_SECTIONS);
 const isRestrictedSection = (section: string) => RESTRICTED.has(section);
-/** Permissões dentro de módulo (não são telas): "Concluir apontamentos" da segurança do trabalho e, desde 01/12/2026,
- * "Aviso de embargo" do checklist de equipamentos. */
+/** Permissões dentro de módulo (não são telas): "Concluir apontamentos" da segurança do trabalho, "Aviso de embargo"
+ * do checklist de equipamentos (01/12/2026) e "Aviso da lista de presença" do histograma (03/12/2026). */
 const PERMISSIONS = new Set<string>(MODULES.filter(m => m.permission).map(m => m.section));
 /** O que o admin libera por pessoa: as seções restritas e as permissões. */
 export const grantableSection = (section: string) => isRestrictedSection(section) || PERMISSIONS.has(section);

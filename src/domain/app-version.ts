@@ -41,6 +41,19 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.17.1',
+    date: '2026-12-04',
+    level: 'feature',
+    title: 'Histograma: lista de presença com a documentação de cada pessoa',
+    changes: [
+      'Histograma (aba 2.2): visão “Lista de presença”. O almoxarife escolhe manhã ou tarde e marca quem está na obra, entre os funcionários da obra no portal de documentação ou como avulso (nome, empresa e função).',
+      'Cada pessoa aparece com a marca da documentação: ✅ liberado, ⭕ com ressalva, ❌ bloqueado ou sem cadastro, 🟡 falta a integração nesta obra, com o motivo (documento vencido, ressalva, integração).',
+      '“Copiar a lista” monta a mensagem pronta para colar no grupo da obra, com as pessoas por empresa, a legenda e o código da lista. Corrigiu depois? Copie de novo: sai a “Lista de presença corrigida” com o que mudou.',
+      'A lista copiada preenche sozinha a Folha do dia (uma linha por empresa e função). Linha que você editar à mão fica como está.',
+      'Marca trocada à mão pede motivo. Se alguém não liberado for marcado como liberado, sai e-mail para quem está em “Aviso da lista de presença” (nova opção na grade de acessos) e para quem montou a lista. A lista colada no grupo também é conferida, e a pessoa editada no WhatsApp para liberada gera o mesmo e-mail.',
+    ],
+  },
+  {
     version: '1.16.1',
     date: '2026-12-03',
     level: 'feature',
@@ -51,6 +64,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'No topo, os cartões de duração da linha de base e do planejamento, previsto até hoje, medido e IDP. À direita, o quadro dos pacotes com cor, início, término e % medido. No gráfico, a linha de hoje, as medições M1, M2… e o círculo vermelho nos blocos atrasados.',
       'Até 40 locais cabem numa folha; acima disso, a folha seguinte repete o cabeçalho e a régua, sem partir um local, e o rodapé diz “Folha n de m”.',
     ],
+    commit: 'fed1e1adb806',
   },
   {
     version: '1.15.1',

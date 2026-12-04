@@ -385,6 +385,14 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
     effect: 'O Quadro de Restrições (1.4) abre, mas não cria, não edita nem move card; o resto segue normal.',
     critical: false,
   },
+  {
+    migration: '0066_presence_lists',
+    label: 'Lista de presença com a documentação (Histograma 2.2)',
+    probe: { kind: 'table', table: 'presence_group_posts' },
+    effect:
+      'A lista de presença do Histograma fica indisponível e a conferência das listas do grupo para; o resto do histograma segue normal.',
+    critical: false,
+  },
 ];
 
 export type MigrationStatus = { migration: string; label: string; effect: string; critical: boolean; applied: boolean; detail?: string };

@@ -12,6 +12,7 @@ import { formatDate } from '@/shared/format';
 import { blockDurations } from '../extras/extras-summary';
 import { dayMonth, monthShort, pct, PORTFOLIO_MODULES, signedDays, signedPoints, type PortfolioModule } from '../model';
 import { scaleLabel } from '../period';
+import { daysText, presencePortfolioText, presenceSummaryText } from '../presence-panel';
 import { appropriatedShare, checklistOnTime, coverageText, idpLabel, loadedBudget, missingText, reaisShort, signedReais } from './extras';
 import { PILLAR_LABEL, pillarText } from './pillars';
 import type { PortfolioData, PortfolioRow, PortfolioWork } from './types';
@@ -34,6 +35,11 @@ import type { PortfolioData, PortfolioRow, PortfolioWork } from './types';
  * Qualidade · SST" logo depois dos cartões e, no fim, as listas somando as obras (empresas e funções do histograma,
  * serviços medidos, empreiteiros, serviços a medir, o diário somado, ocorrências e equipamentos), cada uma com as
  * primeiras linhas e quantas existem.
+ *
+ * Desde 03/12/2026, a lista de presença (2.2): cada obra traz a linha de resumo dela (listas copiadas, dias com lista,
+ * presentes, marcas, quem trabalhou bloqueado, marcas à mão, listas do grupo e e-mails; na versão curta, só o
+ * essencial; com o detalhe, os primeiros nomes de quem trabalhou bloqueado) e o fim do texto, a soma das obras, sem
+ * nomes. A lista inteira, com os nomes, sai pela ferramenta `consultar_lista_presenca`.
  *
  * Se o texto completo passar do limite, sai a versão curta (sem os detalhes secundários de cada quadro e com as
  * listas menores); se ainda passar, as últimas obras saem com o aviso de quantas ficaram de fora. Puro. */
@@ -328,6 +334,30 @@ function dailyText(row: PortfolioRow, compact: boolean, detail: boolean): string
   return parts.join(', ');
 }
 
+/** A lista de presença da obra (03/12/2026): a linha de resumo do bloco; curta, só o essencial; com o detalhe, os
+ * primeiros de quem trabalhou bloqueado. */
+const PRESENCE_DETAIL_PEOPLE = 5;
+function presenceText(row: PortfolioRow, compact: boolean, detail: boolean): string {
+  const p = row.presence!;
+  if (compact)
+    return [
+      plural(p.lists, 'lista copiada', 'listas copiadas'),
+      `dias com lista ${coverageText(p.coverage)}`,
+      `${plural(p.blocked.length, 'pessoa trabalhou bloqueada', 'pessoas trabalharam bloqueadas')}`,
+      plural(p.manual.length, 'marca à mão', 'marcas à mão'),
+      plural(p.postTotals.flags, 'pessoa a conferir', 'pessoas a conferir'),
+    ].join(', ');
+  const parts = [presenceSummaryText(p)];
+  if (detail && p.blocked.length)
+    parts.push(
+      `bloqueados: ${p.blocked
+        .slice(0, PRESENCE_DETAIL_PEOPLE)
+        .map(person => `${person.name} (${person.company}, ${daysText(person.days, 3)})`)
+        .join('; ')}${p.blocked.length > PRESENCE_DETAIL_PEOPLE ? `; e mais ${p.blocked.length - PRESENCE_DETAIL_PEOPLE}` : ''}`,
+    );
+  return parts.join(', ');
+}
+
 /** O custo da obra: reais só quando a pessoa os recebe (`money`); o papel consulta vê percentuais e contagens. */
 function costText(row: PortfolioRow, compact: boolean): string {
   const c = row.cost!;
@@ -400,11 +430,13 @@ function moduleText(row: PortfolioRow, module: PortfolioModule, end: string, com
                         ? restrictionsText(row, compact, detail)
                         : module === 'histograma' && row.headcount
                           ? headcountText(row, compact, detail)
-                          : module === 'produtividade' && row.production
-                            ? productionText(row, compact, detail)
-                            : module === 'checklist' && row.checklist
-                              ? checklistText(row, compact, detail)
-                              : undefined;
+                          : module === 'presenca' && row.presence
+                            ? presenceText(row, compact, detail)
+                            : module === 'produtividade' && row.production
+                              ? productionText(row, compact, detail)
+                              : module === 'checklist' && row.checklist
+                                ? checklistText(row, compact, detail)
+                                : undefined;
   return `${name}: ${body ?? 'sem dado'}`;
 }
 
@@ -584,6 +616,10 @@ function listsText(data: PortfolioData, shown: readonly PortfolioModule[], compa
           )} por dia somando as obras, maior pico ${int(row.peak)} em ${row.peakWork.code || row.peakWork.name}${compact ? '' : `; obras ${codesOf(row.byWork.map(cell => cell.work))}`}`,
         );
     }
+  }
+  if (shown.includes('presenca') && data.presence?.works) {
+    out.push('');
+    out.push(`Lista de presença somando as obras: ${presencePortfolioText(data.presence)}.`);
   }
   if (shown.includes('produtividade')) {
     const services = data.serviceList?.rows ?? [];

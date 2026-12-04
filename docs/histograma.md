@@ -10,6 +10,128 @@ aplicada no Supabase e o histórico da planilha ainda não foi importado.** Sem 
 
 **Atualização de 11/11/2026 (noite):** a migração foi aplicada no `takt-hub` pela CLI do Supabase, a pedido do usuário, e conferida no catálogo (tabela, RLS ligada, grant para `service_role`, sem acesso de `anon`). O histórico da planilha foi importado: 28.789 linhas (BLT 10.432, ESZ 6.954, MZN 6.724, ATM 2.948, BRZ 924, TAU 807), 50.010 homens-dia. Ficaram de fora LMM (465), MYS (2.977) e AMA (190), que não existem como obra no sistema. Desde então o Histograma do SGI (App-ATR) lê `works` e `headcount_entries` deste banco, pela API REST, no lugar da planilha. A tela ainda não foi aberta logada em produção.
 
+## Lista de presença com a documentação (03/12/2026)
+
+Pedido do usuário em 03/12/2026: o almoxarife monta, de manhã e à tarde, a lista de quem está na obra, e cada pessoa
+aparece com a marca da documentação do portal (app SST do Supabase "ATR Hub Engenharia", o mesmo da FVS). O número
+do robô de WhatsApp foi bloqueado no mesmo dia, então a **fase 1** não posta nada: o almoxarife **copia** a mensagem
+pronta e cola no grupo da obra. Modelo aprovado com as decisões A a D (artefato "Lista de presença com documentação",
+13 regras).
+
+**Situação:** código e testes prontos (V1.17.1, ainda **não publicada**). A migração **0066 foi criada e ainda não
+foi aplicada** no `takt-hub`. A leitura dos funcionários do portal depende da consulta `sst_colaboradores_obra`,
+pedida ao Thiago por e-mail em 03/12/2026: até ele abri-la, a tela avisa e só o avulso funciona (todos entram como
+"sem cadastro").
+
+### O que a tela faz
+
+- Na aba 2.2 (Histograma de mão de obra), a visão **Lista de presença** (`?visao=presenca`): dia (hoje ou anterior, nunca futuro) e
+  turno **Manhã** ou **Tarde**.
+- O seletor **Efetivo | Lista de presença** fica no topo do Histograma; a visão Efetivo segue igual, com a etiqueta
+  "da lista de presença" nas linhas que a lista preencheu.
+- Marca quem está na obra entre os funcionários alocados na obra no portal (coluna da esquerda, com busca sem acento
+  e chips por empresa, ATR primeiro), ou acrescenta um **avulso** (nome, empresa e função; se o nome existe no
+  portal, a tela sugere "Marcar do portal"). A função de cada pessoa vem da última lista dela (60 dias) e se troca na
+  linha. "Repetir a lista da manhã / de ontem / de dd/mm" traz a lista anterior com as marcas relidas no portal; a
+  **marca à mão não passa** de uma lista para outra (o motivo vale para aquele turno). A tarde não copia a manhã
+  sozinha: mostra o aviso com "Repetir a lista da manhã".
+- Cada pessoa mostra a marca do portal: ✅ liberado, ⭕ liberado com ressalva, ❌ bloqueado ou sem cadastro,
+  🟡 falta a integração nesta obra, com o motivo ("Vacina pendente; NR 35 com ressalva vencida em 08/10/2026;
+  integração pendente"). Regra, a mesma conferida com as correções da Renata em 11/11/2026:
+  1. ❌ se o pior documento fora a integração está vencido, ausente ou indeterminado, ou há reprovado, ou ressalva
+     vencida;
+  2. senão 🟡 se não fez a integração desta obra;
+  3. senão ⭕ se há ressalva;
+  4. senão ✅;
+  5. o avulso entra como ❌ "sem cadastro".
+- O almoxarife pode trocar a marca **à mão**, sempre com motivo; a mensagem mostra "✋ marcado à mão: motivo".
+- **Copiar a lista**: relê o portal na hora, monta a mensagem e a guarda no registro. A mensagem traz cabeçalho com a
+  obra, dia, turno e quem montou; os totais; as pessoas por empresa (ATR primeiro) com função, marca e motivo; a
+  legenda; a hora da leitura do portal; e o código da lista (`MZN-0312-M` = obra, dia/mês, turno). Copiar de novo
+  depois de corrigir gera a "Lista de presença corrigida" com a linha "Mudou: …".
+- A mensagem vai direto para a área de transferência e fica aberta no diálogo "Mensagem pronta" (com "Copiar" e,
+  no celular, "Compartilhar"), que diz se saiu e-mail e se a Folha do dia foi preenchida.
+- Rascunho é gravado 600 ms depois da última alteração (com conferência de versão: duas pessoas na mesma lista
+  recebem aviso e a tela recarrega a versão gravada); rascunho nunca copiado pode ser descartado; lista copiada fica
+  no registro, com o histórico das cópias e das listas vistas no grupo. Lista alterada depois da cópia avisa que
+  sairá como corrigida.
+- Quem só consulta vê a lista e a última mensagem ("Ver a mensagem"), sem a coluna do portal e sem copiar.
+
+### Decisões (03/12/2026)
+
+- **E-mail só quando alguém não liberado aparece como liberado** (decisão B): só a troca à mão de ❌, 🟡 ou "sem
+  cadastro" para ✅ ou ⭕ manda e-mail, uma vez por troca (copiar de novo sem mudar não repete). Vai à Renata, ao
+  engenheiro da obra, ao usuário e a quem montou a lista, um e-mail por pessoa pela fila do Takt Hub
+  (`takt.email_enqueue`, modelo `obra360.html`), com "Enviado para" no corpo.
+- **Quem recebe** é marcado na grade de acessos pela permissão nova **"Aviso da lista de presença"**
+  (`presenca-aviso`, logo depois do Histograma), por pessoa e por obra (decisão C: o usuário marca). Quem montou a
+  lista sempre recebe.
+- **A lista copiada preenche a Folha do dia sozinha** (decisão A): uma linha por empresa × função com o número de
+  pessoas, origem `lista`. A lista da manhã manda; a da tarde só preenche se a manhã não foi copiada. Copiar de novo
+  refaz as linhas da lista (as que saíram da lista somem). Linha da lista editada à mão vira `app` e deixa de ser
+  refeita. **Os bloqueados contam** no efetivo. A empresa vem da razão social do portal ajustada ao cadastro de
+  empreiteiros da obra ("ATR …" vira "ATR"). Erro nesse preenchimento nunca impede a cópia.
+- **Conferência da lista colada no grupo** (decisão D, fase 1): a VM do agente de WhatsApp lê os grupos das seis
+  obras (MZN, BLT, TAU, ATM, ESZ, BRZ) e entrega cada mensagem com cara de lista à função
+  `presence_report_group_post` (chave própria da VM; o banco guarda só o hash). O servidor do Obra 360 confere a
+  cada 2 minutos: com o código, compara com a cópia (pega quem foi editado no WhatsApp para ✅ ou ⭕); sem o código,
+  compara com o portal. Quem aparece liberado sem estar gera e-mail ("lista do grupo com N pessoas a conferir"), e
+  nome não encontrado ou ambíguo entra como "conferir". Desliga com `PRESENCE_GROUP_DISABLED=1`.
+- Marcas sempre refeitas no servidor pela leitura do portal: a tela não consegue gravar marca do portal. Funcionário
+  desalocado no portal depois de entrar na lista passa a "sem cadastro". Com o portal fora, a lista guardada fica e
+  só o avulso entra.
+- Sem CPF em lugar nenhum; nomes não vão a log.
+
+### Onde está
+
+- Regras puras, mensagem, conferência do grupo e contrato da API: `src/domain/presence.ts`.
+- Comandos e preenchimento da Folha do dia: `src/application/use-cases/presence-commands.ts`.
+- Cópia e conferência do grupo: `src/infrastructure/presence-service.ts`; temporizador:
+  `src/infrastructure/presence-group-scheduler.ts` (iniciado em `src/instrumentation.ts`).
+- Leitura do portal: `src/infrastructure/integrations/fvs/sst-workers.ts` (mesma função e chave da FVS,
+  `FVS_OBRA360_TOKEN`; cache de 2 minutos, a cópia relê).
+- Banco: `src/infrastructure/repositories/supabase/presence-repository.ts`; e-mail:
+  `src/infrastructure/email/presence-email.ts`.
+- API: `GET/POST /api/histograma/presenca`; tela: `src/modules/histograma/presence-*`.
+- Migração `0066_presence_lists.sql`: `presence_lists`, `presence_copies`, `presence_groups` (os seis grupos),
+  `presence_group_posts`, `presence_vm_keys`, a função `presence_report_group_post` (chamável por `anon` só com a
+  chave da VM) e a origem `lista` em `headcount_entries`. Sem ela a visão responde "indisponível" e o resto do
+  Histograma segue normal.
+- VM: `~/Applications/Whatsapp/agente/presenca.py` (fora deste repositório; repete o filtro
+  `looksLikePresenceList`, e as duas cópias mudam juntas).
+- Formatos lidos no grupo: o do Obra 360, o numerado digitado à mão ("1 - Nome (função) ✅", empresa em negrito) e
+  o do Tauá, sem número e com ☑️ (este só na mensagem que diz "lista de presença", para que recado com ✅ não vire
+  lista). Edição feita no WhatsApp chega cifrada à VM e não é conferida; lista **repostada** é.
+
+### Validações feitas
+
+- `tests/presence.test.ts`, `tests/presence-server.test.ts` e `tests/presence-view.test.ts` (nomes fictícios): marcas, motivos, empresa, nomes
+  parecidos, leitura do formato que o Tito usa, mensagem exata, ida e volta pelo código, edição no WhatsApp, lista
+  corrigida, e-mail uma vez só, Folha do dia, portal fora e temporizador.
+- Dado real (fora do repositório): a lista da Mozine de 03/12/2026 (42 linhas, montada pelo Tito à mão) conferida
+  contra o portal deu 15 avisos, 9 de pessoas não liberadas escritas como liberadas e o resto "conferir" (nome não
+  achado ou ambíguo).
+- `tests/presence-migration.test.ts` (PostgreSQL em memória com todas as migrações): a função da VM recusa chave
+  errada ou curta, não aceita `authenticated`, devolve `ok`, `repetida`, `grupo_fora_da_lista` e `texto_invalido`;
+  `anon` não lê nem grava nenhuma tabela da lista; a Folha do dia aceita a origem `lista`. O teste de exclusão de
+  obra cobre as tabelas novas.
+- A consulta pedida ao Thiago foi testada só de leitura no Hub.
+- Tela conferida no navegador com APIs simuladas (26 funcionários fictícios), no computador (1360 px) e no celular
+  (390 px, sem rolagem lateral, com o menu ⋯, o avulso e a mensagem abertos), inclusive papel consulta, portal fora e
+  conflito de versão.
+- Encaminhador da VM testado no Mac (HTTP falso); na VM, só leitura: o filtro acha listas nos seis grupos nos
+  últimos 30 dias. O formato do Tauá foi conferido pela forma das linhas, com as letras mascaradas.
+
+### Pendências
+
+- Aplicar a 0066, gerar a chave da VM e instalar o encaminhador na VM (na publicação). No primeiro uso a VM manda
+  as listas das últimas 24 horas.
+- Thiago abrir a consulta `sst_colaboradores_obra` na função `fvs-consulta-obra360`.
+- Marcar Renata, engenheiros e o usuário em "Aviso da lista de presença".
+- Perguntar à Renata se vacina "ausente" é ❌ ou ⭕ (em 02/12 ela marcou ⭕ dois casos que a regra dá ❌).
+- Fase 2, quando houver número novo do robô: postar no grupo sem copiar e colar.
+- Uso real logado e no celular do almoxarife.
+
 ## Ligação com o cadastro de empreiteiros da obra (30/11/2026)
 
 **Estado:** implementado, sem migração; ver "Validações" e "Pendências" desta seção.

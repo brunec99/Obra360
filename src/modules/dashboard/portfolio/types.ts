@@ -15,6 +15,7 @@ import type {
   RestrictionTagCount,
 } from '../extras/types';
 import type { KpiCard, PortfolioModule, Segment, Tone } from '../model';
+import type { PresenceBlock, PortfolioPresence } from '../presence-panel';
 import type { DashboardPeriod, PeriodContext, PeriodSelection } from '../period';
 import type { BucketPpc } from '../period-views';
 import type { WagonStatusCount } from '../wagons-panel';
@@ -171,6 +172,8 @@ export interface PortfolioRow {
   /** Custo (1.1, visão Custos da Linha de Balanço), desde 01/12/2026 (pedido "prazo, custo, qualidade e SST"). Os
    * reais (`money`) não vêm para o papel consulta. */
   cost?: CostBlock;
+  /** Lista de presença (2.2), desde 03/12/2026 (premissa do usuário: todo dado no Dashboard geral). */
+  presence?: PresenceBlock;
 }
 
 export interface PortfolioTotals {
@@ -514,6 +517,8 @@ export interface PortfolioData {
   unmeasured: PortfolioUnmeasured;
   dailyEvents: PortfolioDailyEvents;
   dailyEquipment: PortfolioDailyEquipment;
+  /** Lista de presença (2.2), desde 03/12/2026: as contas somando as obras e TODAS as linhas de cada obra. */
+  presence: PortfolioPresence;
   /** Por módulo, as obras do período sem dado dele ("Sem plano de longo prazo: …"). */
   noData: Record<PortfolioModule, PortfolioWork[]>;
 }

@@ -40,6 +40,7 @@ import type { PortfolioSafety } from './portfolio/types';
 import { headcountSummary, restrictionsSummary, safetySummary, type BalancePanelData } from './extras/extras-summary';
 import { dashboardExtrasPath } from './extras/blocks';
 import { buildLegalizationBlock } from './extras/legalization';
+import type { PresenceBlock } from './presence-panel';
 import type {
   ChecklistBlock,
   CostBlock,
@@ -67,7 +68,10 @@ import type {
  * 01/12/2026: o Diário de Obra (2.4, `daily`) e o Custo (`cost`, orçamento e valor agregado da visão Custos da aba
  * 1.1) vêm na mesma leitura (células `WorkExtras.daily` e `WorkExtras.cost`; acesso pelas seções `diario` e
  * `longo-prazo`), com as mesmas regras de célula ausente, sem dado, migração ausente e erro. Os quadros passam a
- * ser mostrados em grupos (pedido "prazo, custo, qualidade e SST"): `PANEL_GROUPS`. */
+ * ser mostrados em grupos (pedido "prazo, custo, qualidade e SST"): `PANEL_GROUPS`.
+ *
+ * 03/12/2026: a lista de presença do Histograma (2.2, `presence`) vem na mesma leitura (célula
+ * `WorkExtras.presence`, acesso pela seção `histograma`), com quadro próprio em "Controles de obra". */
 
 type Fetched<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'absent' } | { status: 'ready'; data: T };
 
@@ -161,6 +165,8 @@ export interface DashboardPanels {
   cost: PanelState<CostBlock>;
   restrictions: PanelState<RestrictionsBlock>;
   headcount: PanelState<HeadcountBlock>;
+  /** Lista de presença (2.2), desde 03/12/2026. */
+  presence: PanelState<PresenceBlock>;
   production: PanelState<ProductionBlock>;
   /** Diário de Obra (2.4), desde 01/12/2026. */
   daily: PanelState<DailyBlock>;
@@ -174,7 +180,7 @@ export interface DashboardPanels {
 export const PANEL_GROUPS: { label: string; keys: (keyof DashboardPanels)[] }[] = [
   { label: 'Prazo', keys: ['longTerm', 'balance', 'wagons', 'medium', 'short', 'restrictions'] },
   { label: 'Custo', keys: ['cost'] },
-  { label: 'Controles de obra', keys: ['headcount', 'production', 'daily'] },
+  { label: 'Controles de obra', keys: ['headcount', 'presence', 'production', 'daily'] },
   { label: 'Qualidade', keys: ['terminality'] },
   { label: 'SST', keys: ['safety', 'checklist'] },
 ];
@@ -219,6 +225,7 @@ export const PANEL_MODULE: Record<keyof DashboardPanels, DashboardModule> = {
   restrictions: 'restricoes',
   terminality: 'terminalidade',
   headcount: 'histograma',
+  presence: 'presenca',
   production: 'produtividade',
   daily: 'diario',
   safety: 'seguranca',
@@ -380,6 +387,7 @@ export function useDashboard(input: DashboardInput): DashboardState {
       cost: fromCell(shown('custo'), extras, e => e.cost),
       restrictions: fromCell(shown('restricoes'), extras, e => e.restrictions),
       headcount: fromCell(shown('histograma'), extras, e => e.headcount),
+      presence: fromCell(shown('presenca'), extras, e => e.presence),
       production: fromCell(shown('produtividade'), extras, e => e.production),
       daily: fromCell(shown('diario'), extras, e => e.daily),
       safety: fromCell(shown('seguranca'), extras, e => e.safety),

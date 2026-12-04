@@ -22,6 +22,9 @@ import { createFvsReader } from '../integrations/fvs/client';
 import type { FvsRequest } from '../../domain/fvs';
 import { readDashboardExtras } from '../repositories/supabase/dashboard-extras';
 import { readPortfolioSources } from '../repositories/supabase/portfolio-sources';
+import { loadPresenceRange, PresenceDashboardUnavailableError } from '../repositories/supabase/presence-dashboard-repository';
+import { buildPresenceBlock } from '../../modules/dashboard/presence-panel';
+import type { PresenceInput } from '../../application/use-cases/agent-presence-report';
 import { createRestrictionLoader } from './restrictions';
 import { composePortfolio, portfolioRange, portfolioText } from '../../modules/dashboard/portfolio/compose';
 
@@ -214,6 +217,16 @@ export function createAgentDataLoader(access: LoaderAccess): AgentDataLoader {
       guard(workId);
       return readFvs(await fvsKey(workId), request);
     },
+    // Lista de presença (Histograma 2.2, 03/12/2026): só para quem tem o histograma, como a célula dos dashboards, e
+    // com as mesmas contas (`buildPresenceBlock`). Sem lista nenhuma no período, o bloco vem ausente.
+    presence: async (workId: string, period: PresenceInput) => {
+      guard(workId);
+      if (!hasSectionAccess('histograma', { developer, modules })) return null;
+      const source = await orUnavailable(() => loadPresenceRange(workId, period.start, period.end), PresenceDashboardUnavailableError);
+      if (!source) return null;
+      const block = buildPresenceBlock(source, { start: period.start, end: period.end, today });
+      return { ...period, ...(block ? { block } : {}) };
+    },
     workSettings: async (workId: string) => {
       guard(workId);
       return settings(workId);
@@ -237,6 +250,8 @@ export function createAgentDataLoader(access: LoaderAccess): AgentDataLoader {
             access: { developer, modules },
             // Reais do custo (01/12/2026): a mesma regra da rota e da visão Custos, nunca para o papel consulta.
             money: profile.role !== 'viewer',
+            // A lista de presença (03/12/2026) entra no panorama como na página.
+            includePresence: true,
             actorId: profile.id,
           }).catch(() => ({
             error: 'Não foi possível carregar os quadros de controles da obra.',

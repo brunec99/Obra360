@@ -11,6 +11,7 @@ import {
 } from '../../../modules/dashboard/extras/blocks';
 import type { DashboardExtrasResponse, ExtrasCell, ExtrasKey, ExtrasRange, WorkExtras } from '../../../modules/dashboard/extras/types';
 import { buildSafetyBlock } from '../../../modules/dashboard/portfolio/safety';
+import { buildPresenceBlock } from '../../../modules/dashboard/presence-panel';
 import type { PortfolioSafetyItem } from '../../../modules/dashboard/portfolio/types';
 import { logRouteError } from '../../log';
 import { ChecklistUnavailableError, loadChecklist } from './checklist-repository';
@@ -19,6 +20,7 @@ import { HeadcountUnavailableError, loadHeadcountRange } from './headcount-repos
 import { loadLobWithCosts, LobUnavailableError } from './lob-repository';
 import { listPeople, loadPendingCards, PendingUnavailableError } from './pending-repository';
 import { mapLimited } from './portfolio-sources';
+import { loadPresenceRange, PresenceDashboardUnavailableError } from './presence-dashboard-repository';
 import { loadProductionRange, ProductionUnavailableError } from './production-repository';
 import { loadSafetyOverview, SafetyUnavailableError } from './safety-repository';
 
@@ -49,6 +51,7 @@ export const EXTRAS_ERRORS: Record<ExtrasKey, string> = {
   cost: 'Não foi possível carregar o custo da Linha de Balanço.',
   checklist: 'Não foi possível carregar os checklists de equipamentos.',
   daily: 'Não foi possível carregar o Diário de Obra.',
+  presence: 'Não foi possível carregar a lista de presença.',
   safety: 'Não foi possível carregar os apontamentos de segurança.',
 };
 /** A seção de `module-access` que libera cada célula. */
@@ -61,14 +64,22 @@ export const EXTRAS_SECTIONS: Record<ExtrasKey, string> = {
   cost: 'longo-prazo',
   checklist: 'checklist',
   daily: 'diario',
+  // A lista de presença (03/12/2026) é do Histograma (2.2): segue o acesso a ele, e só quem o tem recebe os nomes.
+  presence: 'histograma',
   safety: 'seguranca',
 };
 const EXTRAS_KEYS = Object.keys(EXTRAS_SECTIONS) as ExtrasKey[];
 
-/** As células que este acesso recebe. A segurança só entra quando a leitura a pede. */
-export function allowedExtras(access: ModuleAccess | 'all', includeSafety: boolean): Set<ExtrasKey> {
+/** As células que este acesso recebe. A segurança e, desde 03/12/2026, a lista de presença só entram quando a leitura
+ * as pede (a rota e a Claudia pedem a lista; o resumo semanal por e-mail, não). */
+export function allowedExtras(access: ModuleAccess | 'all', includeSafety: boolean, includePresence = false): Set<ExtrasKey> {
   return new Set(
-    EXTRAS_KEYS.filter(key => (key !== 'safety' || includeSafety) && (access === 'all' || hasSectionAccess(EXTRAS_SECTIONS[key], access))),
+    EXTRAS_KEYS.filter(
+      key =>
+        (key !== 'safety' || includeSafety) &&
+        (key !== 'presence' || includePresence) &&
+        (access === 'all' || hasSectionAccess(EXTRAS_SECTIONS[key], access)),
+    ),
   );
 }
 
@@ -127,6 +138,8 @@ export interface DashboardExtrasRequest {
   access: ModuleAccess | 'all';
   /** Traz também a segurança (a aba 0 pede; o Dashboard geral já a recebe por `GET /api/dashboard/obras`). */
   includeSafety?: boolean;
+  /** Traz também a lista de presença (03/12/2026): a rota (aba 0 e Dashboard geral) e o panorama da Claudia pedem. */
+  includePresence?: boolean;
   /** Põe os reais no bloco de custo (`CostBlock.money`). A rota passa `role !== 'viewer'`, a regra da visão Custos
    * (`GET /api/lob`); sem o campo, o bloco sai só com percentuais e contagens. */
   money?: boolean;
@@ -140,7 +153,7 @@ export interface DashboardExtrasRequest {
 export async function readDashboardExtras(request: DashboardExtrasRequest): Promise<DashboardExtrasResponse> {
   const { range, actorId, durations, label = ROUTE } = request;
   const workIds = [...new Set(request.workIds)];
-  const allowed = allowedExtras(request.access, request.includeSafety === true);
+  const allowed = allowedExtras(request.access, request.includeSafety === true, request.includePresence === true);
   const money = request.money === true;
   // A primeira obra sem a migração de um módulo dispensa a consulta nas seguintes.
   const missing = new Set<ExtrasKey>();
@@ -179,7 +192,7 @@ export async function readDashboardExtras(request: DashboardExtrasRequest): Prom
         throw cause instanceof LobUnavailableError ? new CostUnavailableError() : cause;
       }
     };
-    const [headcount, production, restrictions, lob, cost, checklist, daily] = await Promise.all([
+    const [headcount, production, restrictions, lob, cost, checklist, daily, presence] = await Promise.all([
       cell('headcount', workId, HeadcountUnavailableError, async () => {
         const { entries, lastDay } = await loadHeadcountRange(workId, range.start, range.end);
         return buildHeadcountBlock(entries, range, { lastDay });
@@ -204,6 +217,9 @@ export async function readDashboardExtras(request: DashboardExtrasRequest): Prom
         const { reports, photos, lastDay, lastSentDay } = await loadDailyRange(workId, range.start, range.end);
         return buildDailyBlock(reports, photos, range, { lastDay, lastSentDay });
       }),
+      cell('presence', workId, PresenceDashboardUnavailableError, async () =>
+        buildPresenceBlock(await loadPresenceRange(workId, range.start, range.end), range),
+      ),
     ]);
     return {
       workId,
@@ -214,6 +230,7 @@ export async function readDashboardExtras(request: DashboardExtrasRequest): Prom
       ...(cost ? { cost } : {}),
       ...(checklist ? { checklist } : {}),
       ...(daily ? { daily } : {}),
+      ...(presence ? { presence } : {}),
     };
   };
   const readSafety = async (): Promise<Map<string, NonNullable<WorkExtras['safety']>> | undefined> => {

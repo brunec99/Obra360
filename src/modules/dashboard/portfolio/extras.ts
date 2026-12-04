@@ -20,6 +20,7 @@ import type {
   WorkExtras,
 } from '../extras/types';
 import { emptyRestrictionTags, restrictionTagList } from '../extras/blocks';
+import type { PresenceBlock } from '../presence-panel';
 import type { PortfolioSource } from './extract';
 import type {
   PortfolioBalance,
@@ -49,7 +50,8 @@ import type {
  * Desde 01/12/2026 (premissa do usuário: "adicione ao dashboard geral TODOS os campos que existam"): o Diário de
  * Obra (2.4) entra como os demais módulos da rota, e histograma, produtividade e diário ganham as listas
  * completas somando as obras (série do efetivo, empresas, funções, serviços medidos, empreiteiros, serviços a
- * medir, ocorrências e equipamentos por tipo). */
+ * medir, ocorrências e equipamentos por tipo). Desde 03/12/2026, a lista de presença (2.2, `presenca`) também,
+ * com a soma das obras em `presencePortfolioOf` (`../presence-panel.ts`). */
 
 /** Os módulos que dependem da rota dos quadros novos (o `balanco` também lê o planejamento). */
 export const EXTRA_ROUTE_MODULES: PortfolioModule[] = [
@@ -57,6 +59,7 @@ export const EXTRA_ROUTE_MODULES: PortfolioModule[] = [
   'custo',
   'restricoes',
   'histograma',
+  'presenca',
   'produtividade',
   'diario',
   'checklist',
@@ -76,6 +79,7 @@ export interface ExtraSources {
   checklist: PortfolioSource<ChecklistBlock>;
   daily: PortfolioSource<DailyBlock>;
   cost: PortfolioSource<CostBlock>;
+  presence: PortfolioSource<PresenceBlock>;
   reasons: Partial<Record<PortfolioModule, string>>;
 }
 export const HIDDEN_EXTRAS: ExtraSources = {
@@ -86,6 +90,7 @@ export const HIDDEN_EXTRAS: ExtraSources = {
   checklist: { status: 'hidden' },
   daily: { status: 'hidden' },
   cost: { status: 'hidden' },
+  presence: { status: 'hidden' },
   reasons: {},
 };
 
@@ -97,6 +102,7 @@ const UNAVAILABLE_REASON: Partial<Record<PortfolioModule, string>> = {
   produtividade: 'O controle de produtividade não está disponível neste ambiente.',
   checklist: 'O checklist de equipamentos não está disponível neste ambiente.',
   diario: 'O Diário de Obra não está disponível neste ambiente.',
+  presenca: 'A lista de presença não está disponível neste ambiente.',
 };
 
 export interface ExtraSourcesInput {
@@ -144,6 +150,7 @@ export function extraSources({ state, entry, inPeriod, shown, legalization }: Ex
     checklist: pick('checklist', e => e.checklist),
     daily: pick('diario', e => e.daily),
     cost: pick('custo', e => e.cost),
+    presence: pick('presenca', e => e.presence),
     reasons,
   };
 }

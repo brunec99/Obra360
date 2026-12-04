@@ -496,6 +496,33 @@ A Claudia geral tinha `consultar_lob`, mas a lista de serviços que serve para l
 
 **Pendências.** Conferir logado, no Tauá, a conversa da contratação de elétrica. O quadro "avanço físico do longo prazo" do Dashboard geral e o panorama seguem lendo o Planejador e dizem "Sem plano de longo prazo nesta obra" para obra só com Linha de Balanço (a Linha de Balanço aparece lá no quadro do IDP); não foi mexido aqui.
 
+## Lista de presença na Claudia geral (03/12/2026)
+
+Pela premissa de 01/12/2026 (todo dado que existe vai aos dashboards, ao PDF e à Claudia), a lista de presença do Histograma (aba 2.2, migração 0066) entrou na Claudia geral junto com os dashboards. As regras e as contas estão em `docs/dashboard.md`, seção "Lista de presença nos dashboards, no PDF e na Claudia". Não há migração nova e nada disso grava.
+
+- **Ferramenta `consultar_lista_presenca`** (`src/application/use-cases/agent-presence-report.ts`, despachada em `agent-global-tools.ts` pelo `runModuleTool`, como a FVS). Recebe `obra` (nome, sigla, id ou "todas"), `de` e `ate` (AAAA-MM-DD). Sem período, valem as 4 últimas semanas (da segunda-feira de 3 semanas atrás até hoje). O máximo é 366 dias, e o período é conferido antes de ler.
+  - Uma obra sai com tudo: listas por dia e turno, dias úteis sem lista, presentes por dia, marcas por dia e por empresa, quem trabalhou bloqueado (com os dias e o motivo), marcas trocadas à mão (de/para, motivo, quem marcou), contagem por almoxarife, listas do grupo e pessoas a conferir, rascunhos e e-mails à SST.
+  - Se o texto passar de 11.500 caracteres, as listas são cortadas em 80, 40, 20, 10 e 5 linhas. Se nem assim couber, sai só o resumo, com o pedido de um período menor.
+  - Com "todas", sai a linha de resumo de cada obra e a soma, sem nomes.
+  - As contas são as mesmas da aba 0 e do Dashboard geral (`buildPresenceBlock`). Não há CPF, porque os dados não têm.
+- **Carregador** (`presence`, em `global-data.ts`): lê só obra a que a pessoa tem acesso (`guard`) e só se o histograma estiver liberado para ela (`hasSectionAccess('histograma')`). Sem o histograma, devolve `null` e a resposta é "Lista de presença ainda não está disponível no sistema", o mesmo texto do módulo fora do ar. Assim, os nomes só saem para quem vê o histograma da obra. Sem a migração 0066, o módulo fica indisponível (`PresenceDashboardUnavailableError`).
+- **Panorama**: `readDashboardExtras` passa `includePresence: true`, e o texto ganha a linha da lista de presença de cada obra e a soma (`presenceText` e `listsText` em `portfolio-text.ts`). A descrição do panorama cita a lista. A célula é opcional: só a rota do dashboard e a Claudia a pedem, e o resumo semanal por e-mail não a lê.
+- **Prompt** (`chat.ts`): uma linha nova antes de "Limites:" manda à ferramenta nova as perguntas sobre presença, bloqueados e marcas à mão.
+- **Manual**: estas seções passaram a citar a lista de presença:
+  - "O que ela lê" (`agente`);
+  - os quadros de controles e o PDF (`dashboard`);
+  - as seções equivalentes do Dashboard geral (`dashboard-geral`).
+
+  Entraram palavras-chave novas e os resumos ficaram iguais. O índice ficou em 20.696 de 21.000 caracteres, sem mexer no teto.
+
+**Validação.**
+- `tests/dashboard-presence.test.ts`: período padrão e limite, uma obra com tudo, todas as obras sem nomes, corte por tamanho.
+- `tests/agent-global-tools.test.ts`: a lista de ferramentas.
+
+Não houve teste logado nem pergunta real.
+
+**Pendências.** Conferir logado, numa obra com lista copiada, a pergunta "quem trabalhou bloqueado esta semana?" e comparar com o quadro 2.2 da aba 0.
+
 ## Próximas etapas
 
 - **Ferramentas de detalhe dos controles** (levantamento de 23/11/2026): ferramentas próprias para a lista de cards do Quadro de Restrições, o histograma por dia e por função, as inspeções do checklist e as tarefas da legalização; `listar_tarefas_mes` com escolha do cronograma do mês; leitura da aba Acessos.

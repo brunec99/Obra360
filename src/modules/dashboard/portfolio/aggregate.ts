@@ -1,6 +1,7 @@
 import { textKey } from '@/modules/curto-prazo/sheet-view';
 import { SAFETY_CONSEQUENCES } from '@/domain/safety';
 import { dayMonth, pct, PORTFOLIO_MODULES, signedPoints, type KpiCard, type PortfolioModule, type Segment } from '../model';
+import { presencePortfolioOf } from '../presence-panel';
 import type { DashboardPeriod } from '../period';
 import type { BucketPpc } from '../period-views';
 import {
@@ -710,6 +711,7 @@ export function aggregatePortfolio({ period, rows, shown }: PortfolioAggregateIn
     unmeasured: unmeasuredOf(started),
     dailyEvents: dailyEventsOf(started),
     dailyEquipment: dailyEquipmentOf(started),
+    presence: presencePortfolioOf(started),
     noData: noDataOf(started),
   };
 }

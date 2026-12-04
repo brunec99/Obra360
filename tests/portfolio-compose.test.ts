@@ -299,17 +299,32 @@ test('sem período escolhido: Mensal no mês da semana apurada mais recente, com
   assert.equal(composed.totals.short.planned, 90);
   assert.equal(composed.totals.short.fulfilled, 61);
   // Todos os quadros: ninguém escondido, a Aurora sem longo prazo, sem vagões, sem médio prazo e sem terminalidade.
-  // Desde 12/11/2026 são onze quadros e, desde 01/12/2026, treze (Diário de Obra e custo); os que vêm da rota dos
-  // quadros novos ficam escondidos aqui porque o teste não passa `extras`.
+  // Desde 12/11/2026 são onze quadros, desde 01/12/2026 treze (Diário de Obra e custo) e, desde 03/12/2026, quatorze
+  // (lista de presença); os que vêm da rota dos quadros novos ficam escondidos aqui porque o teste não passa `extras`.
   assert.deepEqual(
     composed.shown,
     PORTFOLIO_MODULES.map(m => m.id),
   );
-  assert.equal(composed.shown.length, 13);
+  assert.equal(composed.shown.length, 14);
   const aurora = composed.rows.find(row => row.work.id === 'obra-2')!;
   assert.deepEqual(
     PORTFOLIO_MODULES.map(m => aurora.status[m.id].kind),
-    ['absent', 'hidden', 'hidden', 'absent', 'absent', 'ready', 'hidden', 'absent', 'hidden', 'hidden', 'hidden', 'ready', 'hidden'],
+    [
+      'absent',
+      'hidden',
+      'hidden',
+      'absent',
+      'absent',
+      'ready',
+      'hidden',
+      'absent',
+      'hidden',
+      'hidden',
+      'hidden',
+      'hidden',
+      'ready',
+      'hidden',
+    ],
   );
   assert.ok(horizonte.longTerm && horizonte.wagons && horizonte.medium && horizonte.terminality && horizonte.safety);
   assert.equal(horizonte.medium.late, 1);

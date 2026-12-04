@@ -37,6 +37,7 @@ import {
   SafetyPanel,
 } from './extras/panels';
 import { flowSheets } from './extras/extras-summary';
+import { PRESENCE_DETAIL_FLOW, presenceDetailItems, PresencePanel } from './extras/presence-panels';
 
 /** O PDF da aba 0 (regra 11 do modelo aprovado): A4 paisagem, cabeçalho igual ao do painel do fechamento
  * (logos, nome da obra, semana analisada e atual; fora da escala semanal, a escala e o período — escalas de
@@ -55,7 +56,11 @@ import { flowSheets } from './extras/extras-summary';
  * produtividade e, quando longas, do diário, em duas colunas por folha e quantas folhas forem precisas
  * (`controlDetailItems` + `flowSheets`). Os quadros da folha "Controles de obra e SST" ficam do tamanho de antes.
  * No mesmo dia (pedido "prazo, custo, qualidade e SST"), o quadro Custo entra na folha da Linha de Balanço e do
- * Quadro de Restrições. */
+ * Quadro de Restrições.
+ *
+ * 03/12/2026: depois das listas completas dos controles, a folha "Lista de presença" (quadro 2.2 da lista, para quem
+ * tem o histograma) e as folhas "Lista de presença · listas completas", com TODAS as tabelas dela em uma coluna larga
+ * por folha (`presenceDetailItems` + `PRESENCE_DETAIL_FLOW`); o texto longo quebra em linhas, sem corte. */
 
 /** Espera máxima pelos quadros (plano de longo prazo, terminalidade, ranking) antes de imprimir assim mesmo. */
 const PANELS_TIMEOUT_MS = 10000;
@@ -188,6 +193,7 @@ export function DashboardPrint({ workId, filters }: { workId: string; filters: P
   const headcount = panels.headcount.status === 'ready' ? panels.headcount.data : undefined;
   const production = panels.production.status === 'ready' ? panels.production.data : undefined;
   const daily = panels.daily.status === 'ready' ? panels.daily.data : undefined;
+  const presence = panels.presence.status === 'ready' ? panels.presence.data : undefined;
   const safety = panels.safety.status === 'ready' ? panels.safety.data : undefined;
   const checklist = panels.checklist.status === 'ready' ? panels.checklist.data : undefined;
   const ctx = extrasContext(dash);
@@ -473,6 +479,36 @@ export function DashboardPrint({ workId, filters }: { workId: string; filters: P
       </Sheet>
     ));
   });
+  if (presence) {
+    sheets.push((page, total) => (
+      <Sheet key="presenca">
+        <Head dash={dash} title="LISTA DE PRESENÇA" filters={filtersLine} />
+        <div className="dsh-row" style={{ gridTemplateColumns: '1fr' }}>
+          <PresencePanel data={presence} variant="paper" ctx={ctx} />
+        </div>
+        <Foot dash={dash} page={page} total={total} generated={generated} />
+      </Sheet>
+    ));
+    const presenceDetails = presenceDetailItems(presence, ctx);
+    const presenceSheets = flowSheets(presenceDetails.map(detailFlowItem), PRESENCE_DETAIL_FLOW);
+    presenceSheets.forEach((columns, index) => {
+      sheets.push((page, total) => (
+        <Sheet key={`presenca-listas-${index}`}>
+          <Head
+            dash={dash}
+            title={`LISTA DE PRESENÇA · LISTAS COMPLETAS${presenceSheets.length > 1 ? ` (${index + 1} DE ${presenceSheets.length})` : ''}`}
+            filters={filtersLine}
+          />
+          <div className="dsh-row" style={{ gridTemplateColumns: '1fr' }}>
+            {columns.map((pieces, column) => (
+              <DetailColumn key={column} items={presenceDetails} pieces={pieces} />
+            ))}
+          </div>
+          <Foot dash={dash} page={page} total={total} generated={generated} />
+        </Sheet>
+      ));
+    });
+  }
 
   return (
     <div className="dsh-paper">

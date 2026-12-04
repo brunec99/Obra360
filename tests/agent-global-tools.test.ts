@@ -319,6 +319,7 @@ test('GLOBAL_TOOL_SPECS: as sete ferramentas da obra com `obra`, as novas e as d
       SAFETY_TOOL_SPEC.name,
       'consultar_estoque',
       'consultar_fvs',
+      'consultar_lista_presenca',
     ],
   );
   assert.ok(GLOBAL_TOOL_SPECS.includes(TERMINALITY_TOOL_SPEC));

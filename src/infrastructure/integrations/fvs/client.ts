@@ -189,3 +189,8 @@ export function createFvsReader(options: FvsReaderOptions = {}) {
     }
   };
 }
+
+/** Para as outras leituras do Hub pela mesma consulta (03/12/2026: lista de presença, `sst-workers.ts`): a chamada com
+ * os mesmos erros em português e a lista de obras com o mesmo cache. */
+export const fvsCall = call;
+export const fvsWorksList = fvsWorks;

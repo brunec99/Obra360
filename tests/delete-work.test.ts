@@ -213,6 +213,19 @@ async function seedWork(db: PGlite, required: Map<string, Columns>, p: string, c
     role: 'Engenheiro',
     quantity: 1,
   });
+  // 0066: a lista de presença, as cópias, o grupo da obra e a lista vista no grupo saem pela cascata de work_id.
+  await insert('presence_lists', { id: `${p}-presenca`, work_id: w, day: '2026-11-03', shift: 'manha', entries: '[]' });
+  await insert('presence_copies', { id: `${p}-copia`, list_id: `${p}-presenca`, code: `${code}-0311-M`, message: 'lista', entries: '[]' });
+  await insert('presence_groups', { group_jid: `${p}-grupo@g.us`, work_id: w, label: `Grupo ${code}` });
+  await insert('presence_group_posts', {
+    id: `${p}-postagem`,
+    message_id: `${p}-msg`,
+    group_jid: `${p}-grupo@g.us`,
+    work_id: w,
+    posted_at: STAMP,
+    body: 'Lista de presença',
+    list_id: `${p}-presenca`,
+  });
   // 0059: o Diário de Obra e as fotos dele saem pela cascata de work_id.
   await insert('daily_reports', { id: `${p}-diario`, work_id: w, report_date: '2026-11-03', created_by: 'u1', updated_by: 'u1' });
   await insert('daily_report_photos', {

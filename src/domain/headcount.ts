@@ -6,7 +6,8 @@
  * e as contas da tela (série, resumo, ranking, folha do dia) rodam no navegador e nos testes. */
 
 export type HeadcountId = string;
-export type HeadcountOrigin = 'app' | 'planilha';
+/** 'lista' (03/12/2026, migração 0066): linha escrita pela lista de presença ao ser copiada (`src/domain/presence.ts`). */
+export type HeadcountOrigin = 'app' | 'planilha' | 'lista';
 
 /** Uma linha do efetivo: quantas pessoas de uma função, de uma empresa, estavam na obra num dia. */
 export interface HeadcountEntry {

@@ -5,6 +5,7 @@ import type { LobBaselineDuration, LobDuration } from '@/domain/lob-agent-summar
 import type { LobPerformanceStatus } from '@/domain/lob-performance';
 import type { PendingTag } from '@/domain/pending-board';
 import type { PortfolioSafety } from '../portfolio/types';
+import type { PresenceBlock } from '../presence-panel';
 
 /** Quadros novos dos dashboards (12/11/2026, modelo aprovado "Dashboards completos e resumo semanal"): Linha de
  * Balanço e legalização (1.1), Quadro de Restrições (1.4), histograma (2.2), produtividade (2.3), segurança
@@ -284,6 +285,9 @@ export interface WorkExtras {
   checklist?: ExtrasCell<ChecklistBlock>;
   /** Diário de Obra (2.4), desde 01/12/2026. */
   daily?: ExtrasCell<DailyBlock>;
+  /** Lista de presença (Histograma 2.2), desde 03/12/2026; só quando a leitura pede (`includePresence`). O bloco e as
+   * contas estão em `../presence-panel.ts`. */
+  presence?: ExtrasCell<PresenceBlock>;
   /** Só quando a leitura pede (`includeSafety`): a aba 0 pede; o Dashboard geral já recebe a segurança pela
    * rota `GET /api/dashboard/obras`. */
   safety?: ExtrasCell<PortfolioSafety>;
@@ -297,4 +301,4 @@ export interface DashboardExtrasResponse {
 }
 
 /** O que cada módulo novo precisa em `WorkExtras` (o módulo `balanco` junta `lob` e a legalização do cliente). */
-export type ExtrasKey = 'headcount' | 'production' | 'restrictions' | 'lob' | 'cost' | 'checklist' | 'daily' | 'safety';
+export type ExtrasKey = 'headcount' | 'production' | 'restrictions' | 'lob' | 'cost' | 'checklist' | 'daily' | 'presence' | 'safety';

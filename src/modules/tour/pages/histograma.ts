@@ -2,11 +2,38 @@ import type { TourStep } from '../tours';
 
 /** Tour da aba 7, Histograma de mão de obra (11/11/2026). Os alvos ficam em
  * `histograma/headcount-overview.tsx`; o formulário de lançamento só aparece para quem pode lançar, e o
- * passo dele é pulado quando o alvo não está na tela. */
+ * passo dele é pulado quando o alvo não está na tela.
+ * 03/12/2026: o seletor das visões (Efetivo | Lista de presença) e os passos da lista de presença, com os alvos em
+ * `histograma/presence-view.tsx`. Cada visão pula os passos da outra, porque os alvos não estão na tela. */
 export const steps: TourStep[] = [
   {
     title: 'Aba 2.2 · Histograma de mão de obra',
     body: 'O efetivo de cada dia, por empresa e função, no lugar da planilha "ATR Histograma": quem estava na obra, quanto é mão de obra própria e quanto é de empreiteiro.',
+  },
+  {
+    target: 'headcount-views',
+    title: 'Efetivo ou lista de presença',
+    body: '"Efetivo" é a folha do dia, o histograma e os rankings. "Lista de presença" é onde o almoxarife marca quem está na obra em cada turno, com a marca da documentação lida do portal, e copia a mensagem para o grupo da obra. A escolha fica no endereço da página.',
+  },
+  {
+    target: 'presence-bar',
+    title: 'Dia, turno e de onde vêm as pessoas',
+    body: 'A lista abre em hoje, no turno da manhã; não se monta lista de dia futuro. "Repetir a lista de ontem" (na tarde, "da manhã") põe de uma vez quem estava na lista anterior, com a marca de agora; depois é só tirar quem faltou. "Avulso" é para quem não está no portal: entra como ❌ sem cadastro. À direita, a hora em que as marcas foram lidas do portal e "atualizar".',
+  },
+  {
+    target: 'presence-portal',
+    title: 'Funcionários da obra no portal',
+    body: 'Todos os funcionários alocados na obra no portal de documentação, com a marca de cada um: ✅ liberado, ⭕ liberado com ressalva, ❌ bloqueado, 🟡 falta integração. Busque por nome, empresa ou função (acento e maiúscula não contam) ou filtre pela empresa. Marcar a caixa põe a pessoa na lista; desmarcar tira.',
+  },
+  {
+    target: 'presence-list',
+    title: 'A lista do turno',
+    body: 'As pessoas marcadas, por empresa, com a soma das marcas. A função pode ser trocada na própria linha. No ⋯ da linha: "Trocar a marca à mão" (com motivo obrigatório; a linha fica com ✋ e a marca do portal guardada ao lado), "Voltar à marca do portal" e "Tirar da lista". O rascunho é salvo sozinho a cada mudança.',
+  },
+  {
+    target: 'presence-copy',
+    title: 'Copiar a mensagem',
+    body: 'Lê o portal de novo, guarda a cópia e mostra a mensagem pronta para colar no grupo da obra (no celular, também "Compartilhar"). A cópia preenche a Folha do dia. Se alguma marca trocada à mão libera quem o portal não libera, a responsável de SST recebe e-mail. "Ver a mensagem" mostra a prévia sem copiar.',
   },
   {
     target: 'headcount-cards',

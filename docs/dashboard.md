@@ -712,3 +712,52 @@ Sexta parte do documento. Em 02/12/2026 o usuário pediu que, na aba 1.1 (Linha 
 - Ver logado na tela e num PDF salvo de fato, com as obras reais.
 - Corte antigo no PDF do geral: na folha inteira, mais de doze linhas (por exemplo, sete obras com Linha de Balanço e sete com Gantt de legalização) passam do painel, com ou sem as durações.
 - Os cartões da aba 1.1 (`lob-view.tsx`) usam as mesmas `lobDurations` e `durationGap`, então a tela e os dashboards dão o mesmo número com a mesma linha de base. O manual geral da Claudia (`agente.ts`) cita as durações entre os quadros que o panorama lê.
+
+# Lista de presença nos dashboards, no PDF e na Claudia (03/12/2026)
+
+Sétima parte do documento. A lista de presença do Histograma (2.2, visão "Lista de presença", migração 0066; módulo descrito em `docs/histograma.md`) entrou nos dashboards no mesmo trabalho, pela premissa de 01/12/2026 (todo dado que existe vai ao Dashboard geral, à aba 0, aos PDFs e à Claudia). Não houve modelo de UX antes: o pedido foi implementar seguindo o padrão dos quadros de controles.
+
+## Regras
+
+1. **Vale a última cópia** de cada lista (a mensagem que foi para o grupo). Lista nunca copiada é **rascunho**: fica fora de todas as contas e aparece à parte ("Rascunhos não copiados", com dia e turno). Lista copiada mais de uma vez conta como "corrigida".
+2. **Presentes por dia**: a lista copiada da manhã ou, sem ela, a da tarde (a mesma regra que preenche o histograma). As marcas por dia e por empresa contam essa lista, em pessoas-dia.
+3. **❌ junta bloqueado e sem cadastro** no portal, como a mensagem (`presenceTotals`). A marca que conta é `entryMark` (a à mão, quando houver).
+4. **Quem trabalhou bloqueado**: pessoa com ❌ ou 🟡 em qualquer lista copiada do período (manhã ou tarde), com os dias, em quantas listas e os motivos (o da marca à mão ou o do portal). A mesma pessoa em listas diferentes: pelo id do portal, ou pelo nome sem acento (avulso).
+5. **Marcas trocadas à mão**: uma linha por pessoa, dia e troca (a mesma troca na manhã e na tarde vira uma linha com os dois turnos), com motivo e quem marcou; "liberou" = de ❌/🟡 para ✅/⭕, o caso que manda e-mail à SST. Também somadas por almoxarife.
+6. **Listas vistas no grupo**: as que a VM leu nos grupos do WhatsApp com data (Brasília) no período; "com código" = geradas pelo módulo, "sem código" = digitadas à mão; as pessoas a conferir são as `flags` da conferência. Lista ainda não conferida conta como "aguardando conferência", sem código nem flags.
+7. **E-mails**: os que as cópias (`presence_copies.emailed`) e as listas do grupo (`presence_group_posts.emailed`) puseram na fila, no período.
+8. **Dias sem lista**: dias úteis (segunda a sexta, fora feriado nacional, até ontem) sem nenhuma lista copiada; mesmas cores dos dias lançados (90% verde, 70–89% âmbar).
+9. **Acesso e nomes**: a célula segue a seção `histograma`; os nomes só chegam a quem tem o histograma, e só das obras liberadas. Não há CPF nos dados nem nos textos.
+10. A lista **não entra** no estado da obra, no Comparativo nem nos cartões do topo.
+
+## Contrato e servidor
+
+| Peça | Arquivo |
+| --- | --- |
+| Contas puras (`buildPresenceBlock`, `presencePortfolioOf`) e textos comuns (resumo, detalhe, soma) | `src/modules/dashboard/presence-panel.ts` |
+| Leitura só de consulta, cliente de serviço: listas do intervalo, cópias (sem a mensagem), pessoas só da última cópia, listas do grupo sem o texto, último dia copiado; páginas de mil e `in` em lotes de cem | `src/infrastructure/repositories/supabase/presence-dashboard-repository.ts` |
+| Célula `presence` (`WorkExtras.presence`), seção `histograma`, só quando a leitura pede (`includePresence`; a rota e o panorama da Claudia pedem, o resumo semanal por e-mail não) | `src/infrastructure/repositories/supabase/dashboard-extras.ts`, `src/app/api/dashboard/extras/route.ts`, `src/modules/dashboard/extras/types.ts` |
+| Quadro novo `presenca` (2.2, "Lista de presença", seção `histograma`, abre `?visao=presenca`) | `src/modules/dashboard/model.ts` |
+
+Sem a migração 0066, a célula vem "indisponível" (`PresenceDashboardUnavailableError`) e o geral diz "A lista de presença não está disponível neste ambiente."
+
+## Onde aparece
+
+- **Aba 0, tela** (`extras/presence-panels.tsx`, `use-dashboard-data.ts`, `dashboard-overview.tsx`): quadro "2.2 · Lista de presença" em Controles de obra, depois do histograma. Três blocos de resumo (listas copiadas por turno, dias com lista, corrigidas, rascunhos; presentes por dia, pico e a barra das marcas ✅ ⭕ ❌ 🟡; trabalharam bloqueados, marcas à mão e quantas liberaram, listas do grupo com e sem código, pessoas a conferir, e-mails à SST) e todas as tabelas com 5 linhas e "Ver todas (N)": presentes por dia, marcas por empresa, quem trabalhou bloqueado, marcas trocadas à mão, por almoxarife, listas vistas no grupo, pessoas a conferir e rascunhos. Ajuda ("?") com um parágrafo novo.
+- **Aba 0, PDF** (`dashboard-print.tsx`): depois das listas completas dos controles, a folha "Lista de presença" (o resumo, os 12 últimos dias com lista e as 6 maiores empresas) e as folhas "Lista de presença · listas completas", **uma coluna larga por folha** (`PRESENCE_DETAIL_FLOW`), com todas as tabelas. Como as linhas dessas folhas têm altura fixa (17 px, a conta de `flowColumns`), nome, empresa, dias e motivo longos quebram em **linhas de continuação** da própria tabela (`wrapText`, larguras fixas no papel), sem reticências.
+- **Dashboard geral, tela** (`portfolio/presence-charts.tsx`, `portfolio-overview.tsx`): quadro "2.2 · Lista de presença" em Controles de obra: resumo das obras em cartões e barra das marcas; tabela por obra (listas M/T, dias com lista, presentes por dia, pico, marcas, bloqueados, à mão com as que liberaram, grupo, sem código, a conferir, e-mails, rascunhos, última lista; linha "Todas"); presentes por dia com as obras lado a lado (T = só a lista da tarde); empresas somando as obras; e, com a obra, bloqueados, marcas à mão, por almoxarife, rascunhos, listas do grupo e pessoas a conferir (10 linhas e "Ver todas").
+- **Dashboard geral, PDF** (`portfolio-print.tsx`): na folha "Controles de obra e SST", depois do histograma, os mesmos painéis, todos inteiros, quebrados em "(1 de N)" pela altura estimada (`paperRowHeights`, com as colunas exportadas de `presence-charts.tsx`).
+- **Claudia geral**: ferramenta nova `consultar_lista_presenca` (`src/application/use-cases/agent-presence-report.ts`; obra ou "todas", `de`/`ate`, padrão as 4 últimas semanas, até 366 dias). Uma obra = tudo, com nomes e motivos, cortando cada lista em "e mais N" só se passar de 11.500 caracteres; "todas" = a linha de resumo de cada obra e a soma, sem nomes. O carregador (`global-data.ts`) só lê para quem tem o histograma. O panorama (`portfolio-text.ts`) traz a linha de resumo de cada obra (na versão curta, só o essencial; com até 3 obras, os primeiros bloqueados) e, no fim, a soma das obras sem nomes. Descrição de `panorama_obras`, prompt (`chat.ts`) e manual (`dashboard.ts`, `dashboard-geral.ts`, `agente.ts`) atualizados, sem subir o teto do índice do manual (20.696 de 21.000).
+
+## Validação (03/12/2026)
+
+- `npx tsc --noEmit -p .` sem erro; ESLint e Prettier nos arquivos tocados.
+- Testes novos em `tests/dashboard-presence.test.ts` (dados fictícios): regras 1 a 8, empresas, bloqueados, marcas à mão juntando turnos, fuso de Brasília nas listas do grupo, soma das obras, linhas por obra e pessoas a conferir, quebra de linha do PDF sem perder palavra, quadro na tela e no papel, célula só quando pedida e com o histograma, ferramenta da Claudia (período, uma obra, todas sem nomes, limite de tamanho) e nenhum CPF. Ajustados os testes que contam os quadros (13 → 14) e a lista de ferramentas.
+- Não visto logado nem impresso de verdade; o PDF não foi medido no Chromium.
+
+## Pendências
+
+- Ver logado com listas reais e um PDF salvo de fato (as alturas do resumo e das tabelas no PDF do geral são estimativas).
+- Coluna da lista de presença no Comparativo das obras e cartão no topo: ficaram de fora (a lista não entra no estado da obra).
+- Resumo semanal por e-mail: não lê a lista (a célula só vem com `includePresence`).
+- Tours da aba 0 e do geral não ganharam passo para o quadro novo.

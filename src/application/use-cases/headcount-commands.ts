@@ -166,7 +166,9 @@ export function planHeadcountCommand(
     if (!current) return fail('Lançamento não encontrado. Recarregue a página.');
     if (data.entries.some(e => e.id !== current.id && sameSlot(e, slot)))
       fail(`Já existe um lançamento de ${role} da ${company} neste dia. Edite aquela linha.`);
-    mutation.update.push({ ...current, ...slot, quantity: command.quantity, note, updatedAt: ctx.now });
+    // Linha da lista de presença editada à mão passa a ser lançamento à mão (a lista copiada de novo a reescreve).
+    const origin = current.origin === 'lista' ? 'app' : current.origin;
+    mutation.update.push({ ...current, ...slot, quantity: command.quantity, note, origin, updatedAt: ctx.now });
     return mutation;
   }
 

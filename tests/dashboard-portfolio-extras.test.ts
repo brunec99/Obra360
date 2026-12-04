@@ -343,7 +343,16 @@ test('estado de cada quadro novo na obra: célula ausente esconde, sem dado vira
   });
   // A rota não devolveu a obra: sem dado.
   assert.deepEqual(extraSources({ state, inPeriod: true, shown: ALL }).headcount, { status: 'absent' });
-  assert.deepEqual(EXTRA_ROUTE_MODULES, ['balanco', 'custo', 'restricoes', 'histograma', 'produtividade', 'diario', 'checklist']);
+  assert.deepEqual(EXTRA_ROUTE_MODULES, [
+    'balanco',
+    'custo',
+    'restricoes',
+    'histograma',
+    'presenca',
+    'produtividade',
+    'diario',
+    'checklist',
+  ]);
   assert.equal(extrasUrl(october), '/api/dashboard/extras?de=2026-10-05&ate=2026-10-31');
 });
 

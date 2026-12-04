@@ -77,6 +77,7 @@ interface Blocks {
   checklist?: PortfolioRow['checklist'];
   daily?: PortfolioRow['daily'];
   cost?: PortfolioRow['cost'];
+  presence?: PortfolioRow['presence'];
 }
 /** Uma linha do comparativo montada à mão: o módulo presente fica `ready`, o ausente `absent`. */
 function row(w: PortfolioWork, blocks: Blocks): PortfolioRow {
@@ -97,6 +98,7 @@ function row(w: PortfolioWork, blocks: Blocks): PortfolioRow {
       restricoes: cell(blocks.restrictions),
       terminalidade: cell(blocks.terminality),
       histograma: cell(blocks.headcount),
+      presenca: cell(blocks.presence),
       produtividade: cell(blocks.production),
       diario: cell(blocks.daily),
       seguranca: cell(blocks.safety),
@@ -706,13 +708,14 @@ test('extract: estado de cada módulo e o motivo do "—"', () => {
     'medio-prazo': { kind: 'error', message: 'Falhou.' },
     terminalidade: { kind: 'absent', reason: 'A terminalidade não está disponível neste ambiente.' },
     // Sem `safety` na entrada (chamada antiga), a segurança fica escondida; o mesmo vale para os quadros de 12/11/2026
-    // e para o Diário de Obra e o custo (01/12/2026).
+    // e para o Diário de Obra e o custo (01/12/2026) e a lista de presença (03/12/2026).
     seguranca: { kind: 'hidden' },
     balanco: { kind: 'hidden' },
     custo: { kind: 'hidden' },
     diario: { kind: 'hidden' },
     restricoes: { kind: 'hidden' },
     histograma: { kind: 'hidden' },
+    presenca: { kind: 'hidden' },
     produtividade: { kind: 'hidden' },
     checklist: { kind: 'hidden' },
   });

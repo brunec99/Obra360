@@ -8,6 +8,7 @@ import { periodCompanies, periodDelta, type ShortTermPanelData } from '../short-
 import type { TerminalityPanelData } from '../terminality-panel';
 import type { WagonsPanelData } from '../wagons-panel';
 import type { ChecklistBlock, CostBlock, DailyBlock, HeadcountBlock, ProductionBlock, RestrictionsBlock } from '../extras/types';
+import type { PresenceBlock } from '../presence-panel';
 import { coveragePercent } from './extras';
 import type {
   PortfolioBalance,
@@ -57,6 +58,8 @@ export interface PortfolioWorkInput {
   daily?: PortfolioSource<DailyBlock>;
   /** Custo (orçamento apropriado e valor agregado), desde 01/12/2026, da mesma rota. Ausente = escondido. */
   cost?: PortfolioSource<CostBlock>;
+  /** Lista de presença (2.2), desde 03/12/2026, da mesma rota. Ausente = escondido. */
+  presence?: PortfolioSource<PresenceBlock>;
   /** O motivo do "—" de um módulo ausente, quando o hook sabe mais que o padrão (`ABSENT_REASON`). */
   reasons?: Partial<Record<PortfolioModule, string>>;
 }
@@ -72,6 +75,7 @@ export const ABSENT_REASON: Record<PortfolioModule, string> = {
   restricoes: 'A obra não usa o Quadro de Restrições.',
   terminalidade: 'Sem pendências de terminalidade até o fim do período.',
   histograma: 'A obra não usa o histograma.',
+  presenca: 'A obra não usa a lista de presença.',
   produtividade: 'A obra não usa o controle de produtividade.',
   diario: 'A obra não usa o Diário de Obra.',
   seguranca: 'Sem apontamentos de segurança até o fim do período.',
@@ -234,6 +238,7 @@ export function extractRow(input: PortfolioWorkInput, period: DashboardPeriod): 
   const checklistSource: PortfolioSource<ChecklistBlock> = input.checklist ?? hidden;
   const dailySource: PortfolioSource<DailyBlock> = input.daily ?? hidden;
   const costSource: PortfolioSource<CostBlock> = input.cost ?? hidden;
+  const presenceSource: PortfolioSource<PresenceBlock> = input.presence ?? hidden;
   const status: Record<PortfolioModule, PortfolioCellStatus> = {
     'longo-prazo': cellOf(input.longTerm, reason('longo-prazo')),
     balanco: cellOf(balanceSource, reason('balanco')),
@@ -244,6 +249,7 @@ export function extractRow(input: PortfolioWorkInput, period: DashboardPeriod): 
     restricoes: cellOf(restrictionsSource, reason('restricoes')),
     terminalidade: cellOf(input.terminality, reason('terminalidade')),
     histograma: cellOf(headcountSource, reason('histograma')),
+    presenca: cellOf(presenceSource, reason('presenca')),
     produtividade: cellOf(productionSource, reason('produtividade')),
     diario: cellOf(dailySource, reason('diario')),
     seguranca: cellOf(safetySource, reason('seguranca')),
@@ -267,9 +273,10 @@ export function extractRow(input: PortfolioWorkInput, period: DashboardPeriod): 
   const checklist = readyData(checklistSource);
   const daily = readyData(dailySource);
   const cost = readyData(costSource);
+  const presence = readyData(presenceSource);
   // Regra 9 da segurança: o estado da obra não muda (a segurança, como a terminalidade, não entra nele). O custo
   // (01/12/2026) também não: o pedido não deu faixa para ele no estado, e o quadro "Prazo · Custo · Qualidade · SST"
-  // já mostra o tom de cada pilar.
+  // já mostra o tom de cada pilar. A lista de presença (03/12/2026) também não entra no estado.
   const { state, label } = workState({ short, longTerm, wagons, medium, restrictions, headcount, production, daily });
   return {
     work: input.work,
@@ -290,5 +297,6 @@ export function extractRow(input: PortfolioWorkInput, period: DashboardPeriod): 
     ...(checklist ? { checklist } : {}),
     ...(daily ? { daily } : {}),
     ...(cost ? { cost } : {}),
+    ...(presence ? { presence } : {}),
   };
 }
