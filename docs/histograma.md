@@ -17,7 +17,7 @@ sistema com a opção de lançar funcionários avulsos. Mantenha na mesma págin
 explicando como funciona e de onde vêm os dados. Aproveita para ligar ao diário de obra o histograma, obrigando a
 importação por lá." Depois disso vem o comunicado por e-mail aos engenheiros, à Renata (SST) e aos almoxarifes.
 
-**Situação:** implementado no worktree, testes locais passando; **não publicado** (sem migração).
+**Situação:** V1.18.1, no ar desde 04/12/2026 dentro da V1.19.1 (`c3f30b4a66e0`), que outra sessão publicou por cima do commit da V1.18.1 (`c2dc38fe06c8`); sem migração. Comunicado assinado pela Claudia enviado em 04/12/2026 aos engenheiros, à Renata e aos almoxarifes (30 pessoas em cópia oculta). Ainda sem uso logado.
 
 ### O que mudou
 
@@ -81,8 +81,13 @@ importação por lá." Depois disso vem o comunicado por e-mail aos engenheiros,
 
 ### Pendências
 
-- Publicar (V1.18.1) e mandar o comunicado por e-mail aos engenheiros, à Renata e aos almoxarifes.
-- Uso real logado e no celular.
+- Uso real logado e no celular (o guia no celular foi corrigido depois das capturas e não foi fotografado de novo).
+- Ninguém marcado em "Aviso da lista de presença" (04/12): sem isso, a troca de marca à mão e a conferência do grupo
+  não mandam e-mail.
+- Quem posta a lista no grupo sem poder montar pela tela: Genilson (Atmos) e Tito (Mozine) sem conta; Pedro Henrique
+  (Blentt) com login e sem perfil; João Victor (Brizz) no papel consulta e sem o Histograma.
+- Visto nas capturas e anterior a esta mudança (não mexido): datas do eixo do gráfico cortadas no celular; campo da
+  função mais estreito na linha com marca à mão; empresas da lista do turno na ordem em que foram marcadas.
 
 ## Lista de presença com a documentação (03/12/2026)
 

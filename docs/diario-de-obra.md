@@ -17,8 +17,8 @@ ligado ao Sienge) e quem tem perfil de consulta.
 
 ## Mão de obra só da lista de presença (04/12/2026)
 
-**Situação: implementado, não publicado** (worktree `Obra360-arrastar`, junto com a mudança do Histograma
-que tira o lançamento em massa do efetivo). Sem migração.
+**Situação:** V1.18.1, no ar desde 04/12/2026 dentro da V1.19.1 (`c3f30b4a66e0`), que outra sessão publicou por cima do commit da V1.18.1 (`c2dc38fe06c8`), junto com a mudança do Histograma que tira o lançamento em massa do efetivo. Sem
+migração. Comunicado enviado em 04/12/2026.
 
 Pedido do usuário em 04/12/2026: "ligar ao diário de obra o histograma obrigando a importação por lá". Junto,
 o Histograma (2.2) passou a aceitar efetivo **só pela lista de presença** copiada (com avulsos); a Folha do
@@ -72,9 +72,9 @@ linha com zero pessoas) e passa com equipe; a conferência põe a falta de mão 
 bloqueios. A rota de envio em si não tem teste automático (depende do Supabase e do Sienge): ela usa a mesma
 função testada.
 
-**Pendências:** publicar; conferir na tela logada e no celular (diário sem lista copiada, link para a lista,
-botão desabilitado, rascunho antigo no aparelho); avisar quem preenche o diário de que a mão de obra agora
-vem da lista de presença.
+**Pendências:** conferir na tela logada e no celular (diário sem lista copiada, link para a lista, botão
+desabilitado, rascunho antigo no aparelho). As capturas com dados fictícios de 04/12 mostraram a seção só leitura,
+o link e o botão desabilitado com o motivo.
 
 ## O que a tela faz
 
