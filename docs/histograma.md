@@ -18,10 +18,15 @@ do robô de WhatsApp foi bloqueado no mesmo dia, então a **fase 1** não posta 
 pronta e cola no grupo da obra. Modelo aprovado com as decisões A a D (artefato "Lista de presença com documentação",
 13 regras).
 
-**Situação:** código e testes prontos (V1.17.1, ainda **não publicada**). A migração **0066 foi criada e ainda não
-foi aplicada** no `takt-hub`. A leitura dos funcionários do portal depende da consulta `sst_colaboradores_obra`,
-pedida ao Thiago por e-mail em 03/12/2026: até ele abri-la, a tela avisa e só o avulso funciona (todos entram como
-"sem cadastro").
+**Situação (04/12/2026):** publicada como **V1.17.1** em `f21eb27c7311`. A migração **0066 foi aplicada** no
+`takt-hub` antes da publicação (transação pelo pooler; conferidos as cinco tabelas com RLS, `anon` e `authenticated`
+só com os privilégios padrão do banco, como as demais tabelas, a função executável por `anon` e `service_role` e não
+por `authenticated`, os seis grupos e a origem `lista`). A chave da VM foi gerada (só o hash está em
+`presence_vm_keys`) e o encaminhador foi instalado na VM, com o temporizador ligado. A leitura dos funcionários do
+portal usa a consulta `sst_colaboradores_obra`, pedida ao Thiago em 03/12/2026, e **já responde**: as 9 listas das
+últimas 24 horas que a VM mandou no primeiro uso foram conferidas contra o portal (ATM 7 avisos, BLT 32, BRZ 25, ESZ 2,
+MZN 15, TAU 4, somando pessoas não liberadas escritas como liberadas, nomes não achados e ambíguos). Nenhum e-mail saiu,
+porque ainda ninguém tem "Aviso da lista de presença".
 
 ### O que a tela faz
 
@@ -124,10 +129,8 @@ pedida ao Thiago por e-mail em 03/12/2026: até ele abri-la, a tela avisa e só 
 
 ### Pendências
 
-- Aplicar a 0066, gerar a chave da VM e instalar o encaminhador na VM (na publicação). No primeiro uso a VM manda
-  as listas das últimas 24 horas.
-- Thiago abrir a consulta `sst_colaboradores_obra` na função `fvs-consulta-obra360`.
-- Marcar Renata, engenheiros e o usuário em "Aviso da lista de presença".
+- Marcar Renata, engenheiros e o usuário em "Aviso da lista de presença" (até lá a conferência roda, mas nenhum
+  e-mail sai).
 - Perguntar à Renata se vacina "ausente" é ❌ ou ⭕ (em 02/12 ela marcou ⭕ dois casos que a regra dá ❌).
 - Fase 2, quando houver número novo do robô: postar no grupo sem copiar e colar.
 - Uso real logado e no celular do almoxarife.

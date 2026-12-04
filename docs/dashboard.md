@@ -715,6 +715,8 @@ Sexta parte do documento. Em 02/12/2026 o usuário pediu que, na aba 1.1 (Linha 
 
 # Lista de presença nos dashboards, no PDF e na Claudia (03/12/2026)
 
+**Situação:** publicado em 04/12/2026 na V1.17.1 (`f21eb27c7311`), com a migração 0066 aplicada. Ainda sem uso logado.
+
 Sétima parte do documento. A lista de presença do Histograma (2.2, visão "Lista de presença", migração 0066; módulo descrito em `docs/histograma.md`) entrou nos dashboards no mesmo trabalho, pela premissa de 01/12/2026 (todo dado que existe vai ao Dashboard geral, à aba 0, aos PDFs e à Claudia). Não houve modelo de UX antes: o pedido foi implementar seguindo o padrão dos quadros de controles.
 
 ## Regras
