@@ -2835,7 +2835,7 @@ Pedido do Jorge (e-mail "Feedback Obra 360", 03/12/2026): "Na coluna de predeces
 
 ### Publicação
 
-- V1.19.1. Sem migração, sem variável nova, sem pacote novo.
+- Commit `c3f30b4a66e0` (V1.19.1), publicado em produção em 04/12/2026 pelo roteiro do `PUBLICAR.md`: CI e Imagem verdes, sem migração, sem variável nova, sem pacote novo, audit sem alerta alto. No ar antes: `f21eb27c7311` (V1.17.1); a V1.18.1 (`c2dc38fe06c8`, Histograma pela lista de presença) subiu junto, com o OK do usuário. Resposta ao Jorge enviada na conversa "Feedback Obra 360", com Gabriel Andrade e Jonatan em cópia.
 
 ### Pendências
 
