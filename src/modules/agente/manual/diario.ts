@@ -35,7 +35,7 @@ Existe **um diário por obra e por dia**. Ele nasce como **rascunho** e, depois 
 
 - **Clima e jornada** por turno (manhã, tarde, noite) e o **índice pluviométrico**.
 - **Atividades** do dia, trazidas do curto prazo da semana ou digitadas.
-- **Mão de obra**, que é o histograma do dia (aba 2.2).
+- **Mão de obra**, que vem pronta da lista de presença do Histograma (aba 2.2) e não se edita no diário.
 - **Equipamentos**, **ocorrências**, **observações** e **fotos** com local.
 
 ### Quem pode o quê
@@ -59,7 +59,7 @@ A assistente ainda não lê nem preenche o diário: ela explica a tela por este 
   {
     id: 'diario-preencher',
     title: 'Diário de Obra: preencher clima, jornada, atividades, mão de obra, equipamentos e ocorrências',
-    summary: 'Turnos e clima, pluviométrico, atividades, mão de obra (o histograma do dia), equipamentos, ocorrências.',
+    summary: 'Turnos e clima, pluviométrico, atividades, mão de obra (só leitura, da lista de presença), equipamentos, ocorrências.',
     keywords: [
       'preencher o diário',
       'clima do dia',
@@ -72,6 +72,9 @@ A assistente ainda não lê nem preenche o diário: ela explica a tela por este 
       'atividade avulsa',
       'atividades do diário',
       'mão de obra do diário',
+      'editar mão de obra do diário',
+      'lista de presença no diário',
+      'diário sem mão de obra',
       'equipamentos do diário',
       'ocorrência',
       'ocorrências',
@@ -96,13 +99,13 @@ Escolha a **data** no topo da tela (abre em hoje). A tela mostra também os diá
 - Cada atividade tem **descrição** (até 200 letras), **local** (da lista de Locais da obra), **quantidade** (até 4 casas decimais), **unidade** (m2, m3, m, un, kg, t ou vb) e uma observação.
 - No Sienge todas entram como tarefa avulsa, com descrição, quantidade e local. Ligar a atividade à tarefa do planejamento do Sienge não faz parte desta etapa.
 
-### Mão de obra é o histograma do dia
+### Mão de obra vem da lista de presença (só leitura)
 
-A mão de obra do diário **é** o histograma (aba 2.2): o diário lê e grava as mesmas linhas, por **empresa** e **função**. É um lançamento só.
+Desde 04/12/2026 a mão de obra do diário **vem pronta da lista de presença do Histograma** (aba 2.2) e **não se edita no diário**: o almoxarife marca quem está na obra no turno e copia a lista, e o efetivo do dia (por **empresa** e **função**) aparece no diário.
 
-- O que já foi lançado no histograma do dia aparece pronto no diário; o que se lança no diário aparece no histograma.
-- **"Repetir o último dia"** copia as equipes do último dia lançado, para ajustar só as quantidades.
-- A grafia que a obra já usa para empresa e função vence, como no histograma.
+- Para mudar a mão de obra, abra a lista de presença do dia (o link **"Abrir a lista de presença"** fica na seção Mão de obra), corrija e **copie de novo**: o efetivo do dia é reescrito e o diário mostra o novo.
+- Não existe mais "Repetir o último dia" nem campo de empresa, função e quantidade no diário.
+- **Sem mão de obra no dia** (a lista do dia não foi copiada), o diário avisa na seção e o **envio ao Sienge fica bloqueado**.
 - Ao Sienge a mão de obra vai **por empresa**, somando as funções: o Sienge recebe o tipo de equipe ligado à empresa e a quantidade total. A função fica só no Obra 360. ATR e Takt vão como mão de obra direta; as demais empresas, como terceiros.
 
 ### Equipamentos
@@ -202,6 +205,7 @@ Antes de enviar, a tela confere o diário e mostra o que impede e o que vai fica
 - A obra **não estar ligada ao empreendimento do Sienge** (Configurações da obra, seção "Orçamento do Sienge").
 - **Nenhum turno** informado, ou turno com horário inválido (o fim precisa ser depois do início).
 - **Foto sem descrição**: o Sienge exige a descrição.
+- **Sem mão de obra no dia** (desde 04/12/2026): a lista de presença do dia precisa ter sido copiada no Histograma (2.2). A conferência mostra o motivo com o link para a lista, e o botão "Enviar ao Sienge" fica desabilitado.
 
 ### O que não impede, mas fica de fora
 
@@ -228,7 +232,7 @@ Só o administrador exclui e reabre. A única coisa que entra num diário enviad
 
 ### Excluir um rascunho
 
-Um diário que ainda é rascunho pode ser excluído por quem preenche; as fotos dele vão junto. A mão de obra do dia pertence ao histograma (aba 2.2) e é lá que se corrige ou exclui.`,
+Um diário que ainda é rascunho pode ser excluído por quem preenche; as fotos dele vão junto. A mão de obra do dia pertence ao histograma (aba 2.2): corrige-se na lista de presença do dia, copiando de novo.`,
   },
   {
     id: 'diario-ligacoes-sienge',
@@ -275,10 +279,11 @@ O local do Sienge é escolhido numa **lista com os locais cadastrados no Sienge*
 
 O Sienge recebe a mão de obra por **tipo de equipe** (são 57 tipos cadastrados lá). Cada empresa do histograma é ligada a um tipo. **Só o administrador** faz essa ligação, e ela vale para todas as obras. Quando o nome da empresa é igual ao de um tipo de equipe, a ligação é automática.
 
-## O que ainda falta (situação em 24/11/2026)
+## O que ainda falta (situação em 24/11/2026, revista em 04/12/2026)
 
 - O envio ao Sienge foi testado com diários de teste no **Atmos** (obra piloto), excluídos em seguida. O primeiro diário de verdade pela tela ainda não foi feito.
 - As atividades entram no Sienge como **avulsas**. A consulta às tarefas do planejamento do Sienge já está liberada, mas ligar a atividade a essas tarefas fica para uma próxima etapa.
+- 04/12/2026: a mão de obra passou a vir só da lista de presença do Histograma e o envio exige mão de obra no dia (implementado; confira na tela se já está no ar).
 - **Fora desta etapa:** corrigir só uma parte de um diário já enviado (hoje é excluir e reabrir), sugestão automática do clima e a assistente ler ou preencher o diário.
 
 Se algo disso já estiver diferente na tela, vale a tela: esta lista é a situação do dia em que o módulo foi criado.`,

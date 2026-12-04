@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { crewsOfDay, markDailyReportError, markDailyReportSent } from '@/application/use-cases/daily-report-commands';
-import type { DailyPhoto, DailyReport, DailySendResult } from '@/domain/daily-report';
+import { dailyCrewsBlocking, type DailyPhoto, type DailyReport, type DailySendResult } from '@/domain/daily-report';
 import { buildSiengeDailyReport, describeSiengeUser } from '@/domain/sienge-daily-report';
 import { DAILY_UUID, dailyBody, dailyError, dailyGate, dailyHeaders, dailyText } from '@/infrastructure/daily-report-support';
 import { SIENGE_NOT_CONFIGURED, siengeConfigFromEnv, SiengeError } from '@/infrastructure/integrations/sienge/client';
@@ -36,7 +36,8 @@ const SENDING = 'Este diário está sendo enviado ou foi alterado por outra pess
  *
  * O cuidado todo é não criar diário em dobro nem deixar diário órfão no Sienge:
  * 1. diário já enviado só devolve as fotos pendentes (clicar de novo não cria outro);
- * 2. o corpo sai de `buildSiengeDailyReport`, o mesmo que a tela mostrou na conferência; bloqueio → 400;
+ * 2. o corpo sai de `buildSiengeDailyReport`, o mesmo que a tela mostrou na conferência; bloqueio → 400. Antes dele,
+ *    a mão de obra: dia sem equipe no histograma (a lista de presença do dia não foi copiada) não vai (04/12/2026);
  * 3. pergunta ao Sienge se a obra já tem diário na data → 409;
  * 4. "reserva" o envio subindo a versão do diário: dois cliques ao mesmo tempo, só um passa;
  * 5. cria no Sienge (uma tentativa só) e grava "enviado" IMEDIATAMENTE; se essa gravação falhar, tenta a
@@ -62,11 +63,15 @@ export async function POST(request: Request) {
     const { report, photos } = current;
     if (report.status === 'sent')
       return NextResponse.json({ report, pendingPhotoIds: pendingIds(photos) } satisfies DailySendResult, { headers: dailyHeaders });
+
+    // A mão de obra do diário vem da lista de presença do Histograma (2.2): sem equipe no dia, não vai ao Sienge.
+    const crews = crewsOfDay((await loadHeadcountRange(workId, report.date, report.date)).entries, report.date);
+    const missingCrews = dailyCrewsBlocking(report.date, crews);
+    if (missingCrews) return dailyError(missingCrews, 400, { blocking: [missingCrews] });
     if (!siengeConfigFromEnv()) return dailyError(SIENGE_NOT_CONFIGURED, 503);
 
-    const [siengeBuildingId, headcount, locals, companyLinks, siengeUserCode, types] = await Promise.all([
+    const [siengeBuildingId, locals, companyLinks, siengeUserCode, types] = await Promise.all([
       loadSiengeBuildingId(workId),
-      loadHeadcountRange(workId, report.date, report.date),
       loadDailyLocals(workId),
       loadCompanyLinks(),
       loadSiengeUserCode(profile.id),
@@ -75,7 +80,7 @@ export async function POST(request: Request) {
     ]);
     const built = buildSiengeDailyReport({
       report,
-      crews: crewsOfDay(headcount.entries, report.date),
+      crews,
       photos,
       support: { siengeBuildingId, locals, companyLinks, crewTypes: types.crewTypes, siengeUserCode },
     });

@@ -30,7 +30,11 @@ export function DiaryOverview({ workId, initialDate }: { workId: string; initial
               O que você preenche fica guardado no aparelho a cada alteração e é salvo no servidor em seguida. Sem sinal, fica na fila e
               sobe sozinho quando o sinal volta.
             </p>
-            <p>A mão de obra é o histograma do dia (2.2): um lançamento só, visto nas duas telas.</p>
+            <p>
+              A mão de obra vem da lista de presença do Histograma (2.2): o almoxarife marca quem está na obra, copia a lista, e o efetivo
+              do dia aparece aqui. O diário não edita a mão de obra; para mudar, corrija a lista do dia e copie de novo. Sem mão de obra no
+              dia, o diário não vai ao Sienge.
+            </p>
             <p>
               Nada vai ao Sienge sozinho. O botão “Enviar ao Sienge” mostra a conferência antes; depois de enviado, o diário fica travado.
             </p>

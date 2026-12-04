@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { planDailyReportCommand } from '../src/application/use-cases/daily-report-commands';
-import { emptyDailyContent, type DailyContent, type DailyPhotoView, type DailyReport, type DailySupport } from '../src/domain/daily-report';
+import {
+  dailyCrewsMissingMessage,
+  emptyDailyContent,
+  type DailyContent,
+  type DailyPhotoView,
+  type DailyReport,
+  type DailySupport,
+} from '../src/domain/daily-report';
 import {
   alreadyApplied,
   applyResult,
@@ -59,8 +66,6 @@ const support = (over: Partial<DailySupport> = {}): DailySupport => ({
     { id: 'l2', name: 'Cobertura', siengeSiteId: null },
   ],
   companyLinks: [],
-  companies: ['ATR', 'Hidrotec'],
-  roles: ['Pedreiro'],
   commitments: [],
   siengeUserCode: 'MARIA.EXEMPLO',
   siengeUserMatches: [],
@@ -110,7 +115,6 @@ const day = (over: Partial<DiaryDay> = {}): DiaryDay => ({
   report: null,
   photos: [],
   crews: [],
-  lastCrews: null,
   days: [],
   support: support(),
   savedAt: '2026-11-24T09:00:00.000Z',
@@ -122,7 +126,6 @@ const save = (over: Partial<Extract<DiaryOperation, { kind: 'save' }>> = {}): Ex
   date: DATE,
   baseVersion: null,
   content: emptyDailyContent(),
-  crews: null,
   ...over,
 });
 const photoOp = (over: Partial<Extract<DiaryOperation, { kind: 'photo' }>> = {}): Extract<DiaryOperation, { kind: 'photo' }> => ({
@@ -156,25 +159,17 @@ test('o rascunho é uma operação só: cada alteração reescreve a que está n
   const view = localDay(day(), queue, 'novo');
   assert.equal(view.reportId, 'r1');
   assert.equal(view.content.notes, 'ab');
-  assert.equal(view.crewsTouched, false);
   assert.deepEqual(diarySituation(view), { key: 'device', label: 'Guardado no aparelho' });
 });
 
-test('a mão de obra só vai no comando quando a pessoa mexeu nela', () => {
-  const untouched = operationCommand(WORK, save());
-  assert.equal(untouched.type === 'save_report' && untouched.crews, null);
-  const touched = operationCommand(
-    WORK,
-    save({
-      crews: [
-        { company: ' ATR ', role: 'Pedreiro', quantity: 4 },
-        { company: 'atr', role: 'pedreiro', quantity: 2 },
-        { company: '', role: 'Servente', quantity: 3 },
-        { company: 'Hidrotec', role: 'Encanador', quantity: 0 },
-      ],
-    }),
-  );
-  assert.deepEqual(touched.type === 'save_report' && touched.crews, [{ company: 'ATR', role: 'Pedreiro', quantity: 6 }]);
+test('mão de obra (04/12/2026): o comando nunca leva crews, nem de rascunho antigo guardado no aparelho, e a tela mostra a do histograma', () => {
+  assert.equal('crews' in operationCommand(WORK, save()), false);
+  // Operação gravada no aparelho antes de 04/12/2026, com a mão de obra que a pessoa tinha editado.
+  const legacy = { ...save(), crews: [{ company: 'ATR', role: 'Pedreiro', quantity: 4 }] } as Extract<DiaryOperation, { kind: 'save' }>;
+  assert.equal('crews' in operationCommand(WORK, legacy), false);
+  const queue = putSave([], WORK, legacy, ids());
+  const fromHistogram = [{ company: 'AWA', role: 'Carpinteiro', quantity: 5 }];
+  assert.deepEqual(localDay(day({ crews: fromHistogram }), queue, 'novo').crews, fromHistogram);
 });
 
 test('o comando não leva linha em branco, e a tela continua com ela', () => {
@@ -338,13 +333,11 @@ test('conflito (409): a tela mostra, e recarregar descarta o rascunho e passa as
 
 test('409 depois de resposta perdida: se o servidor já tem o que ia ser gravado, não é conflito', () => {
   const content = { ...emptyDailyContent(), notes: 'igual ' };
-  const crews = [{ company: 'ATR', role: 'Pedreiro', quantity: 4 }];
   const stored = report({ ...cleanContent(content), version: 4 });
-  assert.equal(sameAsServer(save({ content, crews }), stored, [{ company: 'atr', role: 'pedreiro', quantity: 4 }]), true);
-  assert.equal(sameAsServer(save({ content, crews }), stored, []), false);
-  assert.equal(sameAsServer(save({ content: { ...content, notes: 'outro' } }), stored, []), false);
-  assert.equal(sameAsServer(save({ content, reportId: 'outro' }), stored, []), false);
-  assert.equal(sameAsServer(save({ content }), null, []), false);
+  assert.equal(sameAsServer(save({ content }), stored), true);
+  assert.equal(sameAsServer(save({ content: { ...content, notes: 'outro' } }), stored), false);
+  assert.equal(sameAsServer(save({ content, reportId: 'outro' }), stored), false);
+  assert.equal(sameAsServer(save({ content }), null), false);
   assert.equal(alreadyApplied('Esta foto já foi anexada. Recarregue a página.'), true);
   assert.equal(alreadyApplied('Foto não encontrada.'), false);
 });
@@ -353,12 +346,12 @@ test('versão defasada recusada pela regra do servidor conta como conflito, como
   // As mensagens vêm do planejador real: se o texto dele mudar, este teste avisa que a tela deixou de reconhecer.
   const stored = report({ version: 4 });
   const ctx = { actorId: 'u', now: '2026-11-24T12:00:00Z', today: '2026-11-24', newId: () => 'novo' };
-  const data = { report: stored, photos: [], headcount: [], localIds: [] };
+  const data = { report: stored, photos: [], localIds: [] };
   const refusal = (id: string, baseVersion: number | null) => {
     try {
       planDailyReportCommand(
         data,
-        { type: 'save_report', workId: WORK, id, date: stored.date, baseVersion, content: emptyDailyContent(), crews: null },
+        { type: 'save_report', workId: WORK, id, date: stored.date, baseVersion, content: emptyDailyContent() },
         ctx,
         WORK,
       );
@@ -437,11 +430,16 @@ test('conferência: pessoas por empresa, fotos com e sem local do Sienge, bloque
   assert.deepEqual(data.photos, { toSend: 3, withLocal: 1, withoutLocal: 2, alreadySent: 1 });
   assert.equal(data.shifts.length, 2);
   assert.deepEqual(data.build.blocking, []);
+  assert.equal(data.crewsMissing, null);
   assert.equal(data.build.warnings.length, 2);
   assert.deepEqual(companiesToLink(base.crews, base.support.crewTypes), ['Gesso Minas']);
-  // Sem empreendimento ligado e sem turno, o envio fica bloqueado.
+  // Sem empreendimento ligado, sem turno e sem mão de obra no dia (04/12/2026), o envio fica bloqueado.
   const blocked = day({ report: report({ shifts: [] }), support: support({ siengeBuildingId: null }) });
-  assert.equal(conference(blocked, localDay(blocked, [], 'novo')).build.blocking.length, 2);
+  const refused = conference(blocked, localDay(blocked, [], 'novo'));
+  assert.equal(refused.build.blocking.length, 3);
+  assert.equal(refused.crewsMissing, dailyCrewsMissingMessage(DATE));
+  assert.equal(refused.build.blocking[0], refused.crewsMissing, 'a falta de mão de obra vem primeiro, com o link para a lista');
+  assert.equal(refused.build.body, null);
 });
 
 test('datas: futuro vira hoje, e a faixa dos últimos dias marca rascunho e enviado', () => {
@@ -467,22 +465,20 @@ test('datas: futuro vira hoje, e a faixa dos últimos dias marca rascunho e envi
   assert.equal(dayStrip([], DATE, '2026-09-01').at(-1)?.date, '2026-09-04');
 });
 
-test('pacote de apoio: dia nunca lido abre em branco, sem sinal, com as listas e o último efetivo conhecido', () => {
+test('pacote de apoio: dia nunca lido abre em branco, sem sinal, com as listas e sem mão de obra até ler o servidor', () => {
   const read = day({
     crews: [{ company: 'ATR', role: 'Pedreiro', quantity: 6 }],
     days: [{ date: DATE, status: 'draft', siengeId: null, photos: 0, photosPending: 0 }],
     support: support({ commitments: [{ id: 'c1', name: 'Alvenaria', supplier: 'ATR', localId: 'l1' }] }),
   });
   const pkg = packageFromDay(read, null);
-  assert.equal(pkg.lastCrews?.date, DATE);
+  assert.equal('lastCrews' in pkg, false, 'sem "Repetir o último dia" desde 04/12/2026');
   const blank = dayFromPackage(pkg, '2026-11-25', '2026-11-25');
   assert.equal(blank.fromPackage, true);
   assert.equal(blank.report, null);
-  assert.equal(blank.lastCrews?.date, DATE);
+  assert.deepEqual(blank.crews, []);
   assert.deepEqual(blank.support.commitments, []);
   assert.equal(blank.support.locals.length, 2);
-  // Para um dia anterior ao efetivo conhecido, não há "último dia" a repetir.
-  assert.equal(dayFromPackage(pkg, '2026-11-20', '2026-11-25').lastCrews, null);
   // A leitura nova vale para os 60 dias que cobre; o resto do que já se sabia fica.
   const merged = mergeDays(
     [

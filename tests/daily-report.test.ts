@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import {
   DAILY_LIMITS,
   DAILY_SENT_MESSAGE,
+  dailyCrewsBlocking,
+  dailyCrewsMissingMessage,
   dailyPhotoPaths,
   emptyDailyContent,
   type DailyContent,
-  type DailyCrew,
   type DailyPhoto,
   type DailyReport,
   type DailyReportCommand,
@@ -19,7 +20,6 @@ import {
   crewsOfDay,
   dailyReportCommandTarget,
   emptyDailyMutation,
-  lastCrewsBefore,
   markDailyReportError,
   markDailyReportSent,
   parseDailyReportCommand,
@@ -28,7 +28,8 @@ import {
   type DailyReportContext,
 } from '../src/application/use-cases/daily-report-commands';
 
-/** Diário de Obra (2.4), 24/11/2026: regras dos comandos, acerto do histograma e marcações do envio. */
+/** Diário de Obra (2.4), 24/11/2026: regras dos comandos e marcações do envio. Desde 04/12/2026 o diário não grava a
+ * mão de obra (vem da lista de presença do Histograma) e o envio exige mão de obra no dia. */
 
 const W = 'obra-1';
 const DAY = '2026-11-23';
@@ -99,7 +100,6 @@ const HEADCOUNT: HeadcountEntry[] = [
 const data = (over: Partial<DailyReportPlanData> = {}): DailyReportPlanData => ({
   report: null,
   photos: [],
-  headcount: HEADCOUNT.map(e => ({ ...e })),
   localIds: ['loc-1', 'loc-2'],
   ...over,
 });
@@ -110,25 +110,19 @@ const save = (over: Partial<Extract<DailyReportCommand, { type: 'save_report' }>
   date: DAY,
   baseVersion: null,
   content: content(),
-  crews: null,
   ...over,
 });
 const plan = (d: DailyReportPlanData, command: DailyReportCommand, c = ctx()) => planDailyReportCommand(d, command, c, W);
 const refuses = (fn: () => unknown, message: RegExp) => assert.throws(fn, message);
 
 test('parse: forma de cada comando e alvo', () => {
-  const body = { type: 'save_report', workId: W, id: 'r-1', date: DAY, baseVersion: null, content: content(), crews: null, extra: 1 };
+  const body = { type: 'save_report', workId: W, id: 'r-1', date: DAY, baseVersion: null, content: content(), extra: 1 };
   assert.deepEqual(parseDailyReportCommand(body), save());
-  assert.deepEqual(
-    parseDailyReportCommand({ ...body, baseVersion: 2, crews: [{ company: 'AWA', role: 'Servente', quantity: 2, x: 1 }] }),
-    save({ baseVersion: 2, crews: [{ company: 'AWA', role: 'Servente', quantity: 2 }] }),
-  );
+  assert.deepEqual(parseDailyReportCommand({ ...body, baseVersion: 2 }), save({ baseVersion: 2 }));
   refuses(() => parseDailyReportCommand({ ...body, baseVersion: '2' }), /baseVersion/);
   refuses(() => parseDailyReportCommand({ ...body, content: null }), /content/);
   refuses(() => parseDailyReportCommand({ ...body, content: { ...content(), tasks: 'x' } }), /content\.tasks/);
   refuses(() => parseDailyReportCommand({ ...body, content: { ...content(), rainfall: '3' } }), /rainfall/);
-  refuses(() => parseDailyReportCommand({ ...body, crews: [{ company: 'AWA', role: 'Servente', quantity: '2' }] }), /crews\.quantity/);
-  refuses(() => parseDailyReportCommand({ ...body, crews: undefined }), /crews/);
   refuses(
     () => parseDailyReportCommand({ type: 'add_photo', id: 'p', reportId: 'r-1', description: 'x', localId: null, showInReports: 'sim' }),
     /showInReports/,
@@ -192,7 +186,7 @@ test('save_report cria o rascunho do dia, normalizado', () => {
   );
   const saved = m.saveReport!;
   assert.equal(m.expectVersion, null);
-  assert.equal(m.headcount, null);
+  assert.equal('headcount' in m, false, 'o diário não grava o histograma');
   assert.deepEqual(
     [saved.id, saved.workId, saved.date, saved.status, saved.version, saved.createdBy, saved.updatedBy, saved.createdAt, saved.lastError],
     ['r-1', W, DAY, 'draft', 1, 'u-2', 'u-2', NOW, ''],
@@ -298,95 +292,37 @@ test('save_report: validações do conteúdo', () => {
   bad({ equipments: Array.from({ length: DAILY_LIMITS.equipments + 1 }, (_, i) => ({ ...equipment, id: `q-${i}` })) }, /até 40/);
 });
 
-test('mão de obra: o diário acerta o histograma do dia (insere, atualiza, apaga)', () => {
-  const crews: DailyCrew[] = [
-    { company: ' awa ', role: 'CARPINTEIRO', quantity: 7 }, // muda a quantidade
-    { company: 'AWA', role: 'Servente', quantity: 2 }, // igual: não grava
-    { company: 'atr', role: 'engenheiro', quantity: 1 }, // nova no dia, na grafia da obra
-    { company: 'Nova Ltda', role: 'Pintor', quantity: 3 }, // nova na obra
-    // Hidrotec saiu da lista: apaga
-  ];
-  const m = plan(data(), save({ crews }));
-  const h = m.headcount!;
-  assert.deepEqual(h.delete, ['h-5']);
-  assert.equal(h.update.length, 1);
-  assert.deepEqual(
-    [
-      h.update[0].id,
-      h.update[0].quantity,
-      h.update[0].note,
-      h.update[0].origin,
-      h.update[0].company,
-      h.update[0].role,
-      h.update[0].updatedAt,
+test('mão de obra (04/12/2026): crews de uma fila antiga é ignorado e o rascunho grava sem tocar o histograma', () => {
+  // Comando como um aparelho com fila anterior a 04/12/2026 ainda manda: com a mão de obra, válida ou não.
+  const old = {
+    type: 'save_report',
+    workId: W,
+    id: 'r-1',
+    date: DAY,
+    baseVersion: null,
+    content: content({ notes: 'Concretagem da laje do 5º' }),
+    crews: [
+      { company: 'AWA', role: 'Carpinteiro', quantity: 7 },
+      { company: 'AWA', role: 'Carpinteiro', quantity: '3' },
     ],
-    ['h-3', 7, 'faltou 1', 'planilha', 'AWA', 'Carpinteiro', NOW],
-  );
-  assert.deepEqual(
-    h.insert.map(e => [e.company, e.role, e.quantity, e.workedOn, e.note, e.origin, e.workId, e.createdBy]),
-    [
-      ['ATR', 'Engenheiro', 1, DAY, '', 'app', W, 'u-2'],
-      ['Nova Ltda', 'Pintor', 3, DAY, '', 'app', W, 'u-2'],
-    ],
-  );
-  assert.equal(new Set(h.insert.map(e => e.id)).size, 2);
-  assert.ok(m.saveReport, 'grava o diário junto');
+  };
+  const command = parseDailyReportCommand(old);
+  assert.equal('crews' in command, false, 'a leitura do comando descarta a mão de obra');
+  assert.deepEqual(command, save({ content: content({ notes: 'Concretagem da laje do 5º' }) }));
+  const m = plan(data(), command);
+  assert.equal(m.saveReport?.notes, 'Concretagem da laje do 5º', 'o texto do rascunho não se perde');
+  assert.equal('headcount' in m, false);
+  assert.equal('headcount' in emptyDailyMutation(W), false);
+  // Também com crews nulo (fila de quem não tinha mexido na mão de obra).
+  assert.ok(plan(data(), parseDailyReportCommand({ ...old, crews: null })).saveReport);
 });
 
-test('mão de obra: crews nulo deixa o histograma como está; lista vazia apaga o dia', () => {
-  assert.equal(plan(data(), save({ crews: null })).headcount, null);
-  assert.deepEqual(plan(data(), save({ crews: [] })).headcount, { insert: [], update: [], delete: ['h-3', 'h-4', 'h-5'] });
-  // Dia sem lançamento e lista igual: nada a gravar.
-  const same = plan(data(), save({ date: '2026-11-20', crews: crewsOfDay(HEADCOUNT, '2026-11-20') })).headcount;
-  assert.deepEqual(same, { insert: [], update: [], delete: [] });
-});
-
-test('mão de obra: recusa linha repetida e número fora do histograma', () => {
-  const crew = (over: Partial<DailyCrew>): DailyCrew[] => [{ company: 'AWA', role: 'Pintor', quantity: 2, ...over }];
-  refuses(
-    () =>
-      plan(
-        data(),
-        save({
-          crews: [
-            { company: 'AWA', role: 'Carpinteiro', quantity: 2 },
-            { company: 'awa ', role: 'carpinteiro', quantity: 3 },
-          ],
-        }),
-      ),
-    /Carpinteiro da AWA aparece mais de uma vez/,
-  );
-  refuses(() => plan(data(), save({ crews: crew({ company: '  ' }) })), /empresa/);
-  refuses(() => plan(data(), save({ crews: crew({ role: '' }) })), /função/);
-  refuses(() => plan(data(), save({ crews: crew({ quantity: 0 }) })), /inteiro a partir de 1/);
-  refuses(() => plan(data(), save({ crews: crew({ quantity: 2.5 }) })), /inteiro a partir de 1/);
-  refuses(() => plan(data(), save({ crews: crew({ quantity: 501 }) })), /500/);
-  refuses(() => plan(data(), save({ crews: crew({ company: 'x'.repeat(81) }) })), /80/);
-  refuses(
-    () =>
-      plan(
-        data(),
-        save({ crews: Array.from({ length: DAILY_LIMITS.crews + 1 }, (_, i) => ({ company: 'AWA', role: `F${i}`, quantity: 1 })) }),
-      ),
-    /até 80 linhas/,
-  );
-  refuses(() => plan(data(), save({ date: '2026-11-25', crews: crew({}) })), /futuro/);
-});
-
-test('mão de obra: empresa nova escrita de dois jeitos no mesmo envio nasce com uma grafia só', () => {
-  const h = plan(
-    data(),
-    save({
-      crews: [
-        { company: 'Nova Ltda', role: 'Pintor', quantity: 1 },
-        { company: 'NOVA LTDA', role: 'Ajudante', quantity: 2 },
-      ],
-    }),
-  ).headcount!;
-  assert.deepEqual(
-    h.insert.map(e => e.company),
-    ['Nova Ltda', 'Nova Ltda'],
-  );
+test('envio (04/12/2026): sem mão de obra no dia o diário não vai ao Sienge; com equipe, passa', () => {
+  const message = dailyCrewsMissingMessage(DAY);
+  assert.match(message, /lista de presença de 23\/11 no Histograma \(2\.2\)/);
+  assert.equal(dailyCrewsBlocking(DAY, crewsOfDay(HEADCOUNT, '2026-11-21')), message, 'dia sem lista copiada');
+  assert.equal(dailyCrewsBlocking(DAY, [{ company: 'AWA', role: 'Servente', quantity: 0 }]), message, 'linha sem pessoas não conta');
+  assert.equal(dailyCrewsBlocking(DAY, crewsOfDay(HEADCOUNT, DAY)), null, 'dia com a lista copiada');
 });
 
 test('delete_report: só rascunho, e leva os arquivos das fotos', () => {
@@ -498,23 +434,13 @@ test('usuário do Sienge: aparado, em maiúsculas; vazio limpa', () => {
   refuses(() => plan(data(), { type: 'set_sienge_user', code: 'B' }), /2 a 50/);
 });
 
-test('crewsOfDay e lastCrewsBefore leem o histograma', () => {
+test('crewsOfDay lê o histograma do dia', () => {
   assert.deepEqual(crewsOfDay(HEADCOUNT, DAY), [
     { company: 'AWA', role: 'Carpinteiro', quantity: 5 },
     { company: 'AWA', role: 'Servente', quantity: 2 },
     { company: 'Hidrotec', role: 'Encanador', quantity: 4 },
   ]);
   assert.deepEqual(crewsOfDay(HEADCOUNT, '2026-11-21'), []);
-  assert.deepEqual(lastCrewsBefore(HEADCOUNT, '2026-11-24'), { date: DAY, crews: crewsOfDay(HEADCOUNT, DAY) });
-  assert.deepEqual(lastCrewsBefore(HEADCOUNT, DAY), {
-    date: '2026-11-20',
-    crews: [
-      { company: 'ATR', role: 'Engenheiro', quantity: 1 },
-      { company: 'AWA', role: 'Carpinteiro', quantity: 6 },
-    ],
-  });
-  assert.equal(lastCrewsBefore(HEADCOUNT, '2026-11-20'), null);
-  assert.equal(lastCrewsBefore([], DAY), null);
 });
 
 test('marcações do envio: enviado, recusado e reaberto', () => {

@@ -22,7 +22,7 @@ export const steps: TourStep[] = [
   {
     target: 'diario-mao-de-obra',
     title: 'Mão de obra',
-    body: 'É o histograma do dia: as mesmas linhas da aba 2.2, por empresa e função. O que você lança aqui aparece lá, e o que já foi lançado lá vem pronto. "Repetir o último dia" copia as equipes do último dia lançado. Ao Sienge a mão de obra vai por empresa, somando as funções.',
+    body: 'Vem pronta da lista de presença do Histograma (2.2): o almoxarife marca quem está na obra e copia a lista, e o efetivo do dia aparece aqui, por empresa e função. O diário não edita a mão de obra: para mudar, corrija a lista do dia e copie de novo. Sem mão de obra no dia, o envio ao Sienge fica bloqueado. Ao Sienge ela vai por empresa, somando as funções.',
   },
   {
     target: 'diario-fotos',
@@ -32,6 +32,6 @@ export const steps: TourStep[] = [
   {
     target: 'diario-enviar',
     title: 'Enviar ao Sienge',
-    body: 'No fim do dia, este botão cria o diário no Sienge e manda as fotos, uma de cada vez. Depois de enviado, o diário fica travado: para corrigir, um administrador exclui do Sienge e reabre. Sem sinal o rascunho fica guardado no aparelho, e o envio espera a conexão e o seu clique.',
+    body: 'No fim do dia, este botão cria o diário no Sienge e manda as fotos, uma de cada vez. Ele só libera com a mão de obra do dia, que vem da lista de presença copiada. Depois de enviado, o diário fica travado: para corrigir, um administrador exclui do Sienge e reabre. Sem sinal o rascunho fica guardado no aparelho, e o envio espera a conexão e o seu clique.',
   },
 ];

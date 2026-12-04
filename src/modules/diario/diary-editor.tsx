@@ -7,11 +7,11 @@ import {
   DAILY_READ_ONLY_MESSAGE,
   DAILY_SENT_MESSAGE,
   type DailyContent,
-  type DailyCrew,
   type DailyPhotoView,
   type DailyReport,
 } from '@/domain/daily-report';
 import { formatDay, weekdayName } from '@/domain/headcount';
+import { workPath } from '@/shared/format';
 import type { TerminalityPhoto } from '@/domain/terminality';
 import { useConfirm } from '@/modules/layout/confirm';
 import { useToast } from '@/modules/layout/toast';
@@ -87,7 +87,6 @@ const RETRY_EVERY = 30_000;
 interface Form {
   key: string;
   content: DailyContent;
-  crews: DailyCrew[];
 }
 
 type Load = { key: string; status: 'ready' | 'unavailable' | 'error'; message?: string; stale?: string };
@@ -177,7 +176,7 @@ export function DiaryEditor({
   // O formulário nasce do dia (servidor com a fila por cima) e depois é da pessoa: a volta de um salvamento
   // não o reescreve, para a linha que ela acabou de abrir em branco não sumir no meio da digitação.
   const formKey = `${key}:${seed}`;
-  if (view && form?.key !== formKey) setForm({ key: formKey, content: view.content, crews: view.crews });
+  if (view && form?.key !== formKey) setForm({ key: formKey, content: view.content });
 
   const runSync = useCallback(async () => {
     clearTimeout(timer.current);
@@ -300,9 +299,10 @@ export function DiaryEditor({
   const conflict = view.conflict;
   /** O formulário aceita alteração: pode editar, o diário não foi enviado e não há conflito a resolver. */
   const editable = day.canEdit && !sent && !conflict;
-  // Diário enviado: a mão de obra mostrada é a leitura do histograma de agora (ele segue editável na aba 2.2).
   const content = editable ? form.content : view.content;
-  const crews = editable ? form.crews : view.crews;
+  // A mão de obra é sempre a leitura do histograma (04/12/2026): o diário não edita, a lista de presença preenche.
+  const crews = view.crews;
+  const histogramHref = `${workPath(workId, 'histograma')}?dia=${date}`;
   const { support } = view;
   const situation = diarySituation(view);
   const problems = draftProblems(content);
@@ -325,13 +325,12 @@ export function DiaryEditor({
 
   /* ----- alterações do formulário ----- */
 
-  const update = (change: Partial<DailyContent>, nextCrews?: DailyCrew[]) => {
+  const update = (change: Partial<DailyContent>) => {
     if (!editable) return;
-    const next: Form = { key: form.key, content: { ...form.content, ...change }, crews: nextCrews ?? form.crews };
+    const next: Form = { key: form.key, content: { ...form.content, ...change } };
     touched.current = true;
     setForm(next);
-    // A mão de obra só vai no comando se a pessoa mexeu nela (agora ou numa alteração ainda na fila).
-    saveDraft(workId, date, view.reportId, next.content, nextCrews || view.crewsTouched ? next.crews : null);
+    saveDraft(workId, date, view.reportId, next.content);
     scheduleSync();
   };
   const sideCommand = (command: DiarySideCommand) => {
@@ -352,7 +351,7 @@ export function DiaryEditor({
           workId,
           date,
           view.reportId,
-          { content: form.content, crews: view.crewsTouched ? form.crews : null },
+          { content: form.content },
           crypto.randomUUID(),
           { image, thumb },
           { description: '', localId: null, showInReports: true },
@@ -486,7 +485,7 @@ export function DiaryEditor({
   const sections: { id: string; label: string; count?: number; bad?: boolean }[] = [
     { id: 'diario-clima', label: 'Clima', count: content.shifts.length, bad: content.shifts.length === 0 || problems.length > 0 },
     { id: 'diario-atividades', label: 'Atividades', count: content.tasks.length },
-    { id: 'diario-mao-de-obra', label: 'Mão de obra', count: totals.people },
+    { id: 'diario-mao-de-obra', label: 'Mão de obra', count: totals.people, bad: totals.people === 0 },
     { id: 'diario-equipamentos', label: 'Equipamentos', count: content.equipments.length },
     { id: 'diario-ocorrencias', label: 'Ocorrências', count: content.events.length },
     { id: 'diario-observacoes', label: 'Observações' },
@@ -758,14 +757,7 @@ export function DiaryEditor({
             disabled={!editable}
             onChange={tasks => update({ tasks })}
           />
-          <CrewsSection
-            crews={crews}
-            lastCrews={day.lastCrews}
-            companies={support.companies}
-            roles={support.roles}
-            disabled={!editable}
-            onChange={next => update({}, next)}
-          />
+          <CrewsSection crews={crews} date={date} histogramHref={histogramHref} fromPackage={day.fromPackage} />
           <EquipmentsSection
             equipments={content.equipments}
             types={support.equipmentTypes}
@@ -808,7 +800,7 @@ export function DiaryEditor({
         {!sent && (
           <aside aria-label="O que vai para o Sienge" className="panel hidden min-w-0 gap-3 p-4 lg:sticky lg:top-32 lg:grid">
             <h2 className="text-base font-bold text-slate-900">O que vai para o Sienge</h2>
-            <ConferencePanel data={summary} />
+            <ConferencePanel data={summary} histogramHref={histogramHref} />
             <p className="text-xs leading-5 text-slate-500">{LOCK_TEXT}</p>
           </aside>
         )}
@@ -823,19 +815,24 @@ export function DiaryEditor({
               {content.tasks.length} {content.tasks.length === 1 ? 'atividade' : 'atividades'} · {totals.people}{' '}
               {totals.people === 1 ? 'pessoa' : 'pessoas'} · {view.photos.length} {view.photos.length === 1 ? 'foto' : 'fotos'}
             </span>
+            {canSend && summary.crewsMissing && (
+              <Link href={histogramHref} className="text-link block">
+                Sem mão de obra: copie a lista de presença do dia no Histograma
+              </Link>
+            )}
           </p>
           {canSend && (
             <button
               type="button"
               data-tour="diario-enviar"
               className="button min-h-11 shrink-0"
-              disabled={!online || store.syncing || pendingHere > 0}
+              disabled={!online || store.syncing || pendingHere > 0 || summary.crewsMissing !== null}
               title={
                 !online
                   ? 'Sem sinal: o envio ao Sienge espera o sinal voltar.'
                   : pendingHere > 0
                     ? 'O envio libera quando tudo deste dia estiver salvo no servidor.'
-                    : undefined
+                    : (summary.crewsMissing ?? undefined)
               }
               onClick={() => setSend({ step: 'review' })}
             >
@@ -861,6 +858,7 @@ export function DiaryEditor({
         <SendDialog
           state={send}
           data={summary}
+          histogramHref={histogramHref}
           extraBlocking={[...(online ? [] : ['Sem sinal: o envio ao Sienge precisa de conexão.']), ...sendBlocking]}
           onConfirm={() => void confirmSend()}
           onClose={() => setSend(null)}

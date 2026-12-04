@@ -1,19 +1,19 @@
 import type { TourStep } from '../tours';
 
 /** Tour da aba 7, Histograma de mão de obra (11/11/2026). Os alvos ficam em
- * `histograma/headcount-overview.tsx`; o formulário de lançamento só aparece para quem pode lançar, e o
- * passo dele é pulado quando o alvo não está na tela.
- * 03/12/2026: o seletor das visões (Efetivo | Lista de presença) e os passos da lista de presença, com os alvos em
- * `histograma/presence-view.tsx`. Cada visão pula os passos da outra, porque os alvos não estão na tela. */
+ * `histograma/headcount-overview.tsx`, `headcount-guide.tsx` e `presence-view.tsx`.
+ * 04/12/2026: página única (guia, lista de presença, efetivo do dia, gráficos); saíram o seletor das visões e o
+ * formulário de lançar à mão. A coluna do portal só aparece para quem monta a lista: o passo dela é pulado para o
+ * papel consulta, porque o alvo não está na tela. */
 export const steps: TourStep[] = [
   {
     title: 'Aba 2.2 · Histograma de mão de obra',
-    body: 'O efetivo de cada dia, por empresa e função, no lugar da planilha "ATR Histograma": quem estava na obra, quanto é mão de obra própria e quanto é de empreiteiro.',
+    body: 'O efetivo de cada dia, por empresa e função, no lugar da planilha "ATR Histograma". Desde 04/12/2026 ele entra só pela lista de presença: o almoxarife marca quem está na obra em cada turno e copia a lista para o grupo da obra.',
   },
   {
-    target: 'headcount-views',
-    title: 'Efetivo ou lista de presença',
-    body: '"Efetivo" é a folha do dia, o histograma e os rankings. "Lista de presença" é onde o almoxarife marca quem está na obra em cada turno, com a marca da documentação lida do portal, e copia a mensagem para o grupo da obra. A escolha fica no endereço da página.',
+    target: 'headcount-guide',
+    title: 'Guia',
+    body: 'Os seis passos, da lista de presença ao e-mail de aviso, e de onde vem cada dado (portal de documentação, cadastro de empreiteiros, avulso, grupo da obra). Clique no título para fechar ou abrir; fica como você deixou neste navegador.',
   },
   {
     target: 'presence-bar',
@@ -33,22 +33,17 @@ export const steps: TourStep[] = [
   {
     target: 'presence-copy',
     title: 'Copiar a mensagem',
-    body: 'Lê o portal de novo, guarda a cópia e mostra a mensagem pronta para colar no grupo da obra (no celular, também "Compartilhar"). A cópia preenche a Folha do dia. Se alguma marca trocada à mão libera quem o portal não libera, a responsável de SST recebe e-mail. "Ver a mensagem" mostra a prévia sem copiar.',
+    body: 'Lê o portal de novo, guarda a cópia e mostra a mensagem pronta para colar no grupo da obra (no celular, também "Compartilhar"). A cópia faz o efetivo do dia ficar igual à lista. Se alguma marca trocada à mão libera quem o portal não libera, quem está marcado em "Aviso da lista de presença" recebe e-mail. "Ver a mensagem" mostra a prévia sem copiar.',
   },
   {
     target: 'headcount-cards',
     title: 'Indicadores',
-    body: 'O efetivo no último dia lançado (com o aviso de quantos dias úteis estão sem lançar), a média por dia útil, o pico do período e a parcela de empreiteiros nos homens-dia.',
+    body: 'O efetivo no último dia com efetivo (com o aviso de quantos dias úteis estão sem lista), a média por dia útil, o pico do período e a parcela de empreiteiros nos homens-dia.',
   },
   {
     target: 'headcount-day',
-    title: 'Folha do dia',
-    body: 'As empresas do dia escolhido, cada uma com as funções e as quantidades. As setas andam um dia de cada vez, com ou sem lançamento, até hoje.',
-  },
-  {
-    target: 'headcount-form',
-    title: 'Lançar',
-    body: 'Empresa, função e quantidade, com as sugestões em ordem alfabética. A lista de empresas traz os empreiteiros do cadastro da obra (Configurações) e as já lançadas; a empresa continua preenchida para a próxima função. Num dia vazio, "Repetir o último dia" copia as equipes do último dia lançado, e depois basta ajustar as quantidades na própria linha.',
+    title: 'Efetivo do dia',
+    body: 'O dia escolhido na lista de presença, por empresa, função e quantidade. Só para ver: é o que a lista copiada escreveu e a mão de obra do Diário de Obra (2.4). Para mudar, corrija a lista e copie de novo.',
   },
   {
     target: 'headcount-chart',

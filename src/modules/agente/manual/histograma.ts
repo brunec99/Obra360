@@ -2,12 +2,14 @@ import type { ManualSection } from './types';
 
 /** Manual da aba 7, Histograma de mão de obra (11/11/2026): o efetivo diário por empresa e função, que
  * substitui a planilha "ATR Histograma - Todas as obras". Escrito a partir do código da tela e dos comandos;
- * descreve só o que está implementado. 03/12/2026: seção da lista de presença (visão nova da aba). */
+ * descreve só o que está implementado. 03/12/2026: seção da lista de presença (visão nova da aba).
+ * 04/12/2026: o efetivo entra só pela lista de presença (sem Folha do dia de lançar à mão nem "Repetir o último dia"),
+ * a página virou uma só (guia, lista, efetivo do dia e gráficos) e o Diário de Obra só lê a mão de obra daqui. */
 export const sections: ManualSection[] = [
   {
     id: 'histograma-visao-geral',
     title: 'Histograma de mão de obra: para que serve e quem pode o quê',
-    summary: 'Aba 2.2 (antiga 7): efetivo diário, quem lança e como ler.',
+    summary: 'Aba 2.2 (antiga 7): efetivo diário pela lista de presença, o guia, de onde vem cada dado e como ler.',
     keywords: [
       'histograma',
       'aba 7',
@@ -33,25 +35,45 @@ export const sections: ManualSection[] = [
       'cadastro de empreiteiros',
       'ligação com o cadastro',
       'empresa fora do cadastro',
+      'guia do histograma',
+      'de onde vêm os dados',
+      'de onde vem o efetivo',
+      'efetivo do dia',
     ],
     screen: 'histograma',
     body: `## O que é a aba 2.2, Histograma de mão de obra
 
-É a planilha "ATR Histograma" dentro do sistema. Cada linha diz quantas pessoas de uma **função**, de uma **empresa**, estavam na obra num **dia**. Fica no grupo **2 · Controles de obra** do menu, como aba 2.2 (até 12/11/2026 era a aba 7).
+É o efetivo de cada dia da obra: quantas pessoas de cada **função**, de cada **empresa**, estavam na obra num **dia**. Substituiu a planilha "ATR Histograma" e fica no grupo **2 · Controles de obra** do menu, como aba 2.2 (até 12/11/2026 era a aba 7).
+
+**Desde 04/12/2026 o efetivo entra só pela lista de presença.** O almoxarife marca quem está na obra em cada turno (manhã e tarde), entre os funcionários da obra no portal de documentação, ou põe um avulso (nome, empresa e função). A lista copiada vira o efetivo do dia. Não existe mais lançar empresa, função e quantidade à mão, nem "Repetir o último dia" (a antiga Folha do dia de lançar saiu).
 
 ### Quem pode o quê
 
 - O módulo é liberado por pessoa, por um administrador (Configurações → Usuários → Módulos).
-- Quem tem o módulo e a obra **lança, edita e exclui**. O papel **consulta** só visualiza.
-- Desde 24/11/2026 a **mão de obra do Diário de Obra (aba 2.4)** são estas mesmas linhas: o que se lança no diário aparece aqui, e o que se lança aqui já vem no diário do dia. É um lançamento só.
+- Quem tem o módulo e a obra **monta e copia a lista de presença**. O papel **consulta** só vê a lista e os gráficos.
+- A **mão de obra do Diário de Obra (aba 2.4)** vem daqui e no diário é só leitura: para mudar, corrige-se a lista do dia e copia-se de novo. Desde 04/12/2026 o diário não é enviado ao Sienge se o dia não tem efetivo (ou seja, sem a lista do dia copiada).
 
-### O que a tela mostra
+### O que a tela mostra (uma página só, de cima para baixo)
 
-- **Cartões:** o efetivo no último dia lançado (com o aviso de quantos dias úteis estão sem lançar), a média por dia útil, o pico do período e a parcela de empreiteiros nos homens-dia.
-- **Folha do dia:** as empresas do dia escolhido, cada uma com as funções e as quantidades. É onde se lança.
-- **Histograma:** barras empilhadas por dia, semana ou mês. Dá para empilhar por **Próprio × empreiteiro**, por **Empresa** ou por **Função** e escolher o período (30 dias, 90 dias, 6 meses, 12 meses ou tudo). Empresa e função mostram as oito maiores e juntam o resto em "Demais".
-- **Por empresa** e **Por função:** homens-dia (pessoas × dias), a média da equipe nos dias em que esteve na obra e em quantos dias apareceu.
-- **Ligação com o cadastro da obra** (desde 30/11/2026, no fim da página): quanto do efetivo lançado está em empresa do cadastro de empreiteiros da obra e quais empresas foram lançadas com nome fora dele. Só aparece quando existe alguma empresa de fora. Ver a seção sobre lançar.
+- **Guia: como funciona o Histograma e de onde vêm os dados** (desde 04/12/2026): os seis passos, da lista ao e-mail, e a tabela de onde vem cada dado. Abre aberto na primeira visita; quem fecha encontra fechado nas próximas, no mesmo navegador.
+- **Lista de presença:** dia, turno, os funcionários da obra no portal e a lista do turno, com "Copiar a mensagem". Ver a seção da lista de presença.
+- **Efetivo da obra**, logo abaixo:
+  - **Cartões:** o efetivo no último dia com efetivo (com o aviso de quantos dias úteis estão sem lista), a média por dia útil, o pico do período e a parcela de empreiteiros nos homens-dia.
+  - **Efetivo do dia:** o dia escolhido na lista de presença, por empresa, função e quantidade. Só para ver: é o que a lista copiada escreveu e o que o Diário de Obra usa. Dia de antes da lista mostra o que foi lançado na planilha ou à mão, com esse aviso.
+  - **Histograma:** barras empilhadas por dia, semana ou mês. Dá para empilhar por **Próprio × empreiteiro**, por **Empresa** ou por **Função** e escolher o período (30 dias, 90 dias, 6 meses, 12 meses ou tudo). Empresa e função mostram as oito maiores e juntam o resto em "Demais".
+  - **Por empresa** e **Por função:** homens-dia (pessoas × dias), a média da equipe nos dias em que esteve na obra e em quantos dias apareceu.
+  - **Ligação com o cadastro da obra** (desde 30/11/2026, no fim da página): quanto do efetivo está em empresa do cadastro de empreiteiros da obra e quais empresas aparecem com nome fora dele. Só aparece quando existe alguma empresa de fora.
+
+O endereço /obras/{obraId}/histograma?dia=AAAA-MM-DD abre a página já no dia (é o link do Diário de Obra e do e-mail de aviso). O antigo ?visao=presenca abre a mesma página.
+
+### De onde vem cada dado
+
+- **Funcionários da obra, empresa, função e documentação:** do portal de documentação (o app de SST do Hub de Engenharia), lidos ao abrir a lista, em "atualizar" e na cópia.
+- **Empresa nos gráficos:** a do cadastro de empreiteiros da obra (Configurações → Empreiteiros e equipes); a empresa do portal é ligada a ele pelo nome.
+- **Função:** a última usada pela pessoa nesta obra ou, na primeira vez, a do portal; dá para trocar na lista.
+- **Avulso:** digitado pelo almoxarife; entra como ❌ sem cadastro.
+- **Lista colada no grupo:** lida do grupo da obra no WhatsApp a cada 2 minutos, para a conferência.
+- **Efetivo de antes da lista de presença:** a planilha "ATR Histograma" e o que foi lançado à mão na antiga Folha do dia; continua nos gráficos.
 
 ### Como ler os números
 
@@ -61,22 +83,27 @@ export const sections: ManualSection[] = [
 
 ### Quando foi o último lançamento de cada obra
 
-- Na aba, o primeiro cartão mostra o **último dia lançado** e quantos dias úteis estão sem lançar.
+- Na aba, o primeiro cartão mostra o **último dia com efetivo** e quantos dias úteis estão sem lista.
 - No **Dashboard geral**, o quadro de controles compara os **dias lançados** de cada obra no período.
-- A Claudia geral (administradores) responde "qual foi a última vez que cada obra preencheu o histograma?": ela lê, pelo panorama das obras, o efetivo médio, os dias lançados no período e a **data do último lançamento** de cada obra. Perguntando de até três obras, ela diz também os homens-dia do período e as cinco empresas com mais homens-dia. O efetivo de um dia e a divisão por função ela não lê; isso está na Folha do dia.`,
+- A Claudia geral (administradores) responde "qual foi a última vez que cada obra preencheu o histograma?": ela lê, pelo panorama das obras, o efetivo médio, os dias lançados no período e a **data do último lançamento** de cada obra. Perguntando de até três obras, ela diz também os homens-dia do período e as cinco empresas com mais homens-dia. O efetivo de um dia e a divisão por função ela não lê; isso está em "Efetivo do dia", na aba.`,
   },
   {
     id: 'histograma-lancar',
-    title: 'Histograma: lançar o efetivo do dia, repetir o último dia e corrigir',
-    summary: 'Folha do dia: lançar, repetir o último dia, corrigir.',
+    title: 'Histograma: como entra o efetivo do dia (só pela lista de presença) e como corrigir',
+    summary: 'O efetivo entra só pela lista de presença desde 04/12/2026; corrigir é corrigir a lista e copiar de novo.',
     keywords: [
       'lançar efetivo',
+      'como lançar o efetivo',
       'folha do dia',
       'repetir o último dia',
       'copiar dia anterior',
       'editar quantidade',
       'excluir lançamento',
-      'já está lançado neste dia',
+      'lançamento em massa',
+      'lançar à mão',
+      'não consigo lançar',
+      'sumiu o formulário',
+      'corrigir o efetivo',
       'empresa nova',
       'empresa não aparece na lista',
       'empresa fora do cadastro',
@@ -87,35 +114,26 @@ export const sections: ManualSection[] = [
       'mesma empresa com dois nomes',
       'função nova',
       'data no futuro',
-      'observação do efetivo',
-      'próximo dia',
-      'dia seguinte',
-      'setas da data',
-      'ordem alfabética',
-      'lista de funções',
     ],
     screen: 'histograma',
-    body: `## Lançar o efetivo do dia
+    body: `## Como entra o efetivo do dia
 
-1. Na **Folha do dia**, escolha o dia (abre em hoje para quem lança). As setas ‹ › andam **um dia de cada vez, com ou sem lançamento**, e a da direita para em hoje; o campo da data abre o calendário. (Até 24/11/2026 as setas só pulavam entre dias já lançados.)
-2. Preencha **Empresa**, **Função** e **Qtd.** e, se quiser, a **Observação** (falta, atestado, day off). Clique em **Lançar**. Ao clicar em **Empresa**, a lista mostra os **empreiteiros do cadastro da obra** (Configurações da obra → Empreiteiros e equipes) e as empresas já lançadas; em **Função**, as funções já lançadas na obra. As duas vêm **em ordem alfabética** (acento e maiúscula não mudam a ordem); digitar filtra a lista. Desde 30/11/2026 a empresa cadastrada em Configurações aparece na lista mesmo sem nunca ter sido lançada (antes só apareciam as já lançadas).
-3. A empresa continua preenchida para lançar a próxima função da mesma empresa.
+Desde 04/12/2026 o efetivo entra **só pela lista de presença**, no alto da aba 2.2. Não há mais formulário de empresa, função e quantidade, nem "Repetir o último dia", nem edição ou exclusão de linha do efetivo: a antiga Folha do dia de lançar à mão saiu, por decisão do Bruno. Pedido de lançar à mão (por uma aba aberta antes da mudança) é recusado com a explicação.
 
-### Repetir o último dia
-
-Num dia ainda **sem lançamentos**, o botão **Repetir o último dia** copia as equipes do último dia lançado antes dele. Depois é só ajustar as quantidades que mudaram. As observações não são copiadas.
+1. Monte a lista do turno: marque quem está na obra entre os funcionários do portal; quem não está no portal entra por **Avulso** (nome, empresa e função). **Repetir a lista** traz as mesmas pessoas da lista anterior.
+2. Clique em **Copiar a mensagem** e cole no grupo da obra.
+3. Ao copiar, o **efetivo do dia** fica igual à lista: uma linha por empresa e função, com a quantidade de pessoas, **contando os bloqueados** (estavam na obra). Vale a lista da manhã; a da tarde só conta quando o dia não tem lista da manhã copiada.
 
 ### Corrigir
 
-- **Quantidade:** digite o novo número na própria linha e saia do campo (ou Enter).
-- **Excluir:** a lixeira da linha, com confirmação.
+- Errou alguém, a empresa ou a função? Corrija a lista e **copie de novo**: o efetivo do dia é reescrito. A mensagem nova sai como "Lista de presença corrigida".
+- Linhas antigas de um dia (da planilha ou lançadas à mão antes de 04/12/2026) saem quando uma lista daquele dia é copiada: o dia fica igual à lista.
+- A lista aceita dias dos últimos 60 dias, nunca dia futuro.
+- Se o Diário de Obra do dia já foi enviado ao Sienge, a página avisa: copiar a lista de novo muda o histograma, mas não o diário que está no Sienge.
 
-### Regras que a tela aplica
+### Grafia
 
-- A mesma empresa e função só existe **uma vez por dia**. Lançar de novo é recusado com o aviso para editar a linha.
-- A grafia que a obra já usa vence: "ATR " é gravado como "ATR" e "pedreiro" como "Pedreiro". Empresa ainda não lançada é gravada na grafia do cadastro da obra.
-- Quando a empresa digitada **não está no cadastro de empreiteiros da obra**, a tela avisa "Empresa fora do cadastro da obra" (ou "Empresa nova, fora do cadastro da obra", se também nunca foi lançada), com o atalho **Cadastrar**, que abre as Configurações da obra. O lançamento **não é bloqueado**. ATR e Takt, mão de obra própria, não precisam de cadastro e não geram aviso. Para função que nunca foi lançada, o aviso é "Função nova nesta obra".
-- Não aceita data no futuro, quantidade zero nem mais de 500 pessoas numa linha.
+A grafia que a obra já usa vence: "ATR " é gravado como "ATR" e "pedreiro" como "Pedreiro". A empresa do portal é gravada na grafia do cadastro de empreiteiros da obra quando o nome casa.
 
 ### Ligação com o cadastro da obra (desde 30/11/2026)
 
@@ -125,10 +143,8 @@ No fim da página, o quadro **Ligação com o cadastro da obra** mostra o percen
 
 Para ligar uma empresa de fora, há dois caminhos:
 
-1. **Unificar:** na linha da empresa, escolha em "É a mesma que (cadastro)" a empresa correspondente e clique em **Unificar**. Todos os lançamentos daquela empresa na obra passam para a empresa do cadastro. Onde as duas já tinham a mesma função no mesmo dia, as quantidades somam numa linha. Pede confirmação e **não tem desfazer**. Faz quem pode lançar (o papel consulta não vê o botão).
-2. **Cadastrar:** se a empresa ainda não existe no cadastro, cadastre-a em Configurações da obra com o mesmo nome lançado; ela sai da lista sozinha.
-
-O campo Empresa da mão de obra do **Diário de Obra (2.4)** segue a mesma regra: sugere os empreiteiros do cadastro e grava na grafia dele.
+1. **Unificar:** na linha da empresa, escolha em "É a mesma que (cadastro)" a empresa correspondente e clique em **Unificar**. Todos os lançamentos daquela empresa na obra passam para a empresa do cadastro. Onde as duas já tinham a mesma função no mesmo dia, as quantidades somam numa linha. Pede confirmação e **não tem desfazer**. Faz quem monta a lista (o papel consulta não vê o botão). É a única alteração que se faz direto no efetivo: corrige o nome, não lança gente.
+2. **Cadastrar:** se a empresa ainda não existe no cadastro, cadastre-a em Configurações da obra com o mesmo nome; ela sai da lista sozinha.
 
 ATR e Takt não entram na lista e não são unificadas. A Claudia não unifica nem lê esse quadro; ele está na aba.
 
@@ -139,7 +155,7 @@ Os lançamentos antigos da planilha entram por importação, feita pelo administ
   {
     id: 'histograma-lista-presenca',
     title: 'Lista de presença: marcar quem está na obra, marcas do portal, troca à mão, cópia e e-mail',
-    summary: 'Lista de presença (2.2): marcas do portal, troca à mão, copiar para o grupo, e-mail e Folha do dia.',
+    summary: 'Lista de presença (2.2): marcas do portal, troca à mão, copiar para o grupo, e-mail e efetivo do dia.',
     keywords: [
       'lista de presença',
       'lista de presenca',
@@ -168,16 +184,16 @@ Os lançamentos antigos da planilha entram por importação, feita pelo administ
     screen: 'histograma',
     body: `## Lista de presença (desde 03/12/2026)
 
-Na aba 2.2, o seletor logo abaixo do cabeçalho alterna entre **Efetivo** (a Folha do dia, o histograma e os rankings) e **Lista de presença**. Na lista, o almoxarife marca quem está na obra em cada turno, e a marca da documentação de cada pessoa vem do **portal de documentação** (o app de SST do Hub de Engenharia). Ele copia a mensagem pronta e cola no grupo da obra no WhatsApp; o Obra 360 não posta nada no WhatsApp. O endereço da visão é /obras/{obraId}/histograma?visao=presenca: um link com ele abre direto na lista.
+Desde 04/12/2026 a lista fica no alto da aba 2.2, logo abaixo do guia, e é a **única entrada do efetivo** (até então havia um seletor Efetivo | Lista de presença e a Folha do dia de lançar à mão). O almoxarife marca quem está na obra em cada turno, e a marca da documentação de cada pessoa vem do **portal de documentação** (o app de SST do Hub de Engenharia). Ele copia a mensagem pronta e cola no grupo da obra no WhatsApp; o Obra 360 não posta nada no WhatsApp. O endereço /obras/{obraId}/histograma?dia=AAAA-MM-DD abre a lista já no dia.
 
 ### Quem pode o quê
 
 - Vê quem tem o módulo Histograma e a obra.
-- Monta, troca marca e copia quem pode lançar no histograma. O papel **consulta** só vê a lista, o histórico e, em "Ver a mensagem", o texto da última cópia.
+- Monta, troca marca e copia quem tem o módulo e não é do papel consulta. O papel **consulta** só vê a lista, o histórico e, em "Ver a mensagem", o texto da última cópia.
 
 ### Montar a lista
 
-1. Escolha o **dia** (abre em hoje; dia futuro não é aceito) e o turno **Manhã | Tarde**. Há uma lista por obra, dia e turno.
+1. Escolha o **dia** (abre em hoje; dia futuro não é aceito; até 60 dias para trás) e o turno **Manhã | Tarde**. Há uma lista por obra, dia e turno. O dia escolhido vale também para o "Efetivo do dia", mais abaixo na página.
 2. À esquerda, **Funcionários da obra no portal**: todos os alocados na obra, com a marca de cada um. O alto mostra quantos estão na obra, quantas empresas e a soma das marcas de hoje. Busque por nome, empresa ou função (acento e maiúscula não contam) ou filtre pela empresa. **Marcar a caixa põe a pessoa na lista; desmarcar tira.** O rodapé diz quantas estão marcadas.
 3. **Repetir a lista de ontem** põe de uma vez quem estava na lista anterior (na tarde, o botão diz **Repetir a lista da manhã**). Quem já está fica, a marca vem da leitura de agora, os avulsos repetem e a troca à mão não passa de uma lista para outra. Depois é só desmarcar quem faltou.
 4. **Avulso** é para quem não está no portal: nome, empresa (lista com o cadastro de empreiteiros da obra e as empresas do portal) e função. Entra como ❌ sem cadastro no portal. Se o nome digitado existe no portal, a tela oferece **Marcar do portal**.
@@ -208,16 +224,16 @@ No ⋯ da linha, **Trocar a marca à mão**: escolha a marca e escreva o **motiv
 ### Quando sai e-mail, e para quem
 
 - Só quando alguém que **não está liberado aparece como liberado**: marca trocada à mão de ❌ ou 🟡 para ✅ ou ⭕. Trocar para uma marca pior e pôr avulso não geram e-mail.
-- Sai na cópia, um e-mail para cada pessoa: quem tem a obra e a marca **Aviso da lista de presença** na grade de acessos (na prática, a responsável de SST, o engenheiro da obra e o Bruno) e o almoxarife que montou a lista. O corpo diz para quem mais foi.
+- Sai na cópia, um e-mail para cada pessoa: quem tem a obra e a marca **Aviso da lista de presença** na grade de acessos (na prática, a responsável de SST, o engenheiro da obra e o Bruno) e o almoxarife que montou a lista. O corpo diz para quem mais foi e traz o link da lista daquele dia.
 - A mesma troca, com o mesmo motivo, não repete o e-mail ao copiar de novo; uma troca nova gera e-mail só com a novidade. A janela "Mensagem pronta" avisa quando o e-mail saiu, e o histórico marca "e-mail enviado".
 
 ### Conferência da lista postada no grupo
 
 A VM do Bruno lê os grupos das obras pelo WhatsApp dele e manda ao Obra 360 a lista de presença postada. O Obra 360 acha a lista pelo código do rodapé e compara. Gera o mesmo e-mail quem aparece liberado no grupo sem estar: texto mexido no WhatsApp, pessoa acrescentada que não está liberada no portal, ou lista postada **sem código** (digitada fora do módulo, conferida contra o portal pelo nome). Nome que não se acha no portal, ou que serve para mais de uma pessoa, vai como "a conferir". A VM não posta nada. No histórico aparece, por exemplo, "Vista no grupo às 08:05 (Tito) · sem código · 2 a conferir", com cada pessoa, a marca mostrada no grupo e a marca que vale.
 
-### Folha do dia preenchida pela lista
+### A lista vira o efetivo do dia
 
-Ao copiar, a lista vira as linhas da **Folha do dia** (visão Efetivo): empresa × função × quantidade de pessoas, **contando os bloqueados**, que estão na obra esperando no refeitório. Vale a lista da manhã; a da tarde só preenche quando o dia não tem lista da manhã copiada. Essas linhas aparecem com a etiqueta "da lista de presença". Os outros lançamentos à mão do dia continuam valendo. Mudar a quantidade de uma linha da lista na Folha do dia vale até a próxima cópia, que reescreve a linha. A janela "Mensagem pronta" diz quantas linhas foram preenchidas.
+Ao copiar, a lista vira o **efetivo do dia**: empresa × função × quantidade de pessoas, **contando os bloqueados**, que estão na obra esperando no refeitório. Vale a lista da manhã; a da tarde só conta quando o dia não tem lista da manhã copiada. Desde 04/12/2026 o dia fica **igual à lista**: qualquer outra linha daquele dia (de cópia anterior, da planilha ou lançada à mão antes da mudança) sai. A janela "Mensagem pronta" avisa quantas linhas o efetivo do dia ficou tendo, e o quadro "Efetivo do dia", abaixo da lista, mostra o resultado. Esse efetivo é a mão de obra do Diário de Obra (2.4).
 
 ### Histórico
 

@@ -21,13 +21,15 @@ import {
   loadDailyPlanData,
   signDailyPhotos,
 } from '@/infrastructure/repositories/supabase/daily-report-repository';
-import { loadHeadcount } from '@/infrastructure/repositories/supabase/headcount-repository';
+import { loadHeadcountRange } from '@/infrastructure/repositories/supabase/headcount-repository';
 
 export const runtime = 'nodejs';
 
 /** Um comando do diário por requisição. `?workId=` é a obra aberta na tela (vale também para os comandos
  * que não são de uma obra: a ligação de empresa e o código de usuário). Aplica as regras
- * (`planDailyReportCommand`) sobre os dados atuais, grava e devolve o estado novo só do que mudou. */
+ * (`planDailyReportCommand`) sobre os dados atuais, grava e devolve o estado novo só do que mudou.
+ * Desde 04/12/2026 o diário não grava mão de obra: `crews` de uma fila antiga é ignorado na leitura do comando,
+ * e a gravação do rascunho devolve a mão de obra do dia como está no histograma (lista de presença). */
 export async function POST(request: NextRequest) {
   const gate = await dailyGate('write');
   if (gate instanceof NextResponse) return gate;
@@ -101,10 +103,13 @@ export async function POST(request: NextRequest) {
     const photo = mutation.insertPhoto ?? mutation.updatePhoto;
     if (photo) result.photo = (await signDailyPhotos([photo]))[0] ?? null;
     if (mutation.deletePhotoId) result.deletedPhotoId = mutation.deletePhotoId;
-    if (mutation.headcount) {
-      // Relê o histograma: é o que ficou no banco, na grafia que o planejador escolheu.
-      const day = mutation.saveReport?.date ?? data.report?.date ?? (command.type === 'save_report' ? command.date : null);
-      if (day) result.crews = crewsOfDay((await loadHeadcount(workId)).entries, day);
+    if (mutation.saveReport) {
+      // A mão de obra do dia como está no histograma agora: a lista de presença pode ter sido copiada depois da
+      // última leitura da tela. Falha nessa leitura não desfaz a gravação do rascunho, que já foi feita.
+      const day = mutation.saveReport.date;
+      result.crews = await loadHeadcountRange(workId, day, day)
+        .then(headcount => crewsOfDay(headcount.entries, day))
+        .catch(() => undefined);
     }
     if (mutation.localLink) result.locals = await loadDailyLocals(workId);
     if (mutation.companyLink) result.companyLinks = await loadCompanyLinks();

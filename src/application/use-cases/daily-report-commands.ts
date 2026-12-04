@@ -22,14 +22,7 @@ import {
   type DailyTask,
   type DailyWeather,
 } from '../../domain/daily-report';
-import {
-  cleanHeadcountName,
-  existingSpelling,
-  HEADCOUNT_LIMITS,
-  headcountKey,
-  isIsoDate,
-  type HeadcountEntry,
-} from '../../domain/headcount';
+import { cleanHeadcountName, HEADCOUNT_LIMITS, headcountKey, isIsoDate, type HeadcountEntry } from '../../domain/headcount';
 import { isDailyTime, isSiengeUserCodeFormat } from '../../domain/sienge-daily-report';
 
 /** Regras do Diário de Obra (2.4), 24/11/2026. Mesmo desenho do histograma (`headcount-commands.ts`): o
@@ -115,14 +108,8 @@ export function parseDailyReportCommand(body: unknown): DailyReportCommand {
         date: text(body.date, 'date'),
         baseVersion: numberOrNull(body.baseVersion, 'baseVersion'),
         content: parseContent(body.content),
-        crews:
-          body.crews === null
-            ? null
-            : records(body.crews, 'crews').map((crew): DailyCrew => ({
-                company: text(crew.company, 'crews.company'),
-                role: text(crew.role, 'crews.role'),
-                quantity: number(crew.quantity, 'crews.quantity'),
-              })),
+        // `crews` de um aparelho com fila anterior a 04/12/2026 é ignorado: o diário não grava mais mão de obra, e
+        // recusar o comando perderia o texto do rascunho que veio junto.
       };
     case 'delete_report':
       return { type: 'delete_report', id: text(body.id, 'id') };
@@ -190,7 +177,6 @@ export const emptyDailyMutation = (workId: string): DailyReportMutation => ({
   updatePhoto: null,
   deletePhotoId: null,
   removeFiles: [],
-  headcount: null,
   localLink: null,
   companyLink: null,
   siengeUser: null,
@@ -320,81 +306,6 @@ function normalizeContent(content: DailyContent, data: DailyReportPlanData): Dai
   };
 }
 
-// ----- Mão de obra: o diário grava o histograma do dia -----
-
-const slotKey = (company: string, role: string) => `${headcountKey(company)}\n${headcountKey(role)}`;
-
-/** A diferença entre a lista completa que a tela mandou e as linhas do histograma daquele dia. Mesmas
- * regras da aba 2.2: a grafia que a obra já usa vence, uma linha por empresa × função, inteiro de 1 a 500. */
-function planHeadcount(
-  crews: readonly DailyCrew[],
-  date: string,
-  data: DailyReportPlanData,
-  ctx: DailyReportContext,
-  workId: string,
-): NonNullable<DailyReportMutation['headcount']> {
-  if (crews.length > DAILY_LIMITS.crews) fail(`Mão de obra: até ${DAILY_LIMITS.crews} linhas por dia.`);
-  // As linhas novas da própria lista também contam como grafia existente, para "Nova" e "nova" (em funções
-  // diferentes, no mesmo envio) não nascerem como duas empresas.
-  // Depois das já lançadas vêm as do cadastro da obra, como na aba 2.2.
-  const companies = [...data.headcount.map(e => e.company), ...(data.registeredCompanies ?? [])];
-  const roles = data.headcount.map(e => e.role);
-
-  const ofDay = new Map<string, HeadcountEntry>();
-  const extras: string[] = [];
-  for (const entry of data.headcount) {
-    if (entry.workedOn !== date) continue;
-    const key = slotKey(entry.company, entry.role);
-    // Linha dobrada que já estava no banco: fica a primeira e a outra sai, senão o dia somaria em dobro.
-    if (ofDay.has(key)) extras.push(entry.id);
-    else ofDay.set(key, entry);
-  }
-
-  const result: NonNullable<DailyReportMutation['headcount']> = { insert: [], update: [], delete: extras };
-  const received = new Set<string>();
-  for (const crew of crews) {
-    const companyText = cleanHeadcountName(crew.company);
-    const roleText = cleanHeadcountName(crew.role);
-    if (!companyText) fail('Mão de obra: informe a empresa.');
-    if (!roleText) fail('Mão de obra: informe a função.');
-    if (companyText.length > HEADCOUNT_LIMITS.name || roleText.length > HEADCOUNT_LIMITS.name)
-      fail(`Empresa e função: até ${HEADCOUNT_LIMITS.name} caracteres.`);
-    const company = existingSpelling(companyText, companies);
-    const role = existingSpelling(roleText, roles);
-    if (!Number.isInteger(crew.quantity) || crew.quantity < 1)
-      fail(`${role} da ${company}: o número de funcionários deve ser um inteiro a partir de 1.`);
-    if (crew.quantity > HEADCOUNT_LIMITS.quantity)
-      fail(`${role} da ${company}: mais de ${HEADCOUNT_LIMITS.quantity} pessoas numa linha. Confira o número.`);
-    const key = slotKey(company, role);
-    if (received.has(key)) fail(`${role} da ${company} aparece mais de uma vez na mão de obra. Junte as linhas em uma só.`);
-    received.add(key);
-    companies.push(company);
-    roles.push(role);
-
-    const current = ofDay.get(key);
-    if (!current) {
-      result.insert.push({
-        id: ctx.newId(),
-        workId,
-        workedOn: date,
-        company,
-        role,
-        quantity: crew.quantity,
-        note: '',
-        origin: 'app',
-        createdBy: ctx.actorId,
-        createdAt: ctx.now,
-        updatedAt: ctx.now,
-      });
-    } else if (current.quantity !== crew.quantity) {
-      // Só a quantidade muda: observação, origem e grafia da linha continuam as do histograma.
-      result.update.push({ ...current, quantity: crew.quantity, updatedAt: ctx.now });
-    }
-  }
-  for (const [key, entry] of ofDay) if (!received.has(key)) result.delete.push(entry.id);
-  return result;
-}
-
 // ----- Fotos -----
 
 function photoFields(command: { description: string; localId: string | null; showInReports: boolean }, data: DailyReportPlanData) {
@@ -406,7 +317,7 @@ function photoFields(command: { description: string; localId: string | null; sho
   return { description, localId: command.localId, showInReports: command.localId === null ? false : command.showInReports };
 }
 
-/** Aplica as regras de um comando. `data` traz o diário e as fotos do alvo e o histograma inteiro da obra. */
+/** Aplica as regras de um comando. `data` traz o diário e as fotos do alvo e os locais da obra. */
 export function planDailyReportCommand(
   data: DailyReportPlanData,
   command: DailyReportCommand,
@@ -428,7 +339,6 @@ export function planDailyReportCommand(
           fail('Outra pessoa gravou este diário antes de você. Recarregue a página para ver a versão atual e refaça a alteração.');
       }
       const content = normalizeContent(command.content, data);
-      mutation.headcount = command.crews === null ? null : planHeadcount(command.crews, command.date, data, ctx, workId);
       if (current) {
         mutation.saveReport = { ...current, ...content, version: current.version + 1, updatedBy: ctx.actorId, updatedAt: ctx.now };
         mutation.expectVersion = command.baseVersion;
@@ -540,13 +450,6 @@ export function crewsOfDay(entries: readonly HeadcountEntry[], date: string): Da
     .filter(entry => entry.workedOn === date)
     .map(entry => ({ company: entry.company, role: entry.role, quantity: entry.quantity }))
     .sort(compareCrews);
-}
-
-/** O último dia com mão de obra lançada antes da data: alimenta o "Repetir o último dia". */
-export function lastCrewsBefore(entries: readonly HeadcountEntry[], date: string): { date: string; crews: DailyCrew[] } | null {
-  let last: string | null = null;
-  for (const entry of entries) if (entry.workedOn < date && (last === null || entry.workedOn > last)) last = entry.workedOn;
-  return last === null ? null : { date: last, crews: crewsOfDay(entries, last) };
 }
 
 // ----- Marcações do envio (a rota de envio grava o resultado destas) -----

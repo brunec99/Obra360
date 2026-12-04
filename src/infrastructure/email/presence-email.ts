@@ -117,7 +117,7 @@ export function presenceEmail(input: PresenceEmailInput): PresenceEmail {
           input.withCode ? '' : ', sem passar pelo módulo do Obra 360 (sem o código no rodapé)'
         }. Na conferência com o portal de documentação, ${plural(count, 'pessoa aparece', 'pessoas aparecem')} como liberada${count === 1 ? '' : 's'} sem estar, ou não foi achada pelo nome.`;
   const link = input.siteOrigin
-    ? safeLink(`${input.siteOrigin.replace(/\/$/, '')}${workPath(input.workId, 'histograma')}?visao=presenca`)
+    ? safeLink(`${input.siteOrigin.replace(/\/$/, '')}${workPath(input.workId, 'histograma')}?dia=${encodeURIComponent(input.day)}`)
     : undefined;
   const sentTo = input.recipients.length
     ? `Enviado para: ${input.recipients

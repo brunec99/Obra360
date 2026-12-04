@@ -1,6 +1,6 @@
 'use client';
 import { useSyncExternalStore } from 'react';
-import type { DailyCommandResult, DailyContent, DailyCrew, DailyPhotoView } from '@/domain/daily-report';
+import type { DailyCommandResult, DailyContent, DailyPhotoView } from '@/domain/daily-report';
 import {
   errorMessage,
   fetchDiary,
@@ -245,10 +245,10 @@ export async function patchDay(workId: string, date: string, result: DailyComman
 
 /* ---------- alterações (vão para a fila) ---------- */
 
-/** Grava o rascunho do dia no aparelho. `crews` nulo: a pessoa não mexeu na mão de obra. */
-export function saveDraft(workId: string, date: string, reportId: string, content: DailyContent, crews: DailyCrew[] | null) {
+/** Grava o rascunho do dia no aparelho. A mão de obra não entra (04/12/2026): vem da lista de presença do Histograma. */
+export function saveDraft(workId: string, date: string, reportId: string, content: DailyContent) {
   const baseVersion = state.days[dayKey(workId, date)]?.report?.version ?? null;
-  mutateQueue(queue => putSave(queue, workId, { kind: 'save', reportId, date, baseVersion, content, crews }, newIds()));
+  mutateQueue(queue => putSave(queue, workId, { kind: 'save', reportId, date, baseVersion, content }, newIds()));
 }
 
 /** Guarda uma foto no aparelho e a põe na fila. Os arquivos são gravados antes do registro, para nunca
@@ -258,7 +258,7 @@ export async function addPhoto(
   workId: string,
   date: string,
   reportId: string,
-  draft: { content: DailyContent; crews: DailyCrew[] | null },
+  draft: { content: DailyContent },
   photoId: string,
   files: StoredPhoto,
   fields: PhotoFields,
@@ -270,7 +270,7 @@ export async function addPhoto(
   }
   const exists = state.days[dayKey(workId, date)]?.report != null;
   const hasSave = state.queue.some(queued => queued.operation.kind === 'save' && queued.operation.reportId === reportId);
-  if (!exists && !hasSave) saveDraft(workId, date, reportId, draft.content, draft.crews);
+  if (!exists && !hasSave) saveDraft(workId, date, reportId, draft.content);
   mutateQueue(queue => putPhoto(queue, workId, { kind: 'photo', reportId, date, photoId, ...fields }, newIds()));
 }
 
@@ -358,7 +358,7 @@ async function attempt(queued: QueuedOperation): Promise<DailyCommandResult | 'r
     if (operation.kind === 'save' && isStaleDraft(error)) {
       const fresh = await refreshDay(queued.workId, operation.date).catch(() => false);
       const day = state.days[dayKey(queued.workId, operation.date)];
-      if (fresh && day && sameAsServer(operation, day.report, day.crews)) return { report: day.report, crews: day.crews };
+      if (fresh && day && sameAsServer(operation, day.report)) return { report: day.report, crews: day.crews };
     }
     throw error;
   }

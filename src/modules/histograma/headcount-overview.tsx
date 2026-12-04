@@ -1,8 +1,8 @@
 'use client';
 import Link from 'next/link';
-import { Suspense, useState, type FormEvent, type MouseEvent } from 'react';
+import { Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { ChevronLeft, ChevronRight, CopyPlus, Link2, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Link2, RefreshCw } from 'lucide-react';
 import {
   CONTRACTOR_LABEL,
   OTHERS_LABEL,
@@ -11,11 +11,10 @@ import {
   crewsOfDay,
   formatDay,
   headcountCatalog,
-  headcountKey,
   headcountRanking,
   headcountSeries,
   headcountSummary,
-  isRegisteredCompany,
+  isIsoDate,
   isWeekend,
   launchedDays,
   registeredCompanies,
@@ -37,15 +36,15 @@ import { useConfirm } from '@/modules/layout/confirm';
 import { CHART, seriesColor } from '@/shared/palette';
 import { workPath } from '@/shared/format';
 import { useHeadcount } from './api';
+import { HeadcountGuide } from './headcount-guide';
 import { PresenceView } from './presence-view';
 
-/** Tela da aba 7, Histograma de mão de obra (11/11/2026). De cima para baixo: a folha do dia (onde se
- * lança, como na planilha), os cartões do período, o histograma empilhado e os rankings por empresa e
- * função. Tudo é calculado no navegador sobre o efetivo inteiro da obra.
- * Desde 30/11/2026 o campo Empresa sugere também os empreiteiros do cadastro da obra (Configurações), e o
- * quadro "Ligação com o cadastro da obra" mostra as empresas lançadas com nome fora dele e as unifica.
- * Desde 03/12/2026 o seletor abaixo do cabeçalho alterna entre "Efetivo" (esta página) e "Lista de presença"
- * (`presence-view.tsx`), guardado na URL como `?visao=presenca`. */
+/** Tela da aba 2.2, Histograma de mão de obra (11/11/2026). Desde 04/12/2026 uma página só: o guia, a lista de
+ * presença (única entrada do efetivo, com avulso) e, embaixo, o efetivo do dia, os cartões do período, o histograma
+ * empilhado, os rankings por empresa e função e a ligação com o cadastro. Tudo é calculado no navegador sobre o
+ * efetivo inteiro da obra.
+ * Desde 30/11/2026 o quadro "Ligação com o cadastro da obra" mostra as empresas lançadas com nome fora do cadastro de
+ * empreiteiros (Configurações) e as unifica. */
 
 type Preset = '30' | '90' | '180' | '365' | 'tudo';
 const PRESETS: { id: Preset; label: string }[] = [
@@ -96,47 +95,6 @@ function Segmented<T extends string>({
         </button>
       ))}
     </div>
-  );
-}
-
-/** As duas visões da aba (03/12/2026). A escolha vai na URL (`?visao=presenca`), para links, para o manual e para o
- * Voltar do navegador: `pushState` entra no roteador do Next e atualiza o `useSearchParams`. Clique do meio e
- * Ctrl/Cmd+clique ficam com o `<a href>` real, como nas seções do curto prazo. */
-const VIEWS = [
-  { id: 'efetivo', label: 'Efetivo' },
-  { id: 'presenca', label: 'Lista de presença' },
-] as const;
-type View = (typeof VIEWS)[number]['id'];
-
-function ViewSwitch({ workId, view }: { workId: string; view: View }) {
-  const base = workPath(workId, 'histograma');
-  const open = (event: MouseEvent<HTMLAnchorElement>, href: string, current: boolean) => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    if (!current) window.history.pushState(null, '', href);
-  };
-  return (
-    <nav
-      data-tour="headcount-views"
-      aria-label="Visões do histograma"
-      className="mb-5 inline-flex max-w-full rounded-lg border border-slate-200 bg-slate-100/70 p-1"
-    >
-      {VIEWS.map(option => {
-        const href = option.id === 'efetivo' ? base : `${base}?visao=${option.id}`;
-        const current = view === option.id;
-        return (
-          <a
-            key={option.id}
-            href={href}
-            onClick={event => open(event, href, current)}
-            aria-current={current ? 'page' : undefined}
-            className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-semibold transition-colors ${current ? 'bg-white text-primary-ink shadow-sm ring-1 ring-primary-ring' : 'text-slate-600 hover:text-slate-900'}`}
-          >
-            {option.label}
-          </a>
-        );
-      })}
-    </nav>
   );
 }
 
@@ -345,7 +303,73 @@ function RegistryLink({
   );
 }
 
-/** A página da aba. O `Suspense` é o que o Next pede para `useSearchParams` (a visão vem de `?visao=`). */
+/** O efetivo do dia escolhido na lista de presença, só para ver (04/12/2026): é o que a lista copiada escreveu, por
+ * empresa e função, e o que o Diário de Obra (2.4) usa como mão de obra. Dia de antes da lista mostra o que foi
+ * lançado na planilha ou à mão. */
+function DayHeadcount({ entries, day, today, diarySent }: { entries: HeadcountEntry[]; day: string; today: string; diarySent: boolean }) {
+  const crews = crewsOfDay(entries, day);
+  const dayTotal = crews.reduce((sum, crew) => sum + crew.total, 0);
+  const fromList = crews.every(crew => crew.rows.every(entry => entry.origin === 'lista'));
+  return (
+    <section data-tour="headcount-day" className="panel mb-6 p-5" aria-labelledby="hc-day">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h2 id="hc-day" className="text-base font-bold text-slate-900">
+          Efetivo do dia
+        </h2>
+        <p className="text-sm text-slate-500">
+          {formatDay(day)} ({weekdayName(day)}
+          {isWeekend(day) ? ', fim de semana' : ''}
+          {day === today ? ', hoje' : ''}) · {number(dayTotal)} {dayTotal === 1 ? 'pessoa' : 'pessoas'} em {crews.length}{' '}
+          {crews.length === 1 ? 'empresa' : 'empresas'}
+        </p>
+      </div>
+      <p className="mb-4 text-sm text-slate-500">
+        {crews.length === 0
+          ? 'Nenhuma lista copiada neste dia. O efetivo aparece aqui quando a lista da manhã (ou a da tarde, se não houver a da manhã) é copiada.'
+          : fromList
+            ? 'Vem da lista de presença copiada (a da manhã; a da tarde só quando não há a da manhã). Para mudar, corrija a lista acima e copie de novo. É a mão de obra do Diário de Obra (2.4).'
+            : 'Lançado antes da lista de presença (planilha ou à mão). Copiar uma lista deste dia substitui estas linhas.'}
+      </p>
+      {diarySent && (
+        <div className="mb-4">
+          <Callout tone="warning">
+            O Diário de Obra deste dia já foi enviado ao Sienge. Uma lista copiada agora muda o histograma, mas não o diário que está no
+            Sienge.
+          </Callout>
+        </div>
+      )}
+      {crews.length > 0 && (
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {crews.map(crew => (
+            <div key={crew.company} className="rounded-xl border border-slate-200">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-3 py-2">
+                <span className="min-w-0 truncate text-sm font-bold text-slate-800">
+                  {crew.company}
+                  {crew.own && <span className="badge-muted ml-2">próprio</span>}
+                </span>
+                <span className="text-sm font-bold tabular-nums text-slate-900">{crew.total}</span>
+              </div>
+              <ul className="divide-y divide-slate-50">
+                {crew.rows.map(entry => (
+                  <li key={entry.id} className="flex items-center gap-2 px-3 py-1.5">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm text-slate-700">{entry.role}</span>
+                      {entry.note && <span className="block truncate text-xs text-warning">{entry.note}</span>}
+                    </span>
+                    <span className="text-sm font-semibold tabular-nums text-slate-900">{entry.quantity}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** A página da aba. O `Suspense` é o que o Next pede para `useSearchParams` (o dia pode vir em `?dia=`, do link do
+ * Diário de Obra). */
 export function HeadcountOverview({ workId }: { workId: string }) {
   return (
     <Suspense fallback={<LoadState rows={8} />}>
@@ -354,8 +378,12 @@ export function HeadcountOverview({ workId }: { workId: string }) {
   );
 }
 
+/** Desde 04/12/2026 uma página só, de cima para baixo: o guia, a lista de presença (a única entrada do efetivo, com
+ * avulso), o efetivo do dia escolhido na lista, os cartões do período, o histograma empilhado, os rankings por
+ * empresa e função e a ligação com o cadastro. A Folha do dia de lançar à mão e o "Repetir o último dia" saíram;
+ * `?visao=presenca` dos links antigos cai nesta mesma página. */
 function HeadcountPage({ workId }: { workId: string }) {
-  const view: View = useSearchParams().get('visao') === 'presenca' ? 'presenca' : 'efetivo';
+  const linkedDay = useSearchParams().get('dia');
   const context = usePlanning();
   const { state, reload, execute } = useHeadcount(workId);
   const { toast } = useToast();
@@ -364,7 +392,6 @@ function HeadcountPage({ workId }: { workId: string }) {
   const [grain, setGrain] = useState<HeadcountGrain>('semana');
   const [cut, setCut] = useState<HeadcountCut>('vinculo');
   const [pickedDay, setPickedDay] = useState<string>();
-  const [form, setForm] = useState({ company: '', role: '', quantity: '', note: '' });
   const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
 
@@ -375,70 +402,74 @@ function HeadcountPage({ workId }: { workId: string }) {
   if (!work || !actor?.workIds.includes(workId)) return <Missing label="Obra não encontrada" />;
   // "Hoje" no fuso da obra (America/Sao_Paulo), o mesmo das outras abas.
   const today = planning.today;
+  // O dia da lista e do efetivo do dia: o escolhido, o do link (`?dia=`, nunca futuro) ou hoje.
+  const day = pickedDay ?? (linkedDay && isIsoDate(linkedDay) && linkedDay <= today ? linkedDay : today);
 
   const header = (
     <TabHeader
       workId={workId}
       section="histograma"
       helpTitle="Como funciona: histograma de mão de obra"
-      description="O efetivo de cada dia, por empresa e função: quem estava na obra, quanto é próprio e quanto é empreiteiro."
+      description="Quem está na obra em cada turno, pela lista de presença com a documentação de cada pessoa, e o efetivo por empresa e função."
       help={
         <>
           <p>
-            É a planilha “ATR Histograma” dentro do sistema: cada linha diz quantas pessoas de uma função, de uma empresa, estavam na obra
-            num dia.
+            O efetivo entra só pela lista de presença: o almoxarife marca quem está na obra em cada turno (manhã e tarde), entre os
+            funcionários da obra no portal de documentação, ou põe um avulso (nome, empresa e função).
           </p>
           <p>
-            Lança-se na folha do dia; as setas ao lado da data andam um dia de cada vez, mesmo sem lançamento. “Repetir o último dia” copia
-            as equipes do último dia lançado para um dia ainda vazio; depois basta ajustar as quantidades que mudaram.
+            Cada pessoa aparece com a marca da documentação lida do portal. Ao copiar a mensagem para o grupo da obra, a lista da manhã vira
+            o efetivo do dia por empresa e função (a da tarde só quando não há a da manhã). Errou? Corrija a lista e copie de novo.
           </p>
           <p>
-            A mesma empresa e função só aparece uma vez por dia: lançar de novo pede para editar a linha. Nomes digitados com outra grafia
-            (“ATR ”, “pedreiro”) são gravados como a obra já escreve.
-          </p>
-          <p>
-            O campo Empresa sugere os empreiteiros cadastrados em Configurações da obra, além dos já lançados. Empresa lançada com nome que
-            não está no cadastro aparece no quadro “Ligação com o cadastro da obra”, no fim da página, onde dá para unificá-la com a empresa
-            do cadastro.
+            O efetivo alimenta os gráficos desta página, a mão de obra do Diário de Obra (2.4), os Dashboards e a Claudia. O guia no alto da
+            página explica cada passo e de onde vem cada dado.
           </p>
           <p>Nas visões por semana e por mês, o número é a média por dia útil lançado; sábado e domingo ficam fora da média.</p>
           <p>
-            Em “Lista de presença”, o almoxarife marca quem está na obra em cada turno; a marca da documentação de cada pessoa vem do
-            portal. Ele copia a mensagem pronta e cola no grupo da obra. Ao copiar, a lista preenche a Folha do dia (as linhas aparecem com
-            “da lista de presença”), e a responsável de SST recebe e-mail só quando uma marca trocada à mão libera quem o portal não libera.
+            Empresa com nome que não está no cadastro de empreiteiros da obra aparece no quadro “Ligação com o cadastro da obra”, no fim da
+            página, onde dá para unificá-la com a empresa do cadastro.
           </p>
         </>
       }
     />
   );
 
-  const views = <ViewSwitch workId={workId} view={view} />;
   // Cadastro "Empreiteiros e equipes" das Configurações da obra: o mesmo que o médio e o curto prazo usam.
   const registered = registeredCompanies(planning.data.teams.filter(team => team.workId === workId));
+  const presence = (
+    <PresenceView
+      workId={workId}
+      work={work}
+      today={today}
+      day={day}
+      onDayChange={setPickedDay}
+      actorName={actor.name}
+      registered={registered}
+      histogramRoles={state.status === 'ready' ? headcountCatalog(state.data.entries, registered).roles : []}
+      onHeadcountChanged={() => void reload()}
+    />
+  );
+  const top = (
+    <>
+      {header}
+      <HeadcountGuide />
+      {presence}
+      <h2 className="mb-4 mt-8 border-t border-slate-200 pt-6 text-lg font-bold text-slate-900">Efetivo da obra</h2>
+    </>
+  );
 
-  if (view === 'presenca')
+  if (state.status === 'loading')
     return (
       <>
-        {header}
-        {views}
-        <PresenceView
-          workId={workId}
-          work={work}
-          today={today}
-          actorName={actor.name}
-          registered={registered}
-          histogramRoles={state.status === 'ready' ? headcountCatalog(state.data.entries, registered).roles : []}
-          onHeadcountChanged={() => void reload()}
-        />
+        {top}
+        <LoadState rows={6} />
       </>
     );
-
-  if (state.status === 'loading') return <LoadState rows={8} />;
   if (state.status === 'error')
     return (
       <>
-        {header}
-        {views}
+        {top}
         <div className="panel space-y-4 p-6">
           <Callout tone="danger" role="alert">
             Não foi possível carregar o histograma. {state.message}
@@ -461,8 +492,7 @@ function HeadcountPage({ workId }: { workId: string }) {
   if (state.status === 'unavailable')
     return (
       <>
-        {header}
-        {views}
+        {top}
         <Callout tone="warning" role="status">
           O histograma ainda não foi ativado no banco: aplique a migração 0045.
         </Callout>
@@ -478,94 +508,32 @@ function HeadcountPage({ workId }: { workId: string }) {
   const series = headcountSeries(entries, filter, grain, cut);
   const companies = headcountRanking(entries, filter, 'empresa');
   const roles = headcountRanking(entries, filter, 'funcao');
-  const catalog = headcountCatalog(entries, registered);
   const coverage = registryCoverage(entries, registered);
   const settingsHref = workPath(workId, 'configuracoes');
-
-  // Folha do dia: quem lança abre em hoje; quem só consulta, no último dia lançado.
-  const day = pickedDay ?? (canEdit ? today : (lastDay ?? today));
-  const crews = crewsOfDay(entries, day);
-  const dayTotal = crews.reduce((sum, crew) => sum + crew.total, 0);
-  // As setas andam um dia de calendário, com ou sem lançamento (pedido do Jorge, 24/11/2026: antes só
-  // pulavam entre dias lançados e o dia seguinte vazio só abria pelo calendário). O último dia lançado
-  // antes deste continua sendo a origem de "Repetir o último dia".
-  const previousDay = [...days].reverse().find(d => d < day);
-  const dayBefore = addDays(day, -1);
-  const dayAfter = addDays(day, 1);
-  const canGoForward = dayAfter <= today;
-  const dayLabel = (iso: string) => `${formatDay(iso)} (${weekdayName(iso)})`;
   const lastTotal = lastDay ? entries.filter(e => e.workedOn === lastDay).reduce((sum, e) => sum + e.quantity, 0) : 0;
   const idleWorkdays = lastDay ? workdaysBetween(lastDay, today) : 0;
-  const known = (list: string[], text: string) => !text.trim() || list.some(name => headcountKey(name) === headcountKey(text));
 
-  const run = async (action: () => Promise<unknown>, done?: string) => {
-    setBusy(true);
-    try {
-      await action();
-      if (done) toast({ title: done });
-      return true;
-    } catch (error) {
-      toast({ title: 'Não foi possível gravar', description: error instanceof Error ? error.message : undefined, tone: 'danger' });
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    const ok = await run(() =>
-      execute({
-        type: 'save_entry',
-        workId,
-        workedOn: day,
-        company: form.company,
-        role: form.role,
-        quantity: Number(form.quantity),
-        note: form.note,
-      }),
-    );
-    // A empresa fica: o comum é lançar várias funções da mesma empresa em seguida.
-    if (ok) setForm(current => ({ company: current.company, role: '', quantity: '', note: '' }));
-  };
-  const saveQuantity = (entry: HeadcountEntry, text: string) => {
-    const quantity = Number(text);
-    if (text.trim() === '' || quantity === entry.quantity) return;
-    void run(() =>
-      execute({
-        type: 'save_entry',
-        id: entry.id,
-        workId,
-        workedOn: entry.workedOn,
-        company: entry.company,
-        role: entry.role,
-        quantity,
-        note: entry.note,
-      }),
-    );
-  };
   const unify = async (from: string, to: string) => {
     const ok = await confirm({
       title: `Unificar ${from} com ${to}?`,
       description: `Todos os lançamentos de ${from} nesta obra passam a ser de ${to}. Onde as duas têm a mesma função no mesmo dia, as quantidades somam. Não há desfazer.`,
       confirmLabel: 'Unificar',
     });
-    if (ok) void run(() => execute({ type: 'unify_company', workId, from, to }), `${from} agora é ${to}`);
-  };
-  const remove = async (entry: HeadcountEntry) => {
-    const ok = await confirm({
-      title: `Excluir ${entry.role} da ${entry.company}?`,
-      description: `Sai do efetivo de ${formatDay(entry.workedOn)}.`,
-      confirmLabel: 'Excluir',
-      tone: 'danger',
-    });
-    if (ok) void run(() => execute({ type: 'delete_entry', id: entry.id }), 'Lançamento excluído');
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await execute({ type: 'unify_company', workId, from, to });
+      toast({ title: `${from} agora é ${to}` });
+    } catch (error) {
+      toast({ title: 'Não foi possível gravar', description: error instanceof Error ? error.message : undefined, tone: 'danger' });
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <>
-      {header}
-      {views}
+      {top}
 
       <div data-tour="headcount-cards" className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
@@ -573,7 +541,7 @@ function HeadcountPage({ workId }: { workId: string }) {
           value={lastDay ? number(lastTotal) : '—'}
           hint={
             lastDay
-              ? `${formatDay(lastDay)} (${weekdayName(lastDay)})${idleWorkdays > 1 ? ` · ${idleWorkdays} dias úteis sem lançar` : ''}`
+              ? `${formatDay(lastDay)} (${weekdayName(lastDay)})${idleWorkdays > 1 ? ` · ${idleWorkdays} dias úteis sem lista` : ''}`
               : 'Nenhum dia lançado ainda'
           }
           tone={idleWorkdays > 1 ? 'warning' : 'default'}
@@ -591,210 +559,7 @@ function HeadcountPage({ workId }: { workId: string }) {
         />
       </div>
 
-      {/* Folha do dia */}
-      <section data-tour="headcount-day" className="panel mb-6 p-5" aria-labelledby="hc-day">
-        {sentDiaryDays.includes(day) && (
-          <div className="mb-4">
-            <Callout tone="warning">
-              O Diário de Obra deste dia já foi enviado ao Sienge. O que você mudar aqui vale para o histograma, mas não altera o diário que
-              está no Sienge.
-            </Callout>
-          </div>
-        )}
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 id="hc-day" className="text-base font-bold text-slate-900">
-              Folha do dia
-            </h2>
-            <p className="text-sm text-slate-500">
-              {formatDay(day)} ({weekdayName(day)}
-              {isWeekend(day) ? ', fim de semana' : ''}
-              {day === today ? ', hoje' : ''}) · {number(dayTotal)} pessoas em {crews.length} {crews.length === 1 ? 'empresa' : 'empresas'}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              className="button-ghost"
-              aria-label="Dia anterior"
-              title={`Dia anterior: ${dayLabel(dayBefore)}`}
-              onClick={() => setPickedDay(dayBefore)}
-            >
-              <ChevronLeft size={16} aria-hidden />
-            </button>
-            <input
-              type="date"
-              className="field w-auto"
-              aria-label="Dia da folha"
-              value={day}
-              max={today}
-              onChange={event => event.target.value && setPickedDay(event.target.value)}
-            />
-            <button
-              type="button"
-              className="button-ghost"
-              aria-label="Próximo dia"
-              title={canGoForward ? `Próximo dia: ${dayLabel(dayAfter)}` : 'Não se lança efetivo de dia futuro'}
-              disabled={!canGoForward}
-              onClick={() => canGoForward && setPickedDay(dayAfter)}
-            >
-              <ChevronRight size={16} aria-hidden />
-            </button>
-            {day !== today && (
-              <button type="button" className="button-ghost" onClick={() => setPickedDay(today)}>
-                Hoje
-              </button>
-            )}
-          </div>
-        </div>
-
-        {canEdit && (
-          <form data-tour="headcount-form" onSubmit={submit} className="mb-4 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-12">
-            <label className="sm:col-span-4">
-              <span className="mb-1 block text-xs font-semibold text-slate-500">Empresa</span>
-              <input
-                className="field"
-                list="hc-companies"
-                autoComplete="off"
-                required
-                value={form.company}
-                onChange={event => setForm(current => ({ ...current, company: event.target.value }))}
-              />
-              {form.company.trim() && !isRegisteredCompany(form.company, registered) && (
-                <span className="mt-1 block text-xs text-warning">
-                  {known(catalog.companies, form.company) ? 'Empresa fora do cadastro da obra.' : 'Empresa nova, fora do cadastro da obra.'}{' '}
-                  <Link className="underline" href={settingsHref}>
-                    Cadastrar
-                  </Link>
-                </span>
-              )}
-            </label>
-            <label className="sm:col-span-3">
-              <span className="mb-1 block text-xs font-semibold text-slate-500">Função</span>
-              <input
-                className="field"
-                list="hc-roles"
-                autoComplete="off"
-                required
-                value={form.role}
-                onChange={event => setForm(current => ({ ...current, role: event.target.value }))}
-              />
-              {!known(catalog.roles, form.role) && <span className="mt-1 block text-xs text-warning">Função nova nesta obra.</span>}
-            </label>
-            <label className="sm:col-span-1">
-              <span className="mb-1 block text-xs font-semibold text-slate-500">Qtd.</span>
-              <input
-                className="field tabular-nums"
-                inputMode="numeric"
-                required
-                value={form.quantity}
-                onChange={event => setForm(current => ({ ...current, quantity: event.target.value.replace(/\D/g, '') }))}
-              />
-            </label>
-            <label className="sm:col-span-3">
-              <span className="mb-1 block text-xs font-semibold text-slate-500">Observação</span>
-              <input
-                className="field"
-                maxLength={300}
-                placeholder="falta, atestado, day off…"
-                value={form.note}
-                onChange={event => setForm(current => ({ ...current, note: event.target.value }))}
-              />
-            </label>
-            <div className="flex items-end sm:col-span-1">
-              <button type="submit" className="button w-full justify-center" disabled={busy} title="Lançar no dia da folha">
-                <Plus size={16} aria-hidden />
-                <span className="sm:sr-only">Lançar</span>
-              </button>
-            </div>
-            <datalist id="hc-companies">
-              {catalog.companies.map(name => (
-                <option key={name} value={name} />
-              ))}
-            </datalist>
-            <datalist id="hc-roles">
-              {catalog.roles.map(name => (
-                <option key={name} value={name} />
-              ))}
-            </datalist>
-          </form>
-        )}
-
-        {crews.length === 0 ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <Empty>Nada lançado neste dia.</Empty>
-            {canEdit && previousDay && (
-              <button
-                type="button"
-                className="button-secondary"
-                disabled={busy}
-                onClick={() =>
-                  run(
-                    () => execute({ type: 'copy_day', workId, from: previousDay, to: day }),
-                    'Equipes repetidas: ajuste as quantidades que mudaram',
-                  )
-                }
-              >
-                <CopyPlus size={15} aria-hidden />
-                Repetir o último dia ({formatDay(previousDay)})
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {crews.map(crew => (
-              <div key={crew.company} className="rounded-xl border border-slate-200">
-                <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-3 py-2">
-                  <span className="min-w-0 truncate text-sm font-bold text-slate-800">
-                    {crew.company}
-                    {crew.own && <span className="badge-muted ml-2">próprio</span>}
-                  </span>
-                  <span className="text-sm font-bold tabular-nums text-slate-900">{crew.total}</span>
-                </div>
-                <ul className="divide-y divide-slate-50">
-                  {crew.rows.map(entry => (
-                    <li key={entry.id} className="flex items-center gap-2 px-3 py-1.5">
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm text-slate-700">{entry.role}</span>
-                        {entry.origin === 'lista' && (
-                          <span className="block text-[11px] text-slate-400" title="Linha escrita pela lista de presença copiada neste dia">
-                            da lista de presença
-                          </span>
-                        )}
-                        {entry.note && <span className="block truncate text-xs text-warning">{entry.note}</span>}
-                      </span>
-                      {canEdit ? (
-                        <>
-                          <input
-                            key={`${entry.id}:${entry.quantity}`}
-                            className="field w-16 px-2 py-1 text-right tabular-nums"
-                            inputMode="numeric"
-                            aria-label={`Quantidade de ${entry.role} da ${crew.company}`}
-                            defaultValue={entry.quantity}
-                            onBlur={event => saveQuantity(entry, event.target.value)}
-                            onKeyDown={event => event.key === 'Enter' && (event.target as HTMLInputElement).blur()}
-                          />
-                          <button
-                            type="button"
-                            className="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-danger"
-                            aria-label={`Excluir ${entry.role} da ${crew.company}`}
-                            disabled={busy}
-                            onClick={() => remove(entry)}
-                          >
-                            <Trash2 size={14} aria-hidden />
-                          </button>
-                        </>
-                      ) : (
-                        <span className="text-sm font-semibold tabular-nums text-slate-900">{entry.quantity}</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+      <DayHeadcount entries={entries} day={day} today={today} diarySent={sentDiaryDays.includes(day)} />
 
       {/* Histograma */}
       <section data-tour="headcount-chart" className="panel mb-6 p-5" aria-labelledby="hc-chart">

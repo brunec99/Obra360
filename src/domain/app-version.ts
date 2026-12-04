@@ -41,6 +41,18 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.18.1',
+    date: '2026-12-04',
+    level: 'feature',
+    title: 'Histograma: efetivo só pela lista de presença, com guia, e Diário de Obra ligado a ele',
+    changes: [
+      'Histograma (aba 2.2): o efetivo agora entra só pela lista de presença, de manhã e à tarde, com avulso para quem não está no portal. Saíram o lançamento de empresa, função e quantidade à mão e o “Repetir o último dia”.',
+      'A aba virou uma página só: no alto, um guia que explica cada passo e de onde vem cada dado; logo abaixo, a lista de presença; embaixo, o efetivo do dia, os cartões, o histograma e os rankings de sempre.',
+      'Copiar a lista faz o efetivo do dia ficar igual a ela, bloqueados incluídos. Para corrigir, ajuste a lista e copie de novo.',
+      'Diário de Obra (aba 2.4): a mão de obra vem da lista de presença do dia e não se edita mais no diário; o link leva à lista. O diário só vai ao Sienge quando o dia tem efetivo.',
+    ],
+  },
+  {
     version: '1.17.1',
     date: '2026-12-04',
     level: 'feature',
@@ -52,6 +64,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'A lista copiada preenche sozinha a Folha do dia (uma linha por empresa e função). Linha que você editar à mão fica como está.',
       'Marca trocada à mão pede motivo. Se alguém não liberado for marcado como liberado, sai e-mail para quem está em “Aviso da lista de presença” (nova opção na grade de acessos) e para quem montou a lista. A lista colada no grupo também é conferida, e a pessoa editada no WhatsApp para liberada gera o mesmo e-mail.',
     ],
+    commit: 'f21eb27c7311',
   },
   {
     version: '1.16.1',

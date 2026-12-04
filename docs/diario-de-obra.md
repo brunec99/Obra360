@@ -15,6 +15,67 @@ Sienge foi validada com gravações reais no Atmos** (diários de teste criados 
 passo a passo com o pedido de uso e de retorno. Ficaram de fora os engenheiros da Takt (o Tauá não está
 ligado ao Sienge) e quem tem perfil de consulta.
 
+## Mão de obra só da lista de presença (04/12/2026)
+
+**Situação: implementado, não publicado** (worktree `Obra360-arrastar`, junto com a mudança do Histograma
+que tira o lançamento em massa do efetivo). Sem migração.
+
+Pedido do usuário em 04/12/2026: "ligar ao diário de obra o histograma obrigando a importação por lá". Junto,
+o Histograma (2.2) passou a aceitar efetivo **só pela lista de presença** copiada (com avulsos); a Folha do
+dia virou leitura (ver `docs/histograma.md`).
+
+**Comportamento entregue:**
+
+1. A seção **Mão de obra** do diário (tela logada e modo de campo, que usam o mesmo `DiaryEditor`) é **só
+   leitura**: mostra o efetivo do dia lido do histograma, por empresa e função, com os totais Próprio,
+   Empreiteiros e Empresas. Saíram os campos de empresa, função e quantidade, o "+ Equipe", o remover e o
+   "Repetir o último dia".
+2. A seção traz o link **"Abrir a lista de presença de DD/MM"**, para `/obras/{obraId}/histograma?dia=AAAA-MM-DD`.
+   Dia sem equipe mostra o aviso de que a lista do dia ainda não foi copiada e de que, sem mão de obra, o
+   diário não vai ao Sienge. Dia aberto sem sinal e nunca lido mostra que a mão de obra aparece quando o
+   sinal voltar.
+3. **O envio ao Sienge exige mão de obra no dia.** `POST /api/diario/enviar` lê o histograma do dia antes de
+   tudo e, sem equipe, responde 400 com "Monte e copie a lista de presença de DD/MM no Histograma (2.2) antes
+   de enviar: a mão de obra do diário vem de lá." (`dailyCrewsBlocking` em `src/domain/daily-report.ts`). A
+   tela usa o mesmo texto: ele entra primeiro nos bloqueios da conferência, com o link para a lista; o botão
+   "Enviar ao Sienge" fica desabilitado, com o motivo também na barra de baixo (que aparece no celular, onde
+   o painel da conferência fica escondido), e o atalho "Mão de obra" fica vermelho.
+4. **O diário não grava mais no histograma.** O comando `save_report` não tem mais `crews`; um aparelho com
+   fila anterior a 04/12 ainda pode mandar o campo, e a leitura do comando o descarta em silêncio, sem
+   recusar (recusar perderia o texto do rascunho que vem junto). O planejador não monta mais acerto do
+   histograma, `loadDailyPlanData` deixou de ler o histograma e o cadastro de empreiteiros, e
+   `applyDailyMutation` não grava em `headcount_entries`. A gravação do rascunho devolve a mão de obra do dia
+   como está no histograma (`loadHeadcountRange` do dia; se essa leitura falhar, a gravação vale e a
+   resposta vem sem `crews`).
+5. **Aparelho com rascunho antigo:** a operação `save` guardada no IndexedDB pode ter `crews`; ela é lida sem
+   erro, o campo não entra no comando e a tela mostra sempre a mão de obra do histograma. O pacote de apoio
+   do modo de campo não guarda mais o "último efetivo" (só servia para o "Repetir o último dia").
+   `GET /api/diario` não manda mais `lastCrews`.
+
+**Decisões:**
+
+- A regra de bloqueio olha a mão de obra do histograma no dia, não se houve lista copiada: dias antigos,
+  lançados na Folha do dia antes de 04/12, continuam podendo ser enviados.
+- `DailySupport.companies` e `roles` (sugestões dos campos que saíram) continuam vindo de
+  `src/infrastructure/daily-report-support.ts`, sem uso na tela; ficaram para não mexer fora do módulo nesta
+  entrega.
+- Nenhuma ferramenta da Claudia descrevia a mão de obra do diário como editável; o manual
+  (`src/modules/agente/manual/diario.ts`), o tour e a ajuda "Como funciona" foram atualizados.
+
+**Validações feitas (04/12/2026):** `tsc --noEmit` sem erro no projeto inteiro; ESLint e Prettier limpos nos
+arquivos do diário; `node --import tsx --test` em `tests/daily-report.test.ts`,
+`tests/daily-report-model.test.ts`, `tests/sienge-daily-report.test.ts` e
+`tests/sienge-daily-report-client.test.ts`: 69 de 69. Testes novos: o comando com `crews` de fila antiga é
+lido sem o campo e grava o rascunho sem tocar o histograma; operação antiga do aparelho com `crews` não leva
+o campo ao comando e a tela mostra a mão de obra do histograma; a regra de envio recusa dia sem equipe (e
+linha com zero pessoas) e passa com equipe; a conferência põe a falta de mão de obra em primeiro nos
+bloqueios. A rota de envio em si não tem teste automático (depende do Supabase e do Sienge): ela usa a mesma
+função testada.
+
+**Pendências:** publicar; conferir na tela logada e no celular (diário sem lista copiada, link para a lista,
+botão desabilitado, rascunho antigo no aparelho); avisar quem preenche o diário de que a mão de obra agora
+vem da lista de presença.
+
 ## O que a tela faz
 
 `/obras/{obraId}/diario`, grupo **2 · Controles de obra** do menu, item **2.4 · Diário de Obra**. O modo de
@@ -28,7 +89,8 @@ Obra 360 quando o sinal volta. Subir para o Obra 360 não é enviar ao Sienge.
   que o Atmos lançava no Sienge. Índice pluviométrico em mm, opcional.
 - **Atividades:** trazidas dos compromissos do curto prazo da semana ou avulsas, com local (Locais da
   obra), quantidade, unidade e observação.
-- **Mão de obra:** as linhas do histograma do dia (empresa × função), com "Repetir o último dia".
+- **Mão de obra:** as linhas do histograma do dia (empresa × função), só leitura desde 04/12/2026: vêm da
+  lista de presença copiada no Histograma, com o link para a lista do dia.
 - **Equipamentos:** tipo (lista do Sienge), quantidade e situação (Em uso, Parado, Quebrado).
 - **Ocorrências:** tipo (lista do Sienge) e descrição.
 - **Observações** e **fotos** com descrição e local.
@@ -42,9 +104,9 @@ Obra 360 quando o sinal volta. Subir para o Obra 360 não é enviar ao Sienge.
 1. **Envio por botão.** Nada sai sozinho para o Sienge: o diário fica em rascunho no Obra 360 até alguém
    clicar em "Enviar ao Sienge".
 2. **Um diário por obra e dia** (`unique (work_id, report_date)`).
-3. **A mão de obra é o histograma do dia.** O diário não guarda equipes: lê e grava as mesmas linhas de
-   `headcount_entries` da aba 2.2 (um lançamento só). A grafia que a obra já usa vence, como no
-   histograma.
+3. **A mão de obra é o histograma do dia.** O diário não guarda equipes: lê as mesmas linhas de
+   `headcount_entries` da aba 2.2. Até 03/12/2026 também gravava (um lançamento só, nas duas telas); desde
+   04/12/2026 só lê, e o envio exige mão de obra no dia (ver "Mão de obra só da lista de presença").
 4. **Ao Sienge a mão de obra vai por empresa**, somando as funções: uma linha por tipo de equipe do
    Sienge. A função fica só no Obra 360. ATR e Takt (`isOwnCompany`) vão como `DIRECT_LABOR`, as demais
    como `THIRD_PARTY`; um tipo que junte própria e terceira vai como terceira.
@@ -160,7 +222,8 @@ Atmos sai com o nº 376. O que ficou confirmado:
 
 ### Ordem do envio
 
-1. `POST /api/diario/enviar` cria o diário no Sienge (se ainda não criou), marca-o como enviado e devolve
+1. `POST /api/diario/enviar` confere a mão de obra do dia no histograma (sem equipe, 400, desde 04/12/2026),
+   cria o diário no Sienge (se ainda não criou), marca-o como enviado e devolve
    as fotos que faltam.
 2. A tela chama `POST /api/diario/enviar/foto` para cada foto, uma de cada vez. A que falhar fica com o
    erro e é reenviada sozinha, sem repetir o diário.

@@ -2,7 +2,6 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { requireModuleAccess } from '@/infrastructure/auth/supabase-server';
 import {
   canWriteHeadcount,
-  headcountCommandTarget,
   parseHeadcountCommand,
   planHeadcountCommand,
   type HeadcountMutation,
@@ -10,7 +9,6 @@ import {
 import { HEADCOUNT_READ_ONLY_MESSAGE, type HeadcountCommand } from '@/domain/headcount';
 import {
   applyHeadcountMutationToDb,
-  findHeadcountWorkId,
   HeadcountConflictError,
   HeadcountUnavailableError,
   loadHeadcount,
@@ -25,7 +23,9 @@ const responseError = (error: string, status: number) => NextResponse.json({ err
 
 /** Um comando da aba 7 por requisição. `?workId=` é a obra aberta na tela. Aplica as regras
  * (`planHeadcountCommand`) sobre os dados atuais, grava e devolve só o que mudou (`insert`, `update`,
- * `delete`): a tela aplica a mesma mutação no que já tem, sem reler dez mil linhas a cada lançamento. */
+ * `delete`): a tela aplica a mesma mutação no que já tem, sem reler dez mil linhas a cada lançamento.
+ * Desde 04/12/2026 só resta `unify_company`: o efetivo entra pela lista de presença (`/api/histograma/presenca`), e
+ * lançar à mão volta 400 com a explicação. */
 export async function POST(request: NextRequest) {
   const gate = await requireModuleAccess('histograma');
   if (gate.error) return gate.error;
@@ -42,18 +42,11 @@ export async function POST(request: NextRequest) {
   }
   if (!workId) return responseError('Obra não informada.', 400);
   if (!profile.workIds.includes(workId)) return responseError('Você não tem acesso a esta obra.', 403);
-  const target = headcountCommandTarget(command);
-  // O comando que traz a obra tem de ser da obra aberta: o acesso conferido é o dela.
-  if ('workId' in target && target.workId !== workId) return responseError('O comando é de outra obra. Recarregue a página.', 400);
+  // O comando tem de ser da obra aberta: o acesso conferido é o dela.
+  if (command.workId !== workId) return responseError('O comando é de outra obra. Recarregue a página.', 400);
 
   try {
-    // Linha de outra obra conta como não encontrada: a tela só manda o que está nela.
-    if ('entryId' in target && (await findHeadcountWorkId(target.entryId)) !== workId)
-      return responseError('Lançamento não encontrado. Recarregue a página.', 404);
-
-    // O cadastro de empreiteiros da obra só interessa a quem grava nome de empresa.
-    const needsRegistry = command.type === 'save_entry' || command.type === 'unify_company';
-    const [current, registered] = await Promise.all([loadHeadcount(workId), needsRegistry ? loadRegisteredCompanies(workId) : []]);
+    const [current, registered] = await Promise.all([loadHeadcount(workId), loadRegisteredCompanies(workId)]);
     let mutation: HeadcountMutation;
     try {
       mutation = planHeadcountCommand(current, command, { ...commandContext(profile.id), registeredCompanies: registered }, workId);

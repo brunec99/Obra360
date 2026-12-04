@@ -10,6 +10,80 @@ aplicada no Supabase e o histórico da planilha ainda não foi importado.** Sem 
 
 **Atualização de 11/11/2026 (noite):** a migração foi aplicada no `takt-hub` pela CLI do Supabase, a pedido do usuário, e conferida no catálogo (tabela, RLS ligada, grant para `service_role`, sem acesso de `anon`). O histórico da planilha foi importado: 28.789 linhas (BLT 10.432, ESZ 6.954, MZN 6.724, ATM 2.948, BRZ 924, TAU 807), 50.010 homens-dia. Ficaram de fora LMM (465), MYS (2.977) e AMA (190), que não existem como obra no sistema. Desde então o Histograma do SGI (App-ATR) lê `works` e `headcount_entries` deste banco, pela API REST, no lugar da planilha. A tela ainda não foi aberta logada em produção.
 
+## Efetivo só pela lista de presença, página única e guia (04/12/2026)
+
+Pedido do usuário em 04/12/2026: "retirar a opção de lançar o efetivo em massa. Deixe apenas a opção de lançar pelo
+sistema com a opção de lançar funcionários avulsos. Mantenha na mesma página os gráficos que existem hoje, faça um guia
+explicando como funciona e de onde vêm os dados. Aproveita para ligar ao diário de obra o histograma, obrigando a
+importação por lá." Depois disso vem o comunicado por e-mail aos engenheiros, à Renata (SST) e aos almoxarifes.
+
+**Situação:** implementado no worktree, testes locais passando; **não publicado** (sem migração).
+
+### O que mudou
+
+1. **Sem lançamento à mão.** Saíram da tela o formulário Empresa/Função/Qtd., o "Repetir o último dia", a edição da
+   quantidade na linha e a lixeira. No servidor, `POST /api/histograma/commands` só aceita `unify_company`;
+   `save_entry`, `delete_entry` e `copy_day` voltam 400 com "O efetivo agora é lançado só pela lista de presença…"
+   (para uma aba aberta antes da publicação). O tipo `HeadcountCommand`, o planejador e os testes ficaram só com a
+   unificação; `findHeadcountWorkId` saiu do repositório.
+2. **Uma página só**, de cima para baixo: o cabeçalho, o **guia** ("Como funciona o Histograma e de onde vêm os
+   dados", `headcount-guide.tsx`), a **lista de presença** (dia, turno, portal, lista e cópia), o título "Efetivo da
+   obra", os **cartões**, o **Efetivo do dia** (só leitura), o **histograma**, os **rankings** por empresa e função e a
+   **ligação com o cadastro**. O seletor "Efetivo | Lista de presença" saiu; `?visao=presenca` dos links antigos cai na
+   mesma página. O dia é da página: o escolhido na barra da lista vale para o "Efetivo do dia", e `?dia=AAAA-MM-DD`
+   abre a página já no dia (link do Diário de Obra e do e-mail de aviso).
+3. **A lista copiada define o dia inteiro.** `planHeadcountFill` agora apaga toda linha do dia que a lista não tem,
+   de qualquer origem (antes só as de origem `lista`; as lançadas à mão ficavam). Continua valendo: a lista da manhã
+   define o dia; a da tarde só quando o dia não tem lista da manhã copiada; bloqueados contam.
+4. **Guia** no alto: seis passos (montar a lista, marcas do portal, copiar e colar, a lista vira o efetivo, para onde o
+   efetivo vai, conferência do grupo e e-mail) e a tabela "De onde vem cada dado" (portal de documentação, cadastro de
+   empreiteiros, função, avulso, grupo do WhatsApp, efetivo anterior). Aberto na primeira visita; fechado fica
+   guardado no navegador (`obra360.histograma.guia`). O mesmo texto está no manual da Claudia
+   (`manual/histograma.ts`) e no "Como funciona" do cabeçalho.
+5. **Diário de Obra (2.4)**: a mão de obra vem do histograma e é só leitura no diário, e o envio ao Sienge exige o
+   efetivo do dia. Detalhes em [Diário de Obra](diario-de-obra.md).
+6. Textos: a janela "Mensagem pronta" diz que o efetivo do dia agora é a lista e que o e-mail foi para quem está em
+   "Aviso da lista de presença"; o link do e-mail de aviso e o "Abrir aba" do Dashboard abrem a página única
+   (o e-mail, já no dia da lista); o tour da aba ganhou o passo do guia e perdeu os do seletor e do formulário.
+
+### Decisões (04/12/2026)
+
+- "Lançar em massa" foi lido como o lançamento por quantidade (empresa × função × número de pessoas) da antiga Folha
+  do dia, inclusive o "Repetir o último dia". "Repetir a lista" da lista de presença fica: repete pessoas, que saem com
+  a marca lida do portal na hora.
+- A unificação de empresa (quadro "Ligação com o cadastro") fica, porque corrige nome no histórico e não lança gente.
+- O efetivo de antes da mudança (planilha e lançamentos à mão) continua nos gráficos; copiar uma lista de um desses
+  dias substitui as linhas dele.
+- Sem migração: a origem `app` continua aceita no banco para as linhas antigas.
+- Produtividade (2.3) tem a sua própria Folha do dia e não mudou.
+
+### Onde está
+
+- Tela: `src/modules/histograma/headcount-overview.tsx` (página, `DayHeadcount`), `headcount-guide.tsx` (guia),
+  `presence-view.tsx` (o dia virou propriedade da página: `day`/`onDayChange`).
+- Regras: `src/application/use-cases/headcount-commands.ts`, `src/domain/headcount.ts`
+  (`HEADCOUNT_LIST_ONLY_MESSAGE`), `src/application/use-cases/presence-commands.ts` (`planHeadcountFill`).
+- Rota: `src/app/api/histograma/commands/route.ts`.
+- Textos: `src/modules/tour/pages/histograma.ts`, `src/modules/agente/manual/histograma.ts`,
+  `src/infrastructure/email/presence-email.ts` (link), `src/modules/dashboard/dashboard-overview.tsx` (link).
+
+### Validações feitas
+
+- `tests/headcount.test.ts`: lançar à mão é recusado com a explicação; unificação e aplicação da mutação seguem.
+- `tests/presence-server.test.ts`: a lista copiada tira do dia a linha à mão que ela não tem; link do e-mail com
+  `?dia=`.
+- Diário: `tests/daily-report.test.ts` e `tests/daily-report-model.test.ts` (fila antiga com `crews` grava sem tocar o
+  histograma; envio recusado sem equipe e aceito com equipe). A leitura do diário passou a ler só o efetivo do dia, e
+  as sugestões de empresa e função saíram do apoio do diário (`DailySupport.companies`/`roles`).
+- Sequência do CI no worktree em 04/12/2026: `verify:portal-kit` ok; `typecheck` sem erro (com
+  `NODE_OPTIONS=--max-old-space-size=6144`); `lint` com os 33 avisos de antes e nenhum novo; `format:check` ok;
+  `npm test` 2.238 de 2.238; `validate:migrations` ok; `build` com as variáveis do CI ok; `test:e2e` 12 de 12.
+
+### Pendências
+
+- Publicar (V1.18.1) e mandar o comunicado por e-mail aos engenheiros, à Renata e aos almoxarifes.
+- Uso real logado e no celular.
+
 ## Lista de presença com a documentação (03/12/2026)
 
 Pedido do usuário em 03/12/2026: o almoxarife monta, de manhã e à tarde, a lista de quem está na obra, e cada pessoa

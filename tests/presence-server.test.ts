@@ -120,7 +120,7 @@ const headcount = (over: Partial<HeadcountEntry>): HeadcountEntry => ({
   ...over,
 });
 
-test('Folha do dia: a lista reescreve as mesmas empresa e função, tira o que sumiu e deixa o resto', () => {
+test('Folha do dia: o dia fica igual à lista, sem as linhas de cópia anterior nem as lançadas à mão (04/12/2026)', () => {
   const entries = [entryFromWorker(workers[0]), entryFromWorker(workers[1]), entryFromWorker(workers[1], 'servente')];
   let n = 0;
   const plan = planHeadcountFill({
@@ -145,7 +145,7 @@ test('Folha do dia: a lista reescreve as mesmas empresa e função, tira o que s
     [['manual', 'gmo', 'pedreiro', 2, 'lista']],
   );
   assert.deepEqual(plan.insert, []);
-  assert.deepEqual(plan.delete, ['old-lista']);
+  assert.deepEqual(plan.delete, ['old-lista', 'outra'], 'a linha à mão que a lista não tem sai do dia');
 });
 
 const flag: PresenceFlag = {
@@ -182,7 +182,7 @@ test('e-mail da marca à mão cabe na fila e diz o que foi trocado', () => {
   assert.match(email.text, /Silvio Souza copiou a lista de presença da Obra Teste às 07:53/);
   assert.match(email.text, /Beto Souza \(GMO · Pedreiro\): portal ❌ Bloqueado, NR 35 reprovado; na lista ✅ ✋; motivo: “entregou hoje”/);
   assert.match(email.text, /Bloqueados: Caio Reis \(GMO, Vacina pendente\)/);
-  assert.match(email.text, /https:\/\/obra360\.exemplo\.com\/obras\/obra\/histograma\?visao=presenca/);
+  assert.match(email.text, /https:\/\/obra360\.exemplo\.com\/obras\/obra\/histograma\?dia=2026-12-03/);
   assert.match(email.text, /Enviado para: Renata, Silvio Souza, Bruno\./);
   assert.equal(presenceEmailKey('copia-1', 'u1'), 'obra360.presenca:copia-1:u1');
 

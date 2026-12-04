@@ -33,27 +33,18 @@ export interface HeadcountData {
 /** `sentDiaryDays`: dias cujo Diário de Obra (2.4) já foi enviado ao Sienge; a tela avisa ao editar esses dias. */
 export type HeadcountResponse = ({ available: true; canEdit: boolean; sentDiaryDays?: string[] } & HeadcountData) | { available: false };
 
-export const HEADCOUNT_LIMITS = { name: 80, note: 300, quantity: 500, copy: 400 } as const;
+export const HEADCOUNT_LIMITS = { name: 80, note: 300, quantity: 500 } as const;
 
 export const HEADCOUNT_READ_ONLY_MESSAGE = 'O papel consulta só visualiza o histograma. Peça a um administrador para lançar.';
 
-/** Comandos da aba 7. `save_entry` sem `id` cria; com `id`, edita. `copy_day` repete as equipes de um dia
- * em outro que ainda está vazio — o efetivo muda pouco de um dia para o outro, e é o gesto de todo dia. */
-export type HeadcountCommand =
-  | {
-      type: 'save_entry';
-      id?: HeadcountId;
-      workId: string;
-      workedOn: string;
-      company: string;
-      role: string;
-      quantity: number;
-      note?: string;
-    }
-  | { type: 'delete_entry'; id: HeadcountId }
-  | { type: 'copy_day'; workId: string; from: string; to: string }
-  /** 30/11/2026: passa todos os lançamentos da empresa `from` para a empresa `to` do cadastro da obra. */
-  | { type: 'unify_company'; workId: string; from: string; to: string };
+/** Desde 04/12/2026 o efetivo entra só pela lista de presença (manhã e tarde, com avulso): a Folha do dia não
+ * aceita mais empresa, função e quantidade digitadas, nem "Repetir o último dia". */
+export const HEADCOUNT_LIST_ONLY_MESSAGE =
+  'O efetivo agora é lançado só pela lista de presença: marque quem está na obra (ou ponha um avulso) e copie a lista do turno.';
+
+/** Comando da aba 7 que restou: 30/11/2026, passa todos os lançamentos da empresa `from` para a empresa `to` do
+ * cadastro da obra (corrige nome, não lança efetivo). */
+export type HeadcountCommand = { type: 'unify_company'; workId: string; from: string; to: string };
 
 // ----- Grafia -----
 

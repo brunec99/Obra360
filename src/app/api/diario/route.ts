@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { canAdminDailyReport, canWriteDailyReport, crewsOfDay, lastCrewsBefore } from '@/application/use-cases/daily-report-commands';
+import { canAdminDailyReport, canWriteDailyReport, crewsOfDay } from '@/application/use-cases/daily-report-commands';
 import type { DailyReportResponse } from '@/domain/daily-report';
 import { validateDate } from '@/domain/validation';
 import { getAuthUser } from '@/infrastructure/auth/supabase-server';
@@ -13,13 +13,14 @@ import {
   loadDailyReport,
   signDailyPhotos,
 } from '@/infrastructure/repositories/supabase/daily-report-repository';
-import { HeadcountUnavailableError, loadHeadcount } from '@/infrastructure/repositories/supabase/headcount-repository';
+import { HeadcountUnavailableError, loadHeadcountRange } from '@/infrastructure/repositories/supabase/headcount-repository';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 /** O diário de uma obra num dia (`?workId=&date=`, a data padrão é hoje em São Paulo): o diário e as fotos
- * (nulo e vazio se o dia ainda não tem), a mão de obra do dia lida do histograma, os diários dos 60 dias
+ * (nulo e vazio se o dia ainda não tem), a mão de obra do dia lida do histograma (só leitura desde 04/12/2026: quem
+ * preenche é a lista de presença do Histograma), os diários dos 60 dias
  * até a data e o apoio (listas do Sienge, locais, ligações, sugestões). Lê quem tem o módulo e a obra;
  * `canEdit` e `canAdmin` só escondem botões — quem barra são as rotas de gravação. O Sienge nunca derruba
  * esta rota: sem ele as listas vêm vazias e `support.supportError` explica. Sem a migração 0059 (ou sem o
@@ -55,17 +56,13 @@ export async function GET(request: NextRequest) {
   try {
     const [current, headcount, days] = await Promise.all([
       loadDailyReport(workId, date),
-      loadHeadcount(workId),
+      // Só o dia: a mão de obra do diário é a do histograma naquele dia (sem sugestões desde 04/12/2026).
+      loadHeadcountRange(workId, date, date),
       loadDailyDays(workId, date),
     ]);
     const [photos, support] = await Promise.all([
       signDailyPhotos(current.photos),
-      loadDailySupport(
-        workId,
-        date,
-        { id: profile.id, name: profile.name, email: (await getAuthUser().catch(() => null))?.email },
-        headcount.entries,
-      ),
+      loadDailySupport(workId, date, { id: profile.id, name: profile.name, email: (await getAuthUser().catch(() => null))?.email }),
     ]);
     const body: DailyReportResponse = {
       available: true,
@@ -76,7 +73,6 @@ export async function GET(request: NextRequest) {
       report: current.report,
       photos,
       crews: crewsOfDay(headcount.entries, date),
-      lastCrews: lastCrewsBefore(headcount.entries, date),
       days,
       support,
     };

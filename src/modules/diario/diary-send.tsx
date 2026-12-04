@@ -18,7 +18,16 @@ export const LOCK_TEXT =
 
 const count = (value: number, one: string, many: string) => `${value} ${value === 1 ? one : many}`;
 
-export function ConferencePanel({ data, extraBlocking = [] }: { data: Conference; extraBlocking?: string[] }) {
+/** `histogramHref` é a lista de presença do dia: quando falta mão de obra (04/12/2026), o motivo leva até ela. */
+export function ConferencePanel({
+  data,
+  extraBlocking = [],
+  histogramHref,
+}: {
+  data: Conference;
+  extraBlocking?: string[];
+  histogramHref?: string;
+}) {
   const blocking = [...extraBlocking, ...data.build.blocking];
   const { warnings } = data.build;
   const row = 'flex items-baseline justify-between gap-3 border-t border-slate-100 py-1.5 first:border-t-0';
@@ -29,6 +38,11 @@ export function ConferencePanel({ data, extraBlocking = [] }: { data: Conference
           {blocking.map(message => (
             <li key={message} className="rounded-lg border border-danger-ring bg-danger-soft px-3 py-2 text-rose-800">
               {message}
+              {histogramHref && message === data.crewsMissing && (
+                <Link href={histogramHref} className="mt-1 block font-semibold underline">
+                  Abrir a lista de presença do dia
+                </Link>
+              )}
             </li>
           ))}
           {warnings.map(message => (
@@ -119,12 +133,14 @@ export type SendStep =
 export function SendDialog({
   state,
   data,
+  histogramHref,
   extraBlocking,
   onConfirm,
   onClose,
 }: {
   state: SendStep;
   data: Conference;
+  histogramHref?: string;
   extraBlocking: string[];
   onConfirm: () => void;
   onClose: () => void;
@@ -164,7 +180,7 @@ export function SendDialog({
         </div>
         {state.step === 'review' && (
           <>
-            <ConferencePanel data={data} extraBlocking={extraBlocking} />
+            <ConferencePanel data={data} extraBlocking={extraBlocking} histogramHref={histogramHref} />
             <p className="callout callout-warning">{LOCK_TEXT}</p>
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" className="button-ghost min-h-11" onClick={onClose}>

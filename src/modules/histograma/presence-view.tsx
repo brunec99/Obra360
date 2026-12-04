@@ -55,12 +55,14 @@ import {
   RowMenu,
 } from './presence-parts';
 
-/** Visão "Lista de presença" do Histograma (2.2), 03/12/2026, como na seção 1 do modelo aprovado
+/** Lista de presença do Histograma (2.2), 03/12/2026, como na seção 1 do modelo aprovado
  * (https://claude.ai/artifact/StV5bWuoVWtXPw5HQyNeNY). À esquerda, os funcionários da obra no portal de
  * documentação, com a marca de cada um; à direita, a lista do turno por empresa. O almoxarife marca quem está na
  * obra, troca uma marca à mão quando precisa (com motivo) e copia a mensagem pronta para o grupo. O servidor relê o
  * portal na cópia, manda o e-mail à responsável de SST quando uma marca à mão libera quem o portal não libera e
- * preenche a Folha do dia. No celular as duas colunas ficam uma embaixo da outra. */
+ * preenche a Folha do dia. No celular as duas colunas ficam uma embaixo da outra.
+ * Desde 04/12/2026 é a única entrada do efetivo e fica no alto da página do Histograma, acima dos gráficos; o dia é
+ * da página (`day`/`onDayChange`), para o efetivo do dia mostrado embaixo acompanhar a lista. */
 
 const CHIPS_SHOWN = 7;
 const dayLabel = (iso: string) => `${formatDay(iso)} (${weekdayName(iso)})`;
@@ -78,15 +80,17 @@ export interface PresenceViewProps {
   registered: string[];
   /** Funções já lançadas no histograma da obra. */
   histogramRoles: string[];
-  /** A cópia escreveu na Folha do dia: a visão "Efetivo" precisa reler. */
+  /** A cópia escreveu na Folha do dia: os gráficos da página precisam reler. */
   onHeadcountChanged: () => void;
+  /** O dia da lista é da página: o efetivo do dia, embaixo, acompanha. */
+  day: string;
+  onDayChange: (day: string) => void;
 }
 
 export function PresenceView(props: PresenceViewProps) {
-  const { workId, today } = props;
+  const { workId, today, day, onDayChange } = props;
   const { toast } = useToast();
   const confirm = useConfirm();
-  const [day, setDay] = useState(today);
   const [shift, setShift] = useState<PresenceShift>('manha');
   const { state, reload } = usePresence(workId, day, shift);
   const [retrying, setRetrying] = useState(false);
@@ -108,7 +112,7 @@ export function PresenceView(props: PresenceViewProps) {
       }))
     )
       return;
-    setDay(clampDay(nextDay, today));
+    onDayChange(clampDay(nextDay, today));
     setShift(nextShift);
   };
   const onConflict = useCallback(
@@ -752,16 +756,18 @@ function PresenceBoard({
               </Callout>
               {dialog.result.emailed > 0 && (
                 <Callout tone="warning">
-                  A responsável de SST recebeu e-mail: há marca trocada à mão que libera quem o portal não libera.
+                  Quem está marcado em “Aviso da lista de presença” recebeu e-mail: há marca trocada à mão que libera quem o portal não
+                  libera.
                 </Callout>
               )}
               {dialog.result.headcountLines > 0 ? (
                 <Callout tone="success">
-                  A Folha do dia de {dayShort} foi preenchida com {dialog.result.headcountLines}{' '}
-                  {dialog.result.headcountLines === 1 ? 'linha' : 'linhas'} da lista (empresa × função, bloqueados incluídos).
+                  O efetivo de {dayShort} agora é esta lista: {dialog.result.headcountLines}{' '}
+                  {dialog.result.headcountLines === 1 ? 'linha' : 'linhas'} de empresa × função, bloqueados incluídos. Vale para os gráficos
+                  e para o Diário de Obra.
                 </Callout>
               ) : (
-                shift === 'tarde' && <Callout tone="info">A Folha do dia continua com a lista da manhã.</Callout>
+                shift === 'tarde' && <Callout tone="info">O efetivo do dia continua sendo a lista da manhã.</Callout>
               )}
             </>
           }

@@ -147,13 +147,6 @@ export async function loadRegisteredCompanies(workId: string): Promise<string[]>
   return registeredCompanies((data ?? []) as { company: string }[]);
 }
 
-/** A obra de uma linha, ou null se ela não existe: a rota confere o acesso antes de gravar. */
-export async function findHeadcountWorkId(entryId: string): Promise<string | null> {
-  const { data, error } = await getServiceClient().from(TABLE).select('work_id').eq('id', entryId).maybeSingle();
-  check(error, 'localizar o lançamento');
-  return (data as { work_id: string } | null)?.work_id ?? null;
-}
-
 /** Aplica a mutação: apaga, insere e atualiza, nesta ordem (apagar antes libera a unicidade do dia). */
 export async function applyHeadcountMutationToDb(mutation: HeadcountMutation): Promise<void> {
   const db = getServiceClient();

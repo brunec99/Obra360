@@ -4,6 +4,7 @@ import {
   DAILY_SHIFT_LABEL,
   DAILY_WEATHER_LABEL,
   dailyContentOf,
+  dailyCrewsBlocking,
   dailyPhotoPaths,
   emptyDailyContent,
   type DailyCommandResult,
@@ -36,8 +37,8 @@ export interface DiaryDay {
   canAdmin: boolean;
   report: DailyReport | null;
   photos: DailyPhotoView[];
+  /** Mão de obra do dia lida do histograma. O diário só mostra (04/12/2026): quem preenche é a lista de presença. */
   crews: DailyCrew[];
-  lastCrews: { date: string; crews: DailyCrew[] } | null;
   days: DailyDaySummary[];
   support: DailySupport;
   savedAt: string;
@@ -51,8 +52,6 @@ export interface DiaryPackage {
   canEdit: boolean;
   canAdmin: boolean;
   support: DailySupport;
-  /** A mão de obra mais recente que o aparelho conhece, para "Repetir o último dia" sem sinal. */
-  lastCrews: { date: string; crews: DailyCrew[] } | null;
   days: DailyDaySummary[];
   savedAt: string;
 }
@@ -60,8 +59,8 @@ export interface DiaryPackage {
 type AvailableResponse = Extract<DailyReportResponse, { available: true }>;
 
 export function dayFromResponse(workId: string, response: AvailableResponse, now = new Date()): DiaryDay {
-  const { canEdit, canAdmin, today, date, report, photos, crews, lastCrews, days, support } = response;
-  return { workId, date, today, canEdit, canAdmin, report, photos, crews, lastCrews, days, support, savedAt: now.toISOString() };
+  const { canEdit, canAdmin, today, date, report, photos, crews, days, support } = response;
+  return { workId, date, today, canEdit, canAdmin, report, photos, crews, days, support, savedAt: now.toISOString() };
 }
 
 /** Junta os resumos de dias: a leitura nova vale para os 60 dias que ela cobre; fora deles fica o que já havia. */
@@ -72,23 +71,19 @@ export function mergeDays(existing: readonly DailyDaySummary[], incoming: readon
 }
 
 export function packageFromDay(day: DiaryDay, previous: DiaryPackage | null): DiaryPackage {
-  const candidates = [day.crews.length ? { date: day.date, crews: day.crews } : null, day.lastCrews, previous?.lastCrews ?? null].filter(
-    (item): item is { date: string; crews: DailyCrew[] } => item !== null,
-  );
-  const lastCrews = candidates.sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
   return {
     workId: day.workId,
     canEdit: day.canEdit,
     canAdmin: day.canAdmin,
     support: day.support,
-    lastCrews,
     days: mergeDays(previous?.days ?? [], day.days, day.date),
     savedAt: day.savedAt,
   };
 }
 
 /** Um dia que o aparelho nunca leu, aberto sem sinal: formulário vazio com as listas do pacote. As sugestões
- * do curto prazo são da semana da última leitura, então não entram. */
+ * do curto prazo são da semana da última leitura, então não entram; a mão de obra só aparece quando o dia for lido
+ * do servidor (vem da lista de presença do Histograma). */
 export function dayFromPackage(pkg: DiaryPackage, date: string, today: string): DiaryDay {
   return {
     workId: pkg.workId,
@@ -99,7 +94,6 @@ export function dayFromPackage(pkg: DiaryPackage, date: string, today: string): 
     report: null,
     photos: [],
     crews: [],
-    lastCrews: pkg.lastCrews && pkg.lastCrews.date < date ? pkg.lastCrews : null,
     days: pkg.days.filter(day => day.date <= date),
     support: { ...pkg.support, commitments: [] },
     savedAt: pkg.savedAt,
@@ -192,7 +186,8 @@ export function draftProblems(content: DailyContent): string[] {
     .map(shift => `Turno ${DAILY_SHIFT_LABEL[shift.key]}: informe início e fim, com o fim depois do início.`);
 }
 
-/** A mão de obra como o histograma aceita: só linha completa, e empresa × função repetida vira uma linha. */
+/** A mão de obra lida do histograma, limpa para os totais e a conferência: só linha completa, e empresa × função
+ * repetida vira uma linha. */
 export function cleanCrews(crews: readonly DailyCrew[]): DailyCrew[] {
   const merged = new Map<string, DailyCrew>();
   for (const crew of crews) {
@@ -223,8 +218,8 @@ export type DiaryOperation =
       date: string;
       baseVersion: number | null;
       content: DailyContent;
-      /** Nulo quando a pessoa não mexeu na mão de obra. */
-      crews: DailyCrew[] | null;
+      /* Até 04/12/2026 a operação levava também `crews` (a mão de obra). Uma fila antiga guardada no aparelho ainda
+       * pode ter o campo: ele fica de fora do comando (`operationCommand`), e o servidor ignoraria de todo modo. */
     }
   /** Uma foto: os arquivos ficam à parte no aparelho (por `photoId`) e o registro vira `add_photo` ao subir. */
   | { kind: 'photo'; reportId: string; date: string; photoId: string; description: string; localId: string | null; showInReports: boolean }
@@ -267,7 +262,6 @@ export function operationCommand(workId: string, operation: DiaryOperation): Dai
     date: operation.date,
     baseVersion: operation.baseVersion,
     content: cleanContent(operation.content),
-    crews: operation.crews === null ? null : cleanCrews(operation.crews),
   };
 }
 
@@ -491,21 +485,11 @@ const stable = (value: unknown): string =>
       ? Object.fromEntries(Object.entries(item as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)))
       : item,
   );
-const crewLines = (crews: readonly DailyCrew[]) =>
-  cleanCrews(crews)
-    .map(crew => `${headcountKey(crew.company)}|${headcountKey(crew.role)}|${crew.quantity}`)
-    .sort();
-
 /** Diante de um 409: o que está no servidor já é o que este rascunho ia gravar? Então a gravação anterior
  * chegou e só a resposta se perdeu (sinal caiu no meio), e não há conflito a mostrar. */
-export function sameAsServer(
-  operation: Extract<DiaryOperation, { kind: 'save' }>,
-  report: DailyReport | null,
-  crews: readonly DailyCrew[],
-): boolean {
+export function sameAsServer(operation: Extract<DiaryOperation, { kind: 'save' }>, report: DailyReport | null): boolean {
   if (!report || report.id !== operation.reportId) return false;
-  if (stable(cleanContent(operation.content)) !== stable(dailyContentOf(report))) return false;
-  return operation.crews === null || stable(crewLines(operation.crews)) === stable(crewLines(crews));
+  return stable(cleanContent(operation.content)) === stable(dailyContentOf(report));
 }
 
 /* ---------- o servidor com a fila por cima ---------- */
@@ -529,9 +513,8 @@ export interface DiaryView {
   lastError: string;
   baseVersion: number | null;
   content: DailyContent;
+  /** A mão de obra do dia como o histograma tem (o diário não altera). */
   crews: DailyCrew[];
-  /** A fila leva mão de obra alterada. */
-  crewsTouched: boolean;
   photos: DiaryPhoto[];
   support: DailySupport;
   /** Operações deste dia ainda no aparelho. */
@@ -587,8 +570,6 @@ export function applyResult(day: DiaryDay, result: DailyCommandResult & { photos
 export function localDay(day: DiaryDay, queue: readonly QueuedOperation[], freshId: string): DiaryView {
   const own = queue.filter(queued => queued.workId === day.workId);
   let content = day.report ? dailyContentOf(day.report) : emptyDailyContent();
-  let crews = day.crews;
-  let crewsTouched = false;
   let reportId = day.report?.id ?? freshId;
   let baseVersion = day.report?.version ?? null;
   let photos: DiaryPhoto[] = day.photos.map(photo => ({ ...photo, local: false, held: false }));
@@ -631,10 +612,6 @@ export function localDay(day: DiaryDay, queue: readonly QueuedOperation[], fresh
       reportId = operation.reportId;
       baseVersion = operation.baseVersion;
       content = operation.content;
-      if (operation.crews !== null) {
-        crews = operation.crews;
-        crewsTouched = true;
-      }
     } else if (operation.kind === 'photo') {
       if (!day.report) reportId = operation.reportId;
       photos = [
@@ -681,8 +658,7 @@ export function localDay(day: DiaryDay, queue: readonly QueuedOperation[], fresh
     lastError: day.report?.lastError ?? '',
     baseVersion,
     content,
-    crews,
-    crewsTouched,
+    crews: day.crews,
     photos,
     support,
     pending,
@@ -730,6 +706,8 @@ export interface Conference {
   people: number;
   /** Uma linha por empresa, como vai ao Sienge. Sem tipo de equipe, a linha não segue. */
   companies: { company: string; quantity: number; own: boolean; linked: boolean }[];
+  /** O dia não tem mão de obra no histograma: o motivo (também o primeiro de `build.blocking`), ou nulo. */
+  crewsMissing: string | null;
   photos: { toSend: number; withLocal: number; withoutLocal: number; alreadySent: number };
   /** Bloqueios e avisos do mesmo montador que o servidor usa no envio. */
   build: SiengeBuildResult;
@@ -756,7 +734,10 @@ export function conference(day: DiaryDay, view: DiaryView): Conference {
     updatedAt: day.report?.updatedAt ?? '',
     ...content,
   };
-  const build = buildSiengeDailyReport({ report, crews, photos: view.photos, support: view.support });
+  const built = buildSiengeDailyReport({ report, crews, photos: view.photos, support: view.support });
+  // Mesma regra da rota de envio (04/12/2026): sem mão de obra no dia, o envio para antes do Sienge.
+  const crewsMissing = dailyCrewsBlocking(day.date, crews);
+  const build = crewsMissing ? { ...built, body: null, blocking: [crewsMissing, ...built.blocking] } : built;
   const byCompany = new Map<string, { company: string; quantity: number; own: boolean; linked: boolean }>();
   for (const crew of crews) {
     const key = headcountKey(crew.company);
@@ -789,6 +770,7 @@ export function conference(day: DiaryDay, view: DiaryView): Conference {
       (a, b) => Number(b.own) - Number(a.own) || b.quantity - a.quantity || a.company.localeCompare(b.company, 'pt-BR'),
     ),
     photos: { toSend: toSend.length, withLocal, withoutLocal: toSend.length - withLocal, alreadySent: view.photos.length - toSend.length },
+    crewsMissing,
     build,
   };
 }

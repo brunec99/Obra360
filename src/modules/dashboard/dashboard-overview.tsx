@@ -98,7 +98,7 @@ export function KpiCards({ kpis, paper = false }: { kpis: KpiCard[]; paper?: boo
 
 const MODULE_OF = PANEL_MODULE;
 /** O link "Abrir aba" que vai a uma visão da aba, e não à tela inicial dela (01/12/2026). */
-const MODULE_VIEW: Partial<Record<DashboardModule, string>> = { custo: '?visao=custos', presenca: '?visao=presenca' };
+const MODULE_VIEW: Partial<Record<DashboardModule, string>> = { custo: '?visao=custos' };
 
 /** O que os quadros novos precisam saber do período e do recorte (que eles não seguem). */
 export const extrasContext = (dash: Pick<DashboardReady, 'ref' | 'filters'>): ExtrasPanelContext => ({

@@ -149,8 +149,9 @@ function sanitizeManual(
 }
 
 /** O preenchimento da Folha do dia (decisão A de 03/12/2026): as linhas da lista (empresa × função × quantidade)
- * reescrevem as mesmas empresa e função do dia, com origem 'lista'; as linhas que vieram de uma cópia anterior e
- * sumiram saem; os outros lançamentos à mão do dia ficam. A grafia segue a que a obra já usa. */
+ * reescrevem as mesmas empresa e função do dia, com origem 'lista'. Desde 04/12/2026 a lista é a única entrada do
+ * efetivo: o dia fica igual à lista, e sai qualquer outra linha dele (de cópia anterior ou lançada à mão antes da
+ * mudança). A grafia segue a que a obra já usa. */
 export function planHeadcountFill(input: {
   workId: string;
   day: string;
@@ -196,7 +197,6 @@ export function planHeadcountFill(input: {
       });
     mutation.lines += 1;
   }
-  for (const entry of input.dayEntries)
-    if (entry.origin === 'lista' && !written.has(slotKey(entry.company, entry.role))) mutation.delete.push(entry.id);
+  for (const entry of input.dayEntries) if (!written.has(slotKey(entry.company, entry.role))) mutation.delete.push(entry.id);
   return mutation;
 }

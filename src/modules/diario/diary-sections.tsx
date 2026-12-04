@@ -1,6 +1,7 @@
 'use client';
-import { useCallback, useId, type ReactNode } from 'react';
-import { Camera, ImageOff, ImagePlus, LoaderCircle, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import Link from 'next/link';
+import { useCallback, type ReactNode } from 'react';
+import { Camera, ImageOff, ImagePlus, LoaderCircle, Plus, RotateCcw, Trash2, Users, X } from 'lucide-react';
 import {
   DAILY_EQUIPMENT_STATUS,
   DAILY_EQUIPMENT_STATUS_LABEL,
@@ -21,7 +22,7 @@ import {
   type DailyWeather,
   type SiengeOption,
 } from '@/domain/daily-report';
-import { formatDay, HEADCOUNT_LIMITS } from '@/domain/headcount';
+import { formatDay } from '@/domain/headcount';
 import { crewTotals, type DiaryPhoto, type PhotoFields } from './diary-model';
 import { readThumb } from './offline-store';
 
@@ -420,24 +421,35 @@ export function TasksSection({
 
 /* ---------- Mão de obra ---------- */
 
+/** A mão de obra do dia, só para ler (04/12/2026): vem da lista de presença copiada no Histograma (2.2), que preenche
+ * o efetivo do dia. O diário não edita; para mudar, a pessoa abre a lista do dia, corrige e copia de novo. */
 export function CrewsSection({
   crews,
-  lastCrews,
-  companies,
-  roles,
-  disabled,
-  onChange,
+  date,
+  histogramHref,
+  fromPackage,
 }: {
   crews: DailyCrew[];
-  lastCrews: { date: string; crews: DailyCrew[] } | null;
-  companies: string[];
-  roles: string[];
-  disabled: boolean;
-  onChange: (crews: DailyCrew[]) => void;
+  date: string;
+  /** A lista de presença do dia no Histograma (`?dia=`). */
+  histogramHref: string;
+  /** O dia ainda não foi lido do servidor neste aparelho: a mão de obra só aparece com sinal. */
+  fromPackage?: boolean;
 }) {
-  const listId = useId();
   const totals = crewTotals(crews);
-  const full = crews.length >= DAILY_LIMITS.crews;
+  const byCompany = new Map<string, { company: string; total: number; rows: DailyCrew[] }>();
+  for (const crew of crews) {
+    const group = byCompany.get(crew.company) ?? { company: crew.company, total: 0, rows: [] };
+    group.rows.push(crew);
+    group.total += crew.quantity;
+    byCompany.set(crew.company, group);
+  }
+  const groups = [...byCompany.values()];
+  const link = (
+    <Link href={histogramHref} className="text-link inline-flex min-h-11 items-center gap-1.5 font-semibold">
+      <Users size={16} aria-hidden /> Abrir a lista de presença de {formatDay(date, false)}
+    </Link>
+  );
   return (
     <Section
       id="diario-mao-de-obra"
@@ -446,90 +458,36 @@ export function CrewsSection({
       note={`${totals.people} ${totals.people === 1 ? 'pessoa' : 'pessoas'}`}
     >
       <Hint>
-        Um lançamento só: o que você lança aqui aparece no Histograma (2.2), e o que foi lançado lá aparece aqui. Ao Sienge vai uma linha
-        por empresa, com o total de pessoas.
+        Vem da lista de presença do Histograma (2.2): o almoxarife marca quem está na obra e copia a lista, e o efetivo do dia aparece aqui.
+        Para mudar, corrija a lista do dia lá e copie de novo. Ao Sienge vai uma linha por empresa, com o total de pessoas.
       </Hint>
-      {!disabled && lastCrews && lastCrews.crews.length > 0 && (
-        <div>
-          <button type="button" className="button-ghost min-h-11" onClick={() => onChange(lastCrews.crews.map(crew => ({ ...crew })))}>
-            <RotateCcw size={16} aria-hidden /> Repetir o último dia ({formatDay(lastCrews.date, false)})
-          </button>
-        </div>
-      )}
-      {crews.length > 0 && (
-        <div className="grid gap-2">
-          {crews.map((crew, index) => (
-            <div
-              key={index}
-              className={`${rowClass} grid-cols-[minmax(0,1fr)_4.5rem_auto] items-end sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_4.5rem_auto]`}
-            >
-              <Label text="Empresa" className="col-span-3 sm:col-span-1">
-                <input
-                  type="text"
-                  className={inputClass}
-                  list={`${listId}-empresas`}
-                  maxLength={HEADCOUNT_LIMITS.name}
-                  value={crew.company}
-                  disabled={disabled}
-                  onChange={event => onChange(replaceAt(crews, index, { company: event.target.value }))}
-                />
-              </Label>
-              <Label text="Função">
-                <input
-                  type="text"
-                  className={inputClass}
-                  list={`${listId}-funcoes`}
-                  maxLength={HEADCOUNT_LIMITS.name}
-                  value={crew.role}
-                  disabled={disabled}
-                  onChange={event => onChange(replaceAt(crews, index, { role: event.target.value }))}
-                />
-              </Label>
-              <Label text="Qtd.">
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={HEADCOUNT_LIMITS.quantity}
-                  step={1}
-                  className={inputClass}
-                  value={crew.quantity || ''}
-                  disabled={disabled}
-                  onChange={event => onChange(replaceAt(crews, index, { quantity: Math.trunc(parseNumber(event.target.value) ?? 0) }))}
-                />
-              </Label>
-              <RemoveButton
-                label={`Remover ${crew.role || 'a linha'} ${crew.company ? `da ${crew.company}` : index + 1}`}
-                disabled={disabled}
-                onClick={() => onChange(removeAt(crews, index))}
-              />
-            </div>
+      {groups.length === 0 ? (
+        <p role="status" className="rounded-lg border border-warning-ring bg-warning-soft px-3 py-2 text-sm text-amber-900">
+          {fromPackage
+            ? 'Este dia ainda não foi lido do servidor neste aparelho: a mão de obra aparece quando o sinal voltar.'
+            : `Nenhuma equipe em ${formatDay(date, false)}: a lista de presença do dia ainda não foi copiada no Histograma. Sem mão de obra, o diário não vai ao Sienge.`}
+        </p>
+      ) : (
+        <ul className="grid gap-2">
+          {groups.map(group => (
+            <li key={group.company} className="rounded-lg border border-slate-200">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-3 py-1.5">
+                <span className="min-w-0 truncate text-sm font-semibold text-slate-800">{group.company}</span>
+                <b className="text-sm tabular-nums text-slate-900">{group.total}</b>
+              </div>
+              <ul className="divide-y divide-slate-50">
+                {group.rows.map(crew => (
+                  <li key={crew.role} className="flex items-center justify-between gap-2 px-3 py-1 text-sm">
+                    <span className="min-w-0 truncate text-slate-600">{crew.role}</span>
+                    <span className="tabular-nums text-slate-800">{crew.quantity}</span>
+                  </li>
+                ))}
+              </ul>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
-      {crews.length === 0 && <Hint>Nenhuma equipe lançada neste dia.</Hint>}
-      <datalist id={`${listId}-empresas`}>
-        {companies.map(company => (
-          <option key={company} value={company} />
-        ))}
-      </datalist>
-      <datalist id={`${listId}-funcoes`}>
-        {roles.map(role => (
-          <option key={role} value={role} />
-        ))}
-      </datalist>
-      {!disabled && (
-        <div>
-          <button
-            type="button"
-            className={addClass}
-            disabled={full}
-            onClick={() => onChange([...crews, { company: '', role: '', quantity: 1 }])}
-          >
-            <Plus size={16} aria-hidden /> Equipe
-          </button>
-        </div>
-      )}
+      <div>{link}</div>
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm tabular-nums text-slate-500">
         <span>
           Próprio <b className="text-slate-900">{totals.own}</b>

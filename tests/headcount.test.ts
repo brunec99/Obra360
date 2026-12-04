@@ -23,7 +23,6 @@ import {
 import {
   applyHeadcountMutation,
   canWriteHeadcount,
-  headcountCommandTarget,
   parseHeadcountCommand,
   planHeadcountCommand,
   type HeadcountContext,
@@ -41,14 +40,7 @@ import { hasApiAccess, hasSectionAccess, MODULES } from '../src/application/modu
 
 const W = 'obra-1';
 const NOW = '2026-11-11T15:00:00.000Z';
-let seq = 0;
-const ctx = (over: Partial<HeadcountContext> = {}): HeadcountContext => ({
-  actorId: 'u-1',
-  now: NOW,
-  today: '2026-11-11',
-  newId: () => `id-${++seq}`,
-  ...over,
-});
+const ctx = (over: Partial<HeadcountContext> = {}): HeadcountContext => ({ actorId: 'u-1', now: NOW, ...over });
 const entry = (id: string, workedOn: string, company: string, role: string, quantity: number, note = ''): HeadcountEntry => ({
   id,
   workId: W,
@@ -184,135 +176,24 @@ test('sugestões de empresa e função em ordem alfabética, sem pesar acento, m
 
 // ----- Comandos -----
 
-const data = (): HeadcountData => ({ entries: WEEK.map(e => ({ ...e })) });
 const refuses = (fn: () => unknown, message: RegExp) => assert.throws(fn, message);
 
-test('parse: forma do comando', () => {
-  assert.deepEqual(parseHeadcountCommand({ type: 'delete_entry', id: 'a' }), { type: 'delete_entry', id: 'a' });
-  assert.deepEqual(parseHeadcountCommand({ type: 'copy_day', workId: W, from: '2026-11-03', to: '2026-11-04', extra: 1 }), {
-    type: 'copy_day',
-    workId: W,
-    from: '2026-11-03',
-    to: '2026-11-04',
-  });
-  refuses(
-    () => parseHeadcountCommand({ type: 'save_entry', workId: W, workedOn: '2026-11-04', company: 'ATR', role: 'TST', quantity: '2' }),
-    /quantity/,
-  );
+test('parse: só resta unificar empresa; lançar à mão é recusado com a explicação (04/12/2026)', () => {
+  for (const type of ['save_entry', 'delete_entry', 'copy_day'])
+    refuses(
+      () => parseHeadcountCommand({ type, id: 'a', workId: W, workedOn: '2026-11-04', company: 'ATR', role: 'TST', quantity: 2 }),
+      /só pela lista de presença/,
+    );
   refuses(() => parseHeadcountCommand({ type: 'outro' }), /desconhecido/);
   refuses(() => parseHeadcountCommand(null), /inválido/);
-  assert.deepEqual(headcountCommandTarget({ type: 'delete_entry', id: 'a' }), { entryId: 'a' });
-  assert.deepEqual(headcountCommandTarget({ type: 'copy_day', workId: W, from: 'x', to: 'y' }), { workId: W });
+  refuses(() => parseHeadcountCommand({ type: 'unify_company', workId: W, from: 1, to: 'b' }), /from/);
 });
 
-test('save_entry cria na grafia que a obra já usa', () => {
-  const m = planHeadcountCommand(
-    data(),
-    { type: 'save_entry', workId: W, workedOn: '2026-11-04', company: ' awa ', role: 'carpinteiro', quantity: 6, note: '  dia  cheio ' },
-    ctx(),
-    W,
-  );
-  assert.equal(m.insert.length, 1);
-  const created = m.insert[0];
-  assert.deepEqual(
-    [created.company, created.role, created.quantity, created.note, created.origin, created.workId],
-    ['AWA', 'Carpinteiro', 6, 'dia cheio', 'app', W],
-  );
-  assert.equal(
-    planHeadcountCommand(
-      data(),
-      { type: 'save_entry', workId: W, workedOn: '2026-11-04', company: 'Nova Ltda', role: 'Pintor', quantity: 1 },
-      ctx(),
-      W,
-    ).insert[0].company,
-    'Nova Ltda',
-  );
-});
-
-test('save_entry recusa o que a planilha deixava passar', () => {
-  const save = (over: Record<string, unknown>) =>
-    planHeadcountCommand(
-      data(),
-      { type: 'save_entry', workId: W, workedOn: '2026-11-04', company: 'AWA', role: 'Pintor', quantity: 2, ...over },
-      ctx(),
-      W,
-    );
-  refuses(() => save({ workedOn: '2026-11-12' }), /futuro/);
-  refuses(() => save({ workedOn: '2026-02-31' }), /inválida/);
-  refuses(() => save({ workedOn: '2019-11-04' }), /2020/);
-  refuses(() => save({ company: '  ' }), /empresa/);
-  refuses(() => save({ role: '' }), /função/);
-  refuses(() => save({ quantity: 0 }), /inteiro/);
-  refuses(() => save({ quantity: 2.5 }), /inteiro/);
-  refuses(() => save({ quantity: 501 }), /500/);
-  refuses(() => save({ workedOn: '2026-11-03', role: 'CARPINTEIRO ' }), /já está lançado neste dia \(5\)/);
-});
-
-test('save_entry com id edita; não deixa virar a linha de outra', () => {
-  const m = planHeadcountCommand(
-    data(),
-    { type: 'save_entry', id: 'd', workId: W, workedOn: '2026-11-03', company: 'AWA', role: 'Carpinteiro', quantity: 8 },
-    ctx(),
-    W,
-  );
-  assert.equal(m.update[0].quantity, 8);
-  assert.equal(m.update[0].updatedAt, NOW);
-  assert.equal(m.insert.length, 0);
-  refuses(
-    () =>
-      planHeadcountCommand(
-        data(),
-        { type: 'save_entry', id: 'd', workId: W, workedOn: '2026-11-03', company: 'AWA', role: 'Servente', quantity: 8 },
-        ctx(),
-        W,
-      ),
-    /Já existe um lançamento/,
-  );
-  refuses(
-    () =>
-      planHeadcountCommand(
-        data(),
-        { type: 'save_entry', id: 'zz', workId: W, workedOn: '2026-11-03', company: 'AWA', role: 'X', quantity: 1 },
-        ctx(),
-        W,
-      ),
-    /não encontrado/,
-  );
-});
-
-test('copy_day repete as equipes num dia vazio, sem as observações', () => {
-  const m = planHeadcountCommand(data(), { type: 'copy_day', workId: W, from: '2026-11-03', to: '2026-11-04' }, ctx(), W);
-  assert.equal(m.insert.length, 4);
-  assert.ok(m.insert.every(e => e.workedOn === '2026-11-04' && e.note === '' && e.origin === 'app'));
-  assert.equal(
-    m.insert.reduce((sum, e) => sum + e.quantity, 0),
-    12,
-  );
-  refuses(
-    () => planHeadcountCommand(data(), { type: 'copy_day', workId: W, from: '2026-11-02', to: '2026-11-03' }, ctx(), W),
-    /já tem lançamentos/,
-  );
-  refuses(
-    () => planHeadcountCommand(data(), { type: 'copy_day', workId: W, from: '2026-11-05', to: '2026-11-06' }, ctx(), W),
-    /origem não tem/,
-  );
-  refuses(() => planHeadcountCommand(data(), { type: 'copy_day', workId: W, from: '2026-11-03', to: '2026-11-12' }, ctx(), W), /futuro/);
-});
-
-test('delete_entry e a aplicação da mutação na tela', () => {
-  const removal = planHeadcountCommand(data(), { type: 'delete_entry', id: 'g' }, ctx(), W);
-  assert.deepEqual(removal.delete, ['g']);
-  refuses(() => planHeadcountCommand(data(), { type: 'delete_entry', id: 'zz' }, ctx(), W), /não encontrado/);
-  const edit = planHeadcountCommand(
-    data(),
-    { type: 'save_entry', id: 'a', workId: W, workedOn: '2026-11-02', company: 'ATR', role: 'Engenheiro', quantity: 2 },
-    ctx(),
-    W,
-  );
+test('a tela aplica a mutação devolvida pelo servidor no que já tem', () => {
   const after = applyHeadcountMutation(WEEK, {
     insert: [entry('n', '2026-11-04', 'ATR', 'TST', 1)],
-    update: edit.update,
-    delete: removal.delete,
+    update: [{ ...WEEK[0], quantity: 2 }],
+    delete: ['g'],
   });
   assert.equal(after.length, 7);
   assert.equal(after.find(e => e.id === 'a')?.quantity, 2);
@@ -361,20 +242,6 @@ test('cobertura do cadastro: homens-dia ligados e as empresas de fora, da maior 
   ]);
 });
 
-test('save_entry: empresa ainda não lançada entra na grafia do cadastro', () => {
-  const registered = registeredCompanies(TEAMS);
-  const base = { type: 'save_entry' as const, workId: W, workedOn: '2026-11-10', role: 'Montador', quantity: 2 };
-  const first = planHeadcountCommand(
-    data(),
-    { ...base, company: 'redil aluguel de andaimes' },
-    ctx({ registeredCompanies: registered }),
-    W,
-  );
-  assert.equal(first.insert[0].company, 'REDIL ALUGUEL DE ANDAIMES');
-  const launched = planHeadcountCommand(data(), { ...base, company: 'awa' }, ctx({ registeredCompanies: registered }), W);
-  assert.equal(launched.insert[0].company, 'AWA', 'a grafia já lançada continua valendo');
-});
-
 test('unify_company leva os lançamentos para a empresa do cadastro e soma o que coincide', () => {
   const registered = ['JPM', 'Hidrotec'];
   const current: HeadcountData = {
@@ -415,7 +282,6 @@ test('unify_company leva os lançamentos para a empresa do cadastro e soma o que
       planHeadcountCommand(own, { type: 'unify_company', workId: W, from: 'ATR', to: 'JPM' }, ctx({ registeredCompanies: registered }), W),
     /mão de obra própria/,
   );
-  assert.deepEqual(headcountCommandTarget({ type: 'unify_company', workId: W, from: 'a', to: 'b' }), { workId: W });
   assert.deepEqual(parseHeadcountCommand({ type: 'unify_company', workId: W, from: 'a', to: 'b' }), {
     type: 'unify_company',
     workId: W,

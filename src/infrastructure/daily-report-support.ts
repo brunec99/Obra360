@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server';
 import { canAdminDailyReport, canWriteDailyReport } from '@/application/use-cases/daily-report-commands';
 import { DAILY_READ_ONLY_MESSAGE, type DailySupport, type SiengeOption } from '@/domain/daily-report';
 import type { User } from '@/domain/entities';
-import { headcountCatalog, type HeadcountEntry } from '@/domain/headcount';
-import { loadRegisteredCompanies } from '@/infrastructure/repositories/supabase/headcount-repository';
 import { requireModuleAccess } from '@/infrastructure/auth/supabase-server';
 import { SIENGE_NOT_CONFIGURED, siengeConfigFromEnv, SiengeError } from '@/infrastructure/integrations/sienge/client';
 import { findSiengeUser, listDailyReportTypes, listSiengeUsers, listSites } from '@/infrastructure/integrations/sienge/daily-report';
@@ -112,35 +110,27 @@ export async function checkSiengeUser(
   }
 }
 
-const distinct = (values: string[]) =>
-  [...new Set(values.map(value => value.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-
 /** O apoio inteiro do diário de uma obra num dia. As leituras do banco lançam (a rota trata); as do
- * Sienge, não. `headcount` é o histograma da obra, que a rota já leu. */
+ * Sienge, não. Desde 04/12/2026 sem as sugestões de empresa e função: a mão de obra é só leitura no diário. */
 export async function loadDailySupport(
   workId: string,
   date: string,
   person: { id: string; name: string; email?: string | null },
-  headcount: readonly HeadcountEntry[],
 ): Promise<DailySupport> {
   const profileId = person.id;
   const siengeBuildingId = await loadSiengeBuildingId(workId);
-  const [{ users, ...lists }, locals, companyLinks, commitments, siengeUserCode, registered] = await Promise.all([
+  const [{ users, ...lists }, locals, companyLinks, commitments, siengeUserCode] = await Promise.all([
     loadSiengeLists(siengeBuildingId, { actorId: profileId, workId }),
     loadDailyLocals(workId),
     loadCompanyLinks(),
     loadWeekCommitments(workId, date),
     loadSiengeUserCode(profileId),
-    loadRegisteredCompanies(workId),
   ]);
   return {
     siengeBuildingId,
     ...lists,
     locals,
     companyLinks,
-    // Desde 30/11/2026, com os empreiteiros do cadastro da obra, como o campo Empresa da aba 2.2.
-    companies: headcountCatalog(headcount, registered).companies,
-    roles: distinct(headcount.map(entry => entry.role)),
     commitments,
     siengeUserCode,
     siengeUserMatches: siengeUserCode ? [] : matchSiengeUsers(person, users),

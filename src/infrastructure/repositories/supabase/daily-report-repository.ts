@@ -14,19 +14,13 @@ import {
 } from '../../../domain/daily-report';
 import { logRouteError } from '../../log';
 import { getServiceClient } from './client';
-import {
-  applyHeadcountMutationToDb,
-  HeadcountConflictError,
-  HeadcountUnavailableError,
-  loadHeadcount,
-  loadRegisteredCompanies,
-} from './headcount-repository';
 
 /** Leitura e gravação do Diário de Obra (migração 0059). Mesmo desenho do histograma
  * (`headcount-repository.ts`): fora do snapshot do planejamento, cada comando grava só o que mudou. O diário
  * é uma linha com versão (`version`): toda atualização leva `where version = <lida>` e, sem linha afetada,
  * vira conflito — nunca upsert, para a gravação de quem leu uma versão antiga não passar por cima.
- * A mão de obra é o histograma (`headcount_entries`), gravado pelo repositório dele. */
+ * A mão de obra é o histograma (`headcount_entries`): o diário só lê (desde 04/12/2026 quem grava é a lista de
+ * presença do Histograma, pelo repositório dele). */
 
 const REPORTS = 'daily_reports';
 const PHOTOS = 'daily_report_photos';
@@ -62,16 +56,6 @@ function check(error: DbError, action: string) {
   // 23505: já existe diário da obra no dia (ou a foto já foi registrada); 23503: obra, diário ou local excluído.
   if (error.code === '23505' || error.code === '23503') throw new DailyReportConflictError();
   throw new Error(`Falha ao ${action}: ${error.message}`);
-}
-/** O histograma tem os seus próprios erros; para a tela do diário são os mesmos dois casos. */
-async function withHeadcountErrors<T>(run: () => Promise<T>): Promise<T> {
-  try {
-    return await run();
-  } catch (error) {
-    if (error instanceof HeadcountUnavailableError) throw new DailyReportUnavailableError();
-    if (error instanceof HeadcountConflictError) throw new DailyReportConflictError(error.message);
-    throw error;
-  }
 }
 
 /* ---------- linhas ---------- */
@@ -264,7 +248,7 @@ export async function loadDailyLocals(workId: string): Promise<DailyLocal[]> {
 }
 
 /** O que o planejador de comandos precisa. O alvo é o diário do comando (`reportId`), o diário da foto
- * (`photoId`) ou o do dia (`date`); sem nenhum (ligações e código de usuário), só o histograma e os locais. */
+ * (`photoId`) ou o do dia (`date`); sem nenhum (ligações e código de usuário), só os locais. */
 export async function loadDailyPlanData(
   workId: string,
   target: { date?: string; reportId?: string; photoId?: string } = {},
@@ -283,19 +267,8 @@ export async function loadDailyPlanData(
     if (target.date) return loadDailyReport(workId, target.date);
     return none;
   };
-  const [current, headcount, locals, registeredCompanies] = await Promise.all([
-    loadTarget(),
-    withHeadcountErrors(() => loadHeadcount(workId)),
-    loadDailyLocals(workId),
-    loadRegisteredCompanies(workId),
-  ]);
-  return {
-    report: current.report,
-    photos: current.photos,
-    headcount: headcount.entries,
-    registeredCompanies,
-    localIds: locals.map(local => local.id),
-  };
+  const [current, locals] = await Promise.all([loadTarget(), loadDailyLocals(workId)]);
+  return { report: current.report, photos: current.photos, localIds: locals.map(local => local.id) };
 }
 
 const addDays = (date: string, days: number) => {
@@ -608,10 +581,9 @@ export async function resetPhotosToPending(reportId: string): Promise<void> {
 
 /** Aplica o que o planejador decidiu, na ordem segura:
  * 1. o diário primeiro — a versão é o portão: se outra pessoa gravou antes, nada mais é tocado;
- * 2. o histograma do dia (apaga, insere, atualiza, pelo repositório do histograma);
- * 3. as fotos (a nova só depois de conferir que os dois arquivos estão no bucket);
- * 4. as exclusões, as ligações com o Sienge e o código de usuário;
- * 5. os arquivos por último, depois que nenhuma linha aponta para eles — e sem falhar o comando se o
+ * 2. as fotos (a nova só depois de conferir que os dois arquivos estão no bucket);
+ * 3. as exclusões, as ligações com o Sienge e o código de usuário;
+ * 4. os arquivos por último, depois que nenhuma linha aponta para eles — e sem falhar o comando se o
  *    Storage recusar (sobra um arquivo órfão no bucket privado, sem efeito na tela).
  * `actorId` é quem mandou o comando: fica na ligação da empresa (`sienge_crew_links.updated_by`). */
 export async function applyDailyMutation(mutation: DailyReportMutation, actorId: string): Promise<void> {
@@ -619,10 +591,6 @@ export async function applyDailyMutation(mutation: DailyReportMutation, actorId:
   const { workId } = mutation;
 
   if (mutation.saveReport) await saveDailyReportRow(mutation.saveReport, mutation.expectVersion);
-
-  const headcount = mutation.headcount;
-  if (headcount && (headcount.insert.length || headcount.update.length || headcount.delete.length))
-    await withHeadcountErrors(() => applyHeadcountMutationToDb({ workId, ...headcount }));
 
   if (mutation.insertPhoto) {
     const photo = mutation.insertPhoto;
