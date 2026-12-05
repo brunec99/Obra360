@@ -1,3 +1,5 @@
+import { DEFAULT_SIENGE_ACCOUNT, type SiengeAccount } from '../../../domain/sienge-account';
+
 /** Contagem das chamadas ao Sienge para o painel de consumo do Portal Inteligência (contrato
  * `consumo/1`, canal push, receptor `api-consumo-receber`).
  *
@@ -22,15 +24,18 @@ export type OrigemSienge = 'orcamento' | 'empreendimentos' | 'diario' | 'estoque
 
 export interface ContadorSienge {
   readonly origem: OrigemSienge;
+  /** De qual Sienge são as chamadas (05/12/2026). `siengeRequest` usa a credencial e o intervalo desta conta. */
+  readonly account: SiengeAccount;
   /** Chamado imediatamente antes de cada tentativa HTTP ao Sienge. */
   conta(): void;
   readonly total: number;
 }
 
-export function novoContador(origem: OrigemSienge): ContadorSienge {
+export function novoContador(origem: OrigemSienge, account: SiengeAccount = DEFAULT_SIENGE_ACCOUNT): ContadorSienge {
   let total = 0;
   return {
     origem,
+    account,
     conta() {
       total += 1;
     },
@@ -72,6 +77,9 @@ export async function enviarConsumo(
   enviar: typeof fetch = fetch,
 ): Promise<void> {
   if (contador.total < 1) return;
+  // O painel do Portal acompanha a cota do Sienge da ATR. As chamadas ao Sienge da Dreamis (Tauá, 05/12/2026)
+  // são de outro contrato: não entram nessa conta até o Portal ter um nome de api para elas.
+  if (contador.account !== 'atr') return;
   const token = (env.CONSUMO_RECEBER_TOKEN ?? '').trim();
   if (!token) {
     console.warn('[consumo-sienge] CONSUMO_RECEBER_TOKEN ausente: contagem não enviada', {

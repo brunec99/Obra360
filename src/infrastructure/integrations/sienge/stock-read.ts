@@ -7,10 +7,17 @@ import {
   type StockExitSetup,
 } from '../../../domain/stock-exit';
 import { composeSiengeStock, type SiengeStockRef } from '../../../application/use-cases/stock-sienge';
-import { loadSiengeBuildingId } from '../../repositories/supabase/daily-report-repository';
-import { addStockRegistryItems, loadStockRegistry, syncSiengeStockItems } from '../../repositories/supabase/stock-repository';
+import { DEFAULT_SIENGE_ACCOUNT, type SiengeLink } from '../../../domain/sienge-account';
+import { loadSiengeLink } from '../../repositories/supabase/daily-report-repository';
+import {
+  addStockRegistryItems,
+  loadStockRegistry,
+  StockAccountMigrationError,
+  stockAccountMode,
+  syncSiengeStockItems,
+} from '../../repositories/supabase/stock-repository';
 import { logRouteError } from '../../log';
-import { siengeConfigFromEnv, SiengeError } from './client';
+import { siengeAccountConfigured, siengeNotConfiguredMessage, SiengeError } from './client';
 import { stockInventoryReader, type SiengeInventoryMovement, type SiengeInventoryResource } from './stock-inventory';
 
 /** A leitura do estoque de uma obra (30/11/2026): A POSIÇÃO VEM SEMPRE DO SIENGE. É o caminho único de
@@ -19,10 +26,13 @@ import { stockInventoryReader, type SiengeInventoryMovement, type SiengeInventor
  * O que acontece, nesta ordem:
  * 1. lê o que é do Obra 360 (mínimos da obra, com os insumos e os códigos deles). Sem a migração 0061 ou a
  *    0062 sai `StockUnavailableError` daqui, antes de gastar a cota do Sienge;
- * 2. acha o centro de custo: é o código do empreendimento ligado à obra (`sienge_building_id`);
- * 3. lê o Sienge pela memória do processo (`StockInventoryReader`: posição por 15 minutos, movimentos por
- *    60);
- * 4. liga os insumos citados ao cadastro da empresa, criando o que faltar (`syncSiengeStockItems`);
+ * 2. acha o centro de custo e a conta: o centro de custo é o código do empreendimento ligado à obra
+ *    (`sienge_building_id`) e a conta é a do Sienge da obra (`sienge_account`, 05/12/2026: o Tauá lê o
+ *    Sienge da Dreamis; as demais, o da ATR). `loadSiengeLink` lê os dois;
+ * 3. lê o Sienge da conta pela memória do processo (`StockInventoryReader`: posição por 15 minutos,
+ *    movimentos por 60, guardados por conta + centro de custo);
+ * 4. liga os insumos citados ao cadastro da empresa, criando o que faltar, sempre na conta da obra
+ *    (`syncSiengeStockItems`);
  * 5. entrega tudo no formato da tela (`composeSiengeStock`) e o que a saída bipada precisa (`stockExitSetup`:
  *    tipos de saída e linhas de detalhe e marca).
  *
@@ -92,30 +102,53 @@ export async function readStock(workId: string, options: StockReadOptions): Prom
   const registry = await loadStockRegistry(workId);
   const outside = (sienge: StockSiengeState): StockRead => ({ ...registry, movements: [], sienge });
 
-  let costCenterId: number | null;
+  let link: SiengeLink;
   try {
-    costCenterId = await loadSiengeBuildingId(workId);
+    link = await loadSiengeLink(workId);
   } catch (cause) {
     logRouteError('estoque: ligação com o Sienge', cause, { actorId: options.actorId, workId });
     return outside({ status: 'error', message: 'Não foi possível ler a ligação desta obra com o Sienge. Tente de novo em instantes.' });
   }
+  const { account, buildingId: costCenterId } = link;
   if (costCenterId === null) return outside({ status: 'unlinked' });
-  if (!siengeConfigFromEnv()) return outside({ status: 'unconfigured' });
+  if (!siengeAccountConfigured(account)) {
+    // A ATR segue com o aviso de sempre. Outra conta diz quais variáveis faltam: as da ATR estão lá, e o aviso
+    // genérico mandaria o administrador conferir as erradas.
+    if (account === DEFAULT_SIENGE_ACCOUNT) return outside({ status: 'unconfigured' });
+    return outside({ status: 'error', message: siengeNotConfiguredMessage(account) });
+  }
+  // Obra de outra conta com o banco sem a 0067: para aqui, antes de gastar a cota do Sienge. A ATR não precisa
+  // da coluna (segue como antes dela) e não paga essa consulta aqui. A falta só da 0068 não dá para ver sem
+  // gravar: ela aparece no primeiro upsert do cadastro, logo abaixo, com o mesmo aviso.
+  if (account !== DEFAULT_SIENGE_ACCOUNT)
+    try {
+      await stockAccountMode(account);
+    } catch (cause) {
+      if (cause instanceof StockAccountMigrationError) return outside({ status: 'error', message: cause.message });
+      throw cause;
+    }
 
   let read;
   try {
-    read = await stockInventoryReader().read(costCenterId, { movements: options.movements !== false });
+    read = await stockInventoryReader().read(costCenterId, { movements: options.movements !== false, account });
   } catch (cause) {
     // 403 é esperado até a liberação no Sienge: não vai para o log de erros a cada visita.
     if (!(cause instanceof SiengeError))
-      logRouteError('estoque: leitura do Sienge', cause, { actorId: options.actorId, workId, costCenterId });
+      logRouteError('estoque: leitura do Sienge', cause, { actorId: options.actorId, workId, costCenterId, account });
     return outside(stockSiengeFailure(cause));
   }
 
   const movements = read.movements ?? [];
   const refs: SiengeStockRef[] = [...read.resources, ...movements];
   const now = new Date().toISOString();
-  const linked = await syncSiengeStockItems(refs, { actorId: options.actorId, now, newId: () => crypto.randomUUID() });
+  let linked;
+  try {
+    linked = await syncSiengeStockItems(refs, { actorId: options.actorId, now, newId: () => crypto.randomUUID(), account });
+  } catch (cause) {
+    // Outra conta com a 0067 e sem a 0068: o upsert com a chave da conta voltou 42P10 e nada foi gravado.
+    if (cause instanceof StockAccountMigrationError) return outside({ status: 'error', message: cause.message });
+    throw cause;
+  }
   const full = await addStockRegistryItems(registry, [...linked.values()]);
   const itemIdOf = new Map([...linked].map(([resourceId, item]) => [resourceId, item.id]));
   const { data, unmatched } = composeSiengeStock({
@@ -127,7 +160,11 @@ export async function readStock(workId: string, options: StockReadOptions): Prom
     movementsSince: read.movementsSince,
   });
   if (unmatched > 0) {
-    logRouteError('estoque: insumo do Sienge sem cadastro', new Error(`${unmatched} insumo(s) sem cadastro`), { workId, costCenterId });
+    logRouteError('estoque: insumo do Sienge sem cadastro', new Error(`${unmatched} insumo(s) sem cadastro`), {
+      workId,
+      costCenterId,
+      account,
+    });
     return outside({
       status: 'error',
       message: `Não foi possível ligar ${unmatched === 1 ? '1 insumo' : `${unmatched} insumos`} do Sienge ao cadastro de insumos (nome repetido). Um administrador precisa renomear o insumo de mesmo nome em "Insumos e etiquetas".`,

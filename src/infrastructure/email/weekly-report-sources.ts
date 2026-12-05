@@ -12,7 +12,8 @@ import type { DashboardExtrasResponse, ExtrasRange } from '../../modules/dashboa
 import { composePortfolio, portfolioRange } from '../../modules/dashboard/portfolio/compose';
 import type { PortfolioData, PortfolioSourcesResponse } from '../../modules/dashboard/portfolio/types';
 import type { PeriodSelection } from '../../modules/dashboard/period';
-import { siengeConfigFromEnv } from '../integrations/sienge/client';
+import { SIENGE_ACCOUNTS } from '../../domain/sienge-account';
+import { siengeAccountConfigured } from '../integrations/sienge/client';
 import { readStock } from '../integrations/sienge/stock-read';
 import { logRouteError } from '../log';
 import { getServiceClient } from '../repositories/supabase/client';
@@ -555,10 +556,13 @@ export async function composeWeeklyReportSources(input: {
   ]);
 
   // A posição do Sienge é um retrato de agora: só vale para a semana do relatório, e só para quem tem mínimo.
-  // Corre junto com as composições; nunca rejeita (cada obra devolve a própria falha).
+  // Corre junto com as composições; nunca rejeita (cada obra devolve a própria falha). Cada obra lê o Sienge da
+  // conta dela (05/12/2026: o Tauá, o da Dreamis), e `readStock` devolve "sem variáveis" sem chamar o Sienge
+  // quando falta a credencial daquela conta (a obra sai do mapa e o e-mail cala); aqui só se pula a leitura
+  // inteira quando nenhuma conta está configurada.
   const withMinimums = stock.kind === 'ok' ? [...new Set(stock.minimums.map(row => row.work_id))] : [];
   const positions =
-    withMinimums.length && siengeConfigFromEnv()
+    withMinimums.length && SIENGE_ACCOUNTS.some(siengeAccountConfigured)
       ? readStockBelowMinimum(withMinimums, { actorId }).catch((cause: unknown) => {
           logRouteError(LABEL, cause, { part: 'estoque-sienge' });
           return new Map<string, BelowMinimum>();

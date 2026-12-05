@@ -5,6 +5,7 @@ import { Check, ChevronDown, LoaderCircle, Send, TriangleAlert, X } from 'lucide
 import { DAILY_LIMITS, type DailySupport } from '@/domain/daily-report';
 import { normalizeSiengeUserCode, type SiengeUserCheck } from '@/domain/sienge-daily-report';
 import { headcountKey } from '@/domain/headcount';
+import { SIENGE_ACCOUNT_NAME } from '@/domain/sienge-account';
 import { checkSiengeUserCode, errorMessage } from './api';
 import type { Conference, DiarySideCommand } from './diary-model';
 import { Hint, inputClass } from './diary-sections';
@@ -85,7 +86,7 @@ export function ConferencePanel({
             {data.companies.map(company => (
               <span key={company.company} className={`block text-xs font-normal ${company.linked ? 'text-slate-500' : 'text-warning'}`}>
                 {company.company}: {company.quantity}
-                {company.linked ? '' : ' (não segue: sem tipo de equipe)'}
+                {company.linked ? '' : data.resourceMode ? ' (não segue: sem insumo no Sienge)' : ' (não segue: sem tipo de equipe)'}
               </span>
             ))}
           </dd>
@@ -253,10 +254,13 @@ export function SendDialog({
  * mostra o NOME do dono, e só "Sim, sou eu" grava. A confirmação existe porque ligar o login de outra pessoa
  * assinaria os diários no nome dela sem erro em lugar nenhum. O "Sou eu" das sugestões já mostra o nome. */
 function SiengeUserLink({
+  workId,
   matches = [],
   placeholder,
   onCommand,
 }: {
+  /** A obra aberta: o login é conferido no Sienge da conta dela (05/12/2026). */
+  workId: string;
   matches?: { code: string; name: string }[];
   placeholder: string;
   onCommand: (command: DiarySideCommand) => void;
@@ -270,7 +274,7 @@ function SiengeUserLink({
     setBusy(true);
     setError('');
     try {
-      setCheck(await checkSiengeUserCode(clean, live));
+      setCheck(await checkSiengeUserCode(clean, live, workId));
     } catch (cause) {
       setCheck(null);
       setError(errorMessage(cause, 'Não foi possível conferir o usuário no Sienge agora.'));
@@ -351,8 +355,17 @@ function SiengeUserLink({
 /** Aviso no alto do diário enquanto a pessoa não ligou o usuário dela do Sienge. Ligar é obrigatório para
  * enviar (24/11/2026): sem o código, o Sienge gravaria o usuário da integração (SIENGEAPI) como responsável
  * de todos os diários. Oferece "Sou eu" com os usuários do Sienge que parecem ser dela. */
-export function SiengeUserPrompt({ support, onCommand }: { support: DailySupport; onCommand: (command: DiarySideCommand) => void }) {
+export function SiengeUserPrompt({
+  workId,
+  support,
+  onCommand,
+}: {
+  workId: string;
+  support: DailySupport;
+  onCommand: (command: DiarySideCommand) => void;
+}) {
   const matches = support.siengeUserMatches ?? [];
+  const other = (support.siengeAccount ?? 'atr') !== 'atr';
   return (
     <section className="callout callout-warning grid gap-3" aria-labelledby="diario-usuario-sienge">
       <div className="grid gap-1">
@@ -360,11 +373,18 @@ export function SiengeUserPrompt({ support, onCommand }: { support: DailySupport
           Ligue seu usuário do Sienge
         </h2>
         <p className="text-sm">
-          É o login com que você entra no Sienge. Ele vai como responsável de cada diário que você enviar, e sem ele o envio fica bloqueado.
-          Você faz isso uma vez só.
+          {other
+            ? `Esta obra fica no Sienge da ${SIENGE_ACCOUNT_NAME[support.siengeAccount]}: é o login com que você entra nesse Sienge, que pode ser diferente do da ATR.`
+            : 'É o login com que você entra no Sienge.'}{' '}
+          Ele vai como responsável de cada diário que você enviar, e sem ele o envio fica bloqueado. Você faz isso uma vez só.
         </p>
       </div>
-      <SiengeUserLink matches={matches} placeholder={matches.length ? 'Ou digite o seu login' : 'Ex.: MARIA.SILVA'} onCommand={onCommand} />
+      <SiengeUserLink
+        workId={workId}
+        matches={matches}
+        placeholder={matches.length ? 'Ou digite o seu login' : 'Ex.: MARIA.SILVA'}
+        onCommand={onCommand}
+      />
     </section>
   );
 }
@@ -404,13 +424,15 @@ export function LinksPanel({
 }: {
   workId: string;
   support: DailySupport;
-  /** Empresas do dia cujo nome não bate com um tipo de equipe do Sienge. */
+  /** Empresas do dia cujo nome não bate com um tipo de equipe do Sienge (nas obras da Dreamis, funções sem insumo
+   * de mão de obra com o mesmo nome). */
   companies: string[];
   canAdmin: boolean;
   settingsHref: string;
   onCommand: (command: DiarySideCommand) => void;
 }) {
   const unlinkedLocals = support.locals.filter(local => local.siengeSiteId === null).length;
+  const resourceMode = support.dailyMode === 'resource';
   const linkOf = (company: string) => support.companyLinks.find(link => link.companyKey === headcountKey(company))?.crewTypeId ?? null;
   const missing =
     (support.siengeUserCode ? 0 : 1) + unlinkedLocals + (canAdmin ? companies.filter(company => linkOf(company) === null).length : 0);
@@ -437,10 +459,16 @@ export function LinksPanel({
               'Ainda não ligado.'
             )}
           </p>
-          <SiengeUserLink placeholder={support.siengeUserCode ? 'Trocar por outro login' : 'Ex.: MARIA.SILVA'} onCommand={onCommand} />
+          <SiengeUserLink
+            workId={workId}
+            placeholder={support.siengeUserCode ? 'Trocar por outro login' : 'Ex.: MARIA.SILVA'}
+            onCommand={onCommand}
+          />
           <Hint>
-            É o login com que você entra no Sienge. Vai como responsável do diário e fica guardado no seu cadastro. Sem ele o envio fica
-            bloqueado.
+            {(support.siengeAccount ?? 'atr') === 'atr'
+              ? 'É o login com que você entra no Sienge.'
+              : `É o login com que você entra no Sienge da ${SIENGE_ACCOUNT_NAME[support.siengeAccount]}, guardado à parte do login da ATR.`}{' '}
+            Vai como responsável do diário e fica guardado no seu cadastro. Sem ele o envio fica bloqueado.
           </Hint>
         </div>
 
@@ -509,24 +537,34 @@ export function LinksPanel({
 
         {canAdmin && (
           <div className="grid gap-2">
-            <h3 className="text-sm font-semibold text-slate-800">Empresas</h3>
+            <h3 className="text-sm font-semibold text-slate-800">{resourceMode ? 'Funções' : 'Empresas'}</h3>
             {companies.length === 0 ? (
-              <Hint>Todas as empresas do dia já têm tipo de equipe no Sienge.</Hint>
+              <Hint>
+                {resourceMode
+                  ? 'Todas as funções do dia já têm insumo de mão de obra no Sienge.'
+                  : 'Todas as empresas do dia já têm tipo de equipe no Sienge.'}
+              </Hint>
             ) : support.crewTypes.length === 0 ? (
-              <Hint tone="warning">Os tipos de equipe do Sienge não foram carregados. Abra o diário com sinal para ligar as empresas.</Hint>
+              <Hint tone="warning">
+                {resourceMode
+                  ? 'Os insumos de mão de obra do orçamento não foram carregados. Abra o diário com sinal para ligar as funções.'
+                  : 'Os tipos de equipe do Sienge não foram carregados. Abra o diário com sinal para ligar as empresas.'}
+              </Hint>
             ) : (
               companies.map(company => (
                 <div key={company} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
                   <span className="min-w-0 truncate text-sm text-slate-700">{company}</span>
                   <select
                     className={inputClass}
-                    aria-label={`Tipo de equipe do Sienge para ${company}`}
+                    aria-label={
+                      resourceMode ? `Insumo de mão de obra do Sienge para ${company}` : `Tipo de equipe do Sienge para ${company}`
+                    }
                     value={linkOf(company) ?? ''}
                     onChange={event =>
                       onCommand({ type: 'link_company', company, crewTypeId: event.target.value ? Number(event.target.value) : null })
                     }
                   >
-                    <option value="">Sem tipo de equipe</option>
+                    <option value="">{resourceMode ? 'Sem insumo' : 'Sem tipo de equipe'}</option>
                     {support.crewTypes.map(type => (
                       <option key={type.id} value={type.id}>
                         {type.label}
@@ -536,7 +574,11 @@ export function LinksPanel({
                 </div>
               ))
             )}
-            <Hint>A ligação vale para todas as obras. Empresa sem tipo de equipe não segue na mão de obra do Sienge.</Hint>
+            <Hint>
+              {resourceMode
+                ? `A ligação vale para todas as obras do Sienge da ${SIENGE_ACCOUNT_NAME[support.siengeAccount]}. Nesse Sienge a mão de obra vai por função, somando as empresas; função sem insumo não segue.`
+                : 'A ligação vale para todas as obras. Empresa sem tipo de equipe não segue na mão de obra do Sienge.'}
+            </Hint>
           </div>
         )}
       </div>

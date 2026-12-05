@@ -73,8 +73,10 @@ export const fetchDiary = (workId: string, date: string) =>
 export const sendDiaryCommand = (workId: string, command: DailyReportCommand) =>
   post<DailyCommandResult>(`/api/diario/commands?workId=${encodeURIComponent(workId)}`, command);
 
-/** POST /api/diario/usuario-sienge: confere o login do Sienge digitado, sem gravar. `live` = "Verificar de novo". */
-export const checkSiengeUserCode = (code: string, live = false) => post<SiengeUserCheck>('/api/diario/usuario-sienge', { code, live });
+/** POST /api/diario/usuario-sienge: confere o login do Sienge digitado, sem gravar. `live` = "Verificar de novo".
+ * `workId` escolhe o Sienge da conta da obra (o Tauá confere na Dreamis). */
+export const checkSiengeUserCode = (code: string, live = false, workId?: string) =>
+  post<SiengeUserCheck>('/api/diario/usuario-sienge', { code, live, ...(workId ? { workId } : {}) });
 
 type UploadTicket = { path: string; signedUrl: string };
 export interface DiaryUploadKey {

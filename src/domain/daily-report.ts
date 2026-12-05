@@ -1,4 +1,5 @@
 import { formatDay } from './headcount';
+import type { SiengeAccount, SiengeDailyMode } from './sienge-account';
 
 /** Diário de Obra (2.4), 24/11/2026. O diário do dia é preenchido no Obra 360 e enviado ao Sienge pela API
  * REST `construction-daily-report`, com o botão "Enviar" (decisão do usuário: nada sai sozinho).
@@ -191,7 +192,8 @@ export type DailyReportCommand =
   | { type: 'delete_photo'; id: string }
   /** Liga um local da obra ao código do local no Sienge (nulo desfaz). */
   | { type: 'link_local'; workId: string; localId: string; siengeSiteId: number | null }
-  /** Liga uma empresa do histograma ao tipo de equipe do Sienge (nulo desfaz). Vale para todas as obras. */
+  /** Liga uma empresa do histograma ao tipo de equipe do Sienge (nulo desfaz). Vale para todas as obras da mesma
+   * conta do Sienge. Nas obras da Dreamis (modo `resource`), `company` é a função e `crewTypeId`, o insumo. */
   | { type: 'link_company'; company: string; crewTypeId: number | null }
   /** O código de usuário do Sienge de quem está logado (vai como responsável do diário). */
   | { type: 'set_sienge_user'; code: string };
@@ -245,20 +247,30 @@ export interface DailyLocal {
   /** Código do local no Sienge, ou nulo se ainda não foi ligado. */
   siengeSiteId: number | null;
 }
+/** Uma ligação da mão de obra com o Sienge, feita à mão pelo administrador, por conta do Sienge (05/12/2026).
+ * Na ATR (modo `type`) é empresa → tipo de equipe; na Dreamis (modo `resource`) é FUNÇÃO → insumo de mão de
+ * obra: aí `company` guarda a função ("Mestre") e `crewTypeId`, o código do insumo (11, "Mestre Geral"). */
 export interface DailyCompanyLink {
-  /** `headcountKey` da empresa. */
+  /** `headcountKey` da empresa (ou da função, no modo `resource`). */
   companyKey: string;
   company: string;
   crewTypeId: number;
 }
 
 export interface DailySupport {
+  /** De qual Sienge é a obra (`work_settings.sienge_account`, 05/12/2026): 'atr' ou 'dreamis' (Tauá). */
+  siengeAccount: SiengeAccount;
+  /** Como o diário dessa base recebe mão de obra e equipamento: `type` (tipos de equipe e de equipamento, ATR)
+   * ou `resource` (insumos do orçamento da obra, Dreamis). Ver `SIENGE_DAILY_MODE`. */
+  dailyMode: SiengeDailyMode;
   /** Empreendimento do Sienge ligado à obra (`work_settings.sienge_building_id`), ou nulo. */
   siengeBuildingId: number | null;
-  /** As variáveis do Sienge estão no servidor. */
+  /** As variáveis do Sienge da conta da obra estão no servidor. */
   siengeConfigured: boolean;
   eventTypes: SiengeOption[];
+  /** Modo `type`: tipos de equipe. Modo `resource`: insumos de mão de obra do orçamento da obra. */
   crewTypes: SiengeOption[];
+  /** Modo `type`: tipos de equipamento. Modo `resource`: insumos de equipamento do orçamento da obra. */
   equipmentTypes: SiengeOption[];
   /** Locais cadastrados no Sienge para a obra; nulo quando a consulta não está liberada (403) ou falhou. */
   sites: SiengeOption[] | null;

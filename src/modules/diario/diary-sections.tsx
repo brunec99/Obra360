@@ -546,15 +546,19 @@ function TypeSelect({
 }
 
 const NO_TYPES = 'Os tipos vêm do Sienge e não foram carregados. Abra o diário com sinal para lançar.';
+const NO_RESOURCES = 'Os equipamentos vêm do orçamento da obra no Sienge e não foram carregados. Abra o diário com sinal para lançar.';
 
 export function EquipmentsSection({
   equipments,
   types,
+  resourceMode = false,
   disabled,
   onChange,
 }: {
   equipments: DailyEquipment[];
   types: SiengeOption[];
+  /** Obra da Dreamis (05/12/2026): a lista são os insumos de equipamento do orçamento, os mais usados primeiro. */
+  resourceMode?: boolean;
   disabled: boolean;
   onChange: (equipments: DailyEquipment[]) => void;
 }) {
@@ -568,7 +572,7 @@ export function EquipmentsSection({
               label={equipment.typeLabel}
               options={types}
               disabled={disabled}
-              ariaLabel={`Tipo do equipamento ${index + 1}`}
+              ariaLabel={resourceMode ? `Insumo do equipamento ${index + 1}` : `Tipo do equipamento ${index + 1}`}
               onChange={option => onChange(replaceAt(equipments, index, { typeId: option.id, typeLabel: option.label }))}
             />
             <input
@@ -601,7 +605,7 @@ export function EquipmentsSection({
       {equipments.length === 0 && <Hint>Nenhum equipamento no dia.</Hint>}
       {!disabled &&
         (types.length === 0 ? (
-          <Hint tone="warning">{NO_TYPES}</Hint>
+          <Hint tone="warning">{resourceMode ? NO_RESOURCES : NO_TYPES}</Hint>
         ) : (
           <div>
             <button

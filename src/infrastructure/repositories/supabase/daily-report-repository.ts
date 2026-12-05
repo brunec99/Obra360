@@ -12,6 +12,7 @@ import {
   type DailyReportPlanData,
   type DailySupport,
 } from '../../../domain/daily-report';
+import { DEFAULT_SIENGE_ACCOUNT, toSiengeAccount, type SiengeAccount, type SiengeLink } from '../../../domain/sienge-account';
 import { logRouteError } from '../../log';
 import { getServiceClient } from './client';
 
@@ -31,13 +32,18 @@ const SIGN_BATCH = 200;
 const RANGE_PAGE = 1000;
 const PHOTO_ID_BATCH = 100;
 
-/** Migração 0059 não aplicada: o módulo responde "indisponível" em vez de erro. */
+/** Migração 0059 não aplicada: o módulo responde "indisponível" em vez de erro. Também a 0067 (contas do Sienge),
+ * quando a obra é de outra conta: aí com `MIGRATION_0067_MESSAGE`. */
 export class DailyReportUnavailableError extends Error {
-  constructor() {
-    super('Aplique a migração 0059_daily_report.sql no Supabase para usar o Diário de Obra.');
+  constructor(message = 'Aplique a migração 0059_daily_report.sql no Supabase para usar o Diário de Obra.') {
+    super(message);
     this.name = 'DailyReportUnavailableError';
   }
 }
+/** A obra é de uma conta do Sienge que não é a ATR, mas as migrações das contas do Sienge (0067, as colunas, e 0068,
+ * a conta nas chaves) não foram aplicadas. */
+export const MIGRATION_0067_MESSAGE =
+  'Aplique as migrações 0067_sienge_accounts.sql e 0068_sienge_account_keys.sql no Supabase para usar o Sienge da Dreamis no diário.';
 /** Outra gravação chegou antes (versão antiga, diário do dia já criado, linha apagada no meio tempo). */
 export class DailyReportConflictError extends Error {
   constructor(message = 'O diário mudou enquanto você editava. Recarregue a página e tente de novo.') {
@@ -389,9 +395,16 @@ export async function loadDailyRange(
   return { reports, photos, lastDay, lastSentDay };
 }
 
-/** As ligações empresa → tipo de equipe do Sienge (valem para todas as obras). */
-export async function loadCompanyLinks(): Promise<DailyCompanyLink[]> {
-  const { data, error } = await getServiceClient().from(LINKS).select('company_key,company,crew_type_id').order('company');
+/** As ligações com o Sienge de uma conta (valem para todas as obras dessa conta): empresa → tipo de equipe na ATR,
+ * função → insumo de mão de obra na Dreamis. Antes da migração 0067 só existem as da ATR. */
+export async function loadCompanyLinks(account: SiengeAccount = DEFAULT_SIENGE_ACCOUNT): Promise<DailyCompanyLink[]> {
+  const db = getServiceClient();
+  let read = await db.from(LINKS).select('company_key,company,crew_type_id').eq('sienge_account', account).order('company');
+  if (read.error && missingColumn(read.error.code)) {
+    if (account !== DEFAULT_SIENGE_ACCOUNT) return [];
+    read = await db.from(LINKS).select('company_key,company,crew_type_id').order('company');
+  }
+  const { data, error } = read;
   check(error, 'ler as ligações de empresa com o Sienge');
   return ((data ?? []) as { company_key: string; company: string; crew_type_id: number }[]).map(row => ({
     companyKey: row.company_key,
@@ -400,11 +413,47 @@ export async function loadCompanyLinks(): Promise<DailyCompanyLink[]> {
   }));
 }
 
-/** O código de usuário do Sienge de uma pessoa; vazio se ela ainda não informou. */
-export async function loadSiengeUserCode(profileId: string): Promise<string> {
+/** Os logins de uma pessoa nos Sienges que não são o da ATR (`profiles.sienge_user_codes`, migração 0067), como
+ * estão no banco. Antes da migração, nulo. */
+async function loadOtherSiengeUserCodes(profileId: string): Promise<Record<string, unknown> | null> {
+  const { data, error } = await getServiceClient().from('profiles').select('sienge_user_codes').eq('id', profileId).maybeSingle();
+  if (error && missingColumn(error.code)) return null;
+  check(error, 'ler o código de usuário do Sienge');
+  const codes = (data as { sienge_user_codes: unknown } | null)?.sienge_user_codes;
+  return codes && typeof codes === 'object' && !Array.isArray(codes) ? (codes as Record<string, unknown>) : {};
+}
+
+/** O código de usuário do Sienge de uma pessoa na conta; vazio se ela ainda não informou. O da ATR fica em
+ * `sienge_user_code` (0059); os das outras contas, em `sienge_user_codes` ({"dreamis": "ALICE.TAKT"}, 0067): a
+ * mesma pessoa tem um login em cada Sienge. */
+export async function loadSiengeUserCode(profileId: string, account: SiengeAccount = DEFAULT_SIENGE_ACCOUNT): Promise<string> {
+  if (account !== DEFAULT_SIENGE_ACCOUNT) {
+    const code = (await loadOtherSiengeUserCodes(profileId))?.[account];
+    return typeof code === 'string' ? code : '';
+  }
   const { data, error } = await getServiceClient().from('profiles').select('sienge_user_code').eq('id', profileId).maybeSingle();
   check(error, 'ler o código de usuário do Sienge');
   return (data as { sienge_user_code: string | null } | null)?.sienge_user_code ?? '';
+}
+
+/** Grava em qual conta do Sienge o diário vai (05/12/2026), ANTES de criá-lo lá: a reabertura e as fotos usam a
+ * conta do diário, não a da obra, que pode mudar depois do envio. Antes da migração 0067 só existe a ATR, e aí
+ * não há o que gravar. */
+export async function saveDailyReportAccount(reportId: string, account: SiengeAccount): Promise<void> {
+  const { error } = await getServiceClient().from(REPORTS).update({ sienge_account: account }).eq('id', reportId);
+  if (error && missingColumn(error.code)) {
+    if (account === DEFAULT_SIENGE_ACCOUNT) return;
+    throw new DailyReportUnavailableError(MIGRATION_0067_MESSAGE);
+  }
+  check(error, 'gravar a conta do Sienge do diário');
+}
+
+/** Em qual conta do Sienge o diário foi enviado; 'atr' para os anteriores à migração 0067. */
+export async function loadDailyReportAccount(reportId: string): Promise<SiengeAccount> {
+  const { data, error } = await getServiceClient().from(REPORTS).select('sienge_account').eq('id', reportId).maybeSingle();
+  if (error && missingColumn(error.code)) return DEFAULT_SIENGE_ACCOUNT;
+  check(error, 'ler a conta do Sienge do diário');
+  return toSiengeAccount((data as { sienge_account: string | null } | null)?.sienge_account);
 }
 
 /** Os compromissos do curto prazo da semana que contém a data, na ordem da planilha. O diário só os
@@ -427,17 +476,35 @@ export async function loadWeekCommitments(workId: string, date: string): Promise
     .map(row => ({ id: row.id, name: (row.name ?? '').trim(), supplier: row.supplier ?? '', localId: row.local_id }));
 }
 
-/** O empreendimento do Sienge ligado à obra (`work_settings.sienge_building_id`, migração 0057), ou nulo.
- * `work-settings/route.ts` lê a mesma coluna dentro da rota, sem função exportada; sem a tabela ou a
- * coluna, a obra conta como não ligada. */
-export async function loadSiengeBuildingId(workId: string): Promise<number | null> {
-  const { data, error } = await getServiceClient().from('work_settings').select('sienge_building_id').eq('work_id', workId).maybeSingle();
-  if (error) {
-    if (missingTable(error.code) || missingColumn(error.code)) return null;
-    throw new Error(`Falha ao ler a ligação da obra com o Sienge: ${error.message}`);
+/** A ligação da obra com o Sienge (05/12/2026): de qual conta é a obra (`work_settings.sienge_account`, migração
+ * 0067) e o empreendimento ligado (`sienge_building_id`, migração 0057), ou nulo. Sem a coluna da conta (antes da
+ * 0067), a obra é da ATR; sem a tabela ou a coluna do empreendimento, a obra conta como não ligada.
+ * `work-settings/route.ts` lê as mesmas colunas dentro da rota. */
+export async function loadSiengeLink(workId: string): Promise<SiengeLink> {
+  const db = getServiceClient();
+  const parse = (row: { sienge_building_id?: number | null; sienge_account?: string | null } | null): SiengeLink => {
+    const id = row?.sienge_building_id ?? null;
+    return {
+      account: toSiengeAccount(row?.sienge_account),
+      buildingId: typeof id === 'number' && Number.isInteger(id) && id > 0 ? id : null,
+    };
+  };
+  const full = await db.from('work_settings').select('sienge_building_id, sienge_account').eq('work_id', workId).maybeSingle();
+  if (!full.error) return parse(full.data as { sienge_building_id: number | null; sienge_account: string | null } | null);
+  if (missingTable(full.error.code)) return parse(null);
+  if (!missingColumn(full.error.code)) throw new Error(`Falha ao ler a ligação da obra com o Sienge: ${full.error.message}`);
+  const old = await db.from('work_settings').select('sienge_building_id').eq('work_id', workId).maybeSingle();
+  if (old.error) {
+    if (missingTable(old.error.code) || missingColumn(old.error.code)) return parse(null);
+    throw new Error(`Falha ao ler a ligação da obra com o Sienge: ${old.error.message}`);
   }
-  const id = (data as { sienge_building_id: number | null } | null)?.sienge_building_id ?? null;
-  return typeof id === 'number' && Number.isInteger(id) && id > 0 ? id : null;
+  return parse(old.data as { sienge_building_id: number | null } | null);
+}
+
+/** Só o empreendimento ligado à obra, sem a conta. Quem chama o Sienge com ele precisa da conta: use
+ * `loadSiengeLink`. */
+export async function loadSiengeBuildingId(workId: string): Promise<number | null> {
+  return (await loadSiengeLink(workId)).buildingId;
 }
 
 /* ---------- arquivos ---------- */
@@ -585,8 +652,13 @@ export async function resetPhotosToPending(reportId: string): Promise<void> {
  * 3. as exclusões, as ligações com o Sienge e o código de usuário;
  * 4. os arquivos por último, depois que nenhuma linha aponta para eles — e sem falhar o comando se o
  *    Storage recusar (sobra um arquivo órfão no bucket privado, sem efeito na tela).
- * `actorId` é quem mandou o comando: fica na ligação da empresa (`sienge_crew_links.updated_by`). */
-export async function applyDailyMutation(mutation: DailyReportMutation, actorId: string): Promise<void> {
+ * `actorId` é quem mandou o comando: fica na ligação da empresa (`sienge_crew_links.updated_by`). `account` é a
+ * conta do Sienge da obra (05/12/2026): a ligação e o login do Sienge são gravados nela. */
+export async function applyDailyMutation(
+  mutation: DailyReportMutation,
+  actorId: string,
+  account: SiengeAccount = DEFAULT_SIENGE_ACCOUNT,
+): Promise<void> {
   const db = getServiceClient();
   const { workId } = mutation;
 
@@ -635,27 +707,42 @@ export async function applyDailyMutation(mutation: DailyReportMutation, actorId:
   }
   if (mutation.companyLink) {
     const link = mutation.companyLink;
+    // Antes da 0067 a tabela não tem a conta: só a ATR grava, como antes.
+    const legacy = (code?: string) => missingColumn(code) && account === DEFAULT_SIENGE_ACCOUNT;
     if (link.crewTypeId === null) {
-      const { error } = await db.from(LINKS).delete().eq('company_key', link.companyKey);
+      let { error } = await db.from(LINKS).delete().eq('company_key', link.companyKey).eq('sienge_account', account);
+      if (error && legacy(error.code)) ({ error } = await db.from(LINKS).delete().eq('company_key', link.companyKey));
+      if (error && missingColumn(error.code)) throw new DailyReportUnavailableError(MIGRATION_0067_MESSAGE);
       check(error, 'desfazer a ligação da empresa com o Sienge');
     } else {
-      // A ligação é uma linha por empresa, sem versão: a última escolha do administrador vale.
-      const { error } = await db.from(LINKS).upsert({
+      // A ligação é uma linha por empresa (ou função) e conta, sem versão: a última escolha do administrador vale.
+      const row = {
         company_key: link.companyKey,
         company: link.company,
         crew_type_id: link.crewTypeId,
         updated_by: actorId,
         updated_at: new Date().toISOString(),
-      });
+      };
+      let { error } = await db.from(LINKS).upsert({ ...row, sienge_account: account }, { onConflict: 'sienge_account,company_key' });
+      // 42P10: a chave da tabela ainda é só a empresa (0067 não aplicada).
+      if (error && (legacy(error.code) || (error.code === '42P10' && account === DEFAULT_SIENGE_ACCOUNT)))
+        ({ error } = await db.from(LINKS).upsert(row));
+      if (error && (missingColumn(error.code) || error.code === '42P10')) throw new DailyReportUnavailableError(MIGRATION_0067_MESSAGE);
       check(error, 'ligar a empresa ao Sienge');
     }
   }
   if (mutation.siengeUser) {
-    const { data, error } = await db
-      .from('profiles')
-      .update({ sienge_user_code: mutation.siengeUser.code })
-      .eq('id', mutation.siengeUser.userId)
-      .select('id');
+    let patch: Record<string, unknown> = { sienge_user_code: mutation.siengeUser.code };
+    if (account !== DEFAULT_SIENGE_ACCOUNT) {
+      // Um login por conta no mesmo campo: lê, troca só a conta da obra e grava (é a própria pessoa que grava o dela).
+      const codes = await loadOtherSiengeUserCodes(mutation.siengeUser.userId);
+      if (codes === null) throw new DailyReportUnavailableError(MIGRATION_0067_MESSAGE);
+      const next = { ...codes };
+      if (mutation.siengeUser.code) next[account] = mutation.siengeUser.code;
+      else delete next[account];
+      patch = { sienge_user_codes: next };
+    }
+    const { data, error } = await db.from('profiles').update(patch).eq('id', mutation.siengeUser.userId).select('id');
     check(error, 'gravar o código de usuário do Sienge');
     if (!data?.length) throw new DailyReportConflictError('Perfil não encontrado. Recarregue a página.');
   }

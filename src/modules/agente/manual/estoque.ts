@@ -7,7 +7,11 @@ import type { ManualSection } from './types';
  * (`domain/stock.ts`, `domain/stock-exit.ts`, `stock-sienge.ts` e `stock-read.ts`).
  *
  * Atenção ao atualizar: até 30/11/2026 nenhum lançamento real de saída tinha sido feito pelo Obra 360 (a
- * tela foi conferida com dados simulados). Depois do primeiro uso real, reveja a seção `estoque-bipar`. */
+ * tela foi conferida com dados simulados). Depois do primeiro uso real, reveja a seção `estoque-bipar`.
+ *
+ * Desde 05/12/2026 o Tauá lê o Sienge da Dreamis (outra base do Sienge, com códigos próprios); a seção
+ * `estoque-sienge` explica. Até as migrações 0067 e 0068 serem aplicadas e as variáveis da Dreamis entrarem no
+ * servidor, a aba do Tauá mostra o aviso no lugar do saldo. */
 export const sections: ManualSection[] = [
   {
     id: 'estoque-visao-geral',
@@ -37,6 +41,8 @@ export const sections: ManualSection[] = [
 ### De onde vem o saldo
 
 **A posição do estoque vem sempre do Sienge.** O saldo e o custo médio de cada insumo são os do **centro de custo da obra** no Sienge (o centro de custo tem o mesmo código do empreendimento ligado à obra em Configurações da obra). O Obra 360 **não guarda saldo próprio** e não soma nada: mostra o que o Sienge informa.
+
+As obras da ATR leem o **Sienge da ATR**. O **Tauá** lê o **Sienge da Dreamis**, outra base do Sienge (veja a seção do Sienge).
 
 Por isso, **entradas, saídas e acertos de contagem são lançados no Sienge**: a entrada nasce da nota fiscal de compra e a saída é um movimento de consumo. O que se lança lá aparece aqui na leitura seguinte.
 
@@ -469,6 +475,10 @@ O motivo: o cadastro de insumos é **um só para a empresa**. Mudar o nome de um
       'de quando é a leitura',
       'o que falta no estoque',
       'enviar saída ao sienge',
+      'estoque do tauá',
+      'estoque da dreamis',
+      'insumo com dreamis no nome',
+      'estoque lido de outra conta do sienge',
     ],
     screen: 'estoque',
     body: `## O Estoque e o Sienge
@@ -481,6 +491,18 @@ O motivo: o cadastro de insumos é **um só para a empresa**. Mudar o nome de um
 - O Dashboard geral lê só a posição de cada obra, sem os movimentos.
 - O Obra 360 **só lê** o estoque do Sienge. Não grava nada lá.
 
+### O Tauá e o Sienge da Dreamis (desde 05/12/2026)
+
+O Obra 360 fala com **dois Sienges**: o da **ATR**, onde estão as obras da ATR, e o da **Dreamis**, onde está o **Tauá** (obra tocada pela Takt). A conta de cada obra é escolhida pelo administrador em **Configurações da obra**, na seção do Sienge, junto com o empreendimento; toda obra nasce na ATR.
+
+- No Tauá, a **posição**, as **movimentações**, a **saída bipada**, a **apropriação** e o **"Buscar insumos do Sienge"** vão todos ao **Sienge da Dreamis**, com o usuário de integração da Dreamis. Nada do Tauá é lido nem lançado no Sienge da ATR, e vice-versa.
+- São bases separadas, com **códigos próprios**: o centro de custo 1 da Dreamis não é o centro de custo 1 da ATR, e o insumo 2 da Dreamis não é o insumo 2 da ATR. Por isso o cadastro guarda, em cada insumo ligado ao Sienge, **de qual conta ele é**, e um insumo da ATR nunca é usado para o saldo do Tauá.
+- O **cadastro de insumos continua um só** para a empresa, e o **nome não se repete**. Quando um insumo da Dreamis tem o mesmo nome de um insumo que já existe (da ATR, ou criado à mão), ele entra com **"(Dreamis)" no fim**: por exemplo, "Cimento CP II (Dreamis)". O insumo que já existia não muda. Na matriz do Dashboard geral, os dois aparecem em linhas separadas.
+- Se um insumo da ATR for bipado na saída do Tauá (ou o contrário), o sistema **recusa** e explica: a saída só pode usar o insumo da posição da própria obra.
+- A leitura de 15 minutos, a de 60 e a espera depois de uma recusa valem **para cada conta separadamente**: uma recusa do Sienge da Dreamis não segura a leitura das obras da ATR.
+
+**Situação em 05/12/2026:** a ligação do Tauá com a Dreamis ainda depende de duas coisas do lado do sistema: aplicar no banco as atualizações "0067" e "0068" (contas do Sienge) e cadastrar no servidor o acesso ao Sienge da Dreamis. Enquanto faltar alguma, a aba do Tauá mostra o motivo no lugar do saldo (veja os avisos abaixo); as obras da ATR seguem normais.
+
 ### Os avisos, quando a leitura não vem
 
 No lugar do saldo aparece um destes motivos, com o botão **"Tentar de novo"**:
@@ -488,6 +510,8 @@ No lugar do saldo aparece um destes motivos, com o botão **"Tentar de novo"**:
 - **"Esta obra ainda não está ligada a um empreendimento do Sienge."** Faça a ligação em Configurações da obra.
 - **"O Sienge recusou a leitura do estoque: falta liberar os recursos de estoque para o usuário de API."** O usuário de integração do Obra 360 não tem permissão no estoque do Sienge. Quem resolve é o **administrador do Sienge**, no Painel de Integrações. Depois de uma recusa, o sistema espera um minuto antes de perguntar de novo ao Sienge.
 - **"O servidor do Obra 360 está sem as variáveis de acesso ao Sienge."** É configuração do servidor; avise o administrador do sistema.
+- No Tauá: **"Sienge da Dreamis não configurado: defina SIENGE_DREAMIS_SUBDOMAIN, SIENGE_DREAMIS_API_USER e SIENGE_DREAMIS_API_PASSWORD no servidor."** Falta o acesso ao Sienge da Dreamis no servidor; avise o administrador do sistema.
+- No Tauá: **"O estoque desta obra é lido do Sienge da Dreamis (Tauá): aplique as migrações 0067_sienge_accounts.sql e 0068_sienge_account_keys.sql…"** Faltam as atualizações do banco que guardam a conta de cada insumo; avise o administrador do sistema.
 - **Outra falha** (limite de consultas atingido, Sienge fora do ar, centro de custo não encontrado): a mensagem diz qual. Em geral basta tentar de novo em alguns minutos.
 
 Em todos esses casos a tela **não mostra saldo**: o Obra 360 não tem um saldo próprio para pôr no lugar. O cadastro, os códigos de barras e o mínimo continuam em "Insumos e etiquetas".

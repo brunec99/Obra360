@@ -11,6 +11,11 @@ entregue, decisões, validações e pendências.
 
 ## Situação (01/12/2026)
 
+- **05/12/2026, em desenvolvimento (sem commit nem publicação):** o estoque passa a falar com dois Sienges; o Tauá
+  lê o Sienge da Dreamis. Migrações `0067_sienge_accounts.sql` e `0068_sienge_account_keys.sql` **criadas e ainda
+  não aplicadas**; variáveis `SIENGE_DREAMIS_*` **ainda não estão no servidor**. Seção
+  [Duas contas do Sienge](#duas-contas-do-sienge-tauá-no-sienge-da-dreamis-05122026).
+
 - **Saída bipada no Sienge: publicada como V1.4.1 em 01/12/2026, no commit `688e8d6`.** Migração `0063_stock_exits.sql` **aplicada
   no `takt-hub` em 01/12/2026**. **Um lançamento de teste real foi feito em 01/12/2026, com autorização do usuário** (fora da
   tela, com o corpo montado pelo próprio `buildStockExitPayload`): o Sienge aceitou e criou o movimento
@@ -179,6 +184,8 @@ Tipos em `src/domain/stock.ts`:
 | `0061_stock.sql` | **aplicada no `takt-hub` em 30/11/2026** | Cria `stock_items`, `stock_item_codes`, `stock_minimums` e `stock_movements`. |
 | `0062_stock_sienge_resource.sql` | **aplicada no `takt-hub` em 30/11/2026** | Acrescenta `stock_items.sienge_resource_id integer`, única e nula. Pode ser rodada de novo. |
 | `0063_stock_exits.sql` | **aplicada no `takt-hub` em 01/12/2026** | Cria `stock_exits`, o registro do envio de cada saída bipada ao Sienge (idempotência e auditoria). Pode ser rodada de novo. Sem ela, só a saída bipada fica indisponível. |
+| `0067_sienge_accounts.sql` | **criada em 05/12/2026, ainda NÃO aplicada** (a aplicar ANTES de publicar) | Contas do Sienge (vale também para o Diário e as Configurações). Só acrescenta: no estoque, `stock_items.sienge_account text not null default 'atr'` e a checagem dos valores. Seção [Duas contas do Sienge](#duas-contas-do-sienge-tauá-no-sienge-da-dreamis-05122026). |
+| `0068_sienge_account_keys.sql` | **criada em 05/12/2026, ainda NÃO aplicada** (a aplicar DEPOIS que o código novo estiver no ar) | Tira as únicas de uma coluna `stock_items_sienge_resource_id_key` e `stock_items_sienge_code_key` e cria `stock_items_account_resource_key` (`sienge_account`, `sienge_resource_id`) e `stock_items_account_code_key` (`sienge_account`, `sienge_code`). `name_key` continua único na empresa inteira. Separada da 0067 porque tem `drop` (regra do `PUBLICAR.md`). |
 
 | Tabela | O que guarda | Uso |
 | --- | --- | --- |
@@ -718,6 +725,153 @@ Firefox) não tem; sem ele a tela trocava o botão por "Neste aparelho a leitura
   WhatsApp no mesmo dia, com o texto aprovado pelo dono do produto.
 - Não testado num iPhone de verdade.
 
+## Duas contas do Sienge: Tauá no Sienge da Dreamis (05/12/2026)
+
+**Situação: implementado no worktree `Obra360-taua` (branch `taua-dreamis`), sem commit e sem publicação.** As
+migrações `0067_sienge_accounts.sql` (só acrescenta a coluna da conta) e `0068_sienge_account_keys.sql` (troca as
+únicas) foram **criadas e ainda não foram aplicadas**; as variáveis `SIENGE_DREAMIS_SUBDOMAIN`,
+`SIENGE_DREAMIS_API_USER` e `SIENGE_DREAMIS_API_PASSWORD` **ainda não estão no servidor**. Nenhuma chamada real ao
+Sienge (nem leitura nem gravação) foi feita para esta parte: tudo foi conferido com `fetch` simulado.
+
+O Tauá (obra tocada pela Takt) vive no Sienge da Dreamis (subdomínio `dreamis`), outra base, com outro usuário de
+API e outros códigos: o empreendimento (e centro de custo) 1 da Dreamis não é o 1 da ATR, e o insumo 2 da Dreamis
+não é o insumo 2 da ATR. Cada obra diz de qual conta é (`work_settings.sienge_account`, lida por `loadSiengeLink`).
+A conta, os rótulos e a chave de memória ficam em `src/domain/sienge-account.ts`; o cliente (`client.ts`,
+`consumo.ts`) escolhe a credencial e o intervalo pela conta do contador. Este trecho é só a parte do estoque.
+
+### Comportamento
+
+- **Toda leitura e gravação no Sienge usa a conta da obra.** `readStock` lê a ligação por `loadSiengeLink` e cria o
+  contador como `novoContador('estoque', conta)`: posição, movimentos, insumos do orçamento ("Buscar insumos do
+  Sienge"), apropriação sugerida, itens do orçamento (`sharedBudgetCache().get(empreendimento, conta)`) e a saída
+  bipada (`POST /stock-movements`) vão ao Sienge da conta. `postStockExit`, `readStockAppropriations`,
+  `stockAppropriationOptions`, `peekStockAppropriationOptions`, `fetchSiengeInventory(Movements)` e
+  `fetchStockResources` recebem a conta **sem valor padrão**, para nenhuma chamada esquecida cair na ATR.
+- **"Sienge configurado" é por conta.** As rotas checam `siengeAccountConfigured(conta)` e respondem
+  `siengeNotConfiguredMessage(conta)` (503). Em `readStock`, a ATR sem variáveis continua `unconfigured` (o aviso de
+  sempre); outra conta sem variáveis vira `error` com a frase da conta ("Sienge da Dreamis não configurado: defina
+  SIENGE_DREAMIS_…"), porque o aviso genérico mandaria o administrador conferir as variáveis da ATR, que estão lá.
+  No resumo semanal (`weekly-report-sources.ts`), a leitura da posição só é pulada inteira quando nenhuma conta está
+  configurada; cada obra decide pela conta dela dentro de `readStock` (a que não tem credencial sai do mapa e o
+  e-mail cala, como antes).
+- **Toda memória tem a chave conta + id** (`siengeScopedKey`): as janelas de posição (15 min) e movimentos (60 min)
+  do `StockInventoryReader`, o `invalidate` depois de uma saída, a memória dos insumos do orçamento
+  (`StockResourceCache`, 60 min), a da apropriação (15 min, conta + centro de custo + insumo) e a dos itens do
+  orçamento (6 h). A **memória do 403** também passou a ser por conta: cada conta tem o seu usuário de API, e a
+  recusa de uma não segura a outra.
+- **Cadastro de insumos.** Continua um só para a empresa, com nome único. Cada insumo ligado ao Sienge grava a
+  conta (`stock_items.sienge_account`; o insumo criado à mão nasce `atr`, o padrão do banco).
+  - Posição (`syncSiengeStockItems`, plano `planAccountStockSync` em `stock-resources.ts`): a busca por
+    `sienge_resource_id` filtra `sienge_account`; o upsert (`upsertSiengeItems`) usa
+    `onConflict: 'sienge_account,sienge_resource_id'` com a conta na linha; a adoção só grava onde o id é nulo
+    **e** a conta é a da obra. Insumo de outra conta com o mesmo id não conta como "já ligado".
+  - Importação do orçamento (`planSiengeStockImport` com `scope`, `saveSiengeStockImport(plano, conta)`): o código
+    e o id só casam com insumo da mesma conta; o upsert usa `onConflict: 'sienge_account,sienge_code'`, e a
+    atualização filtra a conta da obra. `loadStockCatalog` devolve a conta de cada insumo (`accountOf`).
+  - Saída bipada: insumo do cadastro ligado a outra conta é recusado com 400 ("… é um insumo do Sienge da ATR, e
+    esta obra lê o Sienge da Dreamis (Tauá) …"), antes de montar o corpo; a sugestão de apropriação de um insumo
+    de outra conta volta vazia. A conta de cada insumo vem de `loadStockItemAccounts`.
+- **Três estados do banco** (a migração foi dividida porque a troca das únicas tem `drop`):
+  - **(a) sem a 0067** (sem `stock_items.sienge_account`; `stockAccountsReady()` sonda a coluna e guarda só o
+    "sim"): as obras da ATR seguem exatamente como antes (chave `sienge_resource_id` e `sienge_code`, sem a coluna
+    nas leituras e gravações do cadastro). Obra de outra conta recebe `StockAccountMigrationError`: em `readStock`
+    vira `error` antes de qualquer chamada ao Sienge; na importação, 503. Na prática a 0067 põe as colunas de
+    `work_settings` e `stock_items` juntas, então sem ela toda obra é da ATR; o caminho existe para uma aplicação
+    pela metade.
+  - **(b) com a 0067 e sem a 0068** (a coluna existe, as únicas ainda são de uma coluna): o PostgREST não mostra as
+    únicas, então isso só aparece no upsert. `upsertSiengeItems` manda a linha com a conta e
+    `onConflict` composto; o Postgres responde **42P10** (nenhuma única casa com o `onConflict`) sem gravar nada. Na
+    ATR, o mesmo lote é refeito com a chave de uma coluna (`sienge_resource_id` ou `sienge_code`), com
+    `sienge_account = 'atr'` na linha (o padrão da coluna). Outra conta recebe `StockAccountMigrationError`: na única
+    antiga, o id 2 da Dreamis bateria no 2 da ATR e o insumo seria ignorado em silêncio. Para a Dreamis nesse estado,
+    a posição do Sienge já foi lida quando o 42P10 chega (uma leitura, guardada 15 minutos; na importação, uma
+    leitura do orçamento, guardada 60 minutos).
+  - **(c) com as duas:** chave composta.
+  - A chave que funcionou fica lembrada no processo (`keyMode`) só para escolher a primeira tentativa da ATR; a
+    outra é sempre tentada quando a primeira volta 42P10, então aplicar a 0068 com o servidor no ar vale sem
+    reiniciar (um 42P10 a mais na primeira gravação depois dela). A Dreamis tenta sempre a chave composta.
+  - Mensagem para outra conta em (a) e (b): "O estoque desta obra é lido do Sienge da Dreamis (Tauá): aplique as
+    migrações 0067_sienge_accounts.sql e 0068_sienge_account_keys.sql no Supabase para os insumos dessa conta
+    entrarem no cadastro."
+
+### Decisão: nome de insumo repetido entre contas
+
+O nome (`name_key`) é único na empresa e as duas bases têm materiais de mesmo nome. Escolhida a saída mais segura:
+**um insumo de uma conta nunca é adotado nem reaproveitado por insumo da outra**, nem quando o nome é igual.
+
+- Insumo da **Dreamis** cujo nome já é de um insumo de **outra conta** (da ATR, ou criado à mão, que é `atr`)
+  entra com **" (Dreamis)" no fim**: "Cimento CP II (Dreamis)". Se até esse nome tiver dono, vem o sufixo de sempre
+  depois dele (" (Sienge id)" na posição, " (código)" na importação). O insumo que já existia não muda.
+- Insumo da **ATR** cujo nome já é de um insumo da Dreamis segue a regra de sempre da ATR para nome ocupado
+  (" (Sienge id)" na posição, " (código)" na importação): nada muda para a ATR.
+- Por que não adotar o insumo criado à mão no Tauá: ele nasce `atr` e pode ter mínimo e código de barras de obras da
+  ATR; adotá-lo ligaria esses dados a um insumo de outra base. Se alguém tiver criado à mão no Tauá um insumo que
+  deveria ser o da Dreamis, o administrador renomeia ou inativa o antigo em "Insumos e etiquetas".
+- Consequência na matriz do Dashboard geral: o mesmo material das duas contas aparece em duas linhas (são insumos
+  diferentes no cadastro).
+
+### Código
+
+- `stock-inventory.ts`: `fetchSiengeInventory(centro, conta)`, `fetchSiengeInventoryMovements(…, conta)`;
+  `TimedReads` com chave texto; `StockInventoryReader.read(centro, { movements, account })` e
+  `invalidate(centro, conta)`; recusa por conta.
+- `stock-resources.ts`: `fetchStockResources(empreendimento, conta)`, `StockResourceCache.get(empreendimento,
+  conta)`, `planSiengeStockImport(…, scope)`, `stockNameWithAccount`, `accountStockNames`, `planAccountStockSync`
+  (envolve `planSiengeStockSync`, que ficou como estava).
+- `stock-exit.ts`: as três funções com a conta; memória com `siengeScopedKey`.
+- `stock-read.ts`: `loadSiengeLink`, checagem por conta, sonda da 0067 só fora da ATR.
+- `stock-repository.ts`: `StockAccountMigrationError`, `stockAccountsReady`, `stockAccountMode`,
+  `upsertSiengeItems` (os três estados e o 42P10), `loadStockItemAccounts`, `forgetStockAccountsReady` (testes),
+  `selectIn` com `match`, `syncSiengeStockItems` com `ctx.account`, `loadStockCatalog` com `accountOf`,
+  `saveSiengeStockImport(plano, conta)`.
+- Rotas: `/api/estoque/saida` (GET e POST pela conta, recusa de insumo de outra conta) e `/api/estoque/sienge`
+  (conta da obra antes da checagem das variáveis; 503 sem a 0067 ou a 0068 fora da ATR). `/api/estoque` e
+  `/api/estoque/geral` só mudaram nos comentários (usam `readStock`). `/api/estoque/insumos` e
+  `/api/estoque/commands` não mudaram: o cadastro e os comandos não dependem da conta.
+- Manual da Claudia: seção `estoque-sienge` ganhou "O Tauá e o Sienge da Dreamis" e os dois avisos novos;
+  `estoque-visao-geral` diz que o Tauá lê o Sienge da Dreamis.
+
+### Validações (05/12/2026)
+
+- `npx tsc --noEmit`: sem erros.
+- `node --import tsx --test tests/stock*.test.ts tests/sienge*.test.ts`: 198 testes passando; os de estoque que já
+  existiam passam sem mudança, mais os 21 de `tests/stock-sienge-accounts.test.ts` (Sienge e Supabase simulados no
+  `fetch`; o banco simulado tem os três estados, confere as únicas de cada um, responde 42703/PGRST204 para coluna
+  que não existe e 42P10 para `onConflict` sem única):
+  - a conta chega ao `fetch`: obra da Dreamis vai a `https://api.sienge.com.br/dreamis/public/api/v1/…` com o
+    usuário `SIENGE_DREAMIS_*`; a da ATR, ao subdomínio de sempre (posição, movimentos, insumos do orçamento, saída,
+    apropriação, orçamento); conta sem variáveis não chama o `fetch` e devolve a frase da conta;
+  - memórias separadas por conta (posição, movimentos, `invalidate`, 403, insumos do orçamento, apropriação, itens
+    do orçamento);
+  - `onConflict` novo (`sienge_account,sienge_resource_id` e `sienge_account,sienge_code`), conta na linha e filtro
+    `sienge_account=eq.<conta>` nas buscas pelo id;
+  - colisão de nome entre contas: "Cimento CP II (Dreamis)" sem tocar no insumo da ATR, insumo criado à mão não
+    adotado pela Dreamis, insumo da própria Dreamis adotado, ATR com o sufixo de sempre e plano da ATR idêntico ao
+    de antes quando o cadastro só tem ATR;
+  - estado (a): ATR com a chave antiga e sem a coluna; Dreamis com aviso pedindo as migrações, sem chamar o Sienge
+    e sem gravar;
+  - estado (b): ATR recebe 42P10 na chave composta, refaz com a antiga e lembra dela; Dreamis tenta só a composta,
+    recebe 42P10, devolve o aviso das duas migrações e não grava nada (na leitura e na importação);
+  - passagem de (b) para (c) com o processo no ar: a ATR que lembrava a chave antiga recebe 42P10 e passa para a
+    composta.
+- `tests/weekly*.test.ts` (55) e `tests/agent-manual.test.ts` (11) passando. `eslint` e `prettier` nos arquivos
+  alterados.
+
+### Pendências
+
+1. **Aplicar a `0067_sienge_accounts.sql`** no `takt-hub` antes de publicar e a **`0068_sienge_account_keys.sql`**
+   depois que o código novo estiver no ar (até a 0068, o Tauá na Dreamis mostra o aviso; a ATR segue normal).
+2. **Pôr no servidor** `SIENGE_DREAMIS_SUBDOMAIN`, `SIENGE_DREAMIS_API_USER` e `SIENGE_DREAMIS_API_PASSWORD`
+   (pedido ao Thiago).
+3. **Liberar os recursos de estoque** para o usuário de API da Dreamis (`dreamis-planejamento-atr`) no Sienge da
+   Dreamis, se ainda não estiverem; sem isso a aba do Tauá mostra a recusa.
+4. **Primeira leitura real** do estoque do Tauá (centro de custo 1 da Dreamis): conferir campos, quantas chamadas
+   custa e se o centro de custo do estoque tem mesmo o código do empreendimento, como na ATR.
+5. `stock_exits` não guarda a conta: o envio é identificado pela obra (e pelo centro de custo). Se uma obra trocar de
+   conta depois de lançar saídas, a auditoria antiga continua apontando o centro de custo da conta anterior.
+6. Se o Tauá já tiver insumos criados à mão com o nome dos materiais da Dreamis, eles ficam como estão e os da
+   Dreamis entram com " (Dreamis)": revisar em "Insumos e etiquetas" depois da primeira leitura.
+
 ## Pendências
 
 1. ~~Aplicar a `0062_stock_sienge_resource.sql` e publicar~~: feito em 30/11/2026 (`4eec66e`).
@@ -738,3 +892,7 @@ Firefox) não tem; sem ele a tela trocava o botão por "Neste aparelho a leitura
 10. Teste real com leitor e celular: ainda não feito. A câmera no iPhone ganhou leitor próprio na V1.12.3 (seção própria), sem teste num iPhone de verdade. A ajuda do leitor na tela (seção própria) foi publicada na V1.11.2 (`ff5aebb9a216`).
 11. O cartão do tour (`tour-overlay.tsx`, de todo o sistema) conta com cerca de 220 px de altura: passo com
     texto longo e alvo alto pode ficar com o botão fora da tela em qualquer aba.
+12. **Tauá no Sienge da Dreamis (05/12/2026):** aplicar a `0067` (antes de publicar) e a `0068` (depois), pôr as
+    variáveis `SIENGE_DREAMIS_*` no servidor e
+    fazer a primeira leitura real (lista completa na seção
+    [Duas contas do Sienge](#duas-contas-do-sienge-tauá-no-sienge-da-dreamis-05122026)).

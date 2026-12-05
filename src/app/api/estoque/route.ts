@@ -15,7 +15,8 @@ const headers = { 'Cache-Control': 'no-store' };
 const responseError = (error: string, status: number) => NextResponse.json({ error }, { status, headers });
 
 /** O estoque de uma obra. A POSIÇÃO VEM SEMPRE DO SIENGE (`readStock`): saldo e custo médio do centro de
- * custo da obra e os movimentos dos últimos 90 dias, no formato que a tela já usava; a tela faz as contas
+ * custo da obra, no Sienge da conta dela (05/12/2026: o Tauá lê o da Dreamis; as demais, o da ATR), e os
+ * movimentos dos últimos 90 dias, no formato que a tela já usava; a tela faz as contas
  * (`stockLedgerOf`) no navegador. `sienge` diz como foi a leitura: `ok` (com o horário da leitura e o da
  * próxima), `unlinked`, `unconfigured`, `denied` (403 do Sienge) ou `error`. Fora do `ok` a resposta
  * continua 200, só com o cadastro e os mínimos da obra: a tela mostra o motivo, nunca um saldo próprio.

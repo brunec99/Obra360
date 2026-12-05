@@ -9,7 +9,9 @@ import {
 } from '../../../domain/stock';
 import type { StockLookup, StockMutation, StockNeeds } from '../../../application/use-cases/stock-commands';
 import { STOCK_EXIT_MIGRATION } from '../../../domain/stock-exit';
-import { planSiengeStockSync, siengeStockNames, type SiengeStockRef } from '../../../application/use-cases/stock-sienge';
+import type { SiengeStockRef } from '../../../application/use-cases/stock-sienge';
+import { DEFAULT_SIENGE_ACCOUNT, SIENGE_ACCOUNT_LABEL, toSiengeAccount, type SiengeAccount } from '../../../domain/sienge-account';
+import { accountStockNames, planAccountStockSync } from '../../integrations/sienge/stock-resources';
 import { getServiceClient } from './client';
 
 /** Leitura e gravação da aba 2.5, Estoque (migrações 0061 e 0062). Mesmo desenho do histograma
@@ -22,7 +24,17 @@ import { getServiceClient } from './client';
  * - o mínimo por obra (`stock_minimums`).
  * `stock_movements` NÃO é lida nem gravada: a tabela fica como está (os conversores de linha dela seguem
  * aqui só pelos testes). A saída bipada é lançada no Sienge; o que fica no banco é o REGISTRO DO ENVIO de
- * cada lote (`stock_exits`, migração 0063), para auditoria e para o mesmo lote nunca ir duas vezes. */
+ * cada lote (`stock_exits`, migração 0063), para auditoria e para o mesmo lote nunca ir duas vezes.
+ *
+ * Duas contas do Sienge (05/12/2026): o id e o código do orçamento de um insumo só valem dentro da conta (o
+ * insumo 2 da Dreamis não é o 2 da ATR), então `stock_items.sienge_account` (migração 0067) diz de qual conta
+ * são, e as únicas passam a ser (conta, id) e (conta, código) (migração 0068). O nome continua único na empresa
+ * inteira. O código funciona nos três estados do banco:
+ * (a) sem a 0067 (sem a coluna): a ATR segue exatamente como antes, sem a coluna;
+ * (b) com a 0067 e sem a 0068 (a coluna existe, as únicas ainda são de uma coluna): a ATR grava a conta e o upsert
+ *     com a chave composta volta 42P10, então é refeito com a chave antiga (`upsertSiengeItems`);
+ * (c) com as duas: chave composta.
+ * Obra de outra conta só funciona no (c); no (a) e no (b) recebe `StockAccountMigrationError`. */
 
 const ITEMS = 'stock_items';
 const CODES = 'stock_item_codes';
@@ -39,6 +51,17 @@ export class StockUnavailableError extends Error {
   constructor() {
     super('Estoque indisponível: aplique a migração 0062_stock_sienge_resource.sql (e a 0061_stock.sql, se ainda faltar) no Supabase.');
     this.name = 'StockUnavailableError';
+  }
+}
+/** Obra de outra conta do Sienge com o banco sem a migração 0067 (sem `stock_items.sienge_account`) ou sem a
+ * 0068 (as únicas ainda de uma coluna): os insumos dela não têm onde dizer de qual conta são, ou o id 2 dela
+ * bateria no id 2 da ATR na única antiga. Gravá-los misturaria os ids das duas bases. */
+export class StockAccountMigrationError extends Error {
+  constructor(account: SiengeAccount) {
+    super(
+      `O estoque desta obra é lido do Sienge da ${SIENGE_ACCOUNT_LABEL[account]}: aplique as migrações 0067_sienge_accounts.sql e 0068_sienge_account_keys.sql no Supabase para os insumos dessa conta entrarem no cadastro.`,
+    );
+    this.name = 'StockAccountMigrationError';
   }
 }
 /** Outra gravação chegou antes (o nome ou o código acabou de ser cadastrado, o insumo ou a obra sumiu). */
@@ -85,6 +108,9 @@ type ItemRow = {
   updated_at: string;
 };
 const ITEM_COLUMNS = 'id,name,name_key,unit,category,sienge_code,sienge_resource_id,active,created_by,created_at,updated_at';
+/** A linha com a conta do Sienge (migração 0067). Só é lida e gravada depois de `stockAccountsReady()`. */
+type AccountedItemRow = ItemRow & { sienge_account: string | null };
+const ACCOUNTED_ITEM_COLUMNS = `${ITEM_COLUMNS},sienge_account`;
 type CodeRow = { code: string; item_id: string; created_by: string; created_at: string };
 const CODE_COLUMNS = 'code,item_id,created_by,created_at';
 type MinimumRow = { work_id: string; item_id: string; min_quantity: number | string; updated_by: string; updated_at: string };
@@ -206,17 +232,23 @@ export function postgrestInList(values: readonly (string | number)[]): string {
   return `(${values.map(quote).join(',')})`;
 }
 
-/** Linhas de uma tabela do cadastro cuja `column` está em `values`, em lotes. */
+/** Linhas de uma tabela do cadastro cuja `column` está em `values`, em lotes. `match`: colunas que também
+ * precisam ser iguais (a conta do Sienge, por exemplo). */
 async function selectIn<Row>(
   table: string,
   columns: string,
   column: string,
   values: readonly (string | number)[],
   action: string,
+  match: Record<string, string> = {},
 ): Promise<Row[]> {
   const db = getServiceClient();
   const results = await Promise.all(
-    chunks(unique(values), IN_CHUNK).map(part => db.from(table).select(columns).filter(column, 'in', postgrestInList(part))),
+    chunks(unique(values), IN_CHUNK).map(part => {
+      let query = db.from(table).select(columns).filter(column, 'in', postgrestInList(part));
+      for (const [key, value] of Object.entries(match)) query = query.eq(key, value);
+      return query;
+    }),
   );
   const rows: Row[] = [];
   for (const result of results) {
@@ -230,6 +262,103 @@ const itemsById = async (ids: readonly string[]) =>
   (await selectIn<ItemRow>(ITEMS, ITEM_COLUMNS, 'id', ids, 'ler o cadastro de insumos')).map(stockItemFromRow);
 const codesOfItems = async (itemIds: readonly string[]) =>
   (await selectIn<CodeRow>(CODES, CODE_COLUMNS, 'item_id', itemIds, 'ler os códigos dos insumos')).map(stockCodeFromRow);
+
+/* ---------- contas do Sienge (0067 e 0068) ---------- */
+
+// Só o "sim" fica guardado: aplicada a migração, a coluna não some. O "não" é perguntado de novo a cada vez,
+// para a aplicação valer sem reiniciar o servidor.
+let accountsReady = false;
+/** Qual chave do upsert o banco aceitou por último: `account` (a composta da 0068) ou `legacy` (a de uma coluna).
+ * Aprendida pelo 42P10 e só usada para escolher a primeira tentativa da ATR; o outro lado é sempre tentado de
+ * novo quando a primeira volta 42P10, então a aplicação da 0068 vale sem reiniciar o servidor. */
+let keyMode: 'account' | 'legacy' | null = null;
+/** O Postgres não achou a única do `onConflict` (42P10): banco com a 0067 e sem a 0068, ou o contrário. */
+const NO_MATCHING_KEY = '42P10';
+const ON_CONFLICT = {
+  resource: { account: 'sienge_account,sienge_resource_id', legacy: 'sienge_resource_id' },
+  code: { account: 'sienge_account,sienge_code', legacy: 'sienge_code' },
+} as const;
+
+/** O banco já tem `stock_items.sienge_account` (migração 0067)? Sem a tabela sai `StockUnavailableError`, como
+ * no resto do módulo; outro erro é lançado. */
+export async function stockAccountsReady(): Promise<boolean> {
+  if (accountsReady) return true;
+  const { error } = await getServiceClient().from(ITEMS).select('sienge_account').limit(1);
+  if (error && missingColumn(error.code)) return false;
+  check(error, 'ler o cadastro de insumos');
+  accountsReady = true;
+  return true;
+}
+/** Esquece o que foi aprendido sobre o banco (`stockAccountsReady` e a chave do upsert) (testes). */
+export function forgetStockAccountsReady() {
+  accountsReady = false;
+  keyMode = null;
+}
+
+/** Se o cadastro grava a conta (`true`) ou segue como antes da 0067 (`false`, só para a ATR). Obra de outra conta
+ * sem a 0067 recebe `StockAccountMigrationError`, antes de qualquer leitura do Sienge. A falta só da 0068 não é
+ * vista aqui (o PostgREST não mostra as únicas): ela aparece no primeiro upsert (`upsertSiengeItems`). */
+export async function stockAccountMode(account: SiengeAccount): Promise<boolean> {
+  const ready = await stockAccountsReady();
+  if (!ready && account !== DEFAULT_SIENGE_ACCOUNT) throw new StockAccountMigrationError(account);
+  return ready;
+}
+
+/** Cria os insumos do Sienge por upsert, ignorando o que já existe, na chave do id (`resource`, leitura da
+ * posição) ou do código do orçamento (`code`, importação), conforme o estado do banco:
+ * - (a) sem a coluna da conta (`scoped` falso, só ATR): chave de uma coluna e linha sem a conta, como antes;
+ * - com a coluna, a linha leva a conta e a chave é a composta (0068). Se o banco ainda não tem a composta (b), o
+ *   Postgres responde 42P10: a ATR refaz com a chave de uma coluna (a conta 'atr' segue na linha, que é o padrão
+ *   da coluna de qualquer jeito); outra conta recebe `StockAccountMigrationError`, porque na única antiga o id dela
+ *   bateria no da ATR e o insumo seria ignorado em silêncio. Nada é gravado pelo pedido que volta 42P10. */
+async function upsertSiengeItems(
+  items: readonly StockItem[],
+  key: keyof typeof ON_CONFLICT,
+  account: SiengeAccount,
+  scoped: boolean,
+  action: string,
+): Promise<void> {
+  const db = getServiceClient();
+  for (const part of chunks(items, INSERT_CHUNK)) {
+    if (!scoped) {
+      const { error } = await db
+        .from(ITEMS)
+        .upsert(part.map(stockItemToRow), { onConflict: ON_CONFLICT[key].legacy, ignoreDuplicates: true });
+      check(error, action);
+      continue;
+    }
+    const rows = part.map(item => ({ ...stockItemToRow(item), sienge_account: account }));
+    // Fora da ATR só serve a chave com a conta. Na ATR, primeiro a que funcionou da última vez.
+    const modes: ('account' | 'legacy')[] =
+      account !== DEFAULT_SIENGE_ACCOUNT ? ['account'] : keyMode === 'legacy' ? ['legacy', 'account'] : ['account', 'legacy'];
+    let error: DbError = null;
+    for (const mode of modes) {
+      ({ error } = await db.from(ITEMS).upsert(rows, { onConflict: ON_CONFLICT[key][mode], ignoreDuplicates: true }));
+      if (error?.code !== NO_MATCHING_KEY) {
+        if (!error) keyMode = mode;
+        break;
+      }
+      keyMode = mode === 'account' ? 'legacy' : 'account';
+    }
+    if (error?.code === NO_MATCHING_KEY && account !== DEFAULT_SIENGE_ACCOUNT) throw new StockAccountMigrationError(account);
+    check(error, action);
+  }
+}
+
+/** De qual conta do Sienge é cada insumo pedido. O que não volta (insumo que não existe) fica fora do mapa; antes
+ * da 0067, todos são da ATR. */
+export async function loadStockItemAccounts(itemIds: readonly string[]): Promise<Map<string, SiengeAccount>> {
+  if (!itemIds.length) return new Map();
+  if (!(await stockAccountsReady())) return new Map(unique(itemIds).map(id => [id, DEFAULT_SIENGE_ACCOUNT]));
+  const rows = await selectIn<{ id: string; sienge_account: string | null }>(
+    ITEMS,
+    'id,sienge_account',
+    'id',
+    itemIds,
+    'ler o cadastro de insumos',
+  );
+  return new Map(rows.map(row => [row.id, toSiengeAccount(row.sienge_account)]));
+}
 
 export interface StockRegistry {
   items: StockItem[];
@@ -271,18 +400,21 @@ export async function addStockRegistryItems(registry: StockRegistry, extra: read
 }
 
 /** Liga os insumos que o Sienge citou (nos saldos e nos movimentos) ao cadastro da empresa e devolve o
- * insumo de cada `resourceId`. O que ainda não existe é criado (`planSiengeStockSync` decide como: adota o
- * insumo de mesmo nome ainda sem id, ou cria um novo). Os novos entram por upsert na chave
- * `sienge_resource_id` ignorando o que já existe, e a adoção só grava onde o id ainda é nulo: duas leituras
- * ao mesmo tempo não duplicam nem trocam o dono de um id. No fim o cadastro é relido pelos ids, então o
- * mapa devolvido é o que o banco tem de fato; um insumo que não coube (nome e nome com o código já
- * ocupados) simplesmente não aparece nele.
+ * insumo de cada `resourceId`. O que ainda não existe é criado (`planAccountStockSync` decide como: adota o
+ * insumo de mesmo nome e mesma conta ainda sem id, ou cria um novo). Os novos entram por upsert na chave
+ * (conta, `sienge_resource_id`) ignorando o que já existe, e a adoção só grava onde o id ainda é nulo e a
+ * conta é a da obra: duas leituras ao mesmo tempo não duplicam nem trocam o dono de um id. No fim o cadastro
+ * é relido pelos ids da conta, então o mapa devolvido é o que o banco tem de fato; um insumo que não coube
+ * (nome e nome com o código já ocupados) simplesmente não aparece nele.
  * Nome que outra leitura acabou de ocupar (o Dashboard geral lê todas as obras ao mesmo tempo, e duas obras
  * podem citar insumos diferentes de mesmo nome) volta como conflito: aí o plano é refeito uma vez com o
- * cadastro relido, em vez de a aba inteira não abrir. */
+ * cadastro relido, em vez de a aba inteira não abrir.
+ *
+ * `ctx.account` é a conta do Sienge da obra lida (05/12/2026). Antes da migração 0067 ou da 0068 a ATR segue com
+ * a chave `sienge_resource_id` (`upsertSiengeItems`) e outra conta recebe `StockAccountMigrationError`. */
 export async function syncSiengeStockItems(
   refs: readonly SiengeStockRef[],
-  ctx: { actorId: string; now: string; newId: () => string },
+  ctx: { actorId: string; now: string; newId: () => string; account: SiengeAccount },
 ): Promise<Map<number, StockItem>> {
   try {
     return await syncSiengeStockItemsOnce(refs, ctx);
@@ -294,13 +426,21 @@ export async function syncSiengeStockItems(
 
 async function syncSiengeStockItemsOnce(
   refs: readonly SiengeStockRef[],
-  ctx: { actorId: string; now: string; newId: () => string },
+  ctx: { actorId: string; now: string; newId: () => string; account: SiengeAccount },
 ): Promise<Map<number, StockItem>> {
+  const { account } = ctx;
+  const scoped = await stockAccountMode(account);
   const byResource = new Map<number, SiengeStockRef>();
   for (const ref of refs) if (!byResource.has(ref.resourceId)) byResource.set(ref.resourceId, ref);
   const ids = [...byResource.keys()];
   const read = async () =>
-    (await selectIn<ItemRow>(ITEMS, ITEM_COLUMNS, 'sienge_resource_id', ids, 'ler o cadastro de insumos')).map(stockItemFromRow);
+    scoped
+      ? (
+          await selectIn<AccountedItemRow>(ITEMS, ACCOUNTED_ITEM_COLUMNS, 'sienge_resource_id', ids, 'ler o cadastro de insumos', {
+            sienge_account: account,
+          })
+        ).map(stockItemFromRow)
+      : (await selectIn<ItemRow>(ITEMS, ITEM_COLUMNS, 'sienge_resource_id', ids, 'ler o cadastro de insumos')).map(stockItemFromRow);
   const toMap = (items: readonly StockItem[]) =>
     new Map(items.flatMap(item => (item.siengeResourceId === null ? [] : [[item.siengeResourceId, item] as const])));
 
@@ -308,28 +448,35 @@ async function syncSiengeStockItemsOnce(
   const missing = [...byResource.values()].filter(ref => !linked.has(ref.resourceId));
   if (!missing.length) return linked;
 
-  const twins = await selectIn<ItemRow>(
+  // O nome é único na empresa inteira: os de mesmo nome são procurados em todas as contas, cada um com a sua.
+  const twins = await selectIn<AccountedItemRow>(
     ITEMS,
-    ITEM_COLUMNS,
+    scoped ? ACCOUNTED_ITEM_COLUMNS : ITEM_COLUMNS,
     'name_key',
-    missing.flatMap(ref => siengeStockNames(ref).map(stockKey)),
+    missing.flatMap(ref => accountStockNames(ref, account).map(stockKey)),
     'ler o cadastro de insumos',
   );
-  const plan = planSiengeStockSync(missing, [...linked.values(), ...twins.map(stockItemFromRow)], ctx);
+  const plan = planAccountStockSync(
+    missing,
+    [
+      ...[...linked.values()].map(item => ({ item, account })),
+      ...twins.map(row => ({ item: stockItemFromRow(row), account: toSiengeAccount(row.sienge_account) })),
+    ],
+    account,
+    ctx,
+  );
+  await upsertSiengeItems(plan.insert, 'resource', account, scoped, 'cadastrar os insumos do Sienge');
   const db = getServiceClient();
-  for (const part of chunks(plan.insert, INSERT_CHUNK)) {
-    const { error } = await db.from(ITEMS).upsert(part.map(stockItemToRow), { onConflict: 'sienge_resource_id', ignoreDuplicates: true });
-    check(error, 'cadastrar os insumos do Sienge');
-  }
   for (const part of chunks(plan.adopt, UPDATE_CONCURRENCY)) {
     const results = await Promise.all(
-      part.map(adopt =>
-        db
+      part.map(adopt => {
+        const query = db
           .from(ITEMS)
           .update({ sienge_resource_id: adopt.siengeResourceId, updated_at: ctx.now })
           .eq('id', adopt.itemId)
-          .is('sienge_resource_id', null),
-      ),
+          .is('sienge_resource_id', null);
+        return scoped ? query.eq('sienge_account', account) : query;
+      }),
     );
     for (const result of results) check(result.error, 'ligar os insumos ao Sienge');
   }
@@ -475,10 +622,15 @@ export async function loadStockWorks(workIds: readonly string[]): Promise<{ work
 
 /* ---------- importação do Sienge ---------- */
 
+/** O cadastro inteiro com a conta do Sienge de cada insumo (`accountOf`, vazio antes da 0067: tudo da ATR). */
+export type StockCatalog = StockLookup & { accountOf: Map<string, SiengeAccount> };
+
 /** O cadastro inteiro (ativos e inativos), para a importação do Sienge decidir o que é novo, o que mudou
- * e quais nomes e códigos já têm dono. São alguns milhares de linhas, lidas de 1000 em 1000. */
-export async function loadStockCatalog(): Promise<StockLookup> {
+ * e quais nomes e códigos já têm dono. São alguns milhares de linhas, lidas de 1000 em 1000. Com a 0067, cada
+ * insumo vem com a conta: o código e o id só casam dentro da conta (`planSiengeStockImport`). */
+export async function loadStockCatalog(): Promise<StockCatalog> {
   const db = getServiceClient();
+  const scoped = await stockAccountsReady();
   const all = async <Row>(table: string, columns: string, order: string, action: string) => {
     const rows: Row[] = [];
     for (let at = 0; ; at += PAGE) {
@@ -494,29 +646,40 @@ export async function loadStockCatalog(): Promise<StockLookup> {
     return rows;
   };
   const [items, codes] = await Promise.all([
-    all<ItemRow>(ITEMS, ITEM_COLUMNS, 'id', 'ler o cadastro de insumos'),
+    all<AccountedItemRow>(ITEMS, scoped ? ACCOUNTED_ITEM_COLUMNS : ITEM_COLUMNS, 'id', 'ler o cadastro de insumos'),
     all<CodeRow>(CODES, CODE_COLUMNS, 'code', 'ler os códigos dos insumos'),
   ]);
-  return { items: items.map(stockItemFromRow), codes: codes.map(stockCodeFromRow) };
+  return {
+    items: items.map(stockItemFromRow),
+    codes: codes.map(stockCodeFromRow),
+    accountOf: new Map(scoped ? items.map(row => [row.id, toSiengeAccount(row.sienge_account)] as const) : []),
+  };
 }
 
 /** Grava o que a importação do Sienge planejou (`planSiengeStockImport`), em lotes. Os novos entram por
- * upsert na chave `sienge_code` ignorando o que já existe: rodar a importação duas vezes ao mesmo tempo, ou
- * de novo depois de uma falha no meio, não duplica nada nem troca o id de um insumo. Os que mudaram no
- * Sienge recebem nome, unidade, categoria e as duas chaves do Sienge (o código do orçamento e o
- * `sienge_resource_id`, que liga o insumo à linha do estoque; `active` e quem criou ficam como estão).
- * Código de barras que ganhou dono no meio tempo é ignorado. */
-export async function saveSiengeStockImport(plan: { insert: StockItem[]; update: StockItem[]; codes: StockCode[] }): Promise<void> {
+ * upsert na chave (conta, `sienge_code`) ignorando o que já existe: rodar a importação duas vezes ao mesmo
+ * tempo, ou de novo depois de uma falha no meio, não duplica nada nem troca o id de um insumo. Os que mudaram
+ * no Sienge recebem nome, unidade, categoria e as duas chaves do Sienge (o código do orçamento e o
+ * `sienge_resource_id`, que liga o insumo à linha do estoque; `active`, quem criou e a conta ficam como estão,
+ * e só se troca insumo da conta da obra). Código de barras que ganhou dono no meio tempo é ignorado. Antes da
+ * 0067 ou da 0068 a ATR grava com a chave `sienge_code` (`upsertSiengeItems`); outra conta recebe
+ * `StockAccountMigrationError`. */
+export async function saveSiengeStockImport(
+  plan: { insert: StockItem[]; update: StockItem[]; codes: StockCode[] },
+  account: SiengeAccount,
+): Promise<void> {
+  const scoped = await stockAccountMode(account);
+  await upsertSiengeItems(plan.insert, 'code', account, scoped, 'gravar os insumos do Sienge');
   const db = getServiceClient();
-  for (const part of chunks(plan.insert, INSERT_CHUNK)) {
-    const { error } = await db.from(ITEMS).upsert(part.map(stockItemToRow), { onConflict: 'sienge_code', ignoreDuplicates: true });
-    check(error, 'gravar os insumos do Sienge');
-  }
   for (const part of chunks(plan.update, UPDATE_CONCURRENCY)) {
     const results = await Promise.all(
       part.map(item => {
         const { name, name_key, unit, category, sienge_code, sienge_resource_id, updated_at } = stockItemToRow(item);
-        return db.from(ITEMS).update({ name, name_key, unit, category, sienge_code, sienge_resource_id, updated_at }).eq('id', item.id);
+        const query = db
+          .from(ITEMS)
+          .update({ name, name_key, unit, category, sienge_code, sienge_resource_id, updated_at })
+          .eq('id', item.id);
+        return scoped ? query.eq('sienge_account', account) : query;
       }),
     );
     for (const result of results) check(result.error, 'atualizar os insumos do Sienge');

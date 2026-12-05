@@ -3,8 +3,15 @@ import { canAdminDailyReport, canWriteDailyReport } from '@/application/use-case
 import { DAILY_READ_ONLY_MESSAGE, type DailySupport, type SiengeOption } from '@/domain/daily-report';
 import type { User } from '@/domain/entities';
 import { requireModuleAccess } from '@/infrastructure/auth/supabase-server';
-import { SIENGE_NOT_CONFIGURED, siengeConfigFromEnv, SiengeError } from '@/infrastructure/integrations/sienge/client';
-import { findSiengeUser, listDailyReportTypes, listSiengeUsers, listSites } from '@/infrastructure/integrations/sienge/daily-report';
+import { SIENGE_ACCOUNT_NAME, SIENGE_DAILY_MODE, type SiengeAccount, type SiengeLink } from '@/domain/sienge-account';
+import { siengeAccountConfigured, siengeNotConfiguredMessage, SiengeError } from '@/infrastructure/integrations/sienge/client';
+import {
+  findSiengeUser,
+  listDailyReportTypes,
+  listDailyResources,
+  listSiengeUsers,
+  listSites,
+} from '@/infrastructure/integrations/sienge/daily-report';
 import {
   describeSiengeUser,
   isSiengeUserCodeFormat,
@@ -16,7 +23,7 @@ import { logRouteError } from '@/infrastructure/log';
 import {
   loadCompanyLinks,
   loadDailyLocals,
-  loadSiengeBuildingId,
+  loadSiengeLink,
   loadSiengeUserCode,
   loadWeekCommitments,
 } from '@/infrastructure/repositories/supabase/daily-report-repository';
@@ -53,38 +60,53 @@ type SiengeLists = Pick<DailySupport, 'siengeConfigured' | 'eventTypes' | 'crewT
   users: SiengeUser[];
 };
 
-/** As listas do Sienge para a tela. Tudo aqui é opcional: sem as variáveis, sem empreendimento ligado ou
- * com o Sienge fora, as listas vêm vazias (`sites: null`) e `supportError` diz o porquê em uma frase.
- * Nunca lança. A lista de locais responder 403 (o caso até a liberação de 24/11/2026) não é erro: `sites`
- * vem nulo e a tela liga o local pelo código. */
-export async function loadSiengeLists(buildingId: number | null, context: Record<string, unknown> = {}): Promise<SiengeLists> {
+/** As listas do Sienge para a tela, do Sienge da conta da obra. Tudo aqui é opcional: sem as variáveis, sem
+ * empreendimento ligado ou com o Sienge fora, as listas vêm vazias (`sites: null`) e `supportError` diz o porquê
+ * em uma frase. Nunca lança. A lista de locais responder 403 (o caso até a liberação de 24/11/2026) não é erro:
+ * `sites` vem nulo e a tela liga o local pelo código.
+ *
+ * Na Dreamis (modo `resource`, 05/12/2026) os tipos do diário são só os de ocorrência; a mão de obra e o
+ * equipamento são insumos do orçamento da obra (`listDailyResources`), que exigem o empreendimento ligado. */
+export async function loadSiengeLists(link: SiengeLink, context: Record<string, unknown> = {}): Promise<SiengeLists> {
+  const { account, buildingId } = link;
+  const mode = SIENGE_DAILY_MODE[account];
   const empty = { eventTypes: [] as SiengeOption[], crewTypes: [] as SiengeOption[], equipmentTypes: [] as SiengeOption[], sites: null };
   const noUsers: SiengeUser[] = [];
-  if (!siengeConfigFromEnv())
+  if (!siengeAccountConfigured(account))
     return {
       ...empty,
       users: noUsers,
       siengeConfigured: false,
-      supportError: 'O Sienge não está configurado no servidor: as listas do Sienge não foram carregadas.',
+      supportError:
+        account === 'atr'
+          ? 'O Sienge não está configurado no servidor: as listas do Sienge não foram carregadas.'
+          : `O Sienge da ${SIENGE_ACCOUNT_NAME[account]} não está configurado no servidor: as listas do Sienge não foram carregadas.`,
     };
   const reason = (error: unknown, what: string) => {
     if (error instanceof SiengeError) return `Não foi possível ler ${what} do Sienge: ${error.message}`;
     logRouteError('diario loadSiengeLists', error, context);
     return `Não foi possível ler ${what} do Sienge.`;
   };
-  const [types, sites, users] = await Promise.allSettled([
-    listDailyReportTypes(),
-    buildingId === null ? Promise.resolve(null) : listSites(buildingId),
-    listSiengeUsers(),
+  const [types, sites, users, resources] = await Promise.allSettled([
+    listDailyReportTypes(account),
+    buildingId === null ? Promise.resolve(null) : listSites(buildingId, account),
+    listSiengeUsers(account),
+    mode === 'resource' && buildingId !== null ? listDailyResources(buildingId, account) : Promise.resolve(null),
   ]);
   // A lista de usuários é só sugestão: se falhar, a pessoa digita o código e nada é avisado.
   if (users.status === 'rejected' && !(users.reason instanceof SiengeError)) logRouteError('diario listSiengeUsers', users.reason, context);
   const errors: string[] = [];
-  if (types.status === 'rejected') errors.push(reason(types.reason, 'os tipos de ocorrência, equipe e equipamento'));
+  if (types.status === 'rejected')
+    errors.push(reason(types.reason, mode === 'resource' ? 'os tipos de ocorrência' : 'os tipos de ocorrência, equipe e equipamento'));
+  if (resources.status === 'rejected') errors.push(reason(resources.reason, 'os insumos de mão de obra e equipamento do orçamento'));
   if (sites.status === 'rejected') errors.push(reason(sites.reason, 'os locais'));
   if (buildingId === null) errors.push('A obra não está ligada a um empreendimento do Sienge (Configurações da obra).');
+  const typeLists = types.status === 'fulfilled' ? types.value : empty;
+  const resourceLists = resources.status === 'fulfilled' ? resources.value : null;
   return {
-    ...(types.status === 'fulfilled' ? types.value : empty),
+    eventTypes: typeLists.eventTypes,
+    crewTypes: mode === 'resource' ? (resourceLists?.crewTypes ?? []) : typeLists.crewTypes,
+    equipmentTypes: mode === 'resource' ? (resourceLists?.equipmentTypes ?? []) : typeLists.equipmentTypes,
     sites: sites.status === 'fulfilled' ? sites.value : null,
     users: users.status === 'fulfilled' ? users.value : noUsers,
     siengeConfigured: true,
@@ -98,12 +120,12 @@ export async function loadSiengeLists(buildingId: number | null, context: Record
 export async function checkSiengeUser(
   typed: string,
   context: Record<string, unknown>,
-  { live = false }: { live?: boolean } = {},
+  { live = false, account = 'atr' }: { live?: boolean; account?: SiengeAccount } = {},
 ): Promise<SiengeUserCheck | NextResponse> {
   if (!isSiengeUserCodeFormat(typed)) return describeSiengeUser(typed, null);
-  if (!siengeConfigFromEnv()) return dailyError(SIENGE_NOT_CONFIGURED, 503);
+  if (!siengeAccountConfigured(account)) return dailyError(siengeNotConfiguredMessage(account), 503);
   try {
-    return describeSiengeUser(typed, await findSiengeUser(typed, { live }));
+    return describeSiengeUser(typed, await findSiengeUser(typed, { live, account }));
   } catch (error) {
     if (!(error instanceof SiengeError)) logRouteError('diario checkSiengeUser', error, context);
     return dailyError('Não foi possível conferir o usuário no Sienge agora. Tente de novo em instantes.', 502);
@@ -118,16 +140,18 @@ export async function loadDailySupport(
   person: { id: string; name: string; email?: string | null },
 ): Promise<DailySupport> {
   const profileId = person.id;
-  const siengeBuildingId = await loadSiengeBuildingId(workId);
+  const link = await loadSiengeLink(workId);
   const [{ users, ...lists }, locals, companyLinks, commitments, siengeUserCode] = await Promise.all([
-    loadSiengeLists(siengeBuildingId, { actorId: profileId, workId }),
+    loadSiengeLists(link, { actorId: profileId, workId }),
     loadDailyLocals(workId),
-    loadCompanyLinks(),
+    loadCompanyLinks(link.account),
     loadWeekCommitments(workId, date),
-    loadSiengeUserCode(profileId),
+    loadSiengeUserCode(profileId, link.account),
   ]);
   return {
-    siengeBuildingId,
+    siengeAccount: link.account,
+    dailyMode: SIENGE_DAILY_MODE[link.account],
+    siengeBuildingId: link.buildingId,
     ...lists,
     locals,
     companyLinks,

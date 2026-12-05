@@ -11,7 +11,8 @@ export const runtime = 'nodejs';
 export const maxDuration = 300;
 const headers = { 'Cache-Control': 'no-store' };
 const responseError = (error: string, status: number) => NextResponse.json({ error }, { status, headers });
-/** Obras lidas ao mesmo tempo. O intervalo entre chamadas ao Sienge é do cliente, e vale para todas. */
+/** Obras lidas ao mesmo tempo. O intervalo entre chamadas ao Sienge é do cliente, por conta do Sienge, e vale
+ * para todas as obras da mesma conta. */
 const WORK_CONCURRENCY = 4;
 
 /** O estoque de cada obra liberada à pessoa, para o quadro do Dashboard geral (a matriz insumo × obra sai
@@ -21,7 +22,7 @@ const WORK_CONCURRENCY = 4;
  *
  * A obra que não pôde ser lida (sem empreendimento ligado, 403 do Sienge, outra falha) volta com a
  * situação em `sienge` e sem saldo, sem derrubar as outras. Sem a migração 0061 ou a 0062 responde
- * "indisponível". */
+ * "indisponível". Cada obra é lida no Sienge da conta dela (05/12/2026: o Tauá, no da Dreamis). */
 export async function GET() {
   const gate = await requireModuleAccess('estoque');
   if (gate.error) return gate.error;

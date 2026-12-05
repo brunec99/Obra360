@@ -17,8 +17,16 @@ import {
   type DailyReportResponse,
   type DailySupport,
 } from '@/domain/daily-report';
-import { addDays, cleanHeadcountName, HEADCOUNT_LIMITS, headcountKey, isOwnCompany, weekdayName } from '@/domain/headcount';
-import { buildSiengeDailyReport, isDailyShiftTimeValid, resolveCrewTypeId, type SiengeBuildResult } from '@/domain/sienge-daily-report';
+import { addDays, cleanHeadcountName, HEADCOUNT_LIMITS, headcountKey, weekdayName } from '@/domain/headcount';
+import type { SiengeDailyMode } from '@/domain/sienge-account';
+import {
+  buildSiengeDailyReport,
+  crewLinkName,
+  isDailyOwnCompany,
+  isDailyShiftTimeValid,
+  resolveCrewTypeId,
+  type SiengeBuildResult,
+} from '@/domain/sienge-daily-report';
 
 /** Regras puras da tela do Diário de Obra (2.4), sem IndexedDB nem rede, testadas em
  * tests/daily-report-model.test.ts. O desenho é o do modo de campo da terminalidade: o dono do rascunho é
@@ -691,7 +699,7 @@ export interface CrewTotals {
 }
 export function crewTotals(crews: readonly DailyCrew[]): CrewTotals {
   const clean = cleanCrews(crews);
-  const own = clean.filter(crew => isOwnCompany(crew.company)).reduce((sum, crew) => sum + crew.quantity, 0);
+  const own = clean.filter(crew => isDailyOwnCompany(crew.company)).reduce((sum, crew) => sum + crew.quantity, 0);
   const people = clean.reduce((sum, crew) => sum + crew.quantity, 0);
   return { people, own, contractors: people - own, companies: new Set(clean.map(crew => headcountKey(crew.company))).size };
 }
@@ -704,8 +712,11 @@ export interface Conference {
   equipments: number;
   events: number;
   people: number;
-  /** Uma linha por empresa, como vai ao Sienge. Sem tipo de equipe, a linha não segue. */
+  /** Uma linha por empresa (ou por função, nas obras da Dreamis), como vai ao Sienge. Sem tipo de equipe (ou
+   * insumo), a linha não segue. */
   companies: { company: string; quantity: number; own: boolean; linked: boolean }[];
+  /** A obra é da Dreamis: a mão de obra vai por função e insumo, não por empresa e tipo de equipe. */
+  resourceMode: boolean;
   /** O dia não tem mão de obra no histograma: o motivo (também o primeiro de `build.blocking`), ou nulo. */
   crewsMissing: string | null;
   photos: { toSend: number; withLocal: number; withoutLocal: number; alreadySent: number };
@@ -738,23 +749,29 @@ export function conference(day: DiaryDay, view: DiaryView): Conference {
   // Mesma regra da rota de envio (04/12/2026): sem mão de obra no dia, o envio para antes do Sienge.
   const crewsMissing = dailyCrewsBlocking(day.date, crews);
   const build = crewsMissing ? { ...built, body: null, blocking: [crewsMissing, ...built.blocking] } : built;
+  const mode = view.support.dailyMode ?? 'type';
   const byCompany = new Map<string, { company: string; quantity: number; own: boolean; linked: boolean }>();
   for (const crew of crews) {
-    const key = headcountKey(crew.company);
+    const name = crewLinkName(crew, mode);
+    const key = headcountKey(name);
+    const own = isDailyOwnCompany(crew.company);
     const current = byCompany.get(key);
-    if (current) current.quantity += crew.quantity;
-    else
+    if (current) {
+      current.quantity += crew.quantity;
+      current.own &&= own;
+    } else
       byCompany.set(key, {
-        company: crew.company,
+        company: name,
         quantity: crew.quantity,
-        own: isOwnCompany(crew.company),
-        linked: resolveCrewTypeId(crew.company, view.support.companyLinks, view.support.crewTypes) !== null,
+        own,
+        linked: resolveCrewTypeId(name, view.support.companyLinks, view.support.crewTypes) !== null,
       });
   }
   const siteOf = new Map(view.support.locals.map(local => [local.id, local.siengeSiteId]));
   const toSend = view.photos.filter(photo => photo.siengeStatus !== 'sent');
   const withLocal = toSend.filter(photo => photo.localId !== null && (siteOf.get(photo.localId) ?? null) !== null).length;
   return {
+    resourceMode: mode === 'resource',
     shifts: content.shifts.map(shift => ({
       label: DAILY_SHIFT_LABEL[shift.key],
       hours: `${shift.startTime} às ${shift.finishTime}`,
@@ -777,9 +794,15 @@ export function conference(day: DiaryDay, view: DiaryView): Conference {
 
 /** Empresas do dia cujo nome não bate com nenhum tipo de equipe do Sienge: são as que precisam de ligação
  * feita à mão (para o painel de ligações, que mostra a ligação atual de cada uma). */
-export function companiesToLink(crews: readonly DailyCrew[], crewTypes: DailySupport['crewTypes']): string[] {
+export function companiesToLink(
+  crews: readonly DailyCrew[],
+  crewTypes: DailySupport['crewTypes'],
+  mode: SiengeDailyMode = 'type',
+): string[] {
   const names = new Map<string, string>();
-  for (const crew of cleanCrews(crews))
-    if (resolveCrewTypeId(crew.company, [], crewTypes) === null) names.set(headcountKey(crew.company), crew.company);
+  for (const crew of cleanCrews(crews)) {
+    const name = crewLinkName(crew, mode);
+    if (resolveCrewTypeId(name, [], crewTypes) === null) names.set(headcountKey(name), name);
+  }
   return [...names.values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 }

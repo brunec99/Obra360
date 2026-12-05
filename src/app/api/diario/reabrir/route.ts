@@ -1,12 +1,13 @@
 import { NextResponse } from 'next/server';
 import { reopenDailyReport } from '@/application/use-cases/daily-report-commands';
 import { DAILY_UUID, dailyBody, dailyError, dailyGate, dailyHeaders, dailyText } from '@/infrastructure/daily-report-support';
-import { SIENGE_NOT_CONFIGURED, siengeConfigFromEnv, SiengeError } from '@/infrastructure/integrations/sienge/client';
+import { siengeAccountConfigured, siengeNotConfiguredMessage, SiengeError } from '@/infrastructure/integrations/sienge/client';
 import { deleteDailyReport } from '@/infrastructure/integrations/sienge/daily-report';
 import { logRouteError } from '@/infrastructure/log';
 import {
   DailyReportConflictError,
   DailyReportUnavailableError,
+  loadDailyReportAccount,
   loadDailyReportById,
   resetPhotosToPending,
   saveDailyReportRow,
@@ -42,10 +43,12 @@ export async function POST(request: Request) {
     const { report } = current;
     if (report.status !== 'sent' || report.siengeId === null || report.siengeBuildingId === null)
       return dailyError('Este diário não foi enviado ao Sienge: não há o que reabrir.', 400);
-    if (!siengeConfigFromEnv()) return dailyError(SIENGE_NOT_CONFIGURED, 503);
+    // Exclui do Sienge em que o diário foi criado (05/12/2026): o empreendimento 1 da Dreamis não é o 1 da ATR.
+    const account = await loadDailyReportAccount(report.id);
+    if (!siengeAccountConfigured(account)) return dailyError(siengeNotConfiguredMessage(account), 503);
 
     try {
-      await deleteDailyReport(report.siengeBuildingId, report.siengeId);
+      await deleteDailyReport(report.siengeBuildingId, report.siengeId, account);
     } catch (error) {
       if (!(error instanceof SiengeError)) throw error;
       if (error.upstream !== 404) return dailyError(error.message, error.status);

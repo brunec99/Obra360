@@ -19,7 +19,13 @@ import {
   type StockExitRequest,
   type StockExitResponse,
 } from '@/domain/stock-exit';
-import { SIENGE_NOT_CONFIGURED, siengeConfigFromEnv, SiengeError, WRITE_UNCERTAIN } from '@/infrastructure/integrations/sienge/client';
+import {
+  siengeAccountConfigured,
+  siengeNotConfiguredMessage,
+  SiengeError,
+  WRITE_UNCERTAIN,
+} from '@/infrastructure/integrations/sienge/client';
+import { DEFAULT_SIENGE_ACCOUNT, SIENGE_ACCOUNT_LABEL, type SiengeAccount } from '@/domain/sienge-account';
 import {
   peekStockAppropriationOptions,
   postStockExit,
@@ -28,11 +34,12 @@ import {
 } from '@/infrastructure/integrations/sienge/stock-exit';
 import { stockInventoryReader } from '@/infrastructure/integrations/sienge/stock-inventory';
 import { stockExitLinesOf, stockSiengeFailure } from '@/infrastructure/integrations/sienge/stock-read';
-import { loadSiengeBuildingId } from '@/infrastructure/repositories/supabase/daily-report-repository';
+import { loadSiengeLink } from '@/infrastructure/repositories/supabase/daily-report-repository';
 import { loadRegisteredCompanies } from '@/infrastructure/repositories/supabase/headcount-repository';
 import {
   claimStockExit,
   finishStockExit,
+  loadStockItemAccounts,
   loadStockLocals,
   loadStockLookup,
   StockConflictError,
@@ -48,6 +55,10 @@ const headers = { 'Cache-Control': 'no-store' };
 const fail = (error: string, status: number, extra: Partial<StockExitError> = {}) =>
   NextResponse.json({ error, ...extra } satisfies StockExitError, { status, headers });
 const NOT_LINKED = 'Esta obra ainda não está ligada a um empreendimento do Sienge. Faça a ligação em Configurações da obra.';
+/** Insumo do cadastro ligado ao Sienge de outra conta (05/12/2026): o id dele é de outra base, e lançá-lo no
+ * Sienge desta obra daria saída num insumo qualquer de mesmo número. */
+const foreignItemMessage = (name: string, owner: SiengeAccount, account: SiengeAccount) =>
+  `${name} é um insumo do Sienge da ${SIENGE_ACCOUNT_LABEL[owner]}, e esta obra lê o Sienge da ${SIENGE_ACCOUNT_LABEL[account]}: a saída não pode ser lançada com ele. Recarregue a página e bipe o insumo da posição desta obra.`;
 
 /** Quem pode: o módulo `estoque` e a obra liberados, e papel diferente de consulta (`canWriteStock`). */
 async function gate(request: NextRequest) {
@@ -69,7 +80,8 @@ async function gate(request: NextRequest) {
  *   pessoa escolhe pela busca;
  * - `?workId=&q=`: busca nos itens do orçamento por código ou descrição (até 40). A lista de itens vale 6
  *   horas na memória; a primeira busca de uma obra lê o orçamento pelo mesmo cache da visão Custos.
- * A resposta não traz valor em reais. */
+ * A resposta não traz valor em reais. Tudo vai ao Sienge da conta da obra (05/12/2026: o Tauá, ao da
+ * Dreamis); insumo do cadastro ligado a outra conta não tem apropriação a sugerir. */
 export async function GET(request: NextRequest) {
   const gated = await gate(request);
   if ('error' in gated) return gated.error;
@@ -77,16 +89,20 @@ export async function GET(request: NextRequest) {
   const itemId = request.nextUrl.searchParams.get('itemId');
   const q = request.nextUrl.searchParams.get('q') ?? '';
   try {
-    const buildingId = await loadSiengeBuildingId(workId);
+    const { account, buildingId } = await loadSiengeLink(workId);
     if (buildingId === null) return fail(NOT_LINKED, 409);
-    if (!siengeConfigFromEnv()) return fail(SIENGE_NOT_CONFIGURED, 503);
+    if (!siengeAccountConfigured(account)) return fail(siengeNotConfiguredMessage(account), 503);
     if (itemId) {
-      const item = (await loadStockLookup({ itemIds: [itemId], nameKeys: [], codes: [] })).items.find(entry => entry.id === itemId);
-      if (!item || item.siengeResourceId === null)
+      const [lookup, accounts] = await Promise.all([
+        loadStockLookup({ itemIds: [itemId], nameKeys: [], codes: [] }),
+        loadStockItemAccounts([itemId]),
+      ]);
+      const item = lookup.items.find(entry => entry.id === itemId);
+      if (!item || item.siengeResourceId === null || (accounts.get(item.id) ?? DEFAULT_SIENGE_ACCOUNT) !== account)
         return NextResponse.json({ options: [] } satisfies StockAppropriationResponse, { headers });
       try {
-        const found = await readStockAppropriations(buildingId, item.siengeResourceId);
-        const options = describeAppropriations(found, peekStockAppropriationOptions(buildingId));
+        const found = await readStockAppropriations(buildingId, item.siengeResourceId, account);
+        const options = describeAppropriations(found, peekStockAppropriationOptions(buildingId, account));
         return NextResponse.json({ options } satisfies StockAppropriationResponse, { headers });
       } catch (cause) {
         if (!(cause instanceof SiengeError)) throw cause;
@@ -96,7 +112,7 @@ export async function GET(request: NextRequest) {
       }
     }
     try {
-      const found = searchAppropriationOptions(await stockAppropriationOptions(buildingId), q.slice(0, 120));
+      const found = searchAppropriationOptions(await stockAppropriationOptions(buildingId, account), q.slice(0, 120));
       return NextResponse.json(found satisfies StockAppropriationResponse, { headers });
     } catch (cause) {
       if (cause instanceof SiengeError) return fail(`Não deu para ler o orçamento no Sienge: ${cause.message}`, cause.status);
@@ -122,7 +138,10 @@ export async function GET(request: NextRequest) {
  *    `uncertain: true`), e o lote não é reenviado. Recusa (4xx) → `refused`, com o texto do Sienge: nada foi
  *    lançado e o mesmo lote pode ser corrigido e reenviado;
  * 5. depois de aceito ou incerto, a posição e os movimentos guardados do centro de custo são descartados,
- *    para a tela reler o Sienge. */
+ *    para a tela reler o Sienge.
+ *
+ * A saída vai ao Sienge da conta da obra (05/12/2026: o Tauá lança no Sienge da Dreamis), com a posição lida
+ * dessa conta. Insumo do cadastro ligado a outra conta é recusado antes de tudo (400). */
 export async function POST(request: NextRequest) {
   const gated = await gate(request);
   if ('error' in gated) return gated.error;
@@ -140,14 +159,16 @@ export async function POST(request: NextRequest) {
 
   let built: StockExitBuilt;
   let costCenterId: number;
+  let account: SiengeAccount;
   try {
-    const linked = await loadSiengeBuildingId(workId);
-    if (linked === null) return fail(NOT_LINKED, 409);
-    costCenterId = linked;
-    if (!siengeConfigFromEnv()) return fail(SIENGE_NOT_CONFIGURED, 503);
+    const linked = await loadSiengeLink(workId);
+    if (linked.buildingId === null) return fail(NOT_LINKED, 409);
+    costCenterId = linked.buildingId;
+    account = linked.account;
+    if (!siengeAccountConfigured(account)) return fail(siengeNotConfiguredMessage(account), 503);
     let read;
     try {
-      read = await stockInventoryReader().read(costCenterId, { movements: true });
+      read = await stockInventoryReader().read(costCenterId, { movements: true, account });
     } catch (cause) {
       if (!(cause instanceof SiengeError)) throw cause;
       return fail(`Não deu para conferir o estoque no Sienge antes de registrar: ${stockSiengeMessage(stockSiengeFailure(cause))}`, 502);
@@ -156,11 +177,16 @@ export async function POST(request: NextRequest) {
     const { types, defaultTypeId } = stockExitTypes(read.movements);
     if (defaultTypeId === null) return fail(STOCK_EXIT_NO_TYPES, 409);
 
-    const [lookup, contractors, locals] = await Promise.all([
-      loadStockLookup({ itemIds: [...new Set(exit.lines.map(line => line.itemId))], nameKeys: [], codes: [] }),
+    const itemIds = [...new Set(exit.lines.map(line => line.itemId))];
+    const [lookup, contractors, locals, accounts] = await Promise.all([
+      loadStockLookup({ itemIds, nameKeys: [], codes: [] }),
       loadRegisteredCompanies(workId),
       loadStockLocals(workId),
+      loadStockItemAccounts(itemIds),
     ]);
+    const ownerOf = (itemId: string) => accounts.get(itemId) ?? DEFAULT_SIENGE_ACCOUNT;
+    const foreign = lookup.items.find(item => item.siengeResourceId !== null && ownerOf(item.id) !== account);
+    if (foreign) return fail(foreignItemMessage(foreign.name, ownerOf(foreign.id), account), 400);
     const itemIdOf = new Map(
       lookup.items.flatMap(item => (item.siengeResourceId === null ? [] : [[item.siengeResourceId, item.id] as const])),
     );
@@ -223,7 +249,7 @@ export async function POST(request: NextRequest) {
       logRouteError('POST /api/estoque/saida: gravar o resultado', cause, { ...context, status }),
     );
   try {
-    await postStockExit(built.body);
+    await postStockExit(built.body, account);
   } catch (cause) {
     const refused = cause instanceof SiengeError && cause.message !== WRITE_UNCERTAIN;
     if (refused) {
@@ -231,11 +257,11 @@ export async function POST(request: NextRequest) {
       return fail(stockExitRefusalMessage(cause.message), cause.status);
     }
     if (!(cause instanceof SiengeError)) logRouteError('POST /api/estoque/saida: envio', cause, context);
-    stockInventoryReader().invalidate(costCenterId);
+    stockInventoryReader().invalidate(costCenterId, account);
     await finish('uncertain', cause instanceof SiengeError ? cause.upstream : null, cause instanceof Error ? cause.message : '');
     return fail(STOCK_EXIT_UNCERTAIN, 502, { uncertain: true });
   }
-  stockInventoryReader().invalidate(costCenterId);
+  stockInventoryReader().invalidate(costCenterId, account);
   await finish('sent', 201, '');
   return NextResponse.json({ status: 'sent', duplicate: false } satisfies StockExitResponse, { headers });
 }

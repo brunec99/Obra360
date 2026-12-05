@@ -14,6 +14,7 @@ import {
   type SiengeOption,
 } from './daily-report';
 import { headcountKey, isOwnCompany } from './headcount';
+import type { SiengeDailyMode } from './sienge-account';
 
 /** Diário de Obra (2.4), 24/11/2026: montagem pura do que vai ao Sienge. O servidor usa no envio e a tela
  * usa na conferência antes de enviar, para as duas mostrarem exatamente o mesmo corpo, os mesmos bloqueios
@@ -60,15 +61,27 @@ export interface SiengeDailyReportBody {
   shifts: { description: string; startTime: string; finishTime: string; weatherCondition: string }[];
   detachedTasks?: { description: string; notes?: string; quantity?: number; unitOfMeasure?: string; siteId?: number }[];
   events?: { description: string; eventTypeId: number }[];
-  crews?: { crewTypeId: number; quantity: number; assignment: SiengeCrewAssignment }[];
-  equipments?: { equipmentTypeId: number; quantity: number; status: SiengeEquipmentStatus }[];
+  crews?: SiengeDailyCrew[];
+  equipments?: SiengeDailyEquipment[];
 }
+
+/** Uma linha de mão de obra. Modo `type` (ATR): `crewTypeId`, o tipo de equipe. Modo `resource` (Dreamis):
+ * `resourceId`, o insumo de mão de obra do orçamento (confirmado no diário de teste nº 151 do Tauá, 05/12/2026). */
+export type SiengeDailyCrew = ({ crewTypeId: number } | { resourceId: number }) & { quantity: number; assignment: SiengeCrewAssignment };
+/** Uma linha de equipamento: `equipmentTypeId` no modo `type`, `resourceId` (insumo de equipamento) no `resource`. */
+export type SiengeDailyEquipment = ({ equipmentTypeId: number } | { resourceId: number }) & {
+  quantity: number;
+  status: SiengeEquipmentStatus;
+};
 
 export interface SiengeBuildInput {
   report: DailyReport;
   crews: DailyCrew[];
   photos: DailyPhoto[];
-  support: Pick<DailySupport, 'siengeBuildingId' | 'locals' | 'companyLinks' | 'crewTypes' | 'siengeUserCode'>;
+  support: Pick<DailySupport, 'siengeBuildingId' | 'locals' | 'companyLinks' | 'crewTypes' | 'siengeUserCode'> & {
+    /** Sem ele, `type` (ATR). */
+    dailyMode?: SiengeDailyMode;
+  };
 }
 
 export interface SiengeBuildResult {
@@ -89,8 +102,20 @@ export const isDailyShiftTimeValid = (shift: { startTime: string; finishTime: st
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? `1 ${one}` : `${count} ${many}`);
 
-/** O tipo de equipe do Sienge de uma empresa do histograma: 1º a ligação feita à mão; 2º o tipo de equipe
- * cujo nome no Sienge é o da empresa (sem acento, caixa nem espaço sobrando). Sem nenhum dos dois, nulo. */
+/** Mão de obra direta no diário: a própria (ATR e Takt, `isOwnCompany`) e a da Dreamis, dona do Tauá ("DREAMIS
+ * ALBERTO FOLLONI SPE", nome que a lista de presença traz do portal desde 04/12/2026). Nos diários feitos à mão
+ * no Sienge da Dreamis, engenheiro, mestre e almoxarife vão como DIRECT_LABOR. Só o diário usa: a Dreamis não
+ * entra em `isOwnCompany`, que viraria "ATR" na lista de presença (`histogramCompany`). Puro. */
+export const isDailyOwnCompany = (company: string) => isOwnCompany(company) || /^dreamis\b/.test(headcountKey(company));
+
+/** O que liga uma linha de mão de obra ao Sienge: a EMPRESA no modo `type` (ATR, um tipo de equipe por empresa) e
+ * a FUNÇÃO no modo `resource` (Dreamis, um insumo de mão de obra por função: "Pedreiro", "Carpinteiro"). Puro. */
+export const crewLinkName = (crew: Pick<DailyCrew, 'company' | 'role'>, mode: SiengeDailyMode = 'type') =>
+  mode === 'resource' ? crew.role : crew.company;
+
+/** O código do Sienge de uma empresa (modo `type`) ou função (modo `resource`) do histograma: 1º a ligação feita
+ * à mão; 2º o tipo de equipe ou insumo cujo nome no Sienge é o mesmo (sem acento, caixa nem espaço sobrando).
+ * Sem nenhum dos dois, nulo. */
 export function resolveCrewTypeId(company: string, links: readonly DailyCompanyLink[], crewTypes: readonly SiengeOption[]): number | null {
   const key = headcountKey(company);
   if (!key) return null;
@@ -103,6 +128,7 @@ export function resolveCrewTypeId(company: string, links: readonly DailyCompanyL
  * entra no corpo: o Sienge trata ausência e vazio de formas diferentes, e ausência é o caminho seguro. */
 export function buildSiengeDailyReport(input: SiengeBuildInput): SiengeBuildResult {
   const { report, crews, photos, support } = input;
+  const mode = support.dailyMode ?? 'type';
   const blocking: string[] = [];
   const warnings: string[] = [];
   const localById = new Map(support.locals.map(local => [local.id, local]));
@@ -127,18 +153,21 @@ export function buildSiengeDailyReport(input: SiengeBuildInput): SiengeBuildResu
       `${plural(outOfPhotoReport, 'foto', 'fotos')} sem local ligado ao Sienge: ${outOfPhotoReport === 1 ? 'fica' : 'ficam'} fora do Relatório Fotográfico.`,
     );
 
-  // Mão de obra: uma linha por tipo de equipe, somando as funções da empresa.
+  // Mão de obra: uma linha por tipo de equipe (somando as funções da empresa) ou, no modo `resource`, por insumo
+  // de mão de obra (somando as empresas da função). O Sienge não repete o insumo no mesmo diário: nos 60 diários
+  // mais recentes do Tauá, feitos à mão, nenhum tinha o mesmo insumo duas vezes.
   const crewByType = new Map<number, { quantity: number; own: boolean }>();
   const unlinked = new Map<string, string>();
   for (const crew of crews) {
     if (!Number.isInteger(crew.quantity) || crew.quantity <= 0) continue;
-    const crewTypeId = resolveCrewTypeId(crew.company, support.companyLinks, support.crewTypes);
+    const name = crewLinkName(crew, mode);
+    const crewTypeId = resolveCrewTypeId(name, support.companyLinks, support.crewTypes);
     if (crewTypeId === null) {
-      const key = headcountKey(crew.company);
-      if (!unlinked.has(key)) unlinked.set(key, crew.company);
+      const key = headcountKey(name);
+      if (!unlinked.has(key)) unlinked.set(key, name);
       continue;
     }
-    const own = isOwnCompany(crew.company);
+    const own = isDailyOwnCompany(crew.company);
     const current = crewByType.get(crewTypeId);
     // Tipo que junta própria e terceira vai como terceira: é o que não subestima o empreiteiro.
     if (current) crewByType.set(crewTypeId, { quantity: current.quantity + crew.quantity, own: current.own && own });
@@ -146,8 +175,11 @@ export function buildSiengeDailyReport(input: SiengeBuildInput): SiengeBuildResu
   }
   if (unlinked.size) {
     const names = [...unlinked.values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    const one = names.length === 1;
     warnings.push(
-      `${names.length === 1 ? 'Empresa' : 'Empresas'} sem tipo de equipe no Sienge (a mão de obra ${names.length === 1 ? 'dela' : 'delas'} não segue): ${names.join(', ')}.`,
+      mode === 'resource'
+        ? `${one ? 'Função' : 'Funções'} sem insumo de mão de obra no Sienge (a mão de obra ${one ? 'dela' : 'delas'} não segue): ${names.join(', ')}.`
+        : `${one ? 'Empresa' : 'Empresas'} sem tipo de equipe no Sienge (a mão de obra ${one ? 'dela' : 'delas'} não segue): ${names.join(', ')}.`,
     );
   }
 
@@ -197,14 +229,14 @@ export function buildSiengeDailyReport(input: SiengeBuildInput): SiengeBuildResu
   if (report.events.length)
     body.events = report.events.map(event => ({ description: event.description.trim(), eventTypeId: event.typeId }));
   if (crewByType.size)
-    body.crews = [...crewByType.entries()].map(([crewTypeId, crew]) => ({
-      crewTypeId,
+    body.crews = [...crewByType.entries()].map(([id, crew]) => ({
+      ...(mode === 'resource' ? { resourceId: id } : { crewTypeId: id }),
       quantity: crew.quantity,
       assignment: crew.own ? 'DIRECT_LABOR' : 'THIRD_PARTY',
     }));
   if (report.equipments.length)
     body.equipments = report.equipments.map(equipment => ({
-      equipmentTypeId: equipment.typeId,
+      ...(mode === 'resource' ? { resourceId: equipment.typeId } : { equipmentTypeId: equipment.typeId }),
       quantity: equipment.quantity,
       status: SIENGE_EQUIPMENT_STATUS[equipment.status],
     }));

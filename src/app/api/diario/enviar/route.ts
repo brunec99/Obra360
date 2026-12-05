@@ -1,14 +1,16 @@
 import { NextResponse } from 'next/server';
 import { crewsOfDay, markDailyReportError, markDailyReportSent } from '@/application/use-cases/daily-report-commands';
 import { dailyCrewsBlocking, type DailyPhoto, type DailyReport, type DailySendResult } from '@/domain/daily-report';
+import { SIENGE_DAILY_MODE } from '@/domain/sienge-account';
 import { buildSiengeDailyReport, describeSiengeUser } from '@/domain/sienge-daily-report';
 import { DAILY_UUID, dailyBody, dailyError, dailyGate, dailyHeaders, dailyText } from '@/infrastructure/daily-report-support';
-import { SIENGE_NOT_CONFIGURED, siengeConfigFromEnv, SiengeError } from '@/infrastructure/integrations/sienge/client';
+import { siengeAccountConfigured, siengeNotConfiguredMessage, SiengeError } from '@/infrastructure/integrations/sienge/client';
 import {
   createDailyReport,
   findDailyReportByDate,
   findSiengeUser,
   listDailyReportTypes,
+  listDailyResources,
 } from '@/infrastructure/integrations/sienge/daily-report';
 import { logRouteError } from '@/infrastructure/log';
 import {
@@ -18,8 +20,9 @@ import {
   loadCompanyLinks,
   loadDailyLocals,
   loadDailyReportById,
-  loadSiengeBuildingId,
+  loadSiengeLink,
   loadSiengeUserCode,
+  saveDailyReportAccount,
   saveDailyReportRow,
 } from '@/infrastructure/repositories/supabase/daily-report-repository';
 import { HeadcountUnavailableError, loadHeadcountRange } from '@/infrastructure/repositories/supabase/headcount-repository';
@@ -42,7 +45,11 @@ const SENDING = 'Este diário está sendo enviado ou foi alterado por outra pess
  * 4. "reserva" o envio subindo a versão do diário: dois cliques ao mesmo tempo, só um passa;
  * 5. cria no Sienge (uma tentativa só) e grava "enviado" IMEDIATAMENTE; se essa gravação falhar, tenta a
  *    marcação sem versão e, no pior caso, registra no log o número do diário criado;
- * 6. recusa do Sienge fica em `lastError` e a resposta de erro leva `report`, já na versão nova. */
+ * 6. recusa do Sienge fica em `lastError` e a resposta de erro leva `report`, já na versão nova.
+ *
+ * Desde 05/12/2026 o envio vai ao Sienge da conta da obra (o Tauá, à Dreamis), e a conta fica gravada no diário
+ * antes da criação lá: as fotos e a reabertura usam a conta do diário. Na Dreamis a mão de obra e o equipamento
+ * vão por insumo do orçamento (`dailyMode` 'resource'). */
 export async function POST(request: Request) {
   const gate = await dailyGate('write');
   if (gate instanceof NextResponse) return gate;
@@ -68,28 +75,34 @@ export async function POST(request: Request) {
     const crews = crewsOfDay((await loadHeadcountRange(workId, report.date, report.date)).entries, report.date);
     const missingCrews = dailyCrewsBlocking(report.date, crews);
     if (missingCrews) return dailyError(missingCrews, 400, { blocking: [missingCrews] });
-    if (!siengeConfigFromEnv()) return dailyError(SIENGE_NOT_CONFIGURED, 503);
+    const { account, buildingId: siengeBuildingId } = await loadSiengeLink(workId);
+    if (!siengeAccountConfigured(account)) return dailyError(siengeNotConfiguredMessage(account), 503);
+    const dailyMode = SIENGE_DAILY_MODE[account];
 
-    const [siengeBuildingId, locals, companyLinks, siengeUserCode, types] = await Promise.all([
-      loadSiengeBuildingId(workId),
+    const [locals, companyLinks, siengeUserCode, crewTypes] = await Promise.all([
       loadDailyLocals(workId),
-      loadCompanyLinks(),
-      loadSiengeUserCode(profile.id),
-      // Sem os tipos de equipe a mão de obra iria sem as empresas que casam pelo nome: aqui o Sienge é obrigatório.
-      listDailyReportTypes(),
+      loadCompanyLinks(account),
+      loadSiengeUserCode(profile.id, account),
+      // Sem os tipos de equipe (ou, na Dreamis, os insumos de mão de obra) a mão de obra iria sem o que casa pelo
+      // nome: aqui o Sienge é obrigatório.
+      dailyMode === 'resource'
+        ? siengeBuildingId === null
+          ? []
+          : listDailyResources(siengeBuildingId, account).then(lists => lists.crewTypes)
+        : listDailyReportTypes(account).then(types => types.crewTypes),
     ]);
     const built = buildSiengeDailyReport({
       report,
       crews,
       photos,
-      support: { siengeBuildingId, locals, companyLinks, crewTypes: types.crewTypes, siengeUserCode },
+      support: { siengeBuildingId, locals, companyLinks, crewTypes, siengeUserCode, dailyMode },
     });
     if (built.blocking.length || !built.body || siengeBuildingId === null)
       return dailyError(built.blocking[0] ?? 'O diário não está pronto para o envio.', 400, { blocking: built.blocking });
 
     // O login ligado precisa continuar ativo no Sienge: desativado depois da ligação, o diário sairia assinado
     // por quem não tem mais acesso. Se a lista do Sienge não responder, segue (o login foi conferido ao ligar).
-    const responsible = await findSiengeUser(siengeUserCode).catch(() => undefined);
+    const responsible = await findSiengeUser(siengeUserCode, { account }).catch(() => undefined);
     if (responsible !== undefined) {
       const check = describeSiengeUser(siengeUserCode, responsible);
       if (check.state !== 'found') {
@@ -98,7 +111,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const existing = await findDailyReportByDate(siengeBuildingId, report.date);
+    const existing = await findDailyReportByDate(siengeBuildingId, report.date, account);
     if (existing !== null)
       return dailyError(
         `O Sienge já tem um diário desta obra nesta data (nº ${existing}). Abra-o no Sienge ou peça a um administrador.`,
@@ -115,17 +128,19 @@ export async function POST(request: Request) {
       if (error instanceof DailyReportConflictError) return dailyError(SENDING, 409);
       throw error;
     }
+    // A conta antes da criação: se o Sienge criar e a marcação falhar, a reabertura ainda sabe onde excluir.
+    await saveDailyReportAccount(report.id, account);
 
     let siengeId: number;
     try {
-      siengeId = await createDailyReport(built.body);
+      siengeId = await createDailyReport(built.body, account);
     } catch (error) {
       if (!(error instanceof SiengeError)) throw error;
       // Sem resposta ou erro interno do Sienge: não se sabe se ele gravou. A leitura pode repetir; como a
       // conferência de instantes atrás não achou diário na data e o envio está reservado, o que aparecer
       // agora é o que este envio criou.
       const uncertain = error.upstream === 0 || error.upstream >= 500;
-      const created = uncertain ? await findDailyReportByDate(siengeBuildingId, report.date).catch(() => null) : null;
+      const created = uncertain ? await findDailyReportByDate(siengeBuildingId, report.date, account).catch(() => null) : null;
       if (created === null) {
         const refused = markDailyReportError(claimed, error.message, new Date().toISOString());
         const saved = await saveDailyReportRow(refused, claimed.version).then(
@@ -150,7 +165,7 @@ export async function POST(request: Request) {
       const forced = await forceDailyReportSent(report.id, { ...sent, version: done.version + 1 }).catch(() => false);
       if (!forced) {
         // O caso que deixa diário órfão no Sienge: fica no log com o número, para excluir lá à mão.
-        logRouteError(ROUTE, cause, { ...context, step: 'DIARIO CRIADO NO SIENGE E NAO REGISTRADO', siengeBuildingId, siengeId });
+        logRouteError(ROUTE, cause, { ...context, step: 'DIARIO CRIADO NO SIENGE E NAO REGISTRADO', account, siengeBuildingId, siengeId });
         return dailyError(
           `O diário foi criado no Sienge (nº ${siengeId}), mas não foi possível registrar o envio aqui. Não envie de novo: avise o administrador.`,
           502,

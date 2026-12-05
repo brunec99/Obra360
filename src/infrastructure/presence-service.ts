@@ -20,7 +20,8 @@ import {
 import { notifyPresence } from './email/presence-email';
 import { readPortalWorkers } from './integrations/fvs/sst-workers';
 import { logRouteError } from './log';
-import { loadSiengeBuildingId } from './repositories/supabase/daily-report-repository';
+import { atrSiengeBuildingId } from '../domain/sienge-account';
+import { loadSiengeLink } from './repositories/supabase/daily-report-repository';
 import {
   HeadcountUnavailableError,
   applyHeadcountMutationToDb,
@@ -58,9 +59,10 @@ export async function loadWorkContext(workId: string): Promise<WorkContext | nul
   return basics ? { ...basics, registered } : null;
 }
 
-/** Os funcionários do portal da obra, já com a empresa do cadastro da obra. */
+/** Os funcionários do portal da obra, já com a empresa do cadastro da obra. O portal guarda o código do Sienge da
+ * ATR: obra de outra conta (Tauá, na Dreamis) casa pela sigla ou pelo nome, nunca pelo código (05/12/2026). */
 export async function readPortalForWork(work: WorkContext, fresh = false): Promise<PortalRead> {
-  const siengeBuildingId = await loadSiengeBuildingId(work.id).catch(() => null);
+  const siengeBuildingId = await loadSiengeLink(work.id).then(atrSiengeBuildingId, () => null);
   return readPortalWorkers({ name: work.name, code: work.code, siengeBuildingId }, work.registered, { fresh });
 }
 

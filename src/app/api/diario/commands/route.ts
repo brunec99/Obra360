@@ -7,6 +7,7 @@ import {
   planDailyReportCommand,
 } from '@/application/use-cases/daily-report-commands';
 import type { DailyCommandResult, DailyReportCommand, DailyReportMutation } from '@/domain/daily-report';
+import { DEFAULT_SIENGE_ACCOUNT, type SiengeAccount } from '@/domain/sienge-account';
 import { commandContext } from '@/infrastructure/clock';
 import { checkSiengeUser, dailyError, dailyGate, dailyHeaders } from '@/infrastructure/daily-report-support';
 import { logRouteError } from '@/infrastructure/log';
@@ -19,6 +20,7 @@ import {
   loadCompanyLinks,
   loadDailyLocals,
   loadDailyPlanData,
+  loadSiengeLink,
   signDailyPhotos,
 } from '@/infrastructure/repositories/supabase/daily-report-repository';
 import { loadHeadcountRange } from '@/infrastructure/repositories/supabase/headcount-repository';
@@ -51,11 +53,22 @@ export async function POST(request: NextRequest) {
   if (command.type === 'link_company' && !canAdminDailyReport(profile))
     return dailyError('Só o administrador liga a empresa ao tipo de equipe do Sienge.', 403);
 
+  // A ligação e o login do Sienge valem por conta do Sienge (05/12/2026): a da obra aberta. O Tauá grava na Dreamis.
+  let account: SiengeAccount = DEFAULT_SIENGE_ACCOUNT;
+  if (command.type === 'link_company' || command.type === 'set_sienge_user') {
+    try {
+      account = (await loadSiengeLink(workId)).account;
+    } catch (error) {
+      logRouteError('POST /api/diario/commands', error, { actorId: profile.id, workId, type: command.type, step: 'ler a conta do Sienge' });
+      return dailyError('Não foi possível ler a ligação da obra com o Sienge. Tente novamente.', 502);
+    }
+  }
+
   // O login do Sienge só é gravado se existir e estiver ativo no Sienge (como no formulário de compras). A
   // tela já conferiu e a pessoa confirmou o nome; aqui confere de novo, porque o comando pode ter ficado na
   // fila do aparelho. Vazio é apagar a ligação e não precisa do Sienge.
   if (command.type === 'set_sienge_user' && command.code.trim()) {
-    const check = await checkSiengeUser(command.code, { actorId: profile.id, workId });
+    const check = await checkSiengeUser(command.code, { actorId: profile.id, workId }, { account });
     if (check instanceof NextResponse) return check;
     if (check.state !== 'found') return dailyError(check.message, 400, { siengeUser: check });
   }
@@ -92,7 +105,7 @@ export async function POST(request: NextRequest) {
     if (mutation.workId !== workId) return dailyError('Você não tem acesso a esta obra.', 403);
     if (mutation.siengeUser && mutation.siengeUser.userId !== profile.id) return dailyError('Comando inválido.', 400);
 
-    await applyDailyMutation(mutation, profile.id);
+    await applyDailyMutation(mutation, profile.id, account);
 
     const result: DailyCommandResult = {};
     if (mutation.saveReport) result.report = mutation.saveReport;
@@ -112,7 +125,7 @@ export async function POST(request: NextRequest) {
         .catch(() => undefined);
     }
     if (mutation.localLink) result.locals = await loadDailyLocals(workId);
-    if (mutation.companyLink) result.companyLinks = await loadCompanyLinks();
+    if (mutation.companyLink) result.companyLinks = await loadCompanyLinks(account);
     if (mutation.siengeUser) result.siengeUserCode = mutation.siengeUser.code;
     return NextResponse.json(result, { headers: dailyHeaders });
   } catch (error) {

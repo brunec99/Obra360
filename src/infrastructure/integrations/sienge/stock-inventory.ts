@@ -1,4 +1,5 @@
 import { cleanStockText, STOCK_LIMITS, STOCK_MOVEMENT_WINDOW_DAYS, addStockDays, stockDay } from '../../../domain/stock';
+import { DEFAULT_SIENGE_ACCOUNT, siengeScopedKey, type SiengeAccount } from '../../../domain/sienge-account';
 import { siengeRequest, SiengeError } from './client';
 import { enviarConsumo, novoContador, type ContadorSienge } from './consumo';
 
@@ -17,7 +18,12 @@ import { enviarConsumo, novoContador, type ContadorSienge } from './consumo';
  * `invalidate`, que faz a tela reler o Sienge depois de um lançamento.
  *
  * O que tem rede é `fetchSiengeInventory` e `fetchSiengeInventoryMovements`; o resto (`normalize…`,
- * `StockInventoryReader`) é puro ou recebe as leituras por parâmetro, e tem teste. */
+ * `StockInventoryReader`) é puro ou recebe as leituras por parâmetro, e tem teste.
+ *
+ * Duas contas do Sienge (05/12/2026): o Tauá lê o Sienge da Dreamis, outra base, com outro usuário de API e
+ * outros códigos (o centro de custo 1 da Dreamis não é o 1 da ATR). Toda leitura leva a conta da obra até o
+ * contador (`novoContador('estoque', conta)`), que escolhe a credencial em `siengeRequest`, e toda memória
+ * daqui tem a chave conta + centro de custo (`siengeScopedKey`). */
 
 const PAGE = 200;
 /** Trava contra uma rota que ignore o `offset`: 250 páginas são 50 mil linhas. */
@@ -219,9 +225,9 @@ async function collect(contador: ContadorSienge, path: string, query: Record<str
   return all;
 }
 
-/** A posição do estoque de um centro de custo. Conta o consumo na origem `estoque`. */
-export async function fetchSiengeInventory(costCenterId: number): Promise<SiengeInventoryResource[]> {
-  const contador = novoContador('estoque');
+/** A posição do estoque de um centro de custo, no Sienge da conta. Conta o consumo na origem `estoque`. */
+export async function fetchSiengeInventory(costCenterId: number, account: SiengeAccount): Promise<SiengeInventoryResource[]> {
+  const contador = novoContador('estoque', account);
   try {
     return normalizeInventoryItems(await collect(contador, `/stock-inventories/${costCenterId}/items`));
   } finally {
@@ -229,13 +235,14 @@ export async function fetchSiengeInventory(costCenterId: number): Promise<Sienge
   }
 }
 
-/** Os movimentos de um centro de custo entre duas datas (AAAA-MM-DD, inclusive). */
+/** Os movimentos de um centro de custo entre duas datas (AAAA-MM-DD, inclusive), no Sienge da conta. */
 export async function fetchSiengeInventoryMovements(
   costCenterId: number,
   startDate: string,
   endDate: string,
+  account: SiengeAccount,
 ): Promise<SiengeInventoryMovement[]> {
-  const contador = novoContador('estoque');
+  const contador = novoContador('estoque', account);
   try {
     return normalizeInventoryMovements(await collect(contador, '/inventory-movements', { costCenterId, startDate, endDate }));
   } finally {
@@ -248,28 +255,29 @@ export async function fetchSiengeInventoryMovements(
 export const STOCK_POSITION_MIN_INTERVAL_MS = 15 * 60 * 1000;
 export const STOCK_MOVEMENTS_MIN_INTERVAL_MS = 60 * 60 * 1000;
 /** Depois de um 403, o Sienge não é chamado de novo por um minuto: a recusa é do usuário de API (vale para
- * todas as obras), e cada tentativa é uma chamada paga. Sem isso, o Dashboard geral gastaria uma chamada
- * por obra a cada visita enquanto a liberação não vem. */
+ * todas as obras da mesma conta), e cada tentativa é uma chamada paga. Sem isso, o Dashboard geral gastaria
+ * uma chamada por obra a cada visita enquanto a liberação não vem. Cada conta tem o seu usuário de API: a
+ * recusa de uma não segura a outra. */
 export const STOCK_DENIED_MEMO_MS = 60 * 1000;
 
 /** Última leitura de cada chave, com pedidos simultâneos juntados numa leitura só (molde do `BudgetCache`).
- * Erro não fica guardado. */
+ * Erro não fica guardado. A chave é a conta mais o centro de custo (`siengeScopedKey`); quem pede passa a
+ * leitura junto, porque ela precisa dos dois. */
 class TimedReads<T> {
-  private readonly last = new Map<number, { at: number; value: T }>();
-  private readonly pending = new Map<number, Promise<{ at: number; value: T }>>();
+  private readonly last = new Map<string, { at: number; value: T }>();
+  private readonly pending = new Map<string, Promise<{ at: number; value: T }>>();
 
   constructor(
-    private readonly read: (key: number) => Promise<T>,
     private readonly now: () => number,
     private readonly minIntervalMs: number,
   ) {}
 
-  async get(key: number): Promise<{ at: number; value: T }> {
+  async get(key: string, read: () => Promise<T>): Promise<{ at: number; value: T }> {
     const cached = this.last.get(key);
     if (cached && this.now() - cached.at < this.minIntervalMs) return cached;
     let reading = this.pending.get(key);
     if (!reading) {
-      reading = this.read(key).then(
+      reading = read().then(
         value => {
           const entry = { at: this.now(), value };
           this.last.set(key, entry);
@@ -288,7 +296,7 @@ class TimedReads<T> {
 
   /** Esquece a leitura guardada: o próximo pedido lê de novo. Uma leitura em andamento segue valendo para
    * quem já a esperava, mas o resultado dela não fica guardado como atual. */
-  forget(key: number) {
+  forget(key: string) {
     this.last.delete(key);
     this.pending.delete(key);
   }
@@ -310,59 +318,61 @@ export interface SiengeInventoryRead {
 }
 
 export interface StockInventoryReaderDeps {
-  readPosition: (costCenterId: number) => Promise<SiengeInventoryResource[]>;
-  readMovements: (costCenterId: number, startDate: string, endDate: string) => Promise<SiengeInventoryMovement[]>;
+  readPosition: (costCenterId: number, account: SiengeAccount) => Promise<SiengeInventoryResource[]>;
+  readMovements: (costCenterId: number, startDate: string, endDate: string, account: SiengeAccount) => Promise<SiengeInventoryMovement[]>;
   now: () => number;
+}
+
+export interface StockInventoryReadOptions {
+  movements: boolean;
+  /** De qual Sienge é o centro de custo (a conta da obra). Sem ela, a ATR. */
+  account?: SiengeAccount;
 }
 
 /** A leitura do estoque de um centro de custo, com as duas janelas de memória e a memória curta da recusa.
  * A posição é lida primeiro; os movimentos só são pedidos se ela veio (uma recusa custa uma chamada, não
  * duas). Falha na posição é lançada (`SiengeError`); falha só nos movimentos volta em `movementsError`,
- * com a posição. */
+ * com a posição. As janelas e a recusa são guardadas por conta: o centro de custo 1 da Dreamis e o 1 da ATR
+ * são leituras diferentes, e o 403 do usuário de API de uma conta não vale para a outra. */
 // shortcut: janela na memória de um processo (o container de produção é um só); evoluir para Redis ou
 // banco se o Obra 360 passar a rodar com mais de uma réplica, senão cada uma lê o Sienge por conta própria.
 export class StockInventoryReader {
   private readonly deps: StockInventoryReaderDeps;
   private readonly positions: TimedReads<SiengeInventoryResource[]>;
   private readonly movements: TimedReads<{ since: string; movements: SiengeInventoryMovement[] }>;
-  private denied: { until: number; error: SiengeError } | null = null;
+  private readonly denied = new Map<SiengeAccount, { until: number; error: SiengeError }>();
 
   constructor(deps: Partial<StockInventoryReaderDeps> = {}) {
     this.deps = { readPosition: fetchSiengeInventory, readMovements: fetchSiengeInventoryMovements, now: Date.now, ...deps };
-    this.positions = new TimedReads(key => this.guarded(() => this.deps.readPosition(key)), this.deps.now, STOCK_POSITION_MIN_INTERVAL_MS);
-    this.movements = new TimedReads(
-      async key => {
-        // A janela é contada em dias de Brasília, o mesmo fuso de `stockDay`.
-        const today = stockDay(new Date(this.deps.now()).toISOString());
-        const since = addStockDays(today, -(STOCK_MOVEMENT_WINDOW_DAYS - 1));
-        return { since, movements: await this.guarded(() => this.deps.readMovements(key, since, today)) };
-      },
-      this.deps.now,
-      STOCK_MOVEMENTS_MIN_INTERVAL_MS,
-    );
+    this.positions = new TimedReads(this.deps.now, STOCK_POSITION_MIN_INTERVAL_MS);
+    this.movements = new TimedReads(this.deps.now, STOCK_MOVEMENTS_MIN_INTERVAL_MS);
   }
 
-  /** Não chama o Sienge dentro do minuto seguinte a um 403, e guarda o 403 que chegar. */
-  private async guarded<T>(read: () => Promise<T>): Promise<T> {
-    if (this.denied && this.deps.now() < this.denied.until) throw this.denied.error;
+  /** Não chama o Sienge da conta dentro do minuto seguinte a um 403 dela, e guarda o 403 que chegar. */
+  private async guarded<T>(account: SiengeAccount, read: () => Promise<T>): Promise<T> {
+    const denied = this.denied.get(account);
+    if (denied && this.deps.now() < denied.until) throw denied.error;
     try {
       return await read();
     } catch (cause) {
       if (cause instanceof SiengeError && cause.upstream === 403)
-        this.denied = { until: this.deps.now() + STOCK_DENIED_MEMO_MS, error: cause };
+        this.denied.set(account, { until: this.deps.now() + STOCK_DENIED_MEMO_MS, error: cause });
       throw cause;
     }
   }
 
-  /** Depois de um lançamento no Sienge (saída bipada): a posição e os movimentos do centro de custo são
-   * relidos no próximo pedido, sem esperar as janelas de 15 e 60 minutos. */
-  invalidate(costCenterId: number) {
-    this.positions.forget(costCenterId);
-    this.movements.forget(costCenterId);
+  /** Depois de um lançamento no Sienge (saída bipada): a posição e os movimentos do centro de custo da conta
+   * são relidos no próximo pedido, sem esperar as janelas de 15 e 60 minutos. */
+  invalidate(costCenterId: number, account: SiengeAccount = DEFAULT_SIENGE_ACCOUNT) {
+    const key = siengeScopedKey(account, costCenterId);
+    this.positions.forget(key);
+    this.movements.forget(key);
   }
 
-  async read(costCenterId: number, options: { movements: boolean }): Promise<SiengeInventoryRead> {
-    const position = await this.positions.get(costCenterId);
+  async read(costCenterId: number, options: StockInventoryReadOptions): Promise<SiengeInventoryRead> {
+    const account = options.account ?? DEFAULT_SIENGE_ACCOUNT;
+    const key = siengeScopedKey(account, costCenterId);
+    const position = await this.positions.get(key, () => this.guarded(account, () => this.deps.readPosition(costCenterId, account)));
     const read: SiengeInventoryRead = {
       costCenterId,
       resources: position.value,
@@ -375,7 +385,12 @@ export class StockInventoryReader {
     };
     if (!options.movements) return read;
     try {
-      const moves = await this.movements.get(costCenterId);
+      const moves = await this.movements.get(key, async () => {
+        // A janela é contada em dias de Brasília, o mesmo fuso de `stockDay`.
+        const today = stockDay(new Date(this.deps.now()).toISOString());
+        const since = addStockDays(today, -(STOCK_MOVEMENT_WINDOW_DAYS - 1));
+        return { since, movements: await this.guarded(account, () => this.deps.readMovements(costCenterId, since, today, account)) };
+      });
       read.movements = moves.value.movements;
       read.movementsSince = moves.value.since;
       read.movementsReadAt = new Date(moves.at).toISOString();

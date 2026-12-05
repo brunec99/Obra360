@@ -5,6 +5,7 @@ import {
   type StockAppropriation,
   type StockAppropriationOption,
 } from '../../../domain/stock-exit';
+import { siengeScopedKey, type SiengeAccount } from '../../../domain/sienge-account';
 import { sharedBudgetCache } from './budget-shared';
 import { siengeRequest } from './client';
 import { enviarConsumo, novoContador } from './consumo';
@@ -19,15 +20,22 @@ import { enviarConsumo, novoContador } from './consumo';
  *   chamada por insumo, guardada 15 minutos.
  * - `stockAppropriationOptions`: os itens do orçamento que podem receber apropriação, derivados da leitura
  *   do orçamento que a visão Custos já faz (`sharedBudgetCache`), guardados 6 horas: a estrutura do
- *   orçamento muda pouco e relê-la são dezenas de chamadas pagas. */
+ *   orçamento muda pouco e relê-la são dezenas de chamadas pagas.
+ *
+ * Duas contas do Sienge (05/12/2026): as três recebem a conta da obra, que vai ao contador (a credencial
+ * e o subdomínio do Sienge certo) e entra na chave de toda memória daqui (`siengeScopedKey`): o centro de
+ * custo 1 da Dreamis (Tauá) não é o 1 da ATR. A conta não tem valor padrão de propósito: uma saída lançada
+ * no Sienge errado não tem volta. */
 
 const APPROPRIATION_MS = 15 * 60 * 1000;
 const OPTIONS_MS = 6 * 60 * 60 * 1000;
 
 interface ExitMemory {
+  /** Chave: conta, centro de custo e insumo. */
   appropriations: Map<string, { until: number; value: (StockAppropriation & { code: string; quantity: number })[] }>;
-  options: Map<number, { until: number; value: StockAppropriationOption[] }>;
-  pendingOptions: Map<number, Promise<StockAppropriationOption[]>>;
+  /** Chave: conta e empreendimento. */
+  options: Map<string, { until: number; value: StockAppropriationOption[] }>;
+  pendingOptions: Map<string, Promise<StockAppropriationOption[]>>;
 }
 // shortcut: memória de um processo (o container de produção é um só), como as demais leituras do Sienge.
 const MEMORY_KEY = Symbol.for('obra360.stockExitMemory');
@@ -37,9 +45,9 @@ function memory(): ExitMemory {
   return holder[MEMORY_KEY];
 }
 
-/** Lança a saída no Sienge. O 201 vem sem corpo; o número do movimento é gerado pelo Sienge. */
-export async function postStockExit(body: SiengeStockExitBody): Promise<void> {
-  const contador = novoContador('estoque');
+/** Lança a saída no Sienge da conta da obra. O 201 vem sem corpo; o número do movimento é gerado pelo Sienge. */
+export async function postStockExit(body: SiengeStockExitBody, account: SiengeAccount): Promise<void> {
+  const contador = novoContador('estoque', account);
   try {
     await siengeRequest(contador, '/stock-movements', { method: 'POST', json: body });
   } finally {
@@ -47,15 +55,16 @@ export async function postStockExit(body: SiengeStockExitBody): Promise<void> {
   }
 }
 
-/** Onde o saldo do insumo está apropriado no centro de custo (da maior quantidade para a menor). */
+/** Onde o saldo do insumo está apropriado no centro de custo da conta (da maior quantidade para a menor). */
 export async function readStockAppropriations(
   costCenterId: number,
   resourceId: number,
+  account: SiengeAccount,
 ): Promise<(StockAppropriation & { code: string; quantity: number })[]> {
-  const key = `${costCenterId}:${resourceId}`;
+  const key = `${siengeScopedKey(account, costCenterId)}:${resourceId}`;
   const hit = memory().appropriations.get(key);
   if (hit && hit.until > Date.now()) return hit.value;
-  const contador = novoContador('estoque');
+  const contador = novoContador('estoque', account);
   try {
     const { body } = await siengeRequest(contador, `/stock-inventories/${costCenterId}/items/${resourceId}/building-appropriation`, {
       query: { limit: 200, offset: 0 },
@@ -70,35 +79,36 @@ export async function readStockAppropriations(
 }
 
 /** Os itens do orçamento já guardados, sem ler nada: nulo quando ainda não foram lidos (ou venceram). */
-export function peekStockAppropriationOptions(buildingId: number): StockAppropriationOption[] | null {
-  const hit = memory().options.get(buildingId);
+export function peekStockAppropriationOptions(buildingId: number, account: SiengeAccount): StockAppropriationOption[] | null {
+  const hit = memory().options.get(siengeScopedKey(account, buildingId));
   return hit && hit.until > Date.now() ? hit.value : null;
 }
 
-/** Os itens do orçamento do empreendimento que podem receber apropriação. Lê o orçamento pelo cache comum
- * (15 minutos, dividido com a visão Custos) só quando a lista guardada venceu (6 horas); pedidos
- * simultâneos viram uma leitura só. Erro não fica guardado. */
-export async function stockAppropriationOptions(buildingId: number): Promise<StockAppropriationOption[]> {
-  const known = peekStockAppropriationOptions(buildingId);
+/** Os itens do orçamento do empreendimento da conta que podem receber apropriação. Lê o orçamento pelo cache
+ * comum (15 minutos, dividido com a visão Custos, também por conta) só quando a lista guardada venceu (6
+ * horas); pedidos simultâneos viram uma leitura só. Erro não fica guardado. */
+export async function stockAppropriationOptions(buildingId: number, account: SiengeAccount): Promise<StockAppropriationOption[]> {
+  const known = peekStockAppropriationOptions(buildingId, account);
   if (known) return known;
+  const key = siengeScopedKey(account, buildingId);
   const { options, pendingOptions } = memory();
-  let reading = pendingOptions.get(buildingId);
+  let reading = pendingOptions.get(key);
   if (!reading) {
     reading = sharedBudgetCache()
-      .get(buildingId)
+      .get(buildingId, account)
       .then(appropriationOptions)
       .then(
         value => {
-          options.set(buildingId, { until: Date.now() + OPTIONS_MS, value });
-          pendingOptions.delete(buildingId);
+          options.set(key, { until: Date.now() + OPTIONS_MS, value });
+          pendingOptions.delete(key);
           return value;
         },
         cause => {
-          pendingOptions.delete(buildingId);
+          pendingOptions.delete(key);
           throw cause;
         },
       );
-    pendingOptions.set(buildingId, reading);
+    pendingOptions.set(key, reading);
   }
   return reading;
 }

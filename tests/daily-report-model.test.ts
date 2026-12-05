@@ -51,6 +51,8 @@ let counter = 0;
 const ids = () => ({ id: `op-${++counter}`, now: '2026-11-24T12:00:00.000Z' });
 
 const support = (over: Partial<DailySupport> = {}): DailySupport => ({
+  siengeAccount: 'atr',
+  dailyMode: 'type',
   siengeBuildingId: 32,
   siengeConfigured: true,
   eventTypes: [{ id: 7, label: 'Recebimento de material' }],

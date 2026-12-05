@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import type { DailyPhoto, DailySendPhotoResult } from '@/domain/daily-report';
 import { siengePhotoQuery } from '@/domain/sienge-daily-report';
 import { DAILY_UUID, dailyBody, dailyError, dailyGate, dailyHeaders, dailyText } from '@/infrastructure/daily-report-support';
-import { SIENGE_NOT_CONFIGURED, siengeConfigFromEnv, SiengeError } from '@/infrastructure/integrations/sienge/client';
+import { siengeAccountConfigured, siengeNotConfiguredMessage, SiengeError } from '@/infrastructure/integrations/sienge/client';
 import { uploadDailyAttachment } from '@/infrastructure/integrations/sienge/daily-report';
 import { logRouteError } from '@/infrastructure/log';
 import {
@@ -10,6 +10,7 @@ import {
   downloadDailyPhoto,
   findPhoto,
   loadDailyLocals,
+  loadDailyReportAccount,
   loadDailyReportById,
   savePhotoSiengeStatus,
   signDailyPhotos,
@@ -53,14 +54,19 @@ export async function POST(request: Request) {
     if (!report || report.status !== 'sent' || report.siengeId === null || report.siengeBuildingId === null)
       return dailyError('Envie o diário ao Sienge antes das fotos.', 400);
     if (!photo.description.trim()) return dailyError('Foto sem descrição. O Sienge exige a descrição.', 400);
-    if (!siengeConfigFromEnv()) return dailyError(SIENGE_NOT_CONFIGURED, 503);
+    // A foto vai ao Sienge em que o diário foi criado (05/12/2026), não ao da obra agora.
+    const account = await loadDailyReportAccount(report.id);
+    if (!siengeAccountConfigured(account)) return dailyError(siengeNotConfiguredMessage(account), 503);
 
     const [locals, bytes] = await Promise.all([loadDailyLocals(workId), downloadDailyPhoto(photo.storagePath)]);
     try {
-      await uploadDailyAttachment(report.siengeBuildingId, report.siengeId, siengePhotoQuery(photo, locals), {
-        name: `diario-${report.date}-${photo.id.slice(0, 8)}.jpg`,
-        bytes,
-      });
+      await uploadDailyAttachment(
+        report.siengeBuildingId,
+        report.siengeId,
+        siengePhotoQuery(photo, locals),
+        { name: `diario-${report.date}-${photo.id.slice(0, 8)}.jpg`, bytes },
+        account,
+      );
     } catch (error) {
       if (!(error instanceof SiengeError)) throw error;
       const failed: DailyPhoto = { ...photo, siengeStatus: 'error', siengeError: error.message };

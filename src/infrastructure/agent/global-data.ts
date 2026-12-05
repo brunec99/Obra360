@@ -17,7 +17,8 @@ import { loadLob, LobUnavailableError } from '../repositories/supabase/lob-repos
 import { listLobHistory } from '../repositories/supabase/lob-history-repository';
 import { StockUnavailableError } from '../repositories/supabase/stock-repository';
 import { readStock } from '../integrations/sienge/stock-read';
-import { loadSiengeBuildingId } from '../repositories/supabase/daily-report-repository';
+import { loadSiengeLink } from '../repositories/supabase/daily-report-repository';
+import { atrSiengeBuildingId } from '../../domain/sienge-account';
 import { createFvsReader } from '../integrations/fvs/client';
 import type { FvsRequest } from '../../domain/fvs';
 import { readDashboardExtras } from '../repositories/supabase/dashboard-extras';
@@ -152,7 +153,8 @@ export function createAgentDataLoader(access: LoaderAccess): AgentDataLoader {
   const fvsKey = memo(async (workId: string) => {
     const [{ data, error }, siengeBuildingId] = await Promise.all([
       getServiceClient().from('works').select('name, code').eq('id', workId).maybeSingle(),
-      loadSiengeBuildingId(workId).catch(() => null),
+      // A FVS guarda o código do Sienge da ATR: o empreendimento 1 da Dreamis (Tauá) não pode casar com a obra 1 da ATR.
+      loadSiengeLink(workId).then(atrSiengeBuildingId, () => null),
     ]);
     if (error || !data) throw new Error(`Obra ${workId} não encontrada para ler a FVS.`);
     const row = data as { name: string | null; code: string | null };

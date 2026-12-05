@@ -1,5 +1,12 @@
 import { cleanStockCode, cleanStockText, STOCK_LIMITS, stockKey, type StockCode, type StockItem } from '../../../domain/stock';
+import { DEFAULT_SIENGE_ACCOUNT, siengeScopedKey, type SiengeAccount } from '../../../domain/sienge-account';
 import type { StockLookup } from '../../../application/use-cases/stock-commands';
+import {
+  planSiengeStockSync,
+  siengeStockNames,
+  type SiengeStockRef,
+  type SiengeStockSyncPlan,
+} from '../../../application/use-cases/stock-sienge';
 import { siengeRequest } from './client';
 import { enviarConsumo, novoContador } from './consumo';
 
@@ -13,7 +20,11 @@ import { enviarConsumo, novoContador } from './consumo';
  * leitura de um empreendimento vale por 60 minutos (`StockResourceCache`).
  *
  * A leitura (`fetchStockResources`) é o único trecho com rede; o que entra e como entra
- * (`normalizeStockResources`, `planSiengeStockImport`) é puro e tem teste. */
+ * (`normalizeStockResources`, `planSiengeStockImport`) é puro e tem teste.
+ *
+ * Duas contas do Sienge (05/12/2026): o Tauá importa do Sienge da Dreamis. O código do orçamento e o id do
+ * insumo só valem dentro da conta (o insumo 2 da Dreamis não é o 2 da ATR), então a importação só reconhece
+ * como "o mesmo insumo" o que é da mesma conta; o nome continua único na empresa inteira. */
 
 const PAGE = 200;
 /** Trava contra uma rota que ignore o `offset`: 250 páginas são 50 mil insumos. */
@@ -82,6 +93,75 @@ function nameWithCode(name: string, siengeCode: string): string {
   return `${name.slice(0, STOCK_LIMITS.name - suffix.length).trim()}${suffix}`;
 }
 
+/** O nome da conta que vai no fim do nome do insumo quando o nome já é de um insumo de outra conta. */
+const ACCOUNT_NAME_SUFFIX: Record<SiengeAccount, string> = { atr: 'ATR', dreamis: 'Dreamis' };
+
+/** O nome com " (conta)" no fim, sem passar do limite do cadastro: "Cimento CP II (Dreamis)". Puro. */
+export function stockNameWithAccount(name: string, account: SiengeAccount): string {
+  const suffix = ` (${ACCOUNT_NAME_SUFFIX[account]})`;
+  return `${name.slice(0, STOCK_LIMITS.name - suffix.length).trim()}${suffix}`;
+}
+
+/** De qual conta do Sienge é cada insumo do cadastro (`stock_items.sienge_account`, migração 0067). O que não
+ * está no mapa é da ATR: antes da 0067 tudo era, e o insumo criado à mão nasce com a conta padrão. */
+export interface StockAccountScope {
+  /** A conta da obra que importa (ou que leu a posição). */
+  account: SiengeAccount;
+  accountOf?: ReadonlyMap<string, SiengeAccount>;
+}
+export const stockItemAccount = (scope: StockAccountScope, itemId: string): SiengeAccount =>
+  scope.accountOf?.get(itemId) ?? DEFAULT_SIENGE_ACCOUNT;
+
+/** No plano da posição, o insumo de outra conta aparece com este id: ocupa o nome, mas nunca é adotado nem
+ * conta como "já ligado" (nenhum insumo do Sienge tem id negativo). Não sai do plano. */
+const OTHER_ACCOUNT_RESOURCE = -1;
+
+/** Fora da ATR, o nome que a posição vai procurar para o insumo, quando o nome dele é de um insumo de outra
+ * conta. Na ATR, sempre o próprio. */
+function accountRef(ref: SiengeStockRef, account: SiengeAccount, foreignName: ReadonlySet<string>): SiengeStockRef {
+  if (account === DEFAULT_SIENGE_ACCOUNT) return ref;
+  const [name] = siengeStockNames(ref);
+  return foreignName.has(stockKey(name)) ? { ...ref, name: stockNameWithAccount(name, account) } : ref;
+}
+
+/** Os nomes que um insumo da posição pode ocupar no cadastro, para a busca antes do plano. Na ATR são os de
+ * sempre (`siengeStockNames`: o nome e o nome com " (Sienge id)"); fora dela, também os mesmos com o nome da
+ * conta, porque o plano troca o nome quando ele é de um insumo de outra conta. Puro. */
+export function accountStockNames(ref: SiengeStockRef, account: SiengeAccount): string[] {
+  const names = siengeStockNames(ref);
+  if (account === DEFAULT_SIENGE_ACCOUNT) return names;
+  return [...names, ...siengeStockNames({ ...ref, name: stockNameWithAccount(names[0], account) })];
+}
+
+/** `planSiengeStockSync` (como os insumos citados pela posição entram no cadastro) com a conta (05/12/2026).
+ * `catalog` são os insumos já ligados da conta e os de mesmo nome de QUALQUER conta, cada um com a sua.
+ * - o id do Sienge só vale dentro da conta: insumo de outra conta com o mesmo id não é "já ligado";
+ * - a adoção (insumo de mesmo nome ainda sem id) só acontece dentro da conta. O insumo criado à mão é da ATR
+ *   (padrão do banco): o Tauá nunca o adota, para o mínimo e o código de barras que a ATR pôs nele não
+ *   passarem a apontar para o insumo de outra base;
+ * - nome de insumo de outra conta: na ATR o insumo novo ganha " (Sienge id)", como com qualquer nome
+ *   ocupado (nada muda para a ATR); fora da ATR ganha o nome da conta ("Cimento CP II (Dreamis)") e, se até
+ *   esse tiver dono, " (Sienge id)" depois dele.
+ * Puro. */
+export function planAccountStockSync(
+  refs: readonly SiengeStockRef[],
+  catalog: readonly { item: StockItem; account: SiengeAccount }[],
+  account: SiengeAccount,
+  ctx: { actorId: string; now: string; newId: () => string },
+): SiengeStockSyncPlan {
+  const foreignName = new Set<string>();
+  const view = catalog.map(entry => {
+    if (entry.account === account) return entry.item;
+    foreignName.add(stockKey(entry.item.name));
+    return { ...entry.item, siengeResourceId: OTHER_ACCOUNT_RESOURCE };
+  });
+  return planSiengeStockSync(
+    refs.map(ref => accountRef(ref, account, foreignName)),
+    view,
+    ctx,
+  );
+}
+
 /** Decide o que a importação grava. `catalog` é o cadastro inteiro (insumos e códigos).
  * - a chave é o código do Sienge: quem já tem o código é atualizado (nome e unidade; categoria e
  *   ativo/inativo ficam como o admin deixou), quem não tem entra como insumo novo;
@@ -92,19 +172,31 @@ function nameWithCode(name: string, siengeCode: string): string {
  * - o cadastro não aceita dois insumos com o mesmo nome (`stockKey`): se o nome já é de OUTRO insumo
  *   (criado à mão, ou de outro código do Sienge), o que chega ganha " (código)" no fim;
  * - o código de barras do Sienge só é ligado se ainda não tem dono.
- * O Sienge não informa o grupo do insumo nesta rota, então o insumo novo entra sem categoria. Puro. */
+ * O Sienge não informa o grupo do insumo nesta rota, então o insumo novo entra sem categoria.
+ *
+ * Contas (05/12/2026, `scope`): o código e o id só casam com insumo da MESMA conta; insumo de outra conta só
+ * ocupa o nome. Fora da ATR, o nome que já é de um insumo de outra conta ganha o nome da conta no fim
+ * ("Cimento CP II (Dreamis)") e, se até esse tiver dono, " (código)" depois dele. Na ATR nada muda: nome
+ * ocupado, venha de onde vier, ganha " (código)". Sem `scope`, tudo é da ATR, como antes. Puro. */
 export function planSiengeStockImport(
   resources: readonly SiengeStockResource[],
   catalog: StockLookup,
   ctx: { actorId: string; now: string; newId: () => string },
+  scope: StockAccountScope = { account: DEFAULT_SIENGE_ACCOUNT },
 ): SiengeStockImportPlan {
   const bySiengeCode = new Map<string, StockItem>();
   const resourceOwner = new Map<number, StockItem>();
   const nameOwner = new Map<string, string>();
+  /** Os nomes que são de insumos de outra conta. */
+  const foreignName = new Set<string>();
   for (const item of catalog.items) {
+    nameOwner.set(stockKey(item.name), item.id);
+    if (stockItemAccount(scope, item.id) !== scope.account) {
+      foreignName.add(stockKey(item.name));
+      continue;
+    }
     if (item.siengeCode) bySiengeCode.set(item.siengeCode, item);
     if (item.siengeResourceId !== null) resourceOwner.set(item.siengeResourceId, item);
-    nameOwner.set(stockKey(item.name), item.id);
   }
   const codeTaken = new Set(catalog.codes.map(code => code.code));
   const plan: SiengeStockImportPlan = { insert: [], update: [], codes: [], imported: 0, updated: 0, total: resources.length };
@@ -114,7 +206,12 @@ export function planSiengeStockImport(
     const existing = bySiengeCode.get(resource.siengeCode) ?? (holder && !holder.siengeCode ? holder : undefined);
     const id = existing?.id ?? ctx.newId();
     const free = (candidate: string) => (nameOwner.get(stockKey(candidate)) ?? id) === id;
-    const name = free(resource.name) ? resource.name : nameWithCode(resource.name, resource.siengeCode);
+    // Fora da ATR, o nome de um insumo de outra conta é trocado pelo nome com a conta antes de tudo.
+    const base =
+      scope.account !== DEFAULT_SIENGE_ACCOUNT && !free(resource.name) && foreignName.has(stockKey(resource.name))
+        ? stockNameWithAccount(resource.name, scope.account)
+        : resource.name;
+    const name = free(base) ? base : nameWithCode(base, resource.siengeCode);
     // Até o nome com o código já é de outro insumo (alguém digitou igual): fica de fora, sem derrubar o resto.
     if (!free(name)) continue;
     const siengeResourceId =
@@ -158,11 +255,11 @@ export function planSiengeStockImport(
   return plan;
 }
 
-/** Lê todos os insumos do orçamento de um empreendimento, página a página, e devolve só os materiais. Usa o
- * cliente de sempre (intervalo entre chamadas, novas tentativas na leitura) e conta o consumo na origem
- * `estoque`. */
-export async function fetchStockResources(buildingId: number): Promise<SiengeStockResource[]> {
-  const contador = novoContador('estoque');
+/** Lê todos os insumos do orçamento de um empreendimento, página a página, no Sienge da conta, e devolve só
+ * os materiais. Usa o cliente de sempre (intervalo entre chamadas, novas tentativas na leitura) e conta o
+ * consumo na origem `estoque`. */
+export async function fetchStockResources(buildingId: number, account: SiengeAccount): Promise<SiengeStockResource[]> {
+  const contador = novoContador('estoque', account);
   try {
     const all: unknown[] = [];
     for (let page = 0; page < MAX_PAGES; page++) {
@@ -196,15 +293,16 @@ export interface StockResourcesRead {
 
 /** Guarda a última leitura de cada empreendimento e junta pedidos simultâneos numa leitura só, no molde
  * do `BudgetCache`. Dentro da janela o pedido não vai ao Sienge: recebe a última leitura (a rota grava de
- * novo no cadastro, o que é barato e conserta uma gravação que falhou) e o `nextReadAt`. */
+ * novo no cadastro, o que é barato e conserta uma gravação que falhou) e o `nextReadAt`. A chave é a conta
+ * mais o empreendimento (05/12/2026): o empreendimento 1 da Dreamis não é o 1 da ATR. */
 // shortcut: janela na memória de um processo (o container de produção é um só); evoluir para Redis ou
 // banco se o Obra 360 passar a rodar com mais de uma réplica, senão cada uma lê o Sienge por conta própria.
 export class StockResourceCache {
-  private readonly last = new Map<number, { at: number; resources: SiengeStockResource[] }>();
-  private readonly pending = new Map<number, Promise<SiengeStockResource[]>>();
+  private readonly last = new Map<string, { at: number; resources: SiengeStockResource[] }>();
+  private readonly pending = new Map<string, Promise<SiengeStockResource[]>>();
 
   constructor(
-    private readonly read: (buildingId: number) => Promise<SiengeStockResource[]> = fetchStockResources,
+    private readonly read: (buildingId: number, account: SiengeAccount) => Promise<SiengeStockResource[]> = fetchStockResources,
     private readonly now: () => number = Date.now,
     private readonly minIntervalMs = STOCK_RESOURCES_MIN_INTERVAL_MS,
   ) {}
@@ -214,27 +312,28 @@ export class StockResourceCache {
   }
 
   /** Última leitura se ainda está na janela; senão lê de novo. Erro não fica guardado. */
-  async get(buildingId: number): Promise<StockResourcesRead> {
-    const cached = this.last.get(buildingId);
+  async get(buildingId: number, account: SiengeAccount = DEFAULT_SIENGE_ACCOUNT): Promise<StockResourcesRead> {
+    const key = siengeScopedKey(account, buildingId);
+    const cached = this.last.get(key);
     if (cached && this.now() - cached.at < this.minIntervalMs)
       return { resources: cached.resources, fresh: false, nextReadAt: this.nextReadAt(cached.at) };
 
-    let reading = this.pending.get(buildingId);
+    let reading = this.pending.get(key);
     if (!reading) {
-      reading = this.read(buildingId).then(
+      reading = this.read(buildingId, account).then(
         resources => {
-          this.last.set(buildingId, { at: this.now(), resources });
-          this.pending.delete(buildingId);
+          this.last.set(key, { at: this.now(), resources });
+          this.pending.delete(key);
           return resources;
         },
         cause => {
-          this.pending.delete(buildingId);
+          this.pending.delete(key);
           throw cause;
         },
       );
-      this.pending.set(buildingId, reading);
+      this.pending.set(key, reading);
     }
     const resources = await reading;
-    return { resources, fresh: true, nextReadAt: this.nextReadAt(this.last.get(buildingId)?.at ?? this.now()) };
+    return { resources, fresh: true, nextReadAt: this.nextReadAt(this.last.get(key)?.at ?? this.now()) };
   }
 }

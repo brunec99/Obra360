@@ -1,57 +1,96 @@
 'use client';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link2 } from 'lucide-react';
 import { usePlanning } from '@/modules/planejamento/planning-provider';
 import { Callout } from '@/modules/planejamento/ui';
 import { HelpNote } from '@/modules/layout/help-note';
 import { useToast } from '@/modules/layout/toast';
 import { suggestEnterprise, type SiengeEnterprise } from '@/domain/sienge-budget';
+import {
+  DEFAULT_SIENGE_ACCOUNT,
+  SIENGE_ACCOUNT_LABEL,
+  SIENGE_ACCOUNT_NAME,
+  SIENGE_ACCOUNTS,
+  type SiengeAccount,
+  toSiengeAccount,
+} from '@/domain/sienge-account';
 import { useWorkSettings } from './work-settings';
 
+/** A lista de empreendimentos é sempre de uma conta do Sienge: o código 1 da Dreamis não é o 1 da ATR. */
 type Listing =
-  { status: 'idle' } | { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; enterprises: SiengeEnterprise[] };
+  | { status: 'idle' }
+  | { status: 'loading'; account: SiengeAccount }
+  | { status: 'error'; account: SiengeAccount; message: string }
+  | { status: 'ready'; account: SiengeAccount; enterprises: SiengeEnterprise[] };
+
+/** " do Sienge da Dreamis" para as contas que não são a da ATR; vazio na ATR, para os textos de sempre. */
+const accountPhrase = (account: SiengeAccount) =>
+  account === DEFAULT_SIENGE_ACCOUNT ? '' : ` do Sienge da ${SIENGE_ACCOUNT_NAME[account]}`;
+/** A rota dos empreendimentos; a da ATR segue sem parâmetro. */
+const enterprisesUrl = (account: SiengeAccount) =>
+  account === DEFAULT_SIENGE_ACCOUNT ? '/api/sienge/enterprises' : `/api/sienge/enterprises?account=${encodeURIComponent(account)}`;
 
 /** Ligação da obra com o empreendimento do Sienge (23/11/2026): é dele que a visão Custos da Linha de
  * Balanço busca o orçamento ("Buscar do Sienge"). Todos veem a ligação; só o administrador escolhe ou
- * desfaz, porque ela decide o orçamento de qual empreendimento a obra enxerga. */
+ * desfaz, porque ela decide o orçamento de qual empreendimento a obra enxerga.
+ *
+ * Conta do Sienge (05/12/2026): o administrador escolhe antes de qual Sienge é a obra (ATR ou Dreamis, onde
+ * fica o Tauá), e a lista de empreendimentos vem dessa conta. A conta só é gravada junto com um empreendimento. */
 export function SiengeLink({ workId }: { workId: string }) {
   const context = usePlanning();
   const { toast } = useToast();
-  const { state, siengeBuildingId, siengeAvailable, saveSiengeBuilding } = useWorkSettings(workId);
+  const { state, siengeBuildingId, siengeAvailable, siengeAccount, siengeAccountAvailable, saveSiengeBuilding } = useWorkSettings(workId);
   const [listing, setListing] = useState<Listing>({ status: 'idle' });
+  /** A conta escolhida no seletor; nula segue a conta gravada da obra. */
+  const [pickedAccount, setPickedAccount] = useState<SiengeAccount | null>(null);
   const [choice, setChoice] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /** A última conta pedida: uma resposta atrasada da conta anterior não sobrescreve a lista. */
+  const requested = useRef<SiengeAccount | null>(null);
   if (context.state !== 'ready' || state.status === 'loading') return null;
   const actor = context.planning.data.users.find(u => u.id === context.actorId);
   const work = context.planning.data.works.find(w => w.id === workId);
   const admin = actor?.role === 'admin';
+  const account = pickedAccount ?? siengeAccount;
   const enterprises = listing.status === 'ready' ? listing.enterprises : [];
-  const linked = enterprises.find(e => e.id === siengeBuildingId);
+  const sameAccount = listing.status === 'ready' && listing.account === siengeAccount;
+  const linked = sameAccount ? enterprises.find(e => e.id === siengeBuildingId) : undefined;
   const suggestion = work && listing.status === 'ready' ? suggestEnterprise(work.name, enterprises) : null;
 
-  const loadEnterprises = async () => {
-    setListing({ status: 'loading' });
+  const loadEnterprises = async (target: SiengeAccount) => {
+    requested.current = target;
+    setListing({ status: 'loading', account: target });
     try {
-      const res = await fetch('/api/sienge/enterprises', { cache: 'no-store' });
+      const res = await fetch(enterprisesUrl(target), { cache: 'no-store' });
       const body = (await res.json().catch(() => ({}))) as { enterprises?: SiengeEnterprise[]; error?: string };
       if (!res.ok) throw new Error(body.error ?? 'Não foi possível ler os empreendimentos do Sienge.');
+      if (requested.current !== target) return;
       const list = body.enterprises ?? [];
-      setListing({ status: 'ready', enterprises: list });
-      const preset = siengeBuildingId ?? (work ? suggestEnterprise(work.name, list)?.id : undefined);
+      setListing({ status: 'ready', account: target, enterprises: list });
+      const preset = (target === siengeAccount ? siengeBuildingId : null) ?? (work ? suggestEnterprise(work.name, list)?.id : undefined);
       setChoice(preset ? String(preset) : '');
     } catch (cause) {
+      if (requested.current !== target) return;
       setListing({
         status: 'error',
+        account: target,
         message: cause instanceof Error ? cause.message : 'Não foi possível ler os empreendimentos do Sienge.',
       });
     }
   };
-  const persist = async (value: number | null, success: string) => {
+  const changeAccount = (next: SiengeAccount) => {
+    setPickedAccount(next);
+    setChoice('');
+    setError('');
+    // Com a lista aberta (ou com erro), ela é relida da conta nova; fechada, o botão já lê da conta escolhida.
+    if (listing.status !== 'idle') void loadEnterprises(next);
+  };
+  const persist = async (value: number | null, target: SiengeAccount, success: string) => {
     setBusy(true);
     setError('');
     try {
-      await saveSiengeBuilding(value);
+      await saveSiengeBuilding(value, target);
       toast({ title: success, tone: 'success' });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Não foi possível salvar.');
@@ -76,6 +115,11 @@ export function SiengeLink({ workId }: { workId: string }) {
                 caminho <strong>Buscar do Sienge</strong>, que traz o orçamento para apropriar em cada pacote de serviço.
               </p>
               <p>
+                A <strong>conta do Sienge</strong> diz em qual Sienge a obra está: o da <strong>ATR</strong> (as obras da ATR) ou o da{' '}
+                <strong>Dreamis</strong>, onde fica o Tauá. Os códigos não se misturam entre as contas: escolha a conta antes do
+                empreendimento.
+              </p>
+              <p>
                 No Sienge cada obra costuma ter dois empreendimentos, “(ADM)” e “(ENG)”: o orçamento da obra fica no <strong>ENG</strong>.
               </p>
               <p>O sistema só lê o Sienge: nada é alterado lá. Só o administrador escolhe ou troca o empreendimento.</p>
@@ -86,6 +130,12 @@ export function SiengeLink({ workId }: { workId: string }) {
             {siengeBuildingId ? (
               <>
                 Ligada ao empreendimento <strong className="tabular-nums">{siengeBuildingId}</strong>
+                {siengeAccount !== DEFAULT_SIENGE_ACCOUNT && (
+                  <>
+                    {' '}
+                    do Sienge da <strong>{SIENGE_ACCOUNT_NAME[siengeAccount]}</strong>
+                  </>
+                )}
                 {linked && (
                   <>
                     {' '}
@@ -119,8 +169,35 @@ export function SiengeLink({ workId }: { workId: string }) {
 
           {admin && siengeAvailable && (
             <div className="mt-4 space-y-3">
+              <div>
+                <label className="block max-w-xs text-xs font-semibold text-slate-600">
+                  Conta do Sienge
+                  <select
+                    className="field mt-1 block w-full"
+                    value={account}
+                    disabled={busy || listing.status === 'loading'}
+                    onChange={event => changeAccount(toSiengeAccount(event.target.value))}
+                  >
+                    {SIENGE_ACCOUNTS.map(option => (
+                      <option key={option} value={option} disabled={option !== DEFAULT_SIENGE_ACCOUNT && !siengeAccountAvailable}>
+                        {SIENGE_ACCOUNT_LABEL[option]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {!siengeAccountAvailable && (
+                  <p className="mt-1 text-xs text-slate-500">
+                    A conta da Dreamis (Tauá) fica disponível depois da migração <code>0067_sienge_accounts.sql</code>.
+                  </p>
+                )}
+              </div>
               {listing.status !== 'ready' && (
-                <button type="button" className="button-ghost" disabled={listing.status === 'loading'} onClick={loadEnterprises}>
+                <button
+                  type="button"
+                  className="button-ghost"
+                  disabled={listing.status === 'loading'}
+                  onClick={() => loadEnterprises(account)}
+                >
                   {listing.status === 'loading'
                     ? 'Lendo os empreendimentos do Sienge…'
                     : siengeBuildingId
@@ -139,7 +216,12 @@ export function SiengeLink({ workId }: { workId: string }) {
                   onSubmit={event => {
                     event.preventDefault();
                     const picked = enterprises.find(e => String(e.id) === choice);
-                    if (picked) persist(picked.id, `Obra ligada ao empreendimento ${picked.id} · ${picked.name}.`);
+                    if (picked)
+                      persist(
+                        picked.id,
+                        listing.account,
+                        `Obra ligada ao empreendimento ${picked.id}${accountPhrase(listing.account)} · ${picked.name}.`,
+                      );
                   }}
                 >
                   <label className="min-w-64 flex-1 text-xs font-semibold text-slate-600">
@@ -153,7 +235,11 @@ export function SiengeLink({ workId }: { workId: string }) {
                       ))}
                     </select>
                   </label>
-                  <button type="submit" className="button" disabled={busy || !choice || choice === String(siengeBuildingId ?? '')}>
+                  <button
+                    type="submit"
+                    className="button"
+                    disabled={busy || !choice || (sameAccount && choice === String(siengeBuildingId ?? ''))}
+                  >
                     {busy ? 'Salvando…' : 'Salvar'}
                   </button>
                   {siengeBuildingId && (
@@ -163,7 +249,9 @@ export function SiengeLink({ workId }: { workId: string }) {
                       disabled={busy}
                       onClick={() => {
                         setChoice('');
-                        persist(null, 'Ligação com o Sienge desfeita. Os itens de custo já gravados continuam na obra.');
+                        // O seletor fica na conta da lista aberta; a obra, sem ligação, volta para a ATR.
+                        setPickedAccount(listing.account);
+                        persist(null, listing.account, 'Ligação com o Sienge desfeita. Os itens de custo já gravados continuam na obra.');
                       }}
                     >
                       Desfazer a ligação
@@ -171,7 +259,7 @@ export function SiengeLink({ workId }: { workId: string }) {
                   )}
                 </form>
               )}
-              {suggestion && suggestion.id !== siengeBuildingId && (
+              {suggestion && !(sameAccount && suggestion.id === siengeBuildingId) && (
                 <p className="text-xs text-slate-500">
                   Pelo nome da obra, o empreendimento parece ser <strong>{suggestion.name}</strong> (código {suggestion.id}). Confira antes
                   de salvar.

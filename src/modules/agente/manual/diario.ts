@@ -107,10 +107,11 @@ Desde 04/12/2026 a mão de obra do diário **vem pronta da lista de presença do
 - Não existe mais "Repetir o último dia" nem campo de empresa, função e quantidade no diário.
 - **Sem mão de obra no dia** (a lista do dia não foi copiada), o diário avisa na seção e o **envio ao Sienge fica bloqueado**.
 - Ao Sienge a mão de obra vai **por empresa**, somando as funções: o Sienge recebe o tipo de equipe ligado à empresa e a quantidade total. A função fica só no Obra 360. ATR e Takt vão como mão de obra direta; as demais empresas, como terceiros.
+- **Tauá (Sienge da Dreamis), desde 05/12/2026:** o Sienge da Dreamis não tem tipos de equipe. Lá a mão de obra vai **por função**, somando as empresas: cada função vai como o **insumo de mão de obra** do orçamento da obra com o mesmo nome (Pedreiro, Carpinteiro, Armador, Engenheiro). ATR, Takt e Dreamis vão como mão de obra direta; quando a mesma função junta própria e terceira, vai como terceira.
 
 ### Equipamentos
 
-Tipo de equipamento (lista do Sienge), **quantidade** inteira maior que zero e a situação: Em uso, Parado ou Quebrado.
+Tipo de equipamento (lista do Sienge), **quantidade** inteira maior que zero e a situação: Em uso, Parado ou Quebrado. No **Tauá** (Sienge da Dreamis) a lista são os **insumos de equipamento do orçamento** da obra: primeiro os já usados nos diários recentes (como Escavadeira PC 200 e Mini escavadeira), depois os demais.
 
 ### Ocorrências
 
@@ -251,6 +252,10 @@ Um diário que ainda é rascunho pode ser excluído por quem preenche; as fotos 
       'empreendimento do sienge no diário',
       'o que falta no diário',
       'diário piloto',
+      'sienge da dreamis',
+      'diário do tauá',
+      'insumo de mão de obra',
+      'ligar função ao sienge',
     ],
     screen: 'diario',
     body: `## Ligações com o Sienge
@@ -261,11 +266,15 @@ O diário usa quatro ligações. Três são feitas na própria tela do diário; 
 
 Em **Configurações da obra**, seção **"Orçamento do Sienge"**, o administrador liga a obra ao empreendimento. É a mesma ligação usada pelo "Buscar do Sienge" da visão Custos (aba 1.1). Sem ela não há envio.
 
+Desde 05/12/2026 a ligação também diz **de qual Sienge** é a obra: o da **ATR** (todas as obras até então) ou o da **Dreamis**, onde fica o **Tauá** (empreendimento 1). O diário da obra vai sempre ao Sienge dela, com as listas, os locais e os usuários desse Sienge.
+
 ### 2. Seu usuário do Sienge
 
 Cada pessoa liga, uma vez, o próprio **usuário do Sienge** (o login com que entra no Sienge, como JOAO.SILVA). Ele fica guardado no cadastro dela e vai como **responsável** de todo diário que ela enviar. **É obrigatório:** enquanto não estiver ligado, o diário mostra no alto o aviso "Ligue seu usuário do Sienge" e o envio fica bloqueado.
 
 Para facilitar, o aviso oferece **"Sou eu: …"** com os códigos do Sienge que parecem ser da pessoa (pelo nome e pelo e-mail) e uma lista com os usuários que já assinam diários no Sienge. Dá para trocar depois em "Ligações com o Sienge".
+
+O login vale **por Sienge**: quem preenche o diário do Tauá liga o login do **Sienge da Dreamis** (por exemplo ALICE.TAKT), guardado à parte do login da ATR. Quem trabalha nas duas pode ter os dois ligados.
 
 Por que é obrigatório: o sistema fala com o Sienge por um usuário de integração. O Sienge registra esse usuário como quem cadastrou o diário ("SIENGEAPI"); o que mostra quem fez é o **responsável**. Sem o usuário de cada pessoa, todo diário sairia com o mesmo responsável.
 
@@ -279,11 +288,14 @@ O local do Sienge é escolhido numa **lista com os locais cadastrados no Sienge*
 
 O Sienge recebe a mão de obra por **tipo de equipe** (são 57 tipos cadastrados lá). Cada empresa do histograma é ligada a um tipo. **Só o administrador** faz essa ligação, e ela vale para todas as obras. Quando o nome da empresa é igual ao de um tipo de equipe, a ligação é automática.
 
+**No Tauá (Sienge da Dreamis)** a ligação é **função × insumo de mão de obra**: a seção se chama **"Funções"** e lista as funções do dia sem insumo com o mesmo nome (por exemplo Mestre de obra → Mestre Geral, Almoxarife → Apontador / Almoxarife, TST → Técnico de Segurança). Quando o orçamento tem dois insumos com o mesmo nome (Ajudante por hora e por dia), a lista mostra o código e o administrador escolhe. A ligação vale para todas as obras da Dreamis. Função sem insumo não segue na mão de obra do Sienge.
+
 ## O que ainda falta (situação em 24/11/2026, revista em 04/12/2026)
 
 - O envio ao Sienge foi testado com diários de teste no **Atmos** (obra piloto), excluídos em seguida. O primeiro diário de verdade pela tela ainda não foi feito.
 - As atividades entram no Sienge como **avulsas**. A consulta às tarefas do planejamento do Sienge já está liberada, mas ligar a atividade a essas tarefas fica para uma próxima etapa.
 - 04/12/2026: a mão de obra passou a vir só da lista de presença do Histograma e o envio exige mão de obra no dia (implementado; confira na tela se já está no ar).
+- 05/12/2026: o **Tauá** passou a enviar ao **Sienge da Dreamis**, com mão de obra e equipamento por insumo. O formato foi testado com um diário de teste no Tauá, excluído em seguida; o primeiro diário de verdade pela tela ainda não foi feito.
 - **Fora desta etapa:** corrigir só uma parte de um diário já enviado (hoje é excluir e reabrir), sugestão automática do clima e a assistente ler ou preencher o diário.
 
 Se algo disso já estiver diferente na tela, vale a tela: esta lista é a situação do dia em que o módulo foi criado.`,

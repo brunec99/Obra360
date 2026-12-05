@@ -436,6 +436,8 @@ Embaixo da lista, **"Alocar recursos: Curto prazo"** leva à planilha onde as eq
       'orçamento do sienge',
       'empreendimento do sienge',
       'ligar a obra ao sienge',
+      'conta do sienge',
+      'sienge da dreamis',
     ],
     screen: 'configuracoes',
     body: `## Numeração das semanas (semana 1)
@@ -500,13 +502,18 @@ Planejador, gestor e admin com a obra liberada alteram a semana 1 e o local; Con
 
 Liga a obra a um **empreendimento do Sienge**. É dele que a visão Custos do longo prazo (aba 1.1) busca o orçamento pelo botão "Buscar do Sienge". O sistema só lê o Sienge; nada é alterado lá.
 
-O painel mostra "Ligada ao empreendimento N" (com o nome, depois de aberta a lista) ou "Esta obra ainda não está ligada ao Sienge: o orçamento entra só por 'Colar do orçamento'". Todos veem a ligação; **só o administrador** escolhe, troca ou desfaz.
+O painel mostra "Ligada ao empreendimento N" (com o nome, depois de aberta a lista) ou "Esta obra ainda não está ligada ao Sienge: o orçamento entra só por 'Colar do orçamento'". Quando a obra não é da ATR, a frase diz também a conta: "Ligada ao empreendimento 1 do Sienge da Dreamis". Todos veem a ligação; **só o administrador** escolhe, troca ou desfaz.
 
-- **Escolher**: o administrador clica em "Escolher o empreendimento" (ou "Trocar o empreendimento"), espera "Lendo os empreendimentos do Sienge…", escolhe na lista "Empreendimento do Sienge" e clica em "Salvar". No Sienge cada obra costuma ter dois empreendimentos, "(ADM)" e "(ENG)": o orçamento da obra fica no **ENG**. Quando o nome da obra bate com um empreendimento ENG, ele já vem marcado, com o aviso "Pelo nome da obra, o empreendimento parece ser … Confira antes de salvar."
+### Conta do Sienge (ATR ou Dreamis)
+
+O Obra 360 fala com dois Sienges: o da **ATR**, onde estão as obras da ATR, e o da **Dreamis**, onde está o **Tauá** (obra tocada pela Takt; no Sienge da Dreamis o Tauá é o **empreendimento 1**). São bases separadas, com códigos próprios: o empreendimento 1 da Dreamis não tem nada a ver com um empreendimento 1 da ATR. Por isso o administrador escolhe primeiro, em **"Conta do Sienge"**, entre "ATR" e "Dreamis (Tauá)"; a lista de empreendimentos é lida dessa conta. Trocar a conta com a lista aberta relê a lista da conta nova, e a troca só vale ao salvar um empreendimento dela. A conta escolhida vale para tudo que a obra lê ou envia ao Sienge (orçamento, Diário de Obra e Estoque). Toda obra nasce na ATR; "Desfazer a ligação" também volta a obra para a ATR.
+
+- **Escolher**: o administrador escolhe a "Conta do Sienge", clica em "Escolher o empreendimento" (ou "Trocar o empreendimento"), espera "Lendo os empreendimentos do Sienge…", escolhe na lista "Empreendimento do Sienge" e clica em "Salvar". No Sienge cada obra costuma ter dois empreendimentos, "(ADM)" e "(ENG)": o orçamento da obra fica no **ENG**. Quando o nome da obra bate com um empreendimento ENG, ele já vem marcado, com o aviso "Pelo nome da obra, o empreendimento parece ser … Confira antes de salvar."
 - **"Desfazer a ligação"** tira o empreendimento; os itens de custo já gravados continuam na obra.
 - "Só o administrador liga a obra ao Sienge." aparece para os demais perfis.
-- "Sienge não configurado: defina SIENGE_SUBDOMAIN, SIENGE_API_USER e SIENGE_API_PASSWORD no servidor." indica que faltam as variáveis no servidor, com quem o administra.
-- "Para ligar a obra ao Sienge, aplique a migração 0057_sienge_link.sql" indica banco sem a coluna da ligação.`,
+- "Sienge não configurado: defina SIENGE_SUBDOMAIN, SIENGE_API_USER e SIENGE_API_PASSWORD no servidor." indica que faltam as variáveis no servidor, com quem o administra. Para a Dreamis a frase é "Sienge da Dreamis não configurado: defina SIENGE_DREAMIS_SUBDOMAIN, SIENGE_DREAMIS_API_USER e SIENGE_DREAMIS_API_PASSWORD no servidor."
+- "Para ligar a obra ao Sienge, aplique a migração 0057_sienge_link.sql" indica banco sem a coluna da ligação.
+- "Dreamis (Tauá)" apagado no seletor, com "A conta da Dreamis (Tauá) fica disponível depois da migração 0067_sienge_accounts.sql.", indica banco sem a coluna da conta: até lá toda obra é da ATR.`,
   },
   {
     id: 'navegacao-geral',

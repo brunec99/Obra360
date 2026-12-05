@@ -8,6 +8,7 @@ import {
   type SiengeSheetSummary,
 } from '@/domain/sienge-budget';
 import { enviarConsumo, novoContador, type ContadorSienge } from './consumo';
+import { DEFAULT_SIENGE_ACCOUNT, type SiengeAccount } from '@/domain/sienge-account';
 
 /** Cliente da API do Sienge (23/11/2026). Importado apenas por Route Handlers: a credencial nunca entra
  * em módulo do navegador.
@@ -45,22 +46,45 @@ export interface SiengeConfig {
   user: string;
   password: string;
 }
-/** Lê as três variáveis do servidor; nulo quando falta alguma ou o subdomínio tem formato estranho. */
-export function siengeConfigFromEnv(env: Record<string, string | undefined> = process.env): SiengeConfig | null {
-  const subdomain = (env.SIENGE_SUBDOMAIN ?? '').trim();
-  const user = (env.SIENGE_API_USER ?? '').trim();
-  const password = env.SIENGE_API_PASSWORD ?? '';
+
+/** As três variáveis de cada conta, lidas por extenso (05/12/2026). A ATR segue com os nomes de sempre;
+ * a Dreamis (Tauá) usa o prefixo `SIENGE_DREAMIS_`. */
+function accountEnv(env: Record<string, string | undefined>, account: SiengeAccount) {
+  if (account === 'dreamis')
+    return { subdomain: env.SIENGE_DREAMIS_SUBDOMAIN, user: env.SIENGE_DREAMIS_API_USER, password: env.SIENGE_DREAMIS_API_PASSWORD };
+  return { subdomain: env.SIENGE_SUBDOMAIN, user: env.SIENGE_API_USER, password: env.SIENGE_API_PASSWORD };
+}
+
+/** Lê as três variáveis do servidor da conta; nulo quando falta alguma ou o subdomínio tem formato estranho. */
+export function siengeConfigFromEnv(
+  env: Record<string, string | undefined> = process.env,
+  account: SiengeAccount = DEFAULT_SIENGE_ACCOUNT,
+): SiengeConfig | null {
+  const raw = accountEnv(env, account);
+  const subdomain = (raw.subdomain ?? '').trim();
+  const user = (raw.user ?? '').trim();
+  const password = raw.password ?? '';
   if (!/^[a-z0-9-]{1,60}$/i.test(subdomain) || !user || !password) return null;
   return { subdomain, user, password };
 }
-export const SIENGE_NOT_CONFIGURED = 'Sienge não configurado: defina SIENGE_SUBDOMAIN, SIENGE_API_USER e SIENGE_API_PASSWORD no servidor.';
+/** A conta tem as variáveis no servidor. */
+export const siengeAccountConfigured = (account: SiengeAccount) => siengeConfigFromEnv(process.env, account) !== null;
 
-let nextSlot = 0;
-/** Intervalo mínimo entre chamadas, mesmo com várias leituras ao mesmo tempo. */
-async function throttle() {
+export const SIENGE_NOT_CONFIGURED = 'Sienge não configurado: defina SIENGE_SUBDOMAIN, SIENGE_API_USER e SIENGE_API_PASSWORD no servidor.';
+const SIENGE_DREAMIS_NOT_CONFIGURED =
+  'Sienge da Dreamis não configurado: defina SIENGE_DREAMIS_SUBDOMAIN, SIENGE_DREAMIS_API_USER e SIENGE_DREAMIS_API_PASSWORD no servidor.';
+/** A frase de "sem variáveis" da conta. */
+export const siengeNotConfiguredMessage = (account: SiengeAccount) =>
+  account === 'dreamis' ? SIENGE_DREAMIS_NOT_CONFIGURED : SIENGE_NOT_CONFIGURED;
+
+/** Próxima vaga de cada conta: cada Sienge tem o próprio teto de 200 requisições por minuto. */
+const nextSlot = new Map<SiengeAccount, number>();
+/** Intervalo mínimo entre chamadas da mesma conta, mesmo com várias leituras ao mesmo tempo. */
+async function throttle(account: SiengeAccount) {
   const now = Date.now();
-  const wait = Math.max(0, nextSlot - now);
-  nextSlot = Math.max(now, nextSlot) + MIN_INTERVAL_MS;
+  const slot = nextSlot.get(account) ?? 0;
+  const wait = Math.max(0, slot - now);
+  nextSlot.set(account, Math.max(now, slot) + MIN_INTERVAL_MS);
   if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
 }
 const pause = (attempt: number) => new Promise(resolve => setTimeout(resolve, Math.min(4000, 2 ** attempt * 300)));
@@ -125,8 +149,9 @@ async function clientMessageOf(response: Response): Promise<string> {
  * gravou, e repetir poderia criar o diário em dobro; quem chama decide o que fazer (o envio do diário
  * confere por data antes de criar). */
 export async function siengeRequest(contador: ContadorSienge, path: string, options: SiengeRequestOptions = {}): Promise<SiengeResponse> {
-  const config = siengeConfigFromEnv();
-  if (!config) throw new SiengeError(SIENGE_NOT_CONFIGURED, 503);
+  // A conta vem no contador: quem cria o contador decide de qual Sienge é a chamada (05/12/2026).
+  const config = siengeConfigFromEnv(process.env, contador.account);
+  if (!config) throw new SiengeError(siengeNotConfiguredMessage(contador.account), 503);
   const method = options.method ?? 'GET';
   const write = method !== 'GET';
   const detail = options.detail ?? write;
@@ -143,7 +168,7 @@ export async function siengeRequest(contador: ContadorSienge, path: string, opti
   const attempts = write ? 1 : MAX_ATTEMPTS;
   let last: SiengeError | undefined;
   for (let attempt = 1; attempt <= attempts; attempt++) {
-    await throttle();
+    await throttle(contador.account);
     // Conta a tentativa antes do fetch (contrato consumo/1): nova tentativa também é chamada paga.
     contador.conta();
     let response: Response;
@@ -212,8 +237,8 @@ async function collect(contador: ContadorSienge, path: string): Promise<unknown[
   return all;
 }
 
-export async function listEnterprises(): Promise<SiengeEnterprise[]> {
-  const contador = novoContador('empreendimentos');
+export async function listEnterprises(account: SiengeAccount = DEFAULT_SIENGE_ACCOUNT): Promise<SiengeEnterprise[]> {
+  const contador = novoContador('empreendimentos', account);
   try {
     return normalizeEnterprises(await collect(contador, '/enterprises'));
   } finally {
@@ -223,8 +248,8 @@ export async function listEnterprises(): Promise<SiengeEnterprise[]> {
 
 /** Orçamento inteiro de um empreendimento: as unidades construtivas e os itens com valor de cada uma.
  * As unidades são lidas três de cada vez; o intervalo entre chamadas continua valendo para todas. */
-export async function fetchBudget(buildingId: number): Promise<SiengeBudget> {
-  const contador = novoContador('orcamento');
+export async function fetchBudget(buildingId: number, account: SiengeAccount = DEFAULT_SIENGE_ACCOUNT): Promise<SiengeBudget> {
+  const contador = novoContador('orcamento', account);
   try {
     return await readBudget(contador, buildingId);
   } finally {

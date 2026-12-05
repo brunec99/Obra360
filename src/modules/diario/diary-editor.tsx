@@ -107,7 +107,7 @@ const describeOperation = (queued: QueuedOperation): string => {
     case 'link_local':
       return 'Ligação de local com o Sienge';
     case 'link_company':
-      return `Tipo de equipe de ${operation.command.company}`;
+      return `Ligação de ${operation.command.company} com o Sienge`;
     case 'set_sienge_user':
       return 'Seu usuário no Sienge';
     default:
@@ -629,7 +629,9 @@ export function DiaryEditor({
         </p>
       )}
       {!day.canEdit && <p className="callout callout-info">{DAILY_READ_ONLY_MESSAGE}</p>}
-      {day.canEdit && !sent && !conflict && !support.siengeUserCode && <SiengeUserPrompt support={support} onCommand={sideCommand} />}
+      {day.canEdit && !sent && !conflict && !support.siengeUserCode && (
+        <SiengeUserPrompt workId={workId} support={support} onCommand={sideCommand} />
+      )}
       {sent && (
         <div className="callout callout-success grid gap-2">
           <p>
@@ -761,6 +763,7 @@ export function DiaryEditor({
           <EquipmentsSection
             equipments={content.equipments}
             types={support.equipmentTypes}
+            resourceMode={support.dailyMode === 'resource'}
             disabled={!editable}
             onChange={equipments => update({ equipments })}
           />
@@ -790,7 +793,7 @@ export function DiaryEditor({
             <LinksPanel
               workId={workId}
               support={support}
-              companies={companiesToLink(crews, support.crewTypes)}
+              companies={companiesToLink(crews, support.crewTypes, support.dailyMode)}
               canAdmin={day.canAdmin}
               settingsHref={settingsHref}
               onCommand={sideCommand}

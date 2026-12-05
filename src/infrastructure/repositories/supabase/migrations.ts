@@ -393,6 +393,15 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
       'A lista de presença do Histograma fica indisponível e a conferência das listas do grupo para; o resto do histograma segue normal.',
     critical: false,
   },
+  {
+    migration: '0067_sienge_accounts',
+    label: 'Contas do Sienge: a obra escolhe entre o Sienge da ATR e o da Dreamis (Tauá)',
+    probe: { kind: 'column', table: 'work_settings', column: 'sienge_account' },
+    // A 0068 (a conta nas chaves) não tem sonda: é troca de restrição. Sem ela, só as gravações da Dreamis param.
+    effect:
+      'As obras seguem no Sienge da ATR como antes; só não dá para ligar uma obra ao Sienge da Dreamis (Tauá) nem usar o diário e o estoque dela.',
+    critical: false,
+  },
 ];
 
 export type MigrationStatus = { migration: string; label: string; effect: string; critical: boolean; applied: boolean; detail?: string };

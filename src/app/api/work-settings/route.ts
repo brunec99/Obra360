@@ -4,6 +4,7 @@ import { getServiceClient } from '@/infrastructure/repositories/supabase/client'
 import { normalizeWeekOne } from '@/domain/week-numbering';
 import { validateDate } from '@/domain/validation';
 import { parseSiengeBuildingId } from '@/domain/sienge-budget';
+import { DEFAULT_SIENGE_ACCOUNT, isSiengeAccount, toSiengeAccount, type SiengeAccount } from '@/domain/sienge-account';
 
 export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'no-store' };
@@ -14,6 +15,7 @@ const missingColumn = (code?: string) => code === '42703' || code === 'PGRST204'
 const MIGRATION_0025 = 'Aplique a migração 0025_work_settings.sql no Supabase para salvar a semana 1.';
 const MIGRATION_0029 = 'Aplique a migração 0029_work_location.sql no Supabase para salvar o local da obra.';
 const MIGRATION_0057 = 'Aplique a migração 0057_sienge_link.sql no Supabase para ligar a obra ao Sienge.';
+const MIGRATION_0067 = 'Aplique a migração 0067_sienge_accounts.sql no Supabase para ligar a obra ao Sienge da Dreamis.';
 
 type Row = {
   week_one_start?: string | null;
@@ -21,6 +23,7 @@ type Row = {
   latitude?: number | null;
   longitude?: number | null;
   sienge_building_id?: number | null;
+  sienge_account?: string | null;
 };
 type Location = { place: string; latitude: number; longitude: number };
 
@@ -33,8 +36,13 @@ const UNAVAILABLE = {
   locationAvailable: false,
   siengeBuildingId: null,
   siengeAvailable: false,
+  siengeAccount: DEFAULT_SIENGE_ACCOUNT,
+  siengeAccountAvailable: false,
 };
-const settingsOf = (row: Row | null, locationAvailable: boolean, siengeAvailable: boolean) => ({
+/** Quais colunas opcionais a base já tem: o local (0029), a ligação com o Sienge (0057) e a conta do Sienge
+ * (0067). Cada uma faltando deixa só a sua parte indisponível. */
+type Columns = { locationAvailable: boolean; siengeAvailable: boolean; accountAvailable: boolean };
+const settingsOf = (row: Row | null, { locationAvailable, siengeAvailable, accountAvailable }: Columns) => ({
   available: true,
   weekOneStart: row?.week_one_start ?? null,
   place: locationAvailable ? (row?.place ?? null) : null,
@@ -43,23 +51,42 @@ const settingsOf = (row: Row | null, locationAvailable: boolean, siengeAvailable
   locationAvailable,
   siengeBuildingId: siengeAvailable ? (row?.sienge_building_id ?? null) : null,
   siengeAvailable,
+  // Antes da 0067 toda obra é da ATR (05/12/2026).
+  siengeAccount: accountAvailable ? toSiengeAccount(row?.sienge_account) : DEFAULT_SIENGE_ACCOUNT,
+  siengeAccountAvailable: accountAvailable,
 });
 
-/** Lê a linha da obra. Sem a coluna da 0057 relê sem ela e marca o Sienge como indisponível; sem as
- * colunas da 0029 relê só a semana 1 e marca o local como indisponível. Assim a semana 1 continua
- * funcionando numa base que ainda não recebeu as migrações novas. */
-async function readRow(
-  workId: string,
-): Promise<{ row: Row | null; locationAvailable: boolean; siengeAvailable: boolean; error: { code?: string } | null }> {
+/** Lê a linha da obra. Sem a coluna da 0067 relê sem ela e a obra fica na conta ATR do Sienge; sem a da
+ * 0057 relê sem ela e marca o Sienge como indisponível; sem as colunas da 0029 relê só a semana 1 e marca
+ * o local como indisponível. Assim a semana 1 continua funcionando numa base que ainda não recebeu as
+ * migrações novas. */
+async function readRow(workId: string): Promise<{ row: Row | null; columns: Columns; error: { code?: string } | null }> {
   const table = () => getServiceClient().from('work_settings');
-  const all = await table().select('week_one_start, place, latitude, longitude, sienge_building_id').eq('work_id', workId).maybeSingle();
-  if (!all.error) return { row: (all.data as Row | null) ?? null, locationAvailable: true, siengeAvailable: true, error: null };
-  if (!missingColumn(all.error.code)) return { row: null, locationAvailable: true, siengeAvailable: true, error: all.error };
-  const full = await table().select('week_one_start, place, latitude, longitude').eq('work_id', workId).maybeSingle();
-  if (!full.error) return { row: (full.data as Row | null) ?? null, locationAvailable: true, siengeAvailable: false, error: null };
-  if (!missingColumn(full.error.code)) return { row: null, locationAvailable: true, siengeAvailable: false, error: full.error };
-  const partial = await table().select('week_one_start').eq('work_id', workId).maybeSingle();
-  return { row: (partial.data as Row | null) ?? null, locationAvailable: false, siengeAvailable: false, error: partial.error };
+  const tiers: { select: string; columns: Columns }[] = [
+    {
+      select: 'week_one_start, place, latitude, longitude, sienge_building_id, sienge_account',
+      columns: { locationAvailable: true, siengeAvailable: true, accountAvailable: true },
+    },
+    {
+      select: 'week_one_start, place, latitude, longitude, sienge_building_id',
+      columns: { locationAvailable: true, siengeAvailable: true, accountAvailable: false },
+    },
+    {
+      select: 'week_one_start, place, latitude, longitude',
+      columns: { locationAvailable: true, siengeAvailable: false, accountAvailable: false },
+    },
+    { select: 'week_one_start', columns: { locationAvailable: false, siengeAvailable: false, accountAvailable: false } },
+  ];
+  const read = async ({ select, columns }: (typeof tiers)[number]) => {
+    const { data, error } = await table().select(select).eq('work_id', workId).maybeSingle();
+    return { row: error ? null : ((data as Row | null) ?? null), columns, error };
+  };
+  // Coluna faltando desce um degrau; qualquer outro erro (ou o último degrau) volta como está.
+  for (const tier of tiers.slice(0, -1)) {
+    const result = await read(tier);
+    if (!result.error || !missingColumn(result.error.code)) return result;
+  }
+  return read(tiers[tiers.length - 1]);
 }
 
 /** Valida o local vindo do cliente: nome de 1 a 120 caracteres e coordenadas dentro do globo. Devolve
@@ -83,12 +110,12 @@ export async function GET(request: NextRequest) {
   try {
     const profile = await getRouteProfile();
     if (!profile?.workIds.includes(workId)) return responseError('Você não tem acesso a esta obra.', 403);
-    const { row, locationAvailable, siengeAvailable, error } = await readRow(workId);
+    const { row, columns, error } = await readRow(workId);
     if (error)
       return missingTable(error.code)
         ? NextResponse.json(UNAVAILABLE, { headers })
         : responseError('Não foi possível ler as configurações da obra.', 502);
-    return NextResponse.json(settingsOf(row, locationAvailable, siengeAvailable), { headers });
+    return NextResponse.json(settingsOf(row, columns), { headers });
   } catch {
     return responseError('Falha ao ler as configurações da obra.', 502);
   }
@@ -96,9 +123,14 @@ export async function GET(request: NextRequest) {
 
 /** Atualização parcial: só as chaves presentes no corpo mudam (`weekOneStart`, `location` e/ou
  * `siengeBuildingId`); o resto vem da linha atual. `location: null` limpa as três colunas e
- * `siengeBuildingId: null` desfaz a ligação com o Sienge, que só o administrador grava. */
+ * `siengeBuildingId: null` desfaz a ligação com o Sienge, que só o administrador grava.
+ *
+ * Conta do Sienge (05/12/2026): `siengeAccount` ('atr' ou 'dreamis') só vai junto com um `siengeBuildingId`,
+ * porque o código do empreendimento só vale dentro da sua conta: trocar de conta é escolher um empreendimento
+ * da conta nova. Um `siengeBuildingId` sem `siengeAccount` é da ATR (a tela de antes só listava a ATR), e
+ * desfazer a ligação volta a obra para a ATR. */
 export async function PUT(request: NextRequest) {
-  let body: { workId?: unknown; weekOneStart?: unknown; location?: unknown; siengeBuildingId?: unknown };
+  let body: { workId?: unknown; weekOneStart?: unknown; location?: unknown; siengeBuildingId?: unknown; siengeAccount?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -110,7 +142,8 @@ export async function PUT(request: NextRequest) {
   const hasWeekOne = 'weekOneStart' in body;
   const hasLocation = 'location' in body;
   const hasSienge = 'siengeBuildingId' in body;
-  if (!hasWeekOne && !hasLocation && !hasSienge) return responseError('Nada para salvar.', 400);
+  const hasAccount = 'siengeAccount' in body;
+  if (!hasWeekOne && !hasLocation && !hasSienge && !hasAccount) return responseError('Nada para salvar.', 400);
   let weekOneStart: string | null = null;
   if (hasWeekOne && body.weekOneStart !== null) {
     if (typeof body.weekOneStart !== 'string') return responseError('Data da semana 1 inválida.', 400);
@@ -132,6 +165,12 @@ export async function PUT(request: NextRequest) {
     siengeBuildingId = parseSiengeBuildingId(body.siengeBuildingId);
     if (siengeBuildingId === null) return responseError('Código do empreendimento do Sienge inválido.', 400);
   }
+  let siengeAccount: SiengeAccount = DEFAULT_SIENGE_ACCOUNT;
+  if (hasAccount) {
+    if (!isSiengeAccount(body.siengeAccount)) return responseError('Conta do Sienge inválida.', 400);
+    if (siengeBuildingId === null) return responseError('Para trocar a conta do Sienge, escolha o empreendimento da conta nova.', 400);
+    siengeAccount = body.siengeAccount;
+  }
   try {
     const profile = await getRouteProfile();
     if (!profile?.workIds.includes(workId)) return responseError('Você não tem acesso a esta obra.', 403);
@@ -139,9 +178,12 @@ export async function PUT(request: NextRequest) {
     const current = await readRow(workId);
     if (current.error)
       return responseError(missingTable(current.error.code) ? MIGRATION_0025 : 'Não foi possível ler as configurações da obra.', 502);
-    if (hasLocation && !current.locationAvailable) return responseError(MIGRATION_0029, 502);
+    const { locationAvailable, siengeAvailable, accountAvailable } = current.columns;
+    if (hasLocation && !locationAvailable) return responseError(MIGRATION_0029, 502);
     if (hasSienge && profile.role !== 'admin') return responseError('Só o administrador liga a obra ao Sienge.', 403);
-    if (hasSienge && !current.siengeAvailable) return responseError(MIGRATION_0057, 502);
+    if (hasSienge && !siengeAvailable) return responseError(MIGRATION_0057, 502);
+    // Antes da 0067 só existe a ATR: a Dreamis pede a migração, a ATR grava como sempre.
+    if (siengeAccount !== DEFAULT_SIENGE_ACCOUNT && !accountAvailable) return responseError(MIGRATION_0067, 502);
     const row = current.row;
     const merged: Row & { work_id: string; updated_at: string; updated_by: string } = {
       work_id: workId,
@@ -150,12 +192,19 @@ export async function PUT(request: NextRequest) {
       updated_by: profile.id,
     };
     // Só manda as colunas da 0029 quando elas existem; senão o PostgREST recusa a linha inteira.
-    if (current.locationAvailable) {
+    if (locationAvailable) {
       merged.place = hasLocation ? (location?.place ?? null) : (row?.place ?? null);
       merged.latitude = hasLocation ? (location?.latitude ?? null) : (row?.latitude ?? null);
       merged.longitude = hasLocation ? (location?.longitude ?? null) : (row?.longitude ?? null);
     }
-    if (current.siengeAvailable) merged.sienge_building_id = hasSienge ? siengeBuildingId : (row?.sienge_building_id ?? null);
+    if (siengeAvailable) merged.sienge_building_id = hasSienge ? siengeBuildingId : (row?.sienge_building_id ?? null);
+    // A conta anda com o empreendimento; sem ligação, a obra volta para a ATR.
+    if (accountAvailable)
+      merged.sienge_account = hasSienge
+        ? siengeBuildingId === null
+          ? DEFAULT_SIENGE_ACCOUNT
+          : siengeAccount
+        : toSiengeAccount(row?.sienge_account);
     const { error } = await getServiceClient().from('work_settings').upsert(merged);
     if (error)
       return responseError(
@@ -163,12 +212,14 @@ export async function PUT(request: NextRequest) {
           ? MIGRATION_0025
           : missingColumn(error.code)
             ? hasSienge
-              ? MIGRATION_0057
+              ? siengeAccount === DEFAULT_SIENGE_ACCOUNT
+                ? MIGRATION_0057
+                : MIGRATION_0067
               : MIGRATION_0029
             : 'Não foi possível salvar as configurações da obra.',
         502,
       );
-    return NextResponse.json(settingsOf(merged, current.locationAvailable, current.siengeAvailable), { headers });
+    return NextResponse.json(settingsOf(merged, current.columns), { headers });
   } catch {
     return responseError('Falha ao salvar as configurações da obra.', 502);
   }

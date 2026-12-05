@@ -41,6 +41,18 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.21.1',
+    date: '2026-12-05',
+    level: 'feature',
+    title: 'Tauá no Sienge da Dreamis: Diário de Obra, Estoque e orçamento',
+    changes: [
+      'Configurações da obra: o administrador escolhe de qual Sienge é a obra, ATR ou Dreamis (Tauá), junto com o empreendimento. As obras da ATR seguem como antes.',
+      'Diário de Obra no Tauá: vai ao Sienge da Dreamis, com a mão de obra por função (o insumo de mão de obra do orçamento, como Pedreiro e Carpinteiro) e o equipamento pelo insumo de equipamento, os mais usados primeiro. Em “Ligações com o Sienge”, o administrador liga as funções sem insumo de mesmo nome.',
+      'O login do Sienge vale por Sienge: no Tauá, cada pessoa liga o login da Dreamis, guardado à parte do da ATR.',
+      'Estoque (2.5) e “Buscar do Sienge” da visão Custos leem o Sienge da obra: no Tauá, a posição, as saídas e o orçamento vêm da Dreamis.',
+    ],
+  },
+  {
     version: '1.20.1',
     date: '2026-12-05',
     level: 'feature',
@@ -53,6 +65,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Shift+clique (ou Ctrl/⌘) soma peças à seleção; “Filtrar elementos” procura por grupo, pavimento e texto. O resumo mostra volume, área e comprimento, divide por grupo, tipo e pavimento e baixa o relatório em Excel.',
       'Arquivos IFC → Quantitativo: pavimentos de baixo para cima, consulta de elementos recolhida com 25 a 500 por página e exportação em Excel, inclusive de todos os elementos do filtro.',
     ],
+    commit: 'a7af02c4153a',
   },
   {
     version: '1.19.1',

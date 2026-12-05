@@ -15,6 +15,95 @@ Sienge foi validada com gravações reais no Atmos** (diários de teste criados 
 passo a passo com o pedido de uso e de retorno. Ficaram de fora os engenheiros da Takt (o Tauá não está
 ligado ao Sienge) e quem tem perfil de consulta.
 
+## Tauá pelo Sienge da Dreamis (05/12/2026)
+
+**Situação:** implementado no worktree `Obra360-taua` (branch `taua-dreamis`), com testes; **ainda não
+publicado**. As migrações `0067_sienge_accounts.sql` e `0068_sienge_account_keys.sql` foram **criadas e ainda
+não aplicadas**. As variáveis
+`SIENGE_DREAMIS_*` estão só no `.env.local` desta máquina: falta o Thiago pô-las no servidor da ATR.
+
+O Tauá (obra da Takt) fica no **Sienge da Dreamis** (subdomínio `dreamis`, empreendimento 1 "(TAUÁ) - ENG"),
+outra base do Sienge, com outro usuário de API, outra cota e outros códigos. Por isso ele ficou de fora do
+diário em 24/11. O usuário de API `dreamis-planejamento-atr` foi criado em 05/12/2026 no Painel de Integrações
+da Dreamis (permissões em `.env.example`).
+
+### O que muda
+
+- **Conta do Sienge por obra.** `work_settings.sienge_account` ('atr' ou 'dreamis'), escolhida pelo
+  administrador em Configurações da obra, junto com o empreendimento. Todas as obras existentes ficam 'atr'.
+  O diário fala com o Sienge da conta da obra: credencial, ritmo de chamadas (`novoContador(origem, conta)`) e
+  memória de leitura separados por conta (`siengeScopedKey`), porque o empreendimento 1 e o tipo 3 existem nas
+  duas bases com significados diferentes. Chamadas à Dreamis não entram no painel de consumo do Portal (que é
+  da cota da ATR).
+- **Mão de obra e equipamento por insumo (modo `resource`).** O Sienge da Dreamis só tem os 6 tipos de
+  ocorrência; equipe e equipamento vão como **insumo do orçamento da obra** (`resourceId`, origem
+  "resource"), como nos 127 diários que a equipe já fez à mão no Tauá. Na ATR segue tudo como antes (modo
+  `type`: `crewTypeId` por empresa, `equipmentTypeId`). O modo sai de `SIENGE_DAILY_MODE` em
+  `src/domain/sienge-account.ts`.
+  - A mão de obra vai **por função**, somando as empresas: cada função da lista de presença vira o insumo de
+    mão de obra de mesmo nome (Pedreiro → 2, Carpinteiro → 3, Armador → 4, Engenheiro → 9). Função sem nome
+    igual precisa da ligação do administrador ("Funções", em "Ligações com o Sienge"), guardada em
+    `sienge_crew_links` com a conta 'dreamis' (`company_key` = função normalizada, `crew_type_id` = insumo).
+  - Própria × terceira: ATR, Takt e Dreamis ("DREAMIS ALBERTO FOLLONI SPE") são mão de obra direta
+    (`isDailyOwnCompany`, só no diário; a Dreamis não entrou em `isOwnCompany`, que a trocaria por "ATR" na
+    lista de presença). Função que junta própria e terceira vai como terceira, a mesma regra da ATR.
+  - **Listas do diário** (`listDailyResources`): o orçamento inteiro (`GET
+    /building-cost-estimations/1/resources`, 3.526 insumos em 18 páginas, sem filtro por categoria na API) e
+    os 8 diários mais recentes da obra. Cada lista traz primeiro os insumos já usados nos diários (os mais
+    usados antes) e depois os da categoria (`LABOR` para mão de obra, `EQUIPMENT` para equipamento), porque a
+    equipe usa insumos de outras categorias: "Operador de maquinário" e "Laboratorista" são `OTHER`, e
+    "Perfuratriz para tirante" é `MATERIAL`. Nome repetido ("Ajudante" por hora, 38, e por dia, 5551) leva o
+    código no rótulo e não casa sozinho. A lista vale 3 horas na memória; a primeira abertura do diário do
+    Tauá em cada período faz cerca de 27 chamadas à Dreamis.
+- **Login do Sienge por conta.** O da ATR continua em `profiles.sienge_user_code`; os das outras contas ficam
+  em `profiles.sienge_user_codes` (`{"dreamis": "ALICE.TAKT"}`). A conferência do login (`usuario-sienge`
+  com `workId`) procura no Sienge da obra aberta.
+- **Conta gravada no diário.** O envio grava `daily_reports.sienge_account` antes de criar o diário no
+  Sienge; as fotos e a reabertura usam a conta do diário, não a da obra (que pode mudar depois).
+
+### Migrações 0067 e 0068 e ordem de publicação
+
+Divididas como pede o PUBLICAR.md (migração que tira restrição vai numa segunda etapa):
+
+- `0067_sienge_accounts.sql` **só acrescenta**: a conta (padrão 'atr') em `work_settings`, `daily_reports`,
+  `sienge_crew_links` e `stock_items`, e `profiles.sienge_user_codes`. Vale com a versão no ar e com a nova:
+  aplicada **antes** de publicar.
+- `0068_sienge_account_keys.sql` **troca restrições**: a chave de `sienge_crew_links` passa a (conta, empresa)
+  e as únicas do estoque a (conta, insumo) e (conta, código). A versão anterior grava o estoque por
+  `on conflict (sienge_resource_id)`, que deixa de existir: aplicada **depois** que a versão nova estiver no ar.
+
+O código novo funciona nos três estados do banco: sem a 0067, tudo é ATR e a Dreamis pede as migrações; com a
+0067 e sem a 0068, a ATR grava pelas chaves antigas (o `on conflict` novo volta 42P10 e o código refaz pelo
+antigo) e as gravações da Dreamis (ligação de função, cadastro de insumos) pedem a 0068; com as duas, tudo por
+conta.
+
+### Validação
+
+- Formato confirmado com um **diário de teste no Tauá** em 05/12/2026 (nº 151, data 29/11, autorizado pelo
+  usuário): o Sienge aceitou `crews[].resourceId` com `assignment` (Pedreiro direta, Carpinteiro terceira),
+  `equipments[].resourceId` (7088 Perfuratriz), atividade com `siteId` 5 e foto com `locationId` 5 (o mesmo
+  caminho de EXIF e Latin-1 da ATR). Excluído em seguida; conferido que a data ficou sem diário.
+- Leituras na Dreamis (só GET): 127 diários do Tauá de junho a dezembro, feitos à mão por ALICE.TAKT e por
+  `08062026`; nenhum dos 60 mais recentes repete o mesmo insumo de mão de obra; 5 locais; 40 usuários.
+- Testes automáticos novos em `tests/sienge-daily-report-dreamis.test.ts` (corpo por insumo, ligação por
+  função, mão de obra direta da Dreamis, listas com os usados primeiro e o código nos repetidos, chamadas e
+  memória por conta, leitura única para pedidos simultâneos); os testes do diário da ATR passam sem mudança
+  de comportamento.
+- **Não validado:** a tela publicada no Tauá, o envio pela tela à Dreamis e o tempo da primeira abertura.
+
+### Pendências
+
+- Pedir ao Thiago as variáveis `SIENGE_DREAMIS_SUBDOMAIN`, `SIENGE_DREAMIS_API_USER` e
+  `SIENGE_DREAMIS_API_PASSWORD` no `.env` do servidor (o PUBLICAR.md não deixa publicar variável nova antes
+  disso). Depois: aplicar a 0067, publicar, conferir e aplicar a 0068.
+- Em Configurações do Tauá: conta Dreamis, empreendimento 1; ligar os locais do Tauá aos 5 locais do Sienge
+  (1 Demolição … 5 Térreo).
+- Ligar as funções sem insumo de mesmo nome (Mestre de obra → 11 Mestre Geral, Almoxarife → 1151 Apontador /
+  Almoxarife, Engenheiro civil → 9, Operador de máquinas → 5502, TST → 5603, Ajudante → 38 ou 5551, conforme
+  a equipe usa hoje).
+- A equipe da Takt liga o login da Dreamis (ALICE.TAKT, GUSTAVOTAKT, ENGENHARIA01, ATR.GERAL) e recebe o
+  módulo do diário.
+
 ## Mão de obra só da lista de presença (04/12/2026)
 
 **Situação:** V1.18.1, no ar desde 04/12/2026 dentro da V1.19.1 (`c3f30b4a66e0`), que outra sessão publicou por cima do commit da V1.18.1 (`c2dc38fe06c8`), junto com a mudança do Histograma que tira o lançamento em massa do efetivo. Sem

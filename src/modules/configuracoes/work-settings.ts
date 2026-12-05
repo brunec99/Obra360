@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
+import { DEFAULT_SIENGE_ACCOUNT, toSiengeAccount, type SiengeAccount } from '@/domain/sienge-account';
 
 export type WorkLocation = { place: string; latitude: number; longitude: number };
 export type WorkSettings = {
@@ -14,6 +15,10 @@ export type WorkSettings = {
   siengeBuildingId: number | null;
   /** Falso enquanto a migração 0057 não foi aplicada: a ligação não pode ser lida nem salva. */
   siengeAvailable: boolean;
+  /** De qual Sienge é a obra (05/12/2026): o da ATR ou o da Dreamis (Tauá). O empreendimento é dessa conta. */
+  siengeAccount: SiengeAccount;
+  /** Falso enquanto a migração 0067 não foi aplicada: toda obra é da ATR e a Dreamis não pode ser escolhida. */
+  siengeAccountAvailable: boolean;
 };
 type State = { status: 'loading' } | { status: 'error' } | ({ status: 'ready' } & WorkSettings);
 
@@ -25,7 +30,7 @@ export function locationOf(settings: Pick<WorkSettings, 'place' | 'latitude' | '
 }
 
 /** Configurações da obra que vivem fora do snapshot (`/api/work-settings`): a semana 1, o local e o
- * empreendimento do Sienge.
+ * empreendimento do Sienge (com a conta do Sienge a que ele pertence).
  * Enquanto carregam, ou se falharem, quem usa cai no comportamento automático — a planilha não
  * espera por elas. Cada `save*` manda só a sua chave; a rota preserva o resto. */
 export function useWorkSettings(workId: string) {
@@ -48,7 +53,12 @@ export function useWorkSettings(workId: string) {
     };
   }, [workId]);
   const save = useCallback(
-    async (patch: { weekOneStart?: string | null; location?: WorkLocation | null; siengeBuildingId?: number | null }) => {
+    async (patch: {
+      weekOneStart?: string | null;
+      location?: WorkLocation | null;
+      siengeBuildingId?: number | null;
+      siengeAccount?: SiengeAccount;
+    }) => {
       const res = await fetch('/api/work-settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -62,7 +72,13 @@ export function useWorkSettings(workId: string) {
   );
   const saveWeekOne = useCallback((weekOneStart: string | null) => save({ weekOneStart }), [save]);
   const saveLocation = useCallback((location: WorkLocation | null) => save({ location }), [save]);
-  const saveSiengeBuilding = useCallback((siengeBuildingId: number | null) => save({ siengeBuildingId }), [save]);
+  /** Liga a obra ao empreendimento `siengeBuildingId` da conta `siengeAccount`; nulo desfaz a ligação (e a obra
+   * volta para a ATR). A conta só vai junto com um empreendimento: trocar de conta é escolher um da conta nova. */
+  const saveSiengeBuilding = useCallback(
+    (siengeBuildingId: number | null, siengeAccount: SiengeAccount = DEFAULT_SIENGE_ACCOUNT) =>
+      save(siengeBuildingId === null ? { siengeBuildingId } : { siengeBuildingId, siengeAccount }),
+    [save],
+  );
   const ready = state.status === 'ready';
   return {
     state,
@@ -71,6 +87,8 @@ export function useWorkSettings(workId: string) {
     locationAvailable: ready && state.locationAvailable,
     siengeBuildingId: ready ? (state.siengeBuildingId ?? null) : null,
     siengeAvailable: ready && !!state.siengeAvailable,
+    siengeAccount: ready ? toSiengeAccount(state.siengeAccount) : DEFAULT_SIENGE_ACCOUNT,
+    siengeAccountAvailable: ready && !!state.siengeAccountAvailable,
     saveWeekOne,
     saveLocation,
     saveSiengeBuilding,
