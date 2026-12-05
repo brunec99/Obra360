@@ -5,7 +5,11 @@ import { SupabasePlanningRepository } from '@/infrastructure/repositories/supaba
 
 export const runtime = 'nodejs';
 
-const PAGE = 500;
+// Linhas por página da consulta de elementos (a pessoa escolhe; padrão 50). O Excel de todos os filtrados lê de 5000
+// em 5000, como o mapa, para não reler o snapshot que autoriza a consulta a cada 500 linhas.
+const PAGE_SIZES = [25, 50, 100, 250, 500];
+const DEFAULT_PAGE = 50;
+const EXPORT_PAGE = 5000;
 // O mapa alimenta o 3D inteiro de uma vez: paginar de 500 em 500 faria centenas de idas ao
 // servidor para um modelo de obra, e cada ida relê o snapshot que autoriza a consulta.
 const MAP_PAGE = 5000;
@@ -159,7 +163,7 @@ export async function GET(request: NextRequest) {
   const client = getServiceClient();
   const storey = request.nextUrl.searchParams.get('pavimento');
   const ifcClass = request.nextUrl.searchParams.get('classe');
-  const page = Math.max(0, Number(request.nextUrl.searchParams.get('pagina') ?? 0));
+  const page = Math.max(0, Math.floor(Number(request.nextUrl.searchParams.get('pagina') ?? 0)) || 0);
 
   try {
     if (request.nextUrl.searchParams.get('resumo') === '1') {
@@ -181,7 +185,14 @@ export async function GET(request: NextRequest) {
     // vínculo usa para decidir o serviço. Sem GUID o elemento não tem como ser achado lá.
     const mapa = request.nextUrl.searchParams.get('mapa') === '1';
     const colunas = mapa ? 'global_id, ifc_class, name, storey' : 'express_id, global_id, ifc_class, name, object_type, storey';
-    const size = mapa ? MAP_PAGE : PAGE;
+    const asked = Number(request.nextUrl.searchParams.get('porPagina'));
+    const size = mapa
+      ? MAP_PAGE
+      : request.nextUrl.searchParams.get('exportar') === '1'
+        ? EXPORT_PAGE
+        : PAGE_SIZES.includes(asked)
+          ? asked
+          : DEFAULT_PAGE;
     // A página é montada em blocos porque a API REST nunca devolve mais de mil linhas por
     // requisição, qualquer que seja o range pedido. Quem paginasse de mil em mil pelo navegador
     // releria o snapshot do planejamento (que autoriza a consulta) a cada bloco.

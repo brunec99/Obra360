@@ -1,27 +1,76 @@
 'use client';
 import './visualizador.css';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type * as ThreeNS from 'three';
-import { BoxSelect, ChevronDown, ChevronRight, Crosshair, Focus, Maximize2, RotateCcw, Ruler, Trash2, X } from 'lucide-react';
-import type { OrcamentoElement, OrcamentoModel } from '@/domain/orcamento-models';
-import { downloadGeometry, inParallel } from './geometry';
-import { CORES_ENCAIXE, formatarMetros, type EstadoMedicao } from './medicao-regras';
-import type { EstiloModelo, ModoOcultos, Visualizador } from './visualizador';
+import {
+  BoxSelect,
+  ChevronDown,
+  ChevronRight,
+  Crosshair,
+  Focus,
+  Grid3x3,
+  Keyboard,
+  Layers,
+  Maximize,
+  Maximize2,
+  Minimize,
+  RotateCcw,
+  Ruler,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  storeyElevations,
+  type OrcamentoElementRow,
+  type OrcamentoModel,
+  type OrcamentoSelection,
+  type OrcamentoStorey,
+} from '@/domain/orcamento-models';
+import { ElementPanel } from './element-panel';
+import { FilterPanel, type FilterChoice } from './filter-panel';
+import { downloadGeometry } from './geometry';
+import { CORES_ENCAIXE, formatarArea, formatarMetros, type EstadoMedicao, type ModoMedicao } from './medicao-regras';
+import { faixaDosNiveis, prioridadeDaDisciplina, type Nivel } from './niveis';
+import { SelectionPanel } from './selection-panel';
+import { digitando, type EstiloModelo, type MapaElementos, type ModoOcultos, type Selecionado, type Visualizador } from './visualizador';
 
 /**
- * Todos os modelos do Orçamento 4D da obra na mesma cena, com o painel de modelos (liga/desliga, cor e
- * opacidade), a caixa de corte, a medição e a seleção de elementos. Veio do Orçamento 4D
- * (app/src/components/Viewer3D.tsx); a diferença é de onde saem os dados: lá o navegador fala com o banco,
- * aqui tudo passa pelas rotas `/api/ifc/orcamento`, que conferem o acesso do Obra 360.
+ * Os modelos do Orçamento 4D da obra na mesma cena, com o painel de modelos (liga/desliga, cor e opacidade), a caixa
+ * de corte (também de um pavimento a outro), a medição (distância e área, com trava ortogonal), o filtro de
+ * elementos, a seleção de um ou de vários elementos com o resumo e o relatório em Excel, os níveis, a grade e a tela
+ * cheia. Veio do Orçamento 4D (app/src/components/Viewer3D.tsx); a diferença é de onde saem os dados: lá o navegador
+ * fala com o banco, aqui tudo passa pelas rotas `/api/ifc/orcamento`, que conferem o acesso do Obra 360.
+ *
+ * Desde 04/12/2026 (sugestões da equipe da Takt), cada disciplina só é baixada e aberta quando é ligada: abrir as 19
+ * do Tauá de uma vez travava o navegador. O que fica ligado é lembrado neste navegador, por obra; na primeira visita
+ * abre só a Arquitetura.
  */
 
-type Selection = { modeloId: string; expressId: number };
-
-// Cor, opacidade e modo das desmarcadas ficam só no navegador de cada pessoa (preferência de visualização).
+// Preferências de visualização: só no navegador de cada pessoa.
 const styleKey = (modelId: string) => `obra360:federado:estilo:${modelId}`;
+const enabledKey = (workId: string) => `obra360:federado:ligados:${workId}`;
+const HIDDEN_MODE_KEY = 'obra360:federado:ocultos';
+const GRID_KEY = 'obra360:federado:grade';
+const LEVELS_KEY = 'obra360:federado:niveis';
+
+function readItem(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function writeItem(key: string, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    /* sem armazenamento: vale só nesta sessão */
+  }
+}
 function readStyle(modelId: string): EstiloModelo | null {
   try {
-    const value = localStorage.getItem(styleKey(modelId));
+    const value = readItem(styleKey(modelId));
     if (!value) return null;
     const parsed = JSON.parse(value) as Partial<EstiloModelo>;
     const opacidade = Number(parsed.opacidade);
@@ -33,25 +82,25 @@ function readStyle(modelId: string): EstiloModelo | null {
     return null;
   }
 }
-function writeStyle(modelId: string, style: EstiloModelo | null) {
+/** Disciplinas ligadas da última vez nesta obra; na primeira visita, só a Arquitetura (ou a Estrutura). */
+function readEnabled(workId: string, models: OrcamentoModel[]): Set<string> {
+  const withGeometry = models.filter(model => model.parts > 0);
   try {
-    if (style) localStorage.setItem(styleKey(modelId), JSON.stringify(style));
-    else localStorage.removeItem(styleKey(modelId));
+    const raw = readItem(enabledKey(workId));
+    if (raw) {
+      const ids = JSON.parse(raw) as unknown;
+      if (Array.isArray(ids)) return new Set(withGeometry.filter(model => ids.includes(model.id)).map(model => model.id));
+    }
   } catch {
-    /* sem armazenamento: vale só nesta sessão */
+    /* preferência corrompida: volta ao padrão */
   }
+  const first =
+    withGeometry.find(model => prioridadeDaDisciplina(model.discipline) === 0) ??
+    withGeometry.find(model => prioridadeDaDisciplina(model.discipline) === 1);
+  return new Set(first ? [first.id] : []);
 }
 const NO_STYLE: EstiloModelo = { cor: null, opacidade: 1 };
-
-const HIDDEN_MODE_KEY = 'obra360:federado:ocultos';
-function readHiddenMode(): ModoOcultos {
-  try {
-    return localStorage.getItem(HIDDEN_MODE_KEY) === 'oculto' ? 'oculto' : 'transparente';
-  } catch {
-    return 'transparente';
-  }
-}
-const NO_MEASURES: EstadoMedicao = { medidas: [], emAndamento: false };
+const NO_MEASURES: EstadoMedicao = { medidas: [], areas: [], emAndamento: false, pontosArea: 0 };
 
 /** Modelos baixados e abertos ao mesmo tempo (cada um ocupa um worker do Fragments). */
 const MODELS_IN_PARALLEL = 3;
@@ -68,42 +117,117 @@ const AXES = [
   { i: 2, name: 'Largura', color: '#2563eb' },
 ] as const;
 const meters = (value: number) => value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1048576)).toLocaleString('pt-BR')} MB`;
 const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+const revisionOf = (model: OrcamentoModel) => `${model.revision}:${model.parts}`;
+const toMap = (items: readonly { modelId?: string; modeloId?: string; expressId: number }[]): MapaElementos => {
+  const out: MapaElementos = {};
+  for (const item of items) {
+    const id = item.modelId ?? item.modeloId ?? '';
+    (out[id] ??= new Set()).add(item.expressId);
+  }
+  return out;
+};
 
-export function OrcamentoScene({ workId, models }: { workId: string; models: OrcamentoModel[] }) {
+const SHORTCUTS: [string, string][] = [
+  ['C', 'liga/desliga a caixa de corte'],
+  ['M', 'medir distância'],
+  ['A', 'medir área'],
+  ['O', 'trava ortogonal da medição'],
+  ['N', 'mostra os níveis'],
+  ['G', 'grade do chão'],
+  ['F', 'tela cheia'],
+  ['Ctrl+Z', 'desfaz o último ponto ou medida'],
+  ['Esc', 'cancela a medida ou limpa a seleção'],
+  ['Shift+clique', 'soma elementos à seleção (Ctrl ou ⌘ também)'],
+];
+
+export function OrcamentoScene({ workId, workName, models }: { workId: string; workName: string; models: OrcamentoModel[] }) {
+  const root = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const viewer = useRef<Visualizador | null>(null);
   const three = useRef<typeof ThreeNS | null>(null);
-  const loadedRevision = useRef(new Map<string, string>());
   const [ready, setReady] = useState(false);
   const [unsupported, setUnsupported] = useState(false);
-  const [loading, setLoading] = useState<{ done: number; total: number } | null>(null);
-  const [downloading, setDownloading] = useState('');
   const [error, setError] = useState('');
-  const [visible, setVisible] = useState<Record<string, boolean>>({});
-  const [styles, setStyles] = useState<Record<string, EstiloModelo>>({});
-  // com muitas disciplinas o painel cobriria o modelo: começa recolhido
+  const [notice, setNotice] = useState('');
+
+  // --- disciplinas: ligadas (lembradas por obra), carregando e carregadas
+  const withGeometry = useMemo(() => models.filter(model => model.parts > 0), [models]);
+  const [enabled, setEnabled] = useState<Set<string>>(() => readEnabled(workId, models));
+  const [loaded, setLoaded] = useState<Set<string>>(new Set());
+  const [progress, setProgress] = useState<Record<string, number>>({});
+  const loadedRevision = useRef(new Map<string, string>());
+  const inFlight = useRef(new Set<string>());
+  const queue = useRef<OrcamentoModel[]>([]);
+  const running = useRef(0);
+  const framed = useRef(false);
+  const controller = useRef(new AbortController());
+  const enabledRef = useRef(enabled);
+  // declarado antes dos efeitos de carga: quando eles rodam, a referência já tem as disciplinas ligadas atuais
+  useEffect(() => {
+    enabledRef.current = enabled;
+  }, [enabled]);
+
+  const [styles, setStyles] = useState<Record<string, EstiloModelo>>(() =>
+    Object.fromEntries(models.map(model => [model.id, readStyle(model.id)]).filter(([, style]) => style)),
+  );
   const [panelOpen, setPanelOpen] = useState<boolean | null>(null);
-  const open = panelOpen ?? models.length <= 4;
-  // caixa de corte: limites dos modelos e caixa atual (referencial da caixa, em metros)
+  const open = panelOpen ?? true;
+  const [hiddenMode, setHiddenMode] = useState<ModoOcultos>(() =>
+    readItem(HIDDEN_MODE_KEY) === 'transparente' ? 'transparente' : 'oculto',
+  );
+
+  // --- caixa de corte (referencial da caixa, em metros)
   const [limits, setLimits] = useState<Box | null>(null);
   const [cut, setCut] = useState<Box | null>(null);
   const [cutOpen, setCutOpen] = useState(false);
   const [noSelection, setNoSelection] = useState(false);
-  // alinhando a caixa aos eixos do prédio (lê a geometria das paredes)
   const [preparingCut, setPreparingCut] = useState(false);
-  const [hiddenMode, setHiddenMode] = useState<ModoOcultos>('transparente');
+  const [levelFrom, setLevelFrom] = useState('');
+  const [levelTo, setLevelTo] = useState('');
+
+  // --- medição
   const [measuring, setMeasuring] = useState(false);
+  const [measureMode, setMeasureMode] = useState<ModoMedicao>('distancia');
+  const [ortho, setOrtho] = useState(false);
   const [measures, setMeasures] = useState<EstadoMedicao>(NO_MEASURES);
-  const [selected, setSelected] = useState<Selection | null>(null);
 
-  const withGeometry = models.filter(model => model.parts > 0);
-  const empty = withGeometry.length === 0;
+  // --- vista: níveis, grade, tela cheia, atalhos
+  const [storeys, setStoreys] = useState<OrcamentoStorey[]>([]);
+  const [levels, setLevels] = useState<Nivel[] | null>(null);
+  const [showLevels, setShowLevels] = useState(() => readItem(LEVELS_KEY) === '1');
+  const [showGrid, setShowGrid] = useState(() => readItem(GRID_KEY) !== '0');
+  const [fullscreen, setFullscreen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
+  // --- seleção e filtro
+  const [selection, setSelection] = useState<Selecionado[]>([]);
+  const [selectionOrigin, setSelectionOrigin] = useState('');
+  const [selectionData, setSelectionData] = useState<{ data: OrcamentoSelection | null; error: string }>({ data: null, error: '' });
+  const [isolated, setIsolated] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filtering, setFiltering] = useState(false);
+  const selectionRequest = useRef(0);
+
+  const report = (cause: unknown) => setError(message(cause));
+  const hasLoaded = loaded.size > 0;
+  const idle = !ready || !hasLoaded;
+  const disciplineOf = useMemo(() => new Map(models.map(model => [model.id, model.discipline])), [models]);
+  const elevations = useMemo(() => storeyElevations(storeys), [storeys]);
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Visualizador
+  // ---------------------------------------------------------------------------------------------------------------
   useEffect(() => {
     let stopped = false;
     let created: Visualizador | undefined;
     const revisions = loadedRevision.current;
+    const flying = inFlight.current;
+    // um controlador por montagem: o modo estrito do React monta, desmonta e monta de novo, e um controlador já
+    // cancelado faria todo download morrer antes de começar
+    const abort = new AbortController();
+    controller.current = abort;
     // three e o That Open só entram no navegador, e só quando a cena é aberta
     void Promise.all([import('./visualizador'), import('three')])
       .then(([module, threeModule]) => {
@@ -114,12 +238,15 @@ export function OrcamentoScene({ workId, models }: { workId: string; models: Orc
           setUnsupported(true);
           return;
         }
-        created.onSelecionar = setSelected;
+        created.onSelecao = itens => {
+          setSelection(itens);
+          setSelectionOrigin(itens.length > 1 ? 'Selecionados no 3D com Shift+clique' : '');
+          setSelectionData({ data: null, error: '' });
+        };
         created.onCorteAlterado = box => setCut(box ? fromBox(box) : null);
         created.onMedidas = setMeasures;
-        const mode = readHiddenMode();
-        setHiddenMode(mode);
-        void created.setModoOcultos(mode).catch(cause => setError(message(cause)));
+        void created.setModoOcultos(readItem(HIDDEN_MODE_KEY) === 'transparente' ? 'transparente' : 'oculto').catch(report);
+        created.setGrade(readItem(GRID_KEY) !== '0');
         three.current = threeModule;
         viewer.current = created;
         setReady(true);
@@ -129,119 +256,170 @@ export function OrcamentoScene({ workId, models }: { workId: string; models: Orc
       });
     return () => {
       stopped = true;
+      abort.abort();
       created?.dispose();
       viewer.current = null;
       revisions.clear();
+      flying.clear();
+      // as cargas da montagem anterior terminam sozinhas (sinal cancelado) e devolvem a vaga em `running`
+      queue.current = [];
+      framed.current = false;
       setReady(false);
     };
   }, []);
 
-  // carrega/descarrega conforme a lista: a revisão e as partes na chave trazem a geometria nova sem recarregar a página
-  const modelsKey = withGeometry.map(model => `${model.id}:${model.revision}:${model.parts}`).join('|');
+  // pavimentos (elevação do IFC): níveis, recorte de um pavimento a outro e ordem das tabelas
+  useEffect(() => {
+    const abort = new AbortController();
+    fetch(`/api/ifc/orcamento/pavimentos?workId=${encodeURIComponent(workId)}`, { cache: 'no-store', signal: abort.signal })
+      .then(response => (response.ok ? (response.json() as Promise<{ storeys?: OrcamentoStorey[] }>) : { storeys: [] }))
+      .then(body => setStoreys(body.storeys ?? []))
+      .catch(() => undefined); // sem pavimentos: sem níveis, o resto funciona
+    return () => abort.abort();
+  }, [workId]);
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Carregamento sob demanda: só as disciplinas ligadas são baixadas e abertas, três de cada vez
+  // ---------------------------------------------------------------------------------------------------------------
+  const pump = () => {
+    const view = viewer.current;
+    if (!view) return;
+    while (running.current < MODELS_IN_PARALLEL && queue.current.length) {
+      const model = queue.current.shift()!;
+      // desligada enquanto esperava a vez: fica para quando for ligada de novo
+      if (!enabledRef.current.has(model.id) || inFlight.current.has(model.id)) continue;
+      running.current++;
+      inFlight.current.add(model.id);
+      void loadOne(view, model).finally(() => {
+        running.current--;
+        inFlight.current.delete(model.id);
+        setProgress(current => {
+          const next = { ...current };
+          delete next[model.id];
+          return next;
+        });
+        pump();
+        if (!inFlight.current.size && !queue.current.length) void afterLoads(view);
+      });
+    }
+  };
+
+  const loadOne = async (view: Visualizador, model: OrcamentoModel) => {
+    const signal = controller.current.signal;
+    setProgress(current => ({ ...current, [model.id]: 0 }));
+    try {
+      const bytes = await downloadGeometry(workId, model, signal, fraction => {
+        if (!signal.aborted) setProgress(current => ({ ...current, [model.id]: fraction }));
+      });
+      if (signal.aborted || viewer.current !== view) return;
+      setProgress(current => ({ ...current, [model.id]: 1 }));
+      const saved = readStyle(model.id);
+      if (saved) await view.setEstiloModelo(model.id, saved);
+      // desligada durante o download: entra escondida (fica pronta para quando for ligada)
+      if (!enabledRef.current.has(model.id)) await view.setVisivelModelo(model.id, false);
+      await view.carregar(model.id, bytes);
+      loadedRevision.current.set(model.id, revisionOf(model));
+      setLoaded(current => new Set(current).add(model.id));
+      // guarda-corpos, escadas...: o clique numa peça seleciona o conjunto
+      const query = new URLSearchParams({ workId, modeloId: model.id });
+      void fetch(`/api/ifc/orcamento/conjuntos?${query}`, { cache: 'no-store', signal })
+        .then(response => (response.ok ? (response.json() as Promise<{ pairs?: [number, number][] }>) : { pairs: [] }))
+        .then(body => {
+          if (body.pairs?.length) return view.setConjuntos(model.id, body.pairs);
+        })
+        .catch(() => undefined); // sem os conjuntos, o clique seleciona a peça
+    } catch (cause) {
+      if (!signal.aborted) setError(`${model.discipline}: ${message(cause)}`);
+    }
+  };
+
+  /** Depois de uma leva: enquadra na primeira vez e atualiza os limites da caixa de corte (podem ter crescido). */
+  const afterLoads = async (view: Visualizador) => {
+    if (viewer.current !== view) return;
+    if (!framed.current && view.modelosCarregados().length) {
+      framed.current = true;
+      await view.enquadrarTudo();
+    }
+    if (view.caixaCorte()) {
+      const next = await view.limitesDoCorte();
+      if (next && viewer.current === view) setLimits(fromBox(next));
+    }
+  };
+
+  // a lista de modelos (revisão nova no Orçamento 4D) ou as ligadas mudaram: descarta o velho e enfileira o que falta
+  const modelsKey = withGeometry.map(model => `${model.id}:${revisionOf(model)}`).join('|');
+  const enabledKeyValue = [...enabled].sort().join('|');
   useEffect(() => {
     const view = viewer.current;
     if (!ready || !view) return;
-    const controller = new AbortController();
-    let stopped = false;
     void (async () => {
-      const ids = new Set(withGeometry.map(model => model.id));
-      for (const id of view.modelosCarregados()) if (!ids.has(id)) await view.remover(id);
-      const first = view.modelosCarregados().length === 0;
-      const pending: { model: OrcamentoModel; revision: string }[] = [];
-      for (const model of withGeometry) {
-        const revision = `${model.revision}:${model.parts}`;
-        if (view.modelosCarregados().includes(model.id)) {
-          if (loadedRevision.current.get(model.id) === revision) continue;
-          await view.remover(model.id); // revisão nova do mesmo modelo
-        }
-        pending.push({ model, revision });
+      const byId = new Map(withGeometry.map(model => [model.id, model]));
+      for (const id of view.modelosCarregados()) {
+        const model = byId.get(id);
+        if (model && loadedRevision.current.get(id) === revisionOf(model)) continue;
+        if (inFlight.current.has(id)) continue;
+        await view.remover(id); // saiu da lista ou recebeu revisão nova
+        loadedRevision.current.delete(id);
+        setLoaded(current => {
+          const next = new Set(current);
+          next.delete(id);
+          return next;
+        });
       }
-      if (!pending.length || stopped) return;
-      let done = 0;
-      setLoading({ done, total: pending.length });
-      // lê do cache do navegador e abre vários modelos de uma vez; o viewer aplica estilo e visibilidade a cada um assim que chega
-      await inParallel(pending, MODELS_IN_PARALLEL, async ({ model, revision }) => {
-        if (stopped) return;
-        try {
-          const bytes = await downloadGeometry(workId, model, controller.signal, fraction => {
-            if (!stopped) setDownloading(`${model.discipline} ${Math.round(fraction * 100)}%`);
-          });
-          if (stopped) return;
-          const saved = readStyle(model.id);
-          if (saved) {
-            setStyles(current => ({ ...current, [model.id]: saved }));
-            await view.setEstiloModelo(model.id, saved);
-          }
-          await view.carregar(model.id, bytes);
-          loadedRevision.current.set(model.id, revision);
-          // guarda-corpos, escadas...: o clique numa peça seleciona o conjunto
-          const query = new URLSearchParams({ workId, modeloId: model.id });
-          void fetch(`/api/ifc/orcamento/conjuntos?${query}`, { cache: 'no-store', signal: controller.signal })
-            .then(response => (response.ok ? (response.json() as Promise<{ pairs?: [number, number][] }>) : { pairs: [] }))
-            .then(body => {
-              if (!stopped && body.pairs?.length) return view.setConjuntos(model.id, body.pairs);
-            })
-            .catch(() => undefined); // sem os conjuntos, o clique seleciona a peça
-        } catch (cause) {
-          if (!stopped) setError(`${model.discipline}: ${message(cause)}`);
-        } finally {
-          done++;
-          if (!stopped) setLoading({ done, total: pending.length });
-        }
-      });
-      if (stopped) return;
-      setLoading(null);
-      setDownloading('');
-      // modelos novos podem aumentar a área disponível para a caixa de corte (calculada só com ela ligada)
-      if (view.caixaCorte()) {
-        const next = await view.limitesDoCorte();
-        if (!stopped && next) setLimits(fromBox(next));
-      }
-      if (first) await view.enquadrarTudo();
-    })().catch(cause => {
-      if (!stopped) setError(message(cause));
-    });
-    return () => {
-      stopped = true;
-      controller.abort();
-    };
-    // a lista é descrita por `modelsKey`: o mesmo conjunto em outro array não recarrega nada
+      const carregados = new Set(view.modelosCarregados());
+      for (const model of withGeometry)
+        if (
+          enabledRef.current.has(model.id) &&
+          !carregados.has(model.id) &&
+          !inFlight.current.has(model.id) &&
+          !queue.current.includes(model)
+        )
+          queue.current.push(model);
+      pump();
+    })().catch(report);
+    // a lista é descrita por `modelsKey` e as ligadas por `enabledKeyValue`
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modelsKey, ready, workId]);
+  }, [modelsKey, enabledKeyValue, ready, workId]);
 
-  const report = (cause: unknown) => setError(message(cause));
+  const saveEnabled = (next: Set<string>) => {
+    setEnabled(next);
+    writeItem(enabledKey(workId), JSON.stringify([...next]));
+  };
+  const toggle = (id: string) => {
+    const next = new Set(enabled);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    saveEnabled(next);
+    viewer.current?.setVisivelModelo(id, next.has(id)).catch(report);
+  };
+  const setAll = (on: boolean) => {
+    const next = new Set(on ? withGeometry.map(model => model.id) : []);
+    saveEnabled(next);
+    for (const model of withGeometry) viewer.current?.setVisivelModelo(model.id, on).catch(report);
+  };
+  const missingBytes = withGeometry.filter(model => !loaded.has(model.id)).reduce((sum, model) => sum + model.byteSize, 0);
 
   const changeStyle = (id: string, patch: Partial<EstiloModelo>) => {
     const next = { ...(styles[id] ?? NO_STYLE), ...patch };
     const plain = !next.cor && next.opacidade >= 1;
     setStyles(current => ({ ...current, [id]: next }));
-    writeStyle(id, plain ? null : next);
+    writeItem(styleKey(id), plain ? null : JSON.stringify(next));
     viewer.current?.setEstiloModelo(id, plain ? null : next).catch(report);
   };
-
   const reset = () => {
-    for (const model of models) writeStyle(model.id, null);
+    for (const model of models) writeItem(styleKey(model.id), null);
     setStyles({});
-    setVisible({});
     viewer.current?.resetarEstilos().catch(report);
   };
-
-  const toggle = (id: string) => {
-    const next = !(visible[id] ?? true);
-    setVisible(current => ({ ...current, [id]: next }));
-    viewer.current?.setVisivelModelo(id, next).catch(report);
-  };
-
   const changeHiddenMode = (mode: ModoOcultos) => {
     setHiddenMode(mode);
-    try {
-      localStorage.setItem(HIDDEN_MODE_KEY, mode);
-    } catch {
-      /* vale só nesta sessão */
-    }
+    writeItem(HIDDEN_MODE_KEY, mode);
     viewer.current?.setModoOcultos(mode).catch(report);
   };
 
+  // ---------------------------------------------------------------------------------------------------------------
+  // Caixa de corte
+  // ---------------------------------------------------------------------------------------------------------------
   const applyCut = (box: Box | null) => {
     const api = three.current;
     setCut(box);
@@ -270,6 +448,12 @@ export function OrcamentoScene({ workId, models }: { workId: string; models: Orc
     setCutOpen(window.innerWidth > 900);
     applyCut(fromBox(next));
   };
+  const turnCutOff = () => {
+    applyCut(null);
+    setCutOpen(false);
+    setLevelFrom('');
+    setLevelTo('');
+  };
   const fitToSelection = async () => {
     const view = viewer.current;
     const next = await prepareLimits().catch(cause => {
@@ -289,20 +473,252 @@ export function OrcamentoScene({ workId, models }: { workId: string; models: Orc
     next.max[axis] = to;
     applyCut(next);
   };
+  /** De um pavimento a outro (pé-direito duplo): a altura da caixa vai do piso do primeiro ao teto do último. */
+  const changeLevels = (from: string, to: string) => {
+    setLevelFrom(from);
+    setLevelTo(to);
+    if (!cut || !limits || !levels?.length || (from === '' && to === '')) return;
+    const a = Number(from === '' ? to : from),
+      b = Number(to === '' ? from : to);
+    const [low, high] = faixaDosNiveis(levels, a, b, limits.min[1], limits.max[1]);
+    changeRange(1, low, high);
+  };
 
-  const turnMeasuring = (on: boolean) => {
+  // ---------------------------------------------------------------------------------------------------------------
+  // Medição
+  // ---------------------------------------------------------------------------------------------------------------
+  const turnMeasuring = (on: boolean, mode?: ModoMedicao) => {
     setMeasuring(on);
+    if (mode) {
+      setMeasureMode(mode);
+      viewer.current?.setModoMedicao(mode);
+    }
     viewer.current?.setMedicao(on);
+  };
+  const changeMeasureMode = (mode: ModoMedicao) => {
+    setMeasureMode(mode);
+    viewer.current?.setModoMedicao(mode);
+  };
+  const changeOrtho = (on: boolean) => {
+    setOrtho(on);
+    viewer.current?.setOrtogonal(on).catch(report);
+  };
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Níveis e grade
+  // ---------------------------------------------------------------------------------------------------------------
+  const cutOn = !!cut;
+  const loadedKey = [...loaded].sort().join('|');
+  useEffect(() => {
+    const view = viewer.current;
+    if (!ready || !view) return;
+    let stopped = false;
+    void (async () => {
+      if ((!showLevels && !cutOn) || !storeys.length || !loadedKey) {
+        await view.mostrarNiveis(null);
+        return;
+      }
+      const pavs = storeys
+        .filter(storey => storey.elevation !== null)
+        .map(storey => ({
+          modeloId: storey.modelId,
+          nome: storey.name,
+          elevacao: storey.elevation!,
+          prioridade: prioridadeDaDisciplina(disciplineOf.get(storey.modelId) ?? ''),
+        }));
+      const next = await view.calcularNiveis(pavs);
+      if (stopped) return;
+      setLevels(next);
+      await view.mostrarNiveis(showLevels ? next : null);
+    })().catch(report);
+    return () => {
+      stopped = true;
+    };
+    // os modelos à mostra mudam o contorno dos níveis (enabledKeyValue)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, showLevels, cutOn, storeys, loadedKey, enabledKeyValue]);
+
+  const toggleLevels = () => {
+    const next = !showLevels;
+    setShowLevels(next);
+    writeItem(LEVELS_KEY, next ? '1' : '0');
+  };
+  const toggleGrid = () => {
+    const next = !showGrid;
+    setShowGrid(next);
+    writeItem(GRID_KEY, next ? '1' : '0');
+    viewer.current?.setGrade(next);
+  };
+
+  // tela cheia: a cena inteira (3D e painéis)
+  useEffect(() => {
+    const onChange = () => setFullscreen(document.fullscreenElement === root.current);
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    else void root.current?.requestFullscreen?.().catch(() => setNotice('O navegador não liberou a tela cheia.'));
+  };
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Seleção e filtro
+  // ---------------------------------------------------------------------------------------------------------------
+  const fetchSelection = async (body: unknown): Promise<OrcamentoSelection> => {
+    const response = await fetch('/api/ifc/orcamento/elementos', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      cache: 'no-store',
+    });
+    const result = (await response.json().catch(() => ({}))) as Partial<OrcamentoSelection> & { error?: unknown };
+    if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'Não foi possível ler os elementos.');
+    return { rows: result.rows ?? [], sums: result.sums ?? [] };
+  };
+
+  // vários elementos selecionados no 3D (ou refinados): lê os dados deles para o resumo
+  const selectionKey = selection.length > 1 && !selectionData.data && !selectionData.error ? selection : null;
+  useEffect(() => {
+    if (!selectionKey) return;
+    const request = ++selectionRequest.current;
+    const timer = setTimeout(() => {
+      const items: Record<string, number[]> = {};
+      for (const item of selectionKey) (items[item.modeloId] ??= []).push(item.expressId);
+      fetchSelection({ workId, items })
+        .then(data => {
+          if (request === selectionRequest.current) setSelectionData({ data, error: '' });
+        })
+        .catch(cause => {
+          if (request === selectionRequest.current) setSelectionData({ data: null, error: message(cause) });
+        });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [selectionKey, workId]);
+
+  const applyFilter = async (choice: FilterChoice, isolate: boolean) => {
+    const view = viewer.current;
+    if (!view) return;
+    setFiltering(true);
+    setError('');
+    const request = ++selectionRequest.current;
+    try {
+      const models = withGeometry.filter(model => enabled.has(model.id) && loaded.has(model.id)).map(model => model.id);
+      const data = await fetchSelection({ workId, filter: { models, group: choice.group, storey: choice.storey, text: choice.text } });
+      if (request !== selectionRequest.current || viewer.current !== view) return;
+      const label = [choice.group, choice.storey, choice.text && `“${choice.text}”`].filter(Boolean).join(' · ') || 'todos os elementos';
+      if (!data.rows.length) {
+        setNotice(`Nenhum elemento com o filtro ${label} nas disciplinas ligadas.`);
+        return;
+      }
+      const map = toMap(data.rows);
+      await view.selecionarVarios(map);
+      if (isolate) await view.isolar(map);
+      else if (isolated) await view.isolar(null);
+      setIsolated(isolate);
+      setSelection(data.rows.map(row => ({ modeloId: row.modelId, expressId: row.expressId })));
+      setSelectionOrigin(`Filtro: ${label}`);
+      setSelectionData({ data, error: '' });
+      setNotice('');
+      void view.enquadrarSelecao();
+    } catch (cause) {
+      if (request === selectionRequest.current) setNotice(message(cause));
+    } finally {
+      setFiltering(false);
+    }
+  };
+
+  const narrow = (rows: OrcamentoElementRow[], label: string) => {
+    const view = viewer.current;
+    if (!view) return;
+    const map = toMap(rows);
+    void view.selecionarVarios(map);
+    if (isolated) void view.isolar(map);
+    const items = rows.map(row => ({ modeloId: row.modelId, expressId: row.expressId }));
+    setSelection(items);
+    setSelectionOrigin(current => `${current || 'Seleção'} › ${label}`);
+    setSelectionData({ data: null, error: '' });
+    if (items.length === 1) setSelectionOrigin('');
+  };
+
+  const changeIsolation = (on: boolean) => {
+    const view = viewer.current;
+    if (!view) return;
+    setIsolated(on);
+    void view.isolar(on ? toMap(selection) : null);
   };
 
   const clearSelection = () => {
-    setSelected(null);
+    selectionRequest.current++;
+    setSelection([]);
+    setSelectionOrigin('');
+    setSelectionData({ data: null, error: '' });
     viewer.current?.selecionar(null).catch(report);
+    if (isolated) {
+      setIsolated(false);
+      viewer.current?.isolar(null).catch(report);
+    }
   };
 
-  const idle = !ready || empty;
+  // filtro: grupos e pavimentos das disciplinas ligadas e já abertas
+  const filterModels = withGeometry.filter(model => enabled.has(model.id) && loaded.has(model.id));
+  const filterGroups = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const model of filterModels)
+      for (const [name, total] of Object.entries(model.groups)) totals.set(name, (totals.get(name) ?? 0) + total);
+    return [...totals].sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadedKey, enabledKeyValue, models]);
+  const filterStoreys = useMemo(() => {
+    const ids = new Set(filterModels.map(model => model.id));
+    const names = [...new Set(storeys.filter(storey => ids.has(storey.modelId)).map(storey => storey.name))];
+    return names.sort(
+      (a, b) =>
+        (elevations.get(a) ?? Number.POSITIVE_INFINITY) - (elevations.get(b) ?? Number.POSITIVE_INFINITY) ||
+        a.localeCompare(b, 'pt-BR', { numeric: true }),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadedKey, enabledKeyValue, storeys, elevations]);
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Atalhos de teclado (fora dos campos de texto); Ctrl+Z, Enter e Backspace da medição ficam no visualizador
+  // ---------------------------------------------------------------------------------------------------------------
+  const keys = useRef<Record<string, () => void>>({});
+  useEffect(() => {
+    keys.current = {
+      c: () => (cut ? turnCutOff() : !idle && !preparingCut && void turnCutOn()),
+      m: () => (measuring && measureMode === 'distancia' ? turnMeasuring(false) : !idle && turnMeasuring(true, 'distancia')),
+      a: () => (measuring && measureMode === 'area' ? turnMeasuring(false) : !idle && turnMeasuring(true, 'area')),
+      o: () => changeOrtho(!ortho),
+      n: toggleLevels,
+      g: toggleGrid,
+      f: toggleFullscreen,
+      escape: () => {
+        if (shortcutsOpen) setShortcutsOpen(false);
+        else if (!measuring) clearSelection();
+      },
+    };
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (digitando(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
+      const action = keys.current[event.key.toLowerCase()];
+      if (!action) return;
+      if (event.key !== 'Escape') event.preventDefault();
+      action();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const loadingCount = Object.keys(progress).length;
+  const loadingText = Object.entries(progress)
+    .map(([id, fraction]) => `${disciplineOf.get(id) ?? ''} ${fraction >= 1 ? 'abrindo' : `${Math.round(fraction * 100)}%`}`)
+    .join(' · ');
+  const single = selection.length === 1 ? selection[0] : null;
+  const allOn = withGeometry.length > 0 && withGeometry.every(model => enabled.has(model.id));
+
   return (
-    <div className="f3d h-full w-full" data-tour="federado-cena">
+    <div ref={root} className={`f3d h-full w-full ${fullscreen ? 'cheia' : ''}`} data-tour="federado-cena">
       <div
         ref={host}
         className="f3d-canvas"
@@ -310,36 +726,69 @@ export function OrcamentoScene({ workId, models }: { workId: string; models: Orc
         aria-label="Modelo federado em 3D. Arraste para orbitar, role para aproximar e clique numa peça para ver os dados dela."
       />
       {unsupported && <div className="f3d-vazio">WebGL não está disponível neste navegador: o modelo 3D não pode ser exibido.</div>}
-      {!unsupported && ready && empty && (
+      {!unsupported && ready && withGeometry.length === 0 && (
         <div className="f3d-vazio">Os modelos desta obra ainda não têm geometria gravada no Orçamento 4D.</div>
+      )}
+      {!unsupported && ready && withGeometry.length > 0 && enabled.size === 0 && !loadingCount && (
+        <div className="f3d-vazio">Ligue no painel Modelos as disciplinas que quer ver. Cada uma é baixada só quando é ligada.</div>
       )}
       <div className="f3d-esquerda">
         <div className="f3d-painel f3d-modelos" data-tour="federado-modelos">
           <button type="button" className="f3d-titulo" aria-expanded={open} onClick={() => setPanelOpen(!open)}>
             {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
-            <strong>Modelos</strong> <span className="f3d-meta">{models.length}</span>
+            <strong>Modelos</strong>{' '}
+            <span className="f3d-meta">
+              {enabled.size} de {withGeometry.length} ligados
+            </span>
           </button>
+          {open && withGeometry.length > 0 && (
+            <div className="f3d-acoes f3d-acoes-topo">
+              <button
+                type="button"
+                disabled={!ready || allOn}
+                onClick={() => setAll(true)}
+                title={
+                  missingBytes
+                    ? `Liga todas; as que ainda não foram abertas somam ${megabytes(missingBytes)} na primeira vez`
+                    : 'Liga todas'
+                }
+              >
+                Ligar todas
+              </button>
+              <button type="button" disabled={!ready || enabled.size === 0} onClick={() => setAll(false)}>
+                Desligar todas
+              </button>
+            </div>
+          )}
           {open &&
             models.map(model => {
               const style = styles[model.id] ?? NO_STYLE;
-              const shown = visible[model.id] ?? true;
+              const shown = enabled.has(model.id);
               const missing = model.parts === 0;
               const percent = Math.round(style.opacidade * 100);
+              const fraction = progress[model.id];
               return (
                 <div key={model.id} className={`f3d-camada ${missing ? 'sem-geometria' : ''}`}>
                   <label
                     title={`${model.discipline} — ${model.file}${
                       missing
                         ? ' (sem geometria no Orçamento 4D)'
-                        : shown
-                          ? ''
-                          : hiddenMode === 'oculto'
-                            ? ' (oculta, não clicável)'
-                            : ' (transparente, não clicável)'
+                        : !loaded.has(model.id)
+                          ? ` · ${megabytes(model.byteSize)} para baixar na primeira vez`
+                          : shown
+                            ? ''
+                            : hiddenMode === 'oculto'
+                              ? ' (oculta, não clicável)'
+                              : ' (transparente, não clicável)'
                     }`}
                   >
-                    <input type="checkbox" checked={shown && !missing} disabled={missing} onChange={() => toggle(model.id)} />
+                    <input type="checkbox" checked={shown && !missing} disabled={missing || !ready} onChange={() => toggle(model.id)} />
                     <span className="f3d-camada-nome">{model.discipline}</span>
+                    {fraction !== undefined && (
+                      <span className="f3d-carregando" role="status">
+                        {fraction >= 1 ? 'abrindo' : `${Math.round(fraction * 100)}%`}
+                      </span>
+                    )}
                   </label>
                   <input
                     type="color"
@@ -384,8 +833,8 @@ export function OrcamentoScene({ workId, models }: { workId: string; models: Orc
               <button type="button" disabled={idle} onClick={() => void viewer.current?.recentralizar()}>
                 Enquadrar tudo
               </button>
-              <button type="button" disabled={idle} onClick={reset} title="Volta cores, opacidade e visibilidade ao original">
-                <RotateCcw size={13} aria-hidden /> Resetar
+              <button type="button" disabled={idle} onClick={reset} title="Volta cores e opacidade ao original">
+                <RotateCcw size={13} aria-hidden /> Resetar cores
               </button>
             </div>
           )}
@@ -398,7 +847,7 @@ export function OrcamentoScene({ workId, models }: { workId: string; models: Orc
               className="f3d-titulo"
               onClick={() => (cut ? setCutOpen(!cutOpen) : void turnCutOn())}
               disabled={!cut && (idle || preparingCut)}
-              title="Recorta o modelo por uma caixa alinhada às paredes do prédio: arraste as bolinhas nas faces ou use as barras"
+              title="Recorta o modelo por uma caixa alinhada às paredes do prédio: arraste as bolinhas nas faces ou use as barras (atalho C)"
             >
               {cut ? (
                 cutOpen ? (
@@ -410,6 +859,7 @@ export function OrcamentoScene({ workId, models }: { workId: string; models: Orc
                 <BoxSelect size={14} aria-hidden />
               )}
               <strong>Caixa de corte</strong>
+              <kbd className="f3d-tecla">C</kbd>
             </button>
             <label className="f3d-chave" title={cut ? 'Desligar a caixa de corte' : 'Ligar a caixa de corte'}>
               <input
@@ -417,19 +867,37 @@ export function OrcamentoScene({ workId, models }: { workId: string; models: Orc
                 aria-label="Caixa de corte"
                 checked={!!cut}
                 disabled={idle || preparingCut}
-                onChange={event => {
-                  if (event.target.checked) void turnCutOn();
-                  else {
-                    applyCut(null);
-                    setCutOpen(false);
-                  }
-                }}
+                onChange={event => (event.target.checked ? void turnCutOn() : turnCutOff())}
               />
             </label>
           </div>
           {preparingCut && <span className="f3d-meta f3d-dica">Alinhando a caixa às paredes do prédio…</span>}
           {cut && cutOpen && limits && (
             <>
+              {levels && levels.length > 1 && (
+                <div
+                  className="f3d-pavimentos"
+                  title="Recorta a altura de um pavimento a outro: do piso do primeiro até logo abaixo do piso seguinte ao último"
+                >
+                  <span>Pavimentos</span>
+                  <select aria-label="Do pavimento" value={levelFrom} onChange={event => changeLevels(event.target.value, levelTo)}>
+                    <option value="">de…</option>
+                    {levels.map((level, index) => (
+                      <option key={index} value={index}>
+                        {level.nome}
+                      </option>
+                    ))}
+                  </select>
+                  <select aria-label="Até o pavimento" value={levelTo} onChange={event => changeLevels(levelFrom, event.target.value)}>
+                    <option value="">até…</option>
+                    {levels.map((level, index) => (
+                      <option key={index} value={index}>
+                        {level.nome}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               {AXES.map(({ i, name, color }) => {
                 const low = limits.min[i],
                   high = limits.max[i];
@@ -479,12 +947,22 @@ export function OrcamentoScene({ workId, models }: { workId: string; models: Orc
                 <button type="button" onClick={() => void fitToSelection()} title="Caixa em volta do elemento selecionado no 3D">
                   <Crosshair size={13} aria-hidden /> Ajustar à seleção
                 </button>
-                <button type="button" onClick={() => applyCut(limits)} title="Volta a caixa ao tamanho do modelo">
+                <button
+                  type="button"
+                  onClick={() => {
+                    applyCut(limits);
+                    setLevelFrom('');
+                    setLevelTo('');
+                  }}
+                  title="Volta a caixa ao tamanho do modelo"
+                >
                   <Maximize2 size={13} aria-hidden /> Modelo inteiro
                 </button>
               </div>
               {noSelection && <span className="f3d-meta f3d-dica">Clique numa peça do 3D para ajustar a caixa a ela.</span>}
-              <span className="f3d-meta f3d-dica so-largo">Arraste as bolinhas nas faces da caixa para cortar direto no 3D.</span>
+              <span className="f3d-meta f3d-dica so-largo">
+                A caixa corta nos três sentidos: as seis bolinhas nas faces movem cada corte (altura, comprimento e largura).
+              </span>
             </>
           )}
         </div>
@@ -496,11 +974,14 @@ export function OrcamentoScene({ workId, models }: { workId: string; models: Orc
               className="f3d-titulo"
               onClick={() => turnMeasuring(!measuring)}
               disabled={!measuring && idle}
-              title="Mede a distância entre dois pontos do modelo, encaixando em vértices e arestas"
+              title="Mede a distância entre dois pontos ou a área de um polígono, encaixando em vértices e arestas (atalhos M e A)"
             >
               <Ruler size={14} aria-hidden />
               <strong>Medir</strong>
-              {measures.medidas.length > 0 && <span className="f3d-meta">{measures.medidas.length}</span>}
+              {measures.medidas.length + measures.areas.length > 0 && (
+                <span className="f3d-meta">{measures.medidas.length + measures.areas.length}</span>
+              )}
+              <kbd className="f3d-tecla">M</kbd>
             </button>
             <label className="f3d-chave" title={measuring ? 'Desligar a medição (apaga as medidas)' : 'Ligar a medição'}>
               <input
@@ -514,8 +995,34 @@ export function OrcamentoScene({ workId, models }: { workId: string; models: Orc
           </div>
           {measuring && (
             <>
+              <div className="f3d-segmentos" role="group" aria-label="O que medir">
+                {(
+                  [
+                    ['distancia', 'Distância'],
+                    ['area', 'Área'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button key={value} type="button" aria-pressed={measureMode === value} onClick={() => changeMeasureMode(value)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <label
+                className="f3d-opcao"
+                title="Trava a medida no eixo do prédio em que ela mais anda: vertical (altura) ou ao longo das paredes. Evita a medida torta de uma superfície até uma aresta. Atalho O."
+              >
+                <input type="checkbox" checked={ortho} onChange={event => changeOrtho(event.target.checked)} />
+                <span>Ortogonal (trava na vertical ou ao longo das paredes)</span>
+              </label>
               <span className="f3d-meta f3d-dica">
-                {measures.emAndamento ? 'Clique no segundo ponto. Esc cancela.' : 'Clique em dois pontos do modelo.'}
+                {measureMode === 'area'
+                  ? measures.pontosArea
+                    ? `${measures.pontosArea} ${measures.pontosArea === 1 ? 'ponto' : 'pontos'}. Feche no primeiro ponto, com duplo clique ou Enter. Backspace tira o último.`
+                    : 'Clique nos cantos da área, um por um.'
+                  : measures.emAndamento
+                    ? 'Clique no segundo ponto. Esc cancela.'
+                    : 'Clique em dois pontos do modelo.'}{' '}
+                Ctrl+Z desfaz.
               </span>
               <span className="f3d-legenda">
                 <span>
@@ -531,6 +1038,13 @@ export function OrcamentoScene({ workId, models }: { workId: string; models: Orc
                   superfície
                 </span>
               </span>
+              {measureMode === 'area' && measures.pontosArea >= 3 && (
+                <div className="f3d-acoes">
+                  <button type="button" onClick={() => viewer.current?.fecharArea()}>
+                    Fechar a área
+                  </button>
+                </div>
+              )}
               {measures.medidas.map((measure, index) => (
                 <div key={measure.id} className="f3d-medida">
                   <span className="f3d-meta">{index + 1}</span>
@@ -548,7 +1062,24 @@ export function OrcamentoScene({ workId, models }: { workId: string; models: Orc
                   </button>
                 </div>
               ))}
-              {measures.medidas.length > 0 && (
+              {measures.areas.map((area, index) => (
+                <div key={area.id} className="f3d-medida">
+                  <span className="f3d-meta">A{index + 1}</span>
+                  <b>{formatarArea(area.area)}</b>
+                  <span className="f3d-meta" title="Perímetro, com o lado que fecha o polígono">
+                    perímetro {formatarMetros(area.perimetro)} · {area.vertices} lados
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => viewer.current?.removerMedida(area.id)}
+                    title="Apagar esta área"
+                    aria-label={`Apagar a área ${index + 1}`}
+                  >
+                    <X size={12} aria-hidden />
+                  </button>
+                </div>
+              ))}
+              {measures.medidas.length + measures.areas.length > 0 && (
                 <div className="f3d-acoes">
                   <button type="button" onClick={() => viewer.current?.limparMedidas()}>
                     <Trash2 size={13} aria-hidden /> Limpar medidas
@@ -558,161 +1089,142 @@ export function OrcamentoScene({ workId, models }: { workId: string; models: Orc
             </>
           )}
         </div>
+
+        <FilterPanel
+          open={filterOpen}
+          onToggle={() => setFilterOpen(!filterOpen)}
+          groups={filterGroups}
+          storeys={filterStoreys}
+          disabled={idle || filterModels.length === 0}
+          busy={filtering}
+          onApply={(choice, isolate) => void applyFilter(choice, isolate)}
+        />
       </div>
 
-      {selected && <ElementPanel workId={workId} selection={selected} models={models} onClose={clearSelection} />}
+      {single && <ElementPanel workId={workId} selection={single} models={models} onClose={clearSelection} />}
+      {selection.length > 1 && (
+        <SelectionPanel
+          data={selectionData.data}
+          error={selectionData.error}
+          selected={selection.length}
+          origin={selectionOrigin}
+          models={models}
+          elevations={elevations}
+          isolated={isolated}
+          workName={workName}
+          onIsolate={changeIsolation}
+          onFrame={() => void viewer.current?.enquadrarSelecao()}
+          onNarrow={narrow}
+          onClose={clearSelection}
+        />
+      )}
 
-      <button
-        type="button"
-        className="f3d-flutuante"
-        data-tour="federado-recentralizar"
-        onClick={() => void viewer.current?.recentralizar()}
-        disabled={idle}
-        title={cut ? 'Recentralizar na caixa de corte' : 'Recentralizar: enquadra todos os modelos visíveis'}
-        aria-label="Recentralizar a vista"
-      >
-        <Focus size={18} aria-hidden />
-      </button>
+      <div className="f3d-ferramentas" role="toolbar" aria-label="Vista" data-tour="federado-ferramentas">
+        <button
+          type="button"
+          aria-pressed={showLevels}
+          onClick={toggleLevels}
+          disabled={!ready}
+          title="Níveis: o contorno de cada pavimento com o nome e a elevação (atalho N)"
+          aria-label="Mostrar os níveis"
+        >
+          <Layers size={18} aria-hidden />
+        </button>
+        <button
+          type="button"
+          aria-pressed={showGrid}
+          onClick={toggleGrid}
+          disabled={!ready}
+          title="Grade do chão (atalho G)"
+          aria-label="Mostrar a grade"
+        >
+          <Grid3x3 size={18} aria-hidden />
+        </button>
+        <button
+          type="button"
+          aria-pressed={fullscreen}
+          onClick={toggleFullscreen}
+          title={fullscreen ? 'Sair da tela cheia (F ou Esc)' : 'Tela cheia (atalho F)'}
+          aria-label="Tela cheia"
+        >
+          {fullscreen ? <Minimize size={18} aria-hidden /> : <Maximize size={18} aria-hidden />}
+        </button>
+        <button
+          type="button"
+          aria-pressed={shortcutsOpen}
+          onClick={() => setShortcutsOpen(!shortcutsOpen)}
+          title="Atalhos de teclado"
+          aria-label="Atalhos de teclado"
+        >
+          <Keyboard size={18} aria-hidden />
+        </button>
+        <button
+          type="button"
+          data-tour="federado-recentralizar"
+          onClick={() => void viewer.current?.recentralizar()}
+          disabled={idle}
+          title={cut ? 'Recentralizar na caixa de corte' : 'Recentralizar: enquadra todos os modelos visíveis'}
+          aria-label="Recentralizar a vista"
+        >
+          <Focus size={18} aria-hidden />
+        </button>
+      </div>
+      {shortcutsOpen && (
+        <div className="f3d-atalhos" role="dialog" aria-label="Atalhos de teclado">
+          <div className="f3d-elemento-cabecalho">
+            <strong>Atalhos de teclado</strong>
+            <button type="button" onClick={() => setShortcutsOpen(false)} aria-label="Fechar">
+              <X size={14} aria-hidden />
+            </button>
+          </div>
+          <table>
+            <tbody>
+              {SHORTCUTS.map(([key, text]) => (
+                <tr key={key}>
+                  <td>
+                    <kbd className="f3d-tecla">{key}</kbd>
+                  </td>
+                  <td>{text}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       <div className="f3d-avisos">
-        {loading && (
+        {loadingCount > 0 && (
           <div className="f3d-status" role="status">
-            Carregando modelos {loading.done}/{loading.total}…{downloading && <span className="f3d-meta"> {downloading}</span>}
+            Carregando {loadingCount === 1 ? 'modelo' : `${loadingCount} modelos`}… <span className="f3d-meta">{loadingText}</span>
+          </div>
+        )}
+        {showLevels && levels !== null && levels.length === 0 && hasLoaded && (
+          <div className="f3d-status">Para mostrar os níveis, ligue a Arquitetura ou a Estrutura: eles são posicionados pelas lajes.</div>
+        )}
+        {isolated && selection.length <= 1 && (
+          <div className="f3d-status">
+            Mostrando só o resultado do filtro.{' '}
+            <button type="button" className="f3d-link" onClick={() => changeIsolation(false)}>
+              Mostrar tudo
+            </button>
+          </div>
+        )}
+        {notice && (
+          <div className="f3d-status" role="status">
+            {notice}{' '}
+            <button type="button" className="f3d-link" onClick={() => setNotice('')} aria-label="Fechar o aviso">
+              <X size={12} aria-hidden />
+            </button>
           </div>
         )}
         {error && (
           <div className="f3d-status erro" role="alert">
-            {error}
+            {error}{' '}
+            <button type="button" className="f3d-link" onClick={() => setError('')} aria-label="Fechar o erro">
+              <X size={12} aria-hidden />
+            </button>
           </div>
         )}
       </div>
     </div>
-  );
-}
-
-const quantity = (value: number) => value.toLocaleString('pt-BR', { maximumFractionDigits: 3 });
-
-/** Dados do elemento clicado no 3D: identificação, quantitativos e propriedades. */
-function ElementPanel({
-  workId,
-  selection,
-  models,
-  onClose,
-}: {
-  workId: string;
-  selection: Selection;
-  models: OrcamentoModel[];
-  onClose: () => void;
-}) {
-  const [state, setState] = useState<{ key: string; element?: OrcamentoElement | null; error?: string }>({ key: '' });
-  const [tab, setTab] = useState<'qtd' | 'props'>('qtd');
-  const key = `${selection.modeloId}:${selection.expressId}`;
-  useEffect(() => {
-    const controller = new AbortController();
-    const query = new URLSearchParams({ workId, modeloId: selection.modeloId, expressId: String(selection.expressId) });
-    fetch(`/api/ifc/orcamento/elemento?${query}`, { cache: 'no-store', signal: controller.signal })
-      .then(async response => {
-        const body = (await response.json().catch(() => ({}))) as { element?: OrcamentoElement | null; error?: unknown };
-        if (!response.ok) throw new Error(typeof body.error === 'string' ? body.error : 'Não foi possível ler o elemento.');
-        setState({ key, element: body.element ?? null });
-      })
-      .catch(cause => {
-        if (!controller.signal.aborted) setState({ key, error: message(cause) });
-      });
-    return () => controller.abort();
-  }, [workId, selection.modeloId, selection.expressId, key]);
-
-  // a resposta de uma seleção anterior não aparece sob o elemento novo
-  const current = state.key === key ? state : { key };
-  const element = current.element;
-  const model = models.find(candidate => candidate.id === selection.modeloId);
-  const properties = element ? Object.entries(element.properties).sort(([a], [b]) => a.localeCompare(b, 'pt-BR')) : [];
-  const ifcQuantities = element ? Object.entries(element.ifcQuantities) : [];
-  const geometryQuantities = element ? Object.entries(element.geometryQuantities) : [];
-  return (
-    <aside className="f3d-elemento" data-tour="federado-elemento" aria-label="Dados do elemento selecionado">
-      <div className="f3d-elemento-cabecalho">
-        <strong>{element?.name || `#${selection.expressId}`}</strong>
-        <button type="button" onClick={onClose} aria-label="Fechar e limpar a seleção" title="Fechar">
-          <X size={16} aria-hidden />
-        </button>
-      </div>
-      {model && (
-        <p className="f3d-meta">
-          {model.discipline} · {model.file}
-        </p>
-      )}
-      {current.error && (
-        <p className="f3d-meta" role="alert">
-          {current.error}
-        </p>
-      )}
-      {element === undefined && !current.error && <p className="f3d-meta">Lendo os dados…</p>}
-      {element === null && <p className="f3d-meta">Elemento sem registro no banco (por exemplo, geometria auxiliar do arquivo).</p>}
-      {element && (
-        <>
-          <p className="f3d-meta">{[element.ifcClass, element.typeName, element.storey || 'sem pavimento'].filter(Boolean).join(' · ')}</p>
-          {element.materials.length > 0 && <p className="f3d-meta">Material: {element.materials.join(', ')}</p>}
-          {element.classifications.length > 0 && <p className="f3d-meta">Classificação: {element.classifications.join(', ')}</p>}
-          {element.globalId && (
-            <p className="f3d-meta">
-              GlobalId: <span className="f3d-guid">{element.globalId}</span>
-            </p>
-          )}
-          <div className="f3d-abas">
-            <button type="button" className={tab === 'qtd' ? 'ativa' : ''} aria-pressed={tab === 'qtd'} onClick={() => setTab('qtd')}>
-              Quantitativos
-            </button>
-            <button type="button" className={tab === 'props' ? 'ativa' : ''} aria-pressed={tab === 'props'} onClick={() => setTab('props')}>
-              Propriedades ({properties.length})
-            </button>
-          </div>
-          <table className="f3d-tabela">
-            <tbody>
-              {tab === 'qtd' ? (
-                <>
-                  {ifcQuantities.map(([name, value]) => (
-                    <tr key={`ifc-${name}`}>
-                      <td>{name}</td>
-                      <td className="num">{quantity(value)}</td>
-                      <td>
-                        <span className="f3d-selo">IFC</span>
-                      </td>
-                    </tr>
-                  ))}
-                  {geometryQuantities.map(([name, value]) => (
-                    <tr key={`geo-${name}`}>
-                      <td>{name}</td>
-                      <td className="num">{quantity(value)}</td>
-                      <td>
-                        <span className="f3d-selo geometria">geometria</span>
-                      </td>
-                    </tr>
-                  ))}
-                  {ifcQuantities.length + geometryQuantities.length === 0 && (
-                    <tr>
-                      <td className="f3d-meta">Sem quantitativos neste elemento.</td>
-                    </tr>
-                  )}
-                </>
-              ) : (
-                <>
-                  {properties.map(([name, value]) => (
-                    <tr key={name}>
-                      <td>{name}</td>
-                      <td>{String(value)}</td>
-                    </tr>
-                  ))}
-                  {properties.length === 0 && (
-                    <tr>
-                      <td className="f3d-meta">Sem propriedades neste elemento.</td>
-                    </tr>
-                  )}
-                </>
-              )}
-            </tbody>
-          </table>
-        </>
-      )}
-    </aside>
   );
 }

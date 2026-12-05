@@ -23,10 +23,26 @@ export interface InfoMedida {
   vertical: number;
 }
 
+/** Uma área pronta: polígono fechado clicado no modelo. */
+export interface InfoArea {
+  id: number;
+  /** m² */
+  area: number;
+  /** m, com o lado que fecha o polígono */
+  perimetro: number;
+  vertices: number;
+}
+
+/** Distância entre dois pontos ou área de um polígono. */
+export type ModoMedicao = 'distancia' | 'area';
+
 export interface EstadoMedicao {
   medidas: InfoMedida[];
-  /** o primeiro ponto já foi clicado e falta o segundo */
+  areas: InfoArea[];
+  /** o primeiro ponto da distância já foi clicado e falta o segundo */
   emAndamento: boolean;
+  /** vértices do polígono de área ainda aberto (0: nenhum) */
+  pontosArea: number;
 }
 
 export const COR_MEDIDA = '#c026d3';
@@ -45,6 +61,63 @@ export function decompor(a: XYZ, b: XYZ): Omit<InfoMedida, 'id'> {
 }
 
 export const formatarMetros = (v: number) => `${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`;
+export const formatarArea = (v: number) => `${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m²`;
+
+/** Vetor normal de um polígono pela fórmula de Newell, com o comprimento igual ao dobro da área. */
+export function normalPoligono(p: readonly XYZ[]): XYZ {
+  let x = 0,
+    y = 0,
+    z = 0;
+  for (let i = 0; i < p.length; i++) {
+    const a = p[i],
+      b = p[(i + 1) % p.length];
+    x += (a.y - b.y) * (a.z + b.z);
+    y += (a.z - b.z) * (a.x + b.x);
+    z += (a.x - b.x) * (a.y + b.y);
+  }
+  return { x, y, z };
+}
+
+/**
+ * Área de um polígono no espaço (piso, parede, laje inclinada). Pontos fora de um mesmo plano dão a área projetada
+ * no plano médio, que é o que interessa para um contorno clicado à mão sobre uma superfície.
+ */
+export function areaPoligono(p: readonly XYZ[]): number {
+  if (p.length < 3) return 0;
+  const n = normalPoligono(p);
+  return Math.hypot(n.x, n.y, n.z) / 2;
+}
+
+/** Soma dos lados; `fechado` inclui o lado do último ponto de volta ao primeiro. */
+export function perimetro(p: readonly XYZ[], fechado = true): number {
+  let total = 0;
+  for (let i = 0; i + 1 < p.length; i++) total += Math.hypot(p[i + 1].x - p[i].x, p[i + 1].y - p[i].y, p[i + 1].z - p[i].z);
+  if (fechado && p.length > 2) {
+    const a = p[p.length - 1],
+      b = p[0];
+    total += Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+  }
+  return total;
+}
+
+/**
+ * Modo ortogonal: o ponto `p` anda só ao longo do eixo em que mais se afastou de `a`. Os eixos são os do prédio (a
+ * vertical e as duas direções das paredes, unitários): a medida sai como altura, ou como distância perpendicular
+ * entre faces, sem a componente torta de um clique fora de esquadro.
+ */
+export function restringirOrtogonal(a: XYZ, p: XYZ, eixos: readonly XYZ[]): XYZ {
+  const d = { x: p.x - a.x, y: p.y - a.y, z: p.z - a.z };
+  let eixo = eixos[0],
+    componente = 0;
+  for (const e of eixos) {
+    const c = d.x * e.x + d.y * e.y + d.z * e.z;
+    if (Math.abs(c) > Math.abs(componente)) {
+      componente = c;
+      eixo = e;
+    }
+  }
+  return { x: a.x + eixo.x * componente, y: a.y + eixo.y * componente, z: a.z + eixo.z * componente };
+}
 
 export interface CandidatoEncaixe<T> {
   encaixe: Encaixe;

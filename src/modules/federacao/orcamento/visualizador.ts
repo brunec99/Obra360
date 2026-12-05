@@ -1,8 +1,19 @@
 import * as THREE from 'three';
 import * as OBC from '@thatopen/components';
 import * as FRAGS from '@thatopen/fragments';
+import { Line2 } from 'three/examples/jsm/lines/Line2.js';
+import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { materialSemCorte, Medicoes } from './medicao';
-import { escolherEncaixe, type CandidatoEncaixe, type Encaixe, type EstadoMedicao } from './medicao-regras';
+import {
+  escolherEncaixe,
+  restringirOrtogonal,
+  type CandidatoEncaixe,
+  type Encaixe,
+  type EstadoMedicao,
+  type ModoMedicao,
+} from './medicao-regras';
+import { agruparNiveis, calibrarDeslocamento, formatarElevacao, type Nivel } from './niveis';
 import { adicionarFaces, amostrar, giroDaCaixa, HistogramaDirecoes } from './orientacao';
 
 const VERTICAL = new THREE.Vector3(0, 1, 0);
@@ -11,6 +22,32 @@ const AMOSTRA_GIRO = 600;
 
 /** modeloId (uuid de orcamento.modelos_ifc) → express_ids */
 export type MapaElementos = Record<string, Set<number>>;
+
+/** Um elemento selecionado no 3D. */
+export interface Selecionado {
+  modeloId: string;
+  expressId: number;
+}
+
+/** Pavimento de um modelo, para os níveis: elevação do IFC e a prioridade do nome (arquitetura primeiro). */
+export interface PavimentoParaNivel {
+  modeloId: string;
+  nome: string;
+  elevacao: number;
+  prioridade: number;
+}
+
+/** Campo de texto com o foco: as teclas são de quem digita, não atalhos do 3D. */
+const SEM_TEXTO = /^(checkbox|radio|range|color|button|submit|reset|file|image)$/i;
+
+/** Foco num campo onde a tecla é texto (ou escolhe a opção da lista): aí os atalhos não valem. Caixa de seleção,
+ * controle deslizante e cor não contam, senão os atalhos parariam depois de ligar uma disciplina no painel. */
+export function digitando(alvo: EventTarget | null) {
+  const el = alvo as HTMLElement | null;
+  if (!el) return false;
+  if (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
+  return el.tagName === 'INPUT' && !SEM_TEXTO.test((el as HTMLInputElement).type);
+}
 
 export interface EstiloModelo {
   cor: string | null;
@@ -89,7 +126,9 @@ export class Visualizador {
   private fragments: OBC.FragmentsManager;
   // operações assíncronas podem terminar depois do dispose (troca de tela): viram no-op
   private descartado = false;
-  onSelecionar?: (sel: { modeloId: string; expressId: number } | null) => void;
+  /** a seleção mudou por clique no 3D (um elemento, vários com Shift/Ctrl/⌘, ou nenhum) */
+  onSelecao?: (itens: Selecionado[]) => void;
+  private grade: OBC.SimpleGrid;
 
   // --- estado desejado (definido pelas telas)
   private estilos = new Map<string, EstiloModelo>();
@@ -100,6 +139,8 @@ export class Visualizador {
   private materiaisParciais = new Map<string, FRAGS.MaterialDefinition | null>();
   /** conjuntos (guarda-corpo, escada...) de cada modelo carregado */
   private conjuntos = new Map<string, Conjuntos>();
+  /** só estes elementos à mostra (filtro com "mostrar só o filtrado"); null: tudo */
+  private isolado: MapaElementos | null = null;
 
   // --- estado aplicado, por modelo
   private pintadoSelecao = new Map<string, Set<number>>();
@@ -119,7 +160,7 @@ export class Visualizador {
     this.world.renderer = renderer;
     this.world.camera = new OBC.OrthoPerspectiveCamera(this.components);
     this.components.init();
-    this.components.get(OBC.Grids).create(this.world);
+    this.grade = this.components.get(OBC.Grids).create(this.world);
 
     this.fragments = this.components.get(OBC.FragmentsManager);
     // o worker é servido pelo próprio app (public/fragments/, copiado no pré-build): a versão casa com a do pacote
@@ -153,11 +194,152 @@ export class Visualizador {
     this.montarGrupoCorte();
 
     this.medicoes = new Medicoes(this.world.scene.three, () => this.world.camera.three, container);
-    renderer.onBeforeUpdate.add(() => this.medicoes.atualizar(container.clientWidth, container.clientHeight));
-    renderer.onResize.add(s => this.medicoes.redimensionar(s.x, s.y));
+    renderer.onBeforeUpdate.add(() => {
+      this.medicoes.atualizar(container.clientWidth, container.clientHeight);
+      this.atualizarNiveis(container.clientWidth, container.clientHeight);
+    });
+    renderer.onResize.add(s => {
+      this.medicoes.redimensionar(s.x, s.y);
+      this.matNivel.resolution.set(s.x, s.y);
+    });
+    this.camadaNiveis.className = 'niveis-rotulos';
+    container.insertBefore(this.camadaNiveis, container.firstChild?.nextSibling ?? null);
+    this.matNivel.resolution.set(container.clientWidth, container.clientHeight);
+    this.world.scene.three.add(this.grupoNiveis);
     container.addEventListener('pointermove', this.aoMoverMedicao);
     container.addEventListener('pointerleave', this.aoSairMedicao);
     window.addEventListener('keydown', this.aoTeclar);
+  }
+
+  /** Liga/desliga a grade do chão. */
+  setGrade(visivel: boolean) {
+    if (!this.descartado) this.grade.visible = visivel;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Níveis: um contorno tracejado em volta do prédio na altura de cada pavimento, com o nome e a elevação do IFC.
+  // A altura no 3D sai da elevação do IFC mais o deslocamento do modelo, calibrado pelo topo das lajes (niveis.ts).
+  // ---------------------------------------------------------------------------
+  /** deslocamento (altura no 3D − elevação do IFC) de cada modelo carregado; null: o modelo não tem lajes que batam */
+  private deslocamentos = new Map<string, number | null>();
+  private niveis: { nivel: Nivel; linha: Line2; rotulo: HTMLDivElement; ancora: THREE.Vector3 }[] = [];
+  private grupoNiveis = new THREE.Group();
+  private camadaNiveis = document.createElement('div');
+  private matNivel = (() => {
+    const m = new LineMaterial({
+      color: new THREE.Color('#0f766e').getHex(),
+      linewidth: 1.5,
+      dashed: true,
+      dashSize: 0.8,
+      gapSize: 0.45,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    m.clipping = false; // fora da caixa de corte (em volta do prédio): quem decide o que aparece é atualizarNiveis
+    return m;
+  })();
+
+  /**
+   * Níveis dos modelos carregados (inclusive os desmarcados: o prédio é o mesmo), a partir dos pavimentos do banco.
+   * Modelo sem lajes (instalações) não posiciona níveis; os da arquitetura e da estrutura bastam para o prédio.
+   */
+  async calcularNiveis(pavimentos: readonly PavimentoParaNivel[]): Promise<Nivel[]> {
+    const porModelo = new Map<string, PavimentoParaNivel[]>();
+    for (const p of pavimentos) {
+      const l = porModelo.get(p.modeloId);
+      if (l) l.push(p);
+      else porModelo.set(p.modeloId, [p]);
+    }
+    const itens: { nome: string; y: number; elevacao: number; prioridade: number }[] = [];
+    for (const [id, m] of this.fragments.list) {
+      const pavs = porModelo.get(id);
+      if (!pavs?.length) continue;
+      let d = this.deslocamentos.get(id);
+      if (d === undefined) {
+        d = await this.calibrar(
+          m,
+          pavs.map(p => p.elevacao),
+        );
+        if (this.descartado) return [];
+        this.deslocamentos.set(id, d);
+      }
+      if (d === null) continue;
+      for (const p of pavs) itens.push({ nome: p.nome, y: p.elevacao + d, elevacao: p.elevacao, prioridade: p.prioridade });
+    }
+    return agruparNiveis(itens);
+  }
+
+  private async calibrar(m: FRAGS.FragmentsModel, elevacoes: number[]): Promise<number | null> {
+    const porCategoria = await m.getItemsOfCategories([/^IFCSLAB/i]).catch(() => ({}) as Record<string, number[]>);
+    const ids = Object.values(porCategoria).flat();
+    if (!ids.length) return null;
+    const caixas = await m.getBoxes(ids).catch(() => [] as THREE.Box3[]);
+    return calibrarDeslocamento(
+      caixas.filter(b => !b.isEmpty()).map(b => b.max.y),
+      elevacoes,
+    );
+  }
+
+  /** Desenha os níveis (null apaga). O contorno fica 1,5 m para fora do prédio, alinhado às paredes. */
+  async mostrarNiveis(niveis: readonly Nivel[] | null) {
+    if (this.descartado) return;
+    for (const n of this.niveis) {
+      this.grupoNiveis.remove(n.linha);
+      n.linha.geometry.dispose();
+      n.rotulo.remove();
+    }
+    this.niveis = [];
+    if (!niveis?.length) return;
+    const caixa = await this.limitesDoCorte();
+    if (!caixa || this.descartado) return;
+    const [ex, , ez] = this.eixosCorte();
+    const folga = 1.5;
+    const x0 = caixa.min.x - folga,
+      x1 = caixa.max.x + folga,
+      z0 = caixa.min.z - folga,
+      z1 = caixa.max.z + folga;
+    const ponto = (x: number, y: number, z: number) => ex.clone().multiplyScalar(x).addScaledVector(ez, z).setY(y);
+    for (const nivel of niveis) {
+      const cantos = [
+        ponto(x0, nivel.y, z0),
+        ponto(x1, nivel.y, z0),
+        ponto(x1, nivel.y, z1),
+        ponto(x0, nivel.y, z1),
+        ponto(x0, nivel.y, z0),
+      ];
+      const geo = new LineGeometry();
+      geo.setPositions(cantos.flatMap(p => [p.x, p.y, p.z]));
+      const linha = new Line2(geo, this.matNivel);
+      linha.computeLineDistances();
+      linha.frustumCulled = false;
+      linha.renderOrder = 9;
+      this.grupoNiveis.add(linha);
+      const rotulo = document.createElement('div');
+      rotulo.className = 'nivel-rotulo';
+      rotulo.textContent = `${nivel.nome}  ${formatarElevacao(nivel.elevacao)}`;
+      this.camadaNiveis.appendChild(rotulo);
+      this.niveis.push({ nivel, linha, rotulo, ancora: cantos[1] });
+    }
+    this.pedirAtualizacao();
+  }
+
+  /** A cada quadro: rótulos no canto do contorno; com a caixa de corte ligada, só os níveis dentro da altura dela. */
+  private atualizarNiveis(largura: number, altura: number) {
+    if (!this.niveis.length) return;
+    const cam = this.world.camera.three;
+    const c = this.corte;
+    for (const n of this.niveis) {
+      const dentro = !c || (n.nivel.y >= c.min.y - 0.01 && n.nivel.y <= c.max.y + 0.01);
+      n.linha.visible = dentro;
+      const v = n.ancora.clone().project(cam);
+      if (!dentro || v.z > 1 || v.z < -1) {
+        n.rotulo.style.visibility = 'hidden';
+        continue;
+      }
+      n.rotulo.style.visibility = '';
+      n.rotulo.style.transform = `translate(${((v.x + 1) / 2) * largura + 6}px, ${((1 - v.y) / 2) * altura}px) translate(0, -50%)`;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -297,6 +479,11 @@ export class Visualizador {
     if (this.descartado) return;
     this.giroCorte = giroDaCaixa(hist.angulo());
     this.giroDe = chave;
+  }
+
+  /** Giro em uso: com a caixa de corte ligada, o dela; senão, o calculado pelos modelos carregados. */
+  private async giroAtual() {
+    if (!this.corte) await this.calcularGiro();
   }
 
   /** Malhas dos itens com os vértices já nas coordenadas do mundo. */
@@ -550,11 +737,28 @@ export class Visualizador {
     if (this.descartado || this.medindo) return;
     // peça de um conjunto (barra de guarda-corpo, degrau): seleciona o conjunto inteiro; com Alt, só a peça
     const alvo = hit && (ev.altKey ? hit.localId : (this.conjuntos.get(hit.fragments.modelId)?.conjuntoDe.get(hit.localId) ?? hit.localId));
-    if (hit && alvo != null) await this.orbitarEm(hit.fragments, alvo);
-    this.selecaoAtual = hit && alvo != null ? { [hit.fragments.modelId]: new Set([alvo]) } : {};
+    // Shift, Ctrl ou ⌘: soma (ou tira) o elemento da seleção, sem mexer no resto; clique no vazio não limpa
+    if (ev.shiftKey || ev.ctrlKey || ev.metaKey) {
+      if (!hit || alvo == null) return;
+      const id = hit.fragments.modelId;
+      const novo = new Set(this.selecaoAtual[id] ?? []);
+      if (novo.has(alvo)) novo.delete(alvo);
+      else novo.add(alvo);
+      const proxima: MapaElementos = { ...this.selecaoAtual, [id]: novo };
+      if (!novo.size) delete proxima[id];
+      this.selecaoAtual = proxima;
+    } else {
+      if (hit && alvo != null) await this.orbitarEm(hit.fragments, alvo);
+      this.selecaoAtual = hit && alvo != null ? { [hit.fragments.modelId]: new Set([alvo]) } : {};
+    }
     await this.agendar('pintar', () => this.repintarDiferenca());
-    this.onSelecionar?.(hit && alvo != null ? { modeloId: hit.fragments.modelId, expressId: alvo } : null);
+    this.onSelecao?.(this.listaSelecao());
   };
+
+  /** A seleção atual como lista. */
+  listaSelecao(): Selecionado[] {
+    return Object.entries(this.selecaoAtual).flatMap(([modeloId, ids]) => [...ids].map(expressId => ({ modeloId, expressId })));
+  }
 
   /** A câmera passa a girar em torno do centro do elemento selecionado (sem sair do lugar). */
   private async orbitarEm(m: FRAGS.FragmentsModel, id: number) {
@@ -610,6 +814,11 @@ export class Visualizador {
   // Medição: distância entre dois pontos clicados, encaixando em vértices e arestas
   // ---------------------------------------------------------------------------
   private medindo = false;
+  private modoMedicao: ModoMedicao = 'distancia';
+  /** trava o segundo ponto (ou o próximo vértice da área) no eixo do prédio em que mais se afastou */
+  private ortogonal = false;
+  /** último ponto clicado na área, antes da trava ortogonal: clicar de novo nele fecha o polígono (duplo clique) */
+  private ultimoCliqueArea: THREE.Vector3 | null = null;
   private medicoes: Medicoes;
   /** última posição do ponteiro ainda não consultada no worker (o encaixe sob o ponteiro roda um de cada vez) */
   private cursorPendente: { x: number; y: number } | null = null;
@@ -628,6 +837,22 @@ export class Visualizador {
     this.avisarMedidas();
   }
 
+  /** Distância entre dois pontos ou área de um polígono. Trocar descarta o que estava pela metade. */
+  setModoMedicao(modo: ModoMedicao) {
+    if (this.descartado || this.modoMedicao === modo) return;
+    this.modoMedicao = modo;
+    this.medicoes.cancelar();
+    this.medicoes.cancelarArea();
+    this.ultimoCliqueArea = null;
+    this.avisarMedidas();
+  }
+
+  /** Liga/desliga a trava ortogonal; na primeira vez lê as paredes para achar os eixos do prédio. */
+  async setOrtogonal(ligar: boolean) {
+    this.ortogonal = ligar;
+    if (ligar) await this.seguro(() => this.giroAtual());
+  }
+
   removerMedida(id: number) {
     this.medicoes.remover(id);
     this.avisarMedidas();
@@ -635,11 +860,50 @@ export class Visualizador {
 
   limparMedidas() {
     this.medicoes.limpar();
+    this.ultimoCliqueArea = null;
     this.avisarMedidas();
   }
 
+  /** Ctrl+Z: desiste do ponto em andamento, tira o último vértice da área aberta ou apaga a medida mais recente. */
+  desfazerMedicao() {
+    if (this.medicoes.emAndamento) this.medicoes.cancelar();
+    else if (this.medicoes.pontosArea) {
+      this.medicoes.desfazerVertice();
+      this.ultimoCliqueArea = null;
+    } else this.medicoes.desfazerUltima();
+    this.avisarMedidas();
+  }
+
+  /** Enter (ou o botão na tela): fecha a área aberta. */
+  fecharArea() {
+    if (this.medicoes.fecharArea()) {
+      this.ultimoCliqueArea = null;
+      this.avisarMedidas();
+    }
+  }
+
   private avisarMedidas() {
-    this.onMedidas?.({ medidas: this.medicoes.lista(), emAndamento: this.medicoes.emAndamento });
+    this.onMedidas?.({
+      medidas: this.medicoes.lista(),
+      areas: this.medicoes.listaAreas(),
+      emAndamento: this.medicoes.emAndamento,
+      pontosArea: this.medicoes.pontosArea,
+    });
+  }
+
+  /** Ponto travado no eixo do prédio (modo ortogonal), a partir do primeiro ponto da distância ou do último vértice. */
+  private restringir(p: THREE.Vector3): THREE.Vector3 {
+    const ref = this.modoMedicao === 'area' ? this.medicoes.ultimoVertice : this.medicoes.pontoInicial;
+    if (!this.ortogonal || !ref) return p;
+    const r = restringirOrtogonal(ref, p, this.eixosCorte());
+    return new THREE.Vector3(r.x, r.y, r.z);
+  }
+
+  /** O ponto está a até `raio` pixels do ponteiro, na tela? */
+  private pertoNaTela(p: THREE.Vector3, x: number, y: number, raio = 12) {
+    const tela = this.world.renderer!.three.domElement.getBoundingClientRect();
+    const v = p.clone().project(this.world.camera.three);
+    return Math.hypot(tela.left + ((v.x + 1) / 2) * tela.width - x, tela.top + ((1 - v.y) / 2) * tela.height - y) <= raio;
   }
 
   /** Ponto do modelo sob o ponteiro: vértice ou aresta perto dele, senão a superfície. */
@@ -670,9 +934,30 @@ export class Visualizador {
 
   private async cliqueMedicao(x: number, y: number) {
     const alvo = await this.seguroValor(() => this.pontoSob(x, y));
-    if (this.descartado || !this.medindo || !alvo) return;
-    this.medicoes.marcar(alvo.ponto);
-    this.medicoes.apontar(alvo.ponto, alvo.encaixe);
+    if (this.descartado || !this.medindo) return;
+    if (this.modoMedicao === 'area') {
+      // fecha ao clicar no primeiro vértice ou de novo no último (duplo clique)
+      const primeiro = this.medicoes.primeiroVertice;
+      const fechar =
+        this.medicoes.pontosArea >= 3 &&
+        ((primeiro && this.pertoNaTela(primeiro, x, y)) ||
+          (alvo && this.ultimoCliqueArea && alvo.ponto.distanceTo(this.ultimoCliqueArea) < 1e-4));
+      if (fechar) {
+        this.fecharArea();
+        return;
+      }
+      if (!alvo) return;
+      const p = this.restringir(alvo.ponto);
+      this.medicoes.marcarVertice(p);
+      this.ultimoCliqueArea = alvo.ponto.clone();
+      this.medicoes.apontar(alvo.ponto, alvo.encaixe, p);
+      this.avisarMedidas();
+      return;
+    }
+    if (!alvo) return;
+    const p = this.restringir(alvo.ponto);
+    this.medicoes.marcar(p);
+    this.medicoes.apontar(alvo.ponto, alvo.encaixe, this.restringir(alvo.ponto));
     this.avisarMedidas();
   }
 
@@ -705,17 +990,39 @@ export class Visualizador {
         const alvo = await this.pontoSob(x, y).catch(() => null);
         // o ponteiro saiu do 3D ou a medição foi desligada enquanto o worker respondia
         if (!this.medindo || this.descartado || !this.ponteiroDentro) break;
-        this.medicoes.apontar(alvo?.ponto ?? null, alvo?.encaixe);
+        this.medicoes.apontar(alvo?.ponto ?? null, alvo?.encaixe, alvo ? this.restringir(alvo.ponto) : null);
       }
     } finally {
       this.cursorRodando = false;
     }
   }
 
+  /** Teclas da medição (só com ela ligada e fora de campos de texto): Esc, Enter, Backspace e Ctrl/⌘+Z. */
   private aoTeclar = (ev: KeyboardEvent) => {
-    if (ev.key !== 'Escape' || !this.medindo || !this.medicoes.emAndamento) return;
-    this.medicoes.cancelar();
-    this.avisarMedidas();
+    if (!this.medindo || this.descartado || digitando(ev.target)) return;
+    if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && ev.key.toLowerCase() === 'z') {
+      ev.preventDefault();
+      this.desfazerMedicao();
+      return;
+    }
+    if (ev.key === 'Escape') {
+      if (this.medicoes.emAndamento) this.medicoes.cancelar();
+      else if (this.medicoes.pontosArea) this.medicoes.cancelarArea();
+      else return;
+      this.ultimoCliqueArea = null;
+      this.avisarMedidas();
+      return;
+    }
+    if (this.modoMedicao !== 'area') return;
+    if (ev.key === 'Enter' && this.medicoes.pontosArea >= 3) {
+      ev.preventDefault();
+      this.fecharArea();
+    } else if (ev.key === 'Backspace' && this.medicoes.pontosArea) {
+      ev.preventDefault();
+      this.medicoes.desfazerVertice();
+      this.ultimoCliqueArea = null;
+      this.avisarMedidas();
+    }
   };
 
   // ---------------------------------------------------------------------------
@@ -808,6 +1115,7 @@ export class Visualizador {
     const m = this.fragments.list.get(id);
     if (!m) return;
     m.object.visible = !this.someDeVez(id);
+    if (this.isolado) await this.aplicarIsolamento(id, m);
     await this.repintarModelo(id, m);
     await this.fragments.core.update(true);
   }
@@ -816,7 +1124,31 @@ export class Visualizador {
     if (!this.descartado && this.fragments.list.has(modeloId)) await this.fragments.core.disposeModel(modeloId);
     this.pintadoSelecao.delete(modeloId);
     this.vultoPintado.delete(modeloId);
+    this.deslocamentos.delete(modeloId);
     this.limitesCorte = null;
+  }
+
+  /**
+   * Deixa à mostra só os elementos do mapa (o resultado de um filtro), em todos os modelos carregados; null volta
+   * tudo. Os escondidos não pegam clique nem encaixe de medida.
+   */
+  async isolar(mapa: MapaElementos | null) {
+    if (this.descartado) return;
+    this.isolado = mapa ? Object.fromEntries(Object.entries(mapa).map(([id, ids]) => [id, new Set(ids)])) : null;
+    await this.agendar('isolar', async () => {
+      await Promise.all([...this.fragments.list].map(([id, m]) => this.aplicarIsolamento(id, m)));
+      await this.fragments.core.update(true);
+    });
+  }
+
+  private async aplicarIsolamento(id: string, m: FRAGS.FragmentsModel) {
+    if (!this.isolado) {
+      await m.resetVisible();
+      return;
+    }
+    await m.setVisible(undefined, false);
+    const ids = this.isolado[id];
+    if (ids?.size) await m.setVisible([...this.expandir(id, ids)], true);
   }
 
   modelosCarregados() {
@@ -990,10 +1322,43 @@ export class Visualizador {
   }
 
   /** Seleciona um elemento pela tela (null limpa), sem mexer na câmera. */
-  async selecionar(sel: { modeloId: string; expressId: number } | null) {
+  async selecionar(sel: Selecionado | null) {
     if (this.descartado) return;
     this.selecaoAtual = sel ? { [sel.modeloId]: new Set([sel.expressId]) } : {};
     await this.agendar('pintar', () => this.repintarDiferenca());
+  }
+
+  /** Seleciona vários elementos de uma vez (resultado de um filtro, refino de um grupo), sem mexer na câmera. */
+  async selecionarVarios(mapa: MapaElementos) {
+    if (this.descartado) return;
+    this.selecaoAtual = Object.fromEntries(
+      Object.entries(mapa)
+        .filter(([, ids]) => ids.size)
+        .map(([id, ids]) => [id, new Set(ids)]),
+    );
+    await this.agendar('pintar', () => this.repintarDiferenca());
+  }
+
+  /** Aproxima a câmera da seleção (todos os elementos selecionados na tela). */
+  async enquadrarSelecao() {
+    if (this.descartado) return;
+    const caixa = new THREE.Box3();
+    await Promise.all(
+      Object.entries(this.filtrarCarregados(this.selecaoAtual)).map(async ([id, ids]) => {
+        const b = await this.fragments.list
+          .get(id)!
+          .getMergedBox([...this.expandir(id, ids)])
+          .catch(() => null);
+        if (b && !b.isEmpty()) caixa.union(b);
+      }),
+    );
+    if (caixa.isEmpty() || this.descartado) return;
+    const esfera = caixa.getBoundingSphere(new THREE.Sphere());
+    esfera.radius = Math.max(esfera.radius, 1.5);
+    await this.seguro(async () => {
+      await this.world.camera.controls.fitToSphere(esfera, true);
+      await this.fragments.core.update(true);
+    });
   }
 
   /** Cor (hex) e opacidade (0–1) de um modelo inteiro; null volta ao original. */
@@ -1009,11 +1374,10 @@ export class Visualizador {
     });
   }
 
+  /** Cores e opacidades voltam ao original; o que está ligado ou desligado continua como está. */
   async resetarEstilos() {
     if (this.descartado) return;
     this.estilos.clear();
-    this.ocultos.clear();
-    for (const m of this.fragments.list.values()) m.object.visible = true;
     await this.agendar('estilo:*', async () => {
       await Promise.all([...this.fragments.list].map(([id, m]) => this.repintarModelo(id, m)));
       await this.fragments.core.update(true);
@@ -1033,6 +1397,10 @@ export class Visualizador {
     window.removeEventListener('keydown', this.aoTeclar);
     if (this.atualizacaoPendente) cancelAnimationFrame(this.atualizacaoPendente);
     this.medicoes.dispose();
+    for (const n of this.niveis) n.linha.geometry.dispose();
+    this.niveis = [];
+    this.camadaNiveis.remove();
+    this.matNivel.dispose();
     this.components.dispose();
   }
 }

@@ -24,22 +24,37 @@ export const steps: TourStep[] = [
   {
     target: 'federado-modelos',
     title: 'Modelos: ligar, cor e opacidade',
-    body: 'Clique no título para abrir a lista. A caixa de cada disciplina liga e desliga o modelo, o quadrado troca a cor e a barra ajusta a opacidade. Desligada, a disciplina fica como um vulto transparente (ou some, se você marcar a opção no fim da lista) e não pega o clique: dá para selecionar o que está embutido nela. "Resetar" volta tudo ao original.',
+    body: 'Cada disciplina só é baixada quando é ligada: na primeira visita abre só a Arquitetura, e as que você ligar ficam lembradas para a obra. "Ligar todas" e "Desligar todas" trocam de uma vez. O quadrado troca a cor e a barra ajusta a opacidade. Desligada, a disciplina some (ou fica como vulto transparente, se você desmarcar a opção no fim da lista) e não pega o clique. "Resetar cores" volta cor e opacidade ao original.',
   },
   {
     target: 'federado-corte',
     title: 'Caixa de corte',
-    body: 'Liga uma caixa alinhada às paredes do prédio que recorta todos os modelos. Ajuste Altura, Comprimento e Largura pelas barras ou arraste as bolinhas nas faces da caixa, direto no 3D. "Ajustar à seleção" fecha a caixa em volta da peça selecionada; "Modelo inteiro" reabre.',
+    body: 'Liga uma caixa alinhada às paredes do prédio que recorta todos os modelos (atalho C). Em Pavimentos, escolha de um pavimento até outro: a caixa vai do piso do primeiro até logo abaixo do piso seguinte ao último. Ajuste Altura, Comprimento e Largura pelas barras ou arraste as bolinhas nas faces da caixa, direto no 3D. "Ajustar à seleção" fecha a caixa em volta da peça selecionada; "Modelo inteiro" reabre.',
   },
   {
     target: 'federado-medir',
     title: 'Medir',
-    body: 'Com a medição ligada, clique em dois pontos do modelo: o ponto encaixa em vértices (verde) e arestas (laranja), senão fica na superfície. A lista mostra a distância e as componentes horizontal e vertical. Esc cancela o primeiro ponto; desligar apaga as medidas.',
+    body: 'Distância (atalho M): clique em dois pontos; a lista mostra a distância e as componentes horizontal e vertical. Área (atalho A): clique nos cantos e feche no primeiro ponto, com dois cliques ou Enter; aparecem a área e o perímetro. O ponto encaixa em vértices (verde) e arestas (laranja). "Ortogonal" (atalho O) trava a medida na vertical ou ao longo das paredes. Ctrl+Z desfaz o último ponto ou a última medida; Esc cancela; desligar apaga as medidas.',
   },
   {
     target: 'federado-elemento',
     title: 'Elemento selecionado',
-    body: 'Os dados da peça clicada: modelo e arquivo, classe IFC, tipo, pavimento, material e GlobalId. "Quantitativos" traz as medidas do IFC e as calculadas pela geometria; "Propriedades", as propriedades da peça e do tipo. O X limpa a seleção.',
+    body: 'Os dados da peça clicada: a descrição da linha do orçamento a que ela está ligada, modelo e arquivo, classe IFC, tipo, pavimento, material e GlobalId. "Quantitativos" traz as medidas do IFC e as da geometria, com a unidade; "Propriedades", as da peça e do tipo; "Orçamento", as linhas da planilha com a quantidade que a peça leva e o insumo do Sienge. O X (ou Esc) limpa a seleção.',
+  },
+  {
+    target: 'federado-filtro',
+    title: 'Filtrar elementos',
+    body: 'Procura nas disciplinas ligadas por grupo (Pilar, Parede, Tubulação…), pavimento e um texto no nome ou no tipo ("circular", "bomba"). O resultado vira a seleção, com o resumo à direita; com "Mostrar só o resultado", o resto do modelo some até você limpar.',
+  },
+  {
+    target: 'federado-selecao',
+    title: 'Resumo da seleção',
+    body: 'Aparece com o filtro ou com Shift+clique (Ctrl ou ⌘ também) em mais de uma peça: total de elementos, volume, área e comprimento; divisão por grupo, tipo e pavimento (clique numa linha para ficar só com aqueles) e todos os quantitativos somados. "Excel" baixa o relatório; "Enquadrar" aproxima a câmera; "Só a seleção" esconde o resto.',
+  },
+  {
+    target: 'federado-ferramentas',
+    title: 'Barra da vista',
+    body: 'Níveis (atalho N): o contorno de cada pavimento com o nome e a elevação, posicionado pelas lajes. Grade do chão (G), tela cheia (F), a lista de atalhos de teclado e Recentralizar.',
   },
   {
     target: 'federado-recentralizar',

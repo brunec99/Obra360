@@ -1,7 +1,10 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Ruler } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Download, Ruler } from 'lucide-react';
 import { selectWorkPlanning } from '@/application/use-cases/get-planning';
+import { compareStoreys } from '@/domain/storey-order';
+import type { XlsxValue } from '@/domain/xlsx-writer';
+import { downloadXlsx, fileSlug } from '@/shared/xlsx-download';
 import { groupOf } from './groups';
 import { usePlanning } from '@/modules/planejamento/planning-provider';
 import { Callout, Empty, LoadState, Missing, StatCard } from '@/modules/planejamento/ui';
@@ -67,35 +70,11 @@ async function readJson<T>(url: string, fallback: string): Promise<T> {
   return body;
 }
 
-const slug = (text: string) =>
-  text
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^a-zA-Z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .toLowerCase() || 'modelo';
-
-/** O destino é a planilha da obra: o Excel em pt-BR lê `;` como separador e vírgula como decimal,
- * e sem o BOM ele mostra os acentos quebrados. */
-function downloadCsv(fileName: string, rows: (string | number)[][]) {
-  const text = rows
-    .map(row =>
-      row
-        .map(cell =>
-          typeof cell === 'number'
-            ? cell.toLocaleString('pt-BR', { useGrouping: false, maximumFractionDigits: 2 })
-            : `"${cell.replace(/"/g, '""')}"`,
-        )
-        .join(';'),
-    )
-    .join('\r\n');
-  const url = URL.createObjectURL(new Blob([`﻿${text}`], { type: 'text/csv;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  URL.revokeObjectURL(url);
-}
+/** Linhas por página da consulta de elementos (a rota aceita só estas). */
+const PAGE_SIZES = [25, 50, 100, 250, 500];
+const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+/** Pavimentos de baixo para cima pelo nome; "Sem informação" sempre no fim. */
+const byStorey = (a: string, b: string) => (a === SEM_INFO ? 1 : 0) - (b === SEM_INFO ? 1 : 0) || compareStoreys(a, b);
 
 export function IfcQuantities({ workId }: { workId: string }) {
   const context = usePlanning();
@@ -131,7 +110,7 @@ export function IfcQuantities({ workId }: { workId: string }) {
         </h2>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
           <p className="text-xs text-slate-500">
-            Quantidades somadas, distribuição dos elementos e consulta elemento a elemento, com exportação em CSV.
+            Quantidades somadas, distribuição dos elementos e consulta elemento a elemento, com exportação em Excel.
           </p>
           <HelpNote compact title="Como funciona: quantitativo">
             <p>
@@ -140,12 +119,14 @@ export function IfcQuantities({ workId }: { workId: string }) {
               compõem.
             </p>
             <p>
-              A distribuição por classe IFC e por pavimento conta os elementos transcritos. Elemento sem pavimento na estrutura espacial
-              aparece como “{SEM_INFO}” e fica fora do filtro por pavimento.
+              A distribuição por classe IFC e por pavimento conta os elementos transcritos. Os pavimentos aparecem de baixo para cima
+              (fundação, subsolos, térreo, tipos, ático, cobertura), pelo nome; dá para ordenar pela quantidade. Elemento sem pavimento na
+              estrutura espacial aparece como “{SEM_INFO}” e fica fora do filtro por pavimento.
             </p>
             <p>
-              A consulta elemento a elemento é paginada e filtrável. O CSV sai no formato da planilha da obra: separador “;”, vírgula
-              decimal e acentos preservados.
+              A consulta elemento a elemento abre recolhida: clique no título para ver a lista, filtrável e paginada (25 a 500 por página).
+              O Excel das quantidades leva também a distribuição por classe e por pavimento; o Excel da consulta leva todos os elementos do
+              filtro, não só a página da tela.
             </p>
           </HelpNote>
         </div>
@@ -202,7 +183,7 @@ export function IfcQuantities({ workId }: { workId: string }) {
           </div>
 
           {version ? (
-            <VersionQuantities key={version.id} versionId={version.id} fileStem={`${slug(model.name)}-v${version.version}`} />
+            <VersionQuantities key={version.id} versionId={version.id} fileStem={`${fileSlug(model.name)}-v${version.version}`} />
           ) : (
             <div className="mt-4">
               <Empty>Este modelo ainda não tem versão enviada. Envie o arquivo IFC no painel de modelos acima.</Empty>
@@ -224,6 +205,10 @@ function VersionQuantities({ versionId, fileStem }: { versionId: string; fileSte
   const [list, setList] = useState<ElementPage>();
   const [listError, setListError] = useState('');
   const [loadingList, setLoadingList] = useState(false);
+  // A consulta abre recolhida: a maioria das visitas quer só as somas, e a lista é uma ida a mais ao banco.
+  const [listOpen, setListOpen] = useState(false);
+  const [pageSize, setPageSize] = useState(50);
+  const [exporting, setExporting] = useState('');
 
   useEffect(() => {
     let dropped = false;
@@ -248,14 +233,14 @@ function VersionQuantities({ versionId, fileStem }: { versionId: string; fileSte
   const hasElements = (summary?.elementos ?? 0) > 0;
 
   useEffect(() => {
-    if (!hasElements) {
+    if (!hasElements || !listOpen) {
       setList(undefined);
       return;
     }
     let dropped = false;
     setLoadingList(true);
     setListError('');
-    const query = new URLSearchParams({ versionId, pagina: String(page) });
+    const query = new URLSearchParams({ versionId, pagina: String(page), porPagina: String(pageSize) });
     if (storey) query.set('pavimento', storey);
     if (ifcClass) query.set('classe', ifcClass);
     readJson<ElementPage>(`/api/ifc/elements?${query.toString()}`, 'Falha ao consultar os elementos do modelo.')
@@ -272,7 +257,7 @@ function VersionQuantities({ versionId, fileStem }: { versionId: string; fileSte
     return () => {
       dropped = true;
     };
-  }, [versionId, hasElements, page, storey, ifcClass]);
+  }, [versionId, hasElements, listOpen, page, pageSize, storey, ifcClass]);
 
   if (loadingSummary)
     return (
@@ -303,7 +288,7 @@ function VersionQuantities({ versionId, fileStem }: { versionId: string; fileSte
   const storeys = summary.porPavimento
     .map(p => p.nome)
     .filter(nome => nome !== SEM_INFO)
-    .sort(byText);
+    .sort(compareStoreys);
   const classes = summary.porClasse
     .map(c => c.nome)
     .slice()
@@ -314,25 +299,88 @@ function VersionQuantities({ versionId, fileStem }: { versionId: string; fileSte
   const last = list ? first + list.elementos.length - 1 : 1;
   const lastPage = list ? Math.max(0, Math.ceil(list.total / list.porPagina) - 1) : 0;
 
-  const exportQuantities = () =>
-    downloadCsv(`quantitativo-${fileStem}.csv`, [
-      ['Quantidade', 'Tipo', 'Unidade', 'Total', 'Itens'],
-      ...summary.quantidades.map(q => [q.nome, kindLabel(q.kind), q.unidade ?? '', q.total, q.itens]),
+  const exportQuantities = () => {
+    const distribution = (head: string, rows: Distribution[], translate?: (nome: string) => string): XlsxValue[][] => [
+      translate ? [head, 'Classe IFC', 'Elementos', 'Participação'] : [head, 'Elementos', 'Participação'],
+      ...rows.map(row => {
+        const part = summary.elementos ? Math.round((row.total / summary.elementos) * 10000) / 10000 : 0;
+        return translate ? [translate(row.nome), row.nome, row.total, part] : [row.nome, row.total, part];
+      }),
+    ];
+    downloadXlsx(`quantitativo-${fileStem}-${today()}`, [
+      {
+        name: 'Quantidades',
+        rows: [
+          ['Quantidade', 'Tipo', 'Unidade', 'Total', 'Itens'],
+          ...summary.quantidades.map(q => [q.nome, kindLabel(q.kind), q.unidade ?? '', q.total, q.itens]),
+        ],
+        widths: [32, 14, 10, 16, 10],
+      },
+      { name: 'Por classe', rows: distribution('Elemento', summary.porClasse, groupOf), widths: [18, 28, 12, 14] },
+      {
+        name: 'Por pavimento',
+        rows: distribution(
+          'Pavimento',
+          summary.porPavimento.slice().sort((a, b) => byStorey(a.nome, b.nome)),
+        ),
+        widths: [36, 12, 14],
+      },
     ]);
-  const exportElements = () => {
-    if (list)
-      downloadCsv(`elementos-${fileStem}-pagina-${list.pagina + 1}.csv`, [
-        ['Express ID', 'GlobalId', 'Elemento', 'Classe IFC', 'Nome', 'Tipo', 'Pavimento'],
-        ...list.elementos.map(e => [
-          e.express_id,
-          e.global_id ?? '',
-          groupOf(e.ifc_class),
-          e.ifc_class,
-          e.name ?? '',
-          e.object_type ?? '',
-          e.storey ?? '',
-        ]),
-      ]);
+  };
+  // Todos os elementos do filtro, não só a página da tela: a rota entrega de 5000 em 5000 até o total.
+  const exportElements = async () => {
+    if (exporting) return;
+    setExporting('Lendo os elementos…');
+    setListError('');
+    try {
+      const rows: ElementRow[] = [];
+      for (let pagina = 0; ; pagina++) {
+        const query = new URLSearchParams({ versionId, pagina: String(pagina), exportar: '1' });
+        if (storey) query.set('pavimento', storey);
+        if (ifcClass) query.set('classe', ifcClass);
+        const body = await readJson<ElementPage>(`/api/ifc/elements?${query.toString()}`, 'Falha ao ler os elementos para o Excel.');
+        rows.push(...body.elementos);
+        setExporting(`Lendo ${count(rows.length)} de ${count(body.total)}…`);
+        if (body.elementos.length < body.porPagina || rows.length >= body.total) break;
+      }
+      const filter = [storey && `pavimento ${storey}`, ifcClass && `classe ${ifcClass}`].filter(Boolean).join(', ') || 'sem filtro';
+      downloadXlsx(
+        `elementos-${fileStem}${storey || ifcClass ? `-${fileSlug([storey, ifcClass].filter(Boolean).join(' '))}` : ''}-${today()}`,
+        [
+          {
+            name: 'Elementos',
+            rows: [
+              ['Express ID', 'GlobalId', 'Elemento', 'Classe IFC', 'Nome', 'Tipo', 'Pavimento'],
+              ...rows.map(e => [
+                e.express_id,
+                e.global_id ?? '',
+                groupOf(e.ifc_class),
+                e.ifc_class,
+                e.name ?? '',
+                e.object_type ?? '',
+                e.storey ?? '',
+              ]),
+            ],
+            widths: [11, 24, 14, 22, 44, 44, 24],
+          },
+          {
+            name: 'Sobre',
+            header: 0,
+            rows: [
+              ['Arquivo', fileStem],
+              ['Filtro', filter],
+              ['Elementos', rows.length],
+              ['Gerado em', today()],
+            ],
+            widths: [14, 60],
+          },
+        ],
+      );
+    } catch (cause) {
+      setListError(cause instanceof Error ? cause.message : 'Falha ao ler os elementos para o Excel.');
+    } finally {
+      setExporting('');
+    }
   };
 
   return (
@@ -349,9 +397,15 @@ function VersionQuantities({ versionId, fileStem }: { versionId: string; fileSte
             Quantidades do modelo
           </h3>
           {summary.quantidades.length > 0 && (
-            <button data-tour="ifc-quant-export" type="button" className="button-ghost" onClick={exportQuantities}>
+            <button
+              data-tour="ifc-quant-export"
+              type="button"
+              className="button-ghost"
+              onClick={exportQuantities}
+              title="Quantidades, distribuição por classe e por pavimento"
+            >
               <Download size={15} />
-              Exportar CSV
+              Exportar Excel
             </button>
           )}
         </div>
@@ -407,6 +461,8 @@ function VersionQuantities({ versionId, fileStem }: { versionId: string; fileSte
           rows={summary.porPavimento}
           total={summary.elementos}
           head="Pavimento"
+          orderBy={byStorey}
+          orderLabel="altura"
         />
       </div>
 
@@ -421,156 +477,195 @@ function VersionQuantities({ versionId, fileStem }: { versionId: string; fileSte
       )}
 
       <section data-tour="ifc-elements" className="panel mt-5 overflow-hidden" aria-labelledby="quantitativo-elementos-title">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
+        <div className={`flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 ${listOpen ? 'border-b border-slate-100' : ''}`}>
           <h3 id="quantitativo-elementos-title" className="text-sm font-bold text-slate-800">
-            Consulta de elementos
-          </h3>
-          {list && list.elementos.length > 0 && (
-            <button data-tour="ifc-elements-export" type="button" className="button-ghost" onClick={exportElements}>
-              <Download size={15} />
-              Exportar esta página (CSV)
-            </button>
-          )}
-        </div>
-
-        <div data-tour="ifc-elements-filters" className="flex flex-wrap items-end gap-4 border-b border-slate-100 px-5 py-4">
-          <label className="block text-xs font-semibold text-slate-600">
-            <span className="mb-1.5 block">Pavimento</span>
-            {/* Trocar o filtro muda o conjunto inteiro: manter a página atual mostraria uma faixa que talvez não exista mais. */}
-            <select
-              className="field w-full sm:w-56"
-              aria-label="Filtrar elementos por pavimento"
-              value={storey}
-              disabled={storeys.length === 0}
-              onChange={event => {
-                setStorey(event.target.value);
-                setPage(0);
-              }}
-            >
-              <option value="">Todos os pavimentos</option>
-              {storeys.map(nome => (
-                <option key={nome} value={nome}>
-                  {nome}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block text-xs font-semibold text-slate-600">
-            <span className="mb-1.5 block">Classe IFC</span>
-            <select
-              className="field w-full sm:w-56"
-              aria-label="Filtrar elementos por classe IFC"
-              value={ifcClass}
-              onChange={event => {
-                setIfcClass(event.target.value);
-                setPage(0);
-              }}
-            >
-              <option value="">Todas as classes</option>
-              {classes.map(nome => (
-                <option key={nome} value={nome}>
-                  {groupOf(nome)} · {nome}
-                </option>
-              ))}
-            </select>
-          </label>
-          {(storey || ifcClass) && (
             <button
               type="button"
-              className="button-ghost"
-              onClick={() => {
-                setStorey('');
-                setIfcClass('');
-                setPage(0);
-              }}
+              className="flex items-center gap-1.5"
+              aria-expanded={listOpen}
+              aria-controls="quantitativo-elementos-corpo"
+              onClick={() => setListOpen(value => !value)}
             >
-              Limpar filtros
+              {listOpen ? <ChevronDown size={15} aria-hidden /> : <ChevronRight size={15} aria-hidden />}
+              Consulta de elementos
+              <span className="text-xs font-normal text-slate-500">· {count(summary.elementos)} elementos</span>
+            </button>
+          </h3>
+          {listOpen && list && list.total > 0 && (
+            <button
+              data-tour="ifc-elements-export"
+              type="button"
+              className="button-ghost"
+              disabled={Boolean(exporting)}
+              onClick={() => void exportElements()}
+              title="Todos os elementos do filtro, não só a página da tela"
+            >
+              <Download size={15} />
+              {exporting || `Exportar Excel (${count(list.total)})`}
             </button>
           )}
         </div>
 
-        {listError && (
-          <div className="px-5 pt-4">
-            <Callout tone="danger" role="alert">
-              {listError}
-            </Callout>
-          </div>
-        )}
-        {loadingList && !list ? (
-          <p role="status" className="px-5 py-4 text-xs font-semibold text-primary">
-            Consultando os elementos…
-          </p>
-        ) : !list ? null : list.total === 0 ? (
-          <div className="p-5">
-            <Empty>Nenhum elemento com esse filtro nesta versão. Limpe o filtro para ver a lista completa.</Empty>
-          </div>
-        ) : (
-          <>
-            <div className="overflow-x-auto custom-scrollbar" role="region" aria-label="Elementos transcritos do modelo" tabIndex={0}>
-              <table className="data-table min-w-[900px]">
-                <thead>
-                  <tr>
-                    {['Express ID', 'GlobalId', 'Classe IFC', 'Nome', 'Tipo', 'Pavimento'].map(l => (
-                      <th scope="col" key={l}>
-                        {l}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {list.elementos.map(e => (
-                    <tr key={e.express_id}>
-                      <th scope="row" className="tabular-nums">
-                        {e.express_id}
-                      </th>
-                      <td className="font-mono text-xs break-all">{dash(e.global_id)}</td>
-                      <td className="whitespace-nowrap">
-                        {groupOf(e.ifc_class)}
-                        <span className="mt-0.5 block text-xs text-slate-400">{e.ifc_class}</span>
-                      </td>
-                      <td>{dash(e.name)}</td>
-                      <td>{dash(e.object_type)}</td>
-                      <td className="whitespace-nowrap">{dash(e.storey)}</td>
-                    </tr>
+        {listOpen && (
+          <div id="quantitativo-elementos-corpo">
+            <div data-tour="ifc-elements-filters" className="flex flex-wrap items-end gap-4 border-b border-slate-100 px-5 py-4">
+              <label className="block text-xs font-semibold text-slate-600">
+                <span className="mb-1.5 block">Pavimento</span>
+                {/* Trocar o filtro muda o conjunto inteiro: manter a página atual mostraria uma faixa que talvez não exista mais. */}
+                <select
+                  className="field w-full sm:w-56"
+                  aria-label="Filtrar elementos por pavimento"
+                  value={storey}
+                  disabled={storeys.length === 0}
+                  onChange={event => {
+                    setStorey(event.target.value);
+                    setPage(0);
+                  }}
+                >
+                  <option value="">Todos os pavimentos</option>
+                  {storeys.map(nome => (
+                    <option key={nome} value={nome}>
+                      {nome}
+                    </option>
                   ))}
-                </tbody>
-              </table>
+                </select>
+              </label>
+              <label className="block text-xs font-semibold text-slate-600">
+                <span className="mb-1.5 block">Classe IFC</span>
+                <select
+                  className="field w-full sm:w-56"
+                  aria-label="Filtrar elementos por classe IFC"
+                  value={ifcClass}
+                  onChange={event => {
+                    setIfcClass(event.target.value);
+                    setPage(0);
+                  }}
+                >
+                  <option value="">Todas as classes</option>
+                  {classes.map(nome => (
+                    <option key={nome} value={nome}>
+                      {groupOf(nome)} · {nome}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {(storey || ifcClass) && (
+                <button
+                  type="button"
+                  className="button-ghost"
+                  onClick={() => {
+                    setStorey('');
+                    setIfcClass('');
+                    setPage(0);
+                  }}
+                >
+                  Limpar filtros
+                </button>
+              )}
+              <label className="block text-xs font-semibold text-slate-600">
+                <span className="mb-1.5 block">Por página</span>
+                <select
+                  className="field w-full sm:w-28"
+                  aria-label="Elementos por página"
+                  value={pageSize}
+                  onChange={event => {
+                    setPageSize(Number(event.target.value));
+                    setPage(0);
+                  }}
+                >
+                  {PAGE_SIZES.map(size => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
-            <div
-              data-tour="ifc-elements-pages"
-              className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3.5"
-            >
-              <p role="status" className="text-xs text-slate-500">
-                {loadingList ? (
-                  'Consultando os elementos…'
-                ) : (
-                  <>
-                    Mostrando {count(first)} a {count(last)} de {count(list.total)} · página {count(page + 1)} de {count(lastPage + 1)}
-                  </>
-                )}
-              </p>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className="button-ghost"
-                  disabled={loadingList || page === 0}
-                  onClick={() => setPage(p => Math.max(0, p - 1))}
-                >
-                  <ChevronLeft size={15} />
-                  Anterior
-                </button>
-                <button
-                  type="button"
-                  className="button-ghost"
-                  disabled={loadingList || page >= lastPage}
-                  onClick={() => setPage(p => p + 1)}
-                >
-                  Próxima
-                  <ChevronRight size={15} />
-                </button>
+
+            {listError && (
+              <div className="px-5 pt-4">
+                <Callout tone="danger" role="alert">
+                  {listError}
+                </Callout>
               </div>
-            </div>
-          </>
+            )}
+            {loadingList && !list ? (
+              <p role="status" className="px-5 py-4 text-xs font-semibold text-primary">
+                Consultando os elementos…
+              </p>
+            ) : !list ? null : list.total === 0 ? (
+              <div className="p-5">
+                <Empty>Nenhum elemento com esse filtro nesta versão. Limpe o filtro para ver a lista completa.</Empty>
+              </div>
+            ) : (
+              <>
+                <div className="overflow-x-auto custom-scrollbar" role="region" aria-label="Elementos transcritos do modelo" tabIndex={0}>
+                  <table className="data-table min-w-[900px]">
+                    <thead>
+                      <tr>
+                        {['Express ID', 'GlobalId', 'Classe IFC', 'Nome', 'Tipo', 'Pavimento'].map(l => (
+                          <th scope="col" key={l}>
+                            {l}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {list.elementos.map(e => (
+                        <tr key={e.express_id}>
+                          <th scope="row" className="tabular-nums">
+                            {e.express_id}
+                          </th>
+                          <td className="font-mono text-xs break-all">{dash(e.global_id)}</td>
+                          <td className="whitespace-nowrap">
+                            {groupOf(e.ifc_class)}
+                            <span className="mt-0.5 block text-xs text-slate-400">{e.ifc_class}</span>
+                          </td>
+                          <td>{dash(e.name)}</td>
+                          <td>{dash(e.object_type)}</td>
+                          <td className="whitespace-nowrap">{dash(e.storey)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div
+                  data-tour="ifc-elements-pages"
+                  className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3.5"
+                >
+                  <p role="status" className="text-xs text-slate-500">
+                    {loadingList ? (
+                      'Consultando os elementos…'
+                    ) : (
+                      <>
+                        Mostrando {count(first)} a {count(last)} de {count(list.total)} · página {count(page + 1)} de {count(lastPage + 1)}
+                      </>
+                    )}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="button-ghost"
+                      disabled={loadingList || page === 0}
+                      onClick={() => setPage(p => Math.max(0, p - 1))}
+                    >
+                      <ChevronLeft size={15} />
+                      Anterior
+                    </button>
+                    <button
+                      type="button"
+                      className="button-ghost"
+                      disabled={loadingList || page >= lastPage}
+                      onClick={() => setPage(p => p + 1)}
+                    >
+                      Próxima
+                      <ChevronRight size={15} />
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
         )}
       </section>
     </>
@@ -584,6 +679,8 @@ function DistributionPanel({
   total,
   head,
   translate,
+  orderBy,
+  orderLabel,
 }: {
   title: string;
   label: string;
@@ -591,10 +688,36 @@ function DistributionPanel({
   total: number;
   head: string;
   translate?: (nome: string) => string;
+  /** Ordem natural da lista (pavimentos: de baixo para cima); sem ela, fica a do banco (mais elementos primeiro). */
+  orderBy?: (a: string, b: string) => number;
+  orderLabel?: string;
 }) {
+  const [natural, setNatural] = useState(true);
+  const shown = orderBy && natural ? rows.slice().sort((a, b) => orderBy(a.nome, b.nome)) : rows.slice().sort((a, b) => b.total - a.total);
   return (
     <section className="panel overflow-hidden" aria-label={title}>
-      <h3 className="border-b border-slate-100 px-5 py-3.5 text-sm font-bold text-slate-800">{title}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
+        <h3 className="text-sm font-bold text-slate-800">{title}</h3>
+        {orderBy && rows.length > 1 && (
+          <div className="flex items-center gap-1 text-xs" role="group" aria-label="Ordenar">
+            <span className="text-slate-500">Ordenar:</span>
+            {[
+              [true, orderLabel ?? 'nome'],
+              [false, 'quantidade'],
+            ].map(([value, text]) => (
+              <button
+                key={String(text)}
+                type="button"
+                aria-pressed={natural === value}
+                className={`rounded-md px-2 py-0.5 ${natural === value ? 'bg-primary-soft font-semibold text-primary-ink' : 'text-slate-600 hover:bg-slate-100'}`}
+                onClick={() => setNatural(value as boolean)}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       {rows.length === 0 ? (
         <div className="p-5">
           <Empty>Nenhuma informação transcrita.</Empty>
@@ -612,7 +735,7 @@ function DistributionPanel({
               </tr>
             </thead>
             <tbody>
-              {rows.map(row => (
+              {shown.map(row => (
                 <tr key={row.nome}>
                   <th scope="row">
                     {translate ? translate(row.nome) : row.nome}

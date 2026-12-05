@@ -41,6 +41,20 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.20.1',
+    date: '2026-12-05',
+    level: 'feature',
+    title: 'Modelo federado: níveis, medição de área, filtro de elementos, seleção de vários e relatório em Excel',
+    changes: [
+      'Modelos do Orçamento 4D: cada disciplina só é baixada quando é ligada (na primeira visita, só a Arquitetura), e as ligadas ficam lembradas por obra. Novos botões “Ligar todas” e “Desligar todas”; desligada, a disciplina some por padrão.',
+      'Níveis: o contorno de cada pavimento em volta do prédio, com o nome e a elevação. Caixa de corte de um pavimento até outro. Grade do chão e tela cheia na barra do canto da cena.',
+      'Medir: área de um polígono (com o perímetro), trava ortogonal na vertical ou ao longo das paredes e Ctrl+Z para desfazer. Atalhos C, M, A, O, N, G e F.',
+      'Painel da peça com a unidade de cada quantitativo e a aba Orçamento: a linha da planilha a que a peça está ligada, a quantidade e o insumo do Sienge.',
+      'Shift+clique (ou Ctrl/⌘) soma peças à seleção; “Filtrar elementos” procura por grupo, pavimento e texto. O resumo mostra volume, área e comprimento, divide por grupo, tipo e pavimento e baixa o relatório em Excel.',
+      'Arquivos IFC → Quantitativo: pavimentos de baixo para cima, consulta de elementos recolhida com 25 a 500 por página e exportação em Excel, inclusive de todos os elementos do filtro.',
+    ],
+  },
+  {
     version: '1.19.1',
     date: '2026-12-04',
     level: 'feature',
@@ -50,6 +64,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'A lista também abre pela seta que aparece na célula e por Alt+↓; ↑ ↓ e Enter escolhem pelo teclado. A defasagem continua escrita depois do número (5II+2 dias).',
       'Botão “Tela cheia” na barra do cronograma (e na barra de status): a tabela e o Gantt ocupam a tela inteira, sem a lateral e as bordas do navegador. Esc ou “Sair da tela cheia” voltam.',
     ],
+    commit: 'c3f30b4a66e0',
   },
   {
     version: '1.18.1',

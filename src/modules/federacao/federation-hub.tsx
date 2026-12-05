@@ -111,12 +111,16 @@ export function FederationHub({ workId }: { workId: string }) {
                   quando um IFC é reenviado no Orçamento 4D, a revisão nova aparece aqui ao reabrir a tela.
                 </p>
                 <p>
-                  Em Modelos, a caixa de cada disciplina liga e desliga, o quadrado troca a cor e a barra ajusta a opacidade. Caixa de corte
-                  recorta o prédio pelas faces; Medir tira a distância entre dois pontos; o clique numa peça mostra os dados dela.
+                  Cada disciplina só é baixada quando é ligada em Modelos (na primeira visita, só a Arquitetura). Caixa de corte recorta o
+                  prédio pelas faces ou de um pavimento a outro; Medir tira distâncias e áreas; Níveis mostra cada pavimento com a elevação.
                 </p>
                 <p>
-                  Cor, opacidade e disciplinas desligadas ficam guardadas neste navegador. São só de visualização: não mudam nada no
-                  Orçamento 4D nem para outras pessoas.
+                  O clique numa peça mostra os dados dela e a linha do orçamento a que está ligada. Shift+clique ou Filtrar elementos junta
+                  várias peças num resumo com volume, área, comprimento e o relatório em Excel.
+                </p>
+                <p>
+                  Cor, opacidade, disciplinas ligadas, grade e níveis ficam guardados neste navegador. São só de visualização: não mudam
+                  nada no Orçamento 4D nem para outras pessoas.
                 </p>
               </HelpNote>
             </span>
@@ -153,7 +157,7 @@ export function FederationHub({ workId }: { workId: string }) {
               ` · ${Math.round(megabytes).toLocaleString('pt-BR')} MB de geometria (fica guardada neste navegador depois da primeira vez)`}
           </p>
           <div className="h-[calc(100dvh-21rem)] min-h-[520px]">
-            <OrcamentoScene key={workId} workId={workId} models={models} />
+            <OrcamentoScene key={workId} workId={workId} workName={work.name} models={models} />
           </div>
         </FederationSection>
       )}

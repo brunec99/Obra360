@@ -64,8 +64,13 @@
   overflow-y: auto;
 }
 .f3d-painel.f3d-corte,
-.f3d-painel.f3d-medicao {
+.f3d-painel.f3d-medicao,
+.f3d-painel.f3d-filtro {
   flex-shrink: 0;
+}
+.f3d-painel.f3d-filtro {
+  max-height: 50%;
+  overflow-y: auto;
 }
 .f3d-painel.f3d-corte.ativo {
   border-color: #2563eb;
@@ -362,26 +367,7 @@
   background: rgba(162, 28, 175, 0.78);
 }
 
-/* botão de recentralizar e avisos */
-.f3d-flutuante {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  z-index: 2;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 2px 8px rgba(13, 31, 43, 0.12);
-  color: var(--color-slate-700);
-}
-.f3d-flutuante:hover:not(:disabled) {
-  border-color: var(--color-primary);
-  background: #fff;
-  color: var(--color-primary);
-}
+/* avisos */
 .f3d-avisos {
   position: absolute;
   bottom: 12px;
@@ -390,7 +376,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-width: min(440px, calc(100% - 76px));
+  max-width: min(440px, calc(100% - 290px));
 }
 .f3d-status {
   padding: 7px 12px;
@@ -406,6 +392,7 @@
 .f3d-vazio {
   position: absolute;
   inset: 0;
+  pointer-events: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -512,6 +499,271 @@
   color: #6d28d9;
 }
 
+/* tela cheia: o fundo da cena ocupa a tela toda */
+.f3d.cheia {
+  width: 100vw;
+  height: 100vh;
+}
+
+/* Modelos: ligar/desligar todas e o andamento do download de cada disciplina */
+.f3d-acoes.f3d-acoes-topo {
+  margin: 2px 0 4px;
+}
+.f3d-carregando {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: var(--color-primary-soft);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-primary-ink);
+}
+.f3d-tecla {
+  display: inline-flex;
+  align-items: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: auto;
+  padding: 0 5px;
+  border: 1px solid var(--color-slate-300);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: #fff;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--color-slate-500);
+}
+.f3d-titulo .f3d-tecla {
+  margin-left: 6px;
+}
+
+/* caixa de corte: de um pavimento a outro */
+.f3d-pavimentos {
+  display: grid;
+  grid-template-columns: auto 1fr 1fr;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0 6px;
+  border-bottom: 1px solid var(--color-slate-100);
+}
+.f3d select,
+.f3d input[type='search'] {
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: #fff;
+  font-size: 12px;
+  color: var(--color-slate-700);
+}
+
+/* medição: distância | área */
+.f3d-segmentos {
+  display: flex;
+  gap: 4px;
+  margin: 4px 0 2px;
+}
+.f3d-segmentos button {
+  flex: 1;
+  justify-content: center;
+  min-height: 26px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: #fff;
+  font-size: 12px;
+  color: var(--color-slate-700);
+}
+.f3d-segmentos button[aria-pressed='true'] {
+  border-color: #c026d3;
+  background: #fdf4ff;
+  color: #a21caf;
+  font-weight: 600;
+}
+.f3d .medida-rotulo.area {
+  background: #86198f;
+}
+
+/* filtro */
+.f3d-filtro-campos {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+}
+.f3d-filtro-campos > label:not(.f3d-opcao) {
+  display: grid;
+  gap: 2px;
+}
+.f3d-filtro-campos > label > span {
+  font-size: 11px;
+  color: var(--color-slate-500);
+}
+
+/* resumo de vários elementos */
+.f3d-totais {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 10px;
+}
+.f3d-totais div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-slate-100);
+  border-radius: 8px;
+  background: var(--color-slate-50);
+}
+.f3d-totais span {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-slate-500);
+}
+.f3d-totais b {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-slate-900);
+  white-space: nowrap;
+}
+.f3d-tabela th {
+  padding: 4px 6px 4px 0;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-align: left;
+  text-transform: uppercase;
+  color: var(--color-slate-500);
+}
+.f3d-tabela th.num {
+  text-align: right;
+}
+.f3d-grupos tr.clicavel {
+  cursor: pointer;
+}
+.f3d-grupos tr.clicavel:hover td,
+.f3d-grupos tr.clicavel:focus-visible td {
+  background: var(--color-primary-soft);
+}
+.f3d-unidade {
+  color: var(--color-slate-500);
+}
+.f3d-erro {
+  color: var(--color-danger);
+}
+
+/* linhas do orçamento do elemento */
+.f3d-orcamento-nome {
+  margin-top: 4px;
+  font-weight: 600;
+  color: var(--color-primary-ink);
+}
+.f3d-orcamento {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.f3d-orcamento-linha {
+  padding: 6px 0;
+  border-top: 1px solid var(--color-slate-100);
+}
+.f3d-orcamento-topo {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* barra da vista (níveis, grade, tela cheia, atalhos, recentralizar) */
+.f3d-ferramentas {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 2;
+  display: flex;
+  gap: 6px;
+}
+.f3d-ferramentas button {
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 4px 14px rgba(13, 31, 43, 0.1);
+  color: var(--color-slate-600);
+}
+.f3d-ferramentas button:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  background: #fff;
+  color: var(--color-primary);
+}
+.f3d-ferramentas button[aria-pressed='true'] {
+  border-color: var(--color-primary-ring);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-ink);
+}
+.f3d-atalhos {
+  position: absolute;
+  right: 12px;
+  bottom: 62px;
+  z-index: 3;
+  width: 300px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(13, 31, 43, 0.16);
+}
+.f3d-atalhos table {
+  width: 100%;
+  margin-top: 6px;
+  border-collapse: collapse;
+}
+.f3d-atalhos td {
+  padding: 3px 6px 3px 0;
+  vertical-align: middle;
+}
+.f3d-atalhos .f3d-tecla {
+  margin: 0;
+  white-space: nowrap;
+}
+.f3d-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  color: var(--color-primary);
+  vertical-align: middle;
+}
+
+/* níveis sobre o 3D (criados e posicionados pelo viewer a cada quadro) */
+.f3d .niveis-rotulos {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.f3d .nivel-rotulo {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 1px 6px;
+  border-left: 3px solid #0f766e;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.88);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #115e59;
+  white-space: pre;
+  will-change: transform;
+}
+
 @media (max-width: 900px) {
   .f3d-esquerda {
     top: 8px;
@@ -536,10 +788,12 @@
     max-width: none;
     max-height: 55%;
   }
-  .f3d-flutuante {
+  .f3d-ferramentas {
     right: 8px;
     bottom: 8px;
-    width: 44px;
-    height: 44px;
+  }
+  .f3d-avisos {
+    max-width: calc(100% - 16px);
+    bottom: 60px;
   }
 }

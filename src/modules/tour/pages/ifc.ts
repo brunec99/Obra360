@@ -68,27 +68,27 @@ export const steps: TourStep[] = [
   {
     target: 'ifc-quant-export',
     title: 'Exportar quantidades',
-    body: 'Baixa a tabela de quantidades em CSV no formato da planilha da obra: separador ";", vírgula decimal e acentos preservados no Excel.',
+    body: 'Baixa em Excel (.xlsx) as quantidades e a distribuição dos elementos por classe e por pavimento.',
   },
   {
     target: 'ifc-quant-distribution',
     title: 'Distribuição dos elementos',
-    body: 'Quantos elementos há por classe IFC e por pavimento, com a participação no total. Elemento sem pavimento aparece como "Sem informação" e fica fora do filtro por pavimento.',
+    body: 'Quantos elementos há por classe IFC e por pavimento, com a participação no total. Os pavimentos aparecem de baixo para cima (fundação, subsolos, térreo, tipos, ático, cobertura); "quantidade" ordena pelo número de elementos. Elemento sem pavimento aparece como "Sem informação" e fica fora do filtro por pavimento.',
   },
   {
     target: 'ifc-elements',
     title: 'Consulta de elementos',
-    body: 'A lista elemento a elemento, 500 por página: Express ID, GlobalId, classe IFC, nome, tipo e pavimento.',
+    body: 'Abre recolhida: clique no título para ver a lista elemento a elemento (Express ID, GlobalId, classe IFC, nome, tipo e pavimento).',
   },
   {
     target: 'ifc-elements-filters',
     title: 'Filtrar elementos',
-    body: 'Restrinja a lista por pavimento e por classe IFC; a consulta volta para a primeira página. Limpar filtros aparece quando há filtro ativo.',
+    body: 'Restrinja a lista por pavimento e por classe IFC e escolha quantos elementos por página (25 a 500); a consulta volta para a primeira página. Limpar filtros aparece quando há filtro ativo.',
   },
   {
     target: 'ifc-elements-export',
-    title: 'Exportar a página',
-    body: 'Baixa em CSV só a página que está na tela, já com os filtros aplicados.',
+    title: 'Exportar em Excel',
+    body: 'Baixa em Excel todos os elementos do filtro, não só a página da tela.',
   },
   {
     target: 'ifc-elements-pages',

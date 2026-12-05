@@ -105,13 +105,13 @@ Na coluna "Arquivo original", "baixar arquivo" gera um link na hora (válido por
     id: 'ifc-quantitativo',
     title: 'Quantitativo do modelo IFC',
     summary:
-      'Como ler as quantidades somadas, a distribuição por classe e pavimento, a consulta elemento a elemento e a exportação em CSV.',
+      'Como ler as quantidades somadas, a distribuição por classe e pavimento, a consulta elemento a elemento e a exportação em Excel.',
     keywords: [
       'quantitativo',
       'quantidades',
       'área',
       'volume',
-      'exportar csv',
+      'exportar excel',
       'planilha',
       'elementos por classe',
       'elementos por pavimento',
@@ -134,20 +134,20 @@ O painel "Quantitativo", na tela "Arquivos IFC", mostra as quantidades que o pro
 ## "Quantidades do modelo"
 Tabela com "Quantidade" (o nome que veio no arquivo, como NetVolume ou GrossArea), "Tipo" (Área, Volume, Comprimento, Contagem, Peso ou Tempo), "Unidade", "Total" e "Itens" (quantos elementos compõem a soma). Cada linha é uma combinação de nome e tipo.
 
-"Exportar CSV" baixa a tabela como quantitativo-[modelo]-vN.csv, no formato da planilha da obra: separador ";", vírgula decimal e acentos preservados no Excel.
+"Exportar Excel" baixa quantitativo-[modelo]-vN-[data].xlsx com três folhas: "Quantidades", "Por classe" e "Por pavimento" (de baixo para cima).
 
 Se aparecer "Os elementos foram transcritos, mas nenhuma quantidade (área, volume, comprimento…) veio declarada no arquivo", o IFC saiu do software de projeto sem quantidades. O sistema não calcula quantidades pela geometria: só soma o que o arquivo declara. Peça a exportação com as quantidades incluídas e envie uma versão nova.
 
 ## Distribuição dos elementos
 - "Elementos por classe IFC": coluna "Elemento" com o nome no vocabulário da obra (Parede, Laje, Viga, Pilar, Fundação, Porta, Janela, Escada, Cobertura, Forro, Armadura, Instalações, Mobiliário, Ambiente, Genérico) e a classe IFC original logo abaixo; "Elementos" e "Participação" em %.
-- "Elementos por pavimento": o mesmo, por pavimento.
+- "Elementos por pavimento": o mesmo, por pavimento, de baixo para cima pelo nome (fundação, subsolos, térreo, pavimentos numerados, ático, barrilete, casa de máquinas, reservatório, cobertura; o prefixo de torre, como "T1_", é ignorado). "Ordenar: altura | quantidade" troca para o número de elementos.
 - Elemento sem pavimento na estrutura do arquivo aparece como "Sem informação", com um aviso amarelo, e fica fora de qualquer filtro por pavimento.
 
 ## "Consulta de elementos"
-- Lista elemento a elemento, 500 por página: "Express ID", "GlobalId", "Classe IFC" (nome traduzido e classe original), "Nome", "Tipo" e "Pavimento".
-- Filtros "Pavimento" ("Todos os pavimentos" ou um) e "Classe IFC" ("Todas as classes" ou uma, como "Parede · IFCWALL"). Trocar o filtro volta à primeira página; "Limpar filtros" aparece quando há filtro ativo.
+- Abre recolhida (o título mostra o total de elementos): clique em "Consulta de elementos" para abrir. Lista elemento a elemento: "Express ID", "GlobalId", "Classe IFC" (nome traduzido e classe original), "Nome", "Tipo" e "Pavimento".
+- Filtros "Pavimento" ("Todos os pavimentos" ou um, de baixo para cima) e "Classe IFC" ("Todas as classes" ou uma, como "Parede · IFCWALL"), e "Por página" (25, 50, 100, 250 ou 500; começa em 50). Trocar o filtro ou o tamanho volta à primeira página; "Limpar filtros" aparece quando há filtro ativo.
 - Rodapé: "Mostrando X a Y de Z · página A de B", com "Anterior" e "Próxima".
-- "Exportar esta página (CSV)" baixa só a página que está na tela, já filtrada, como elementos-[modelo]-vN-pagina-N.csv. Não existe exportação de todos os elementos de uma vez.
+- "Exportar Excel (N)" baixa todos os elementos do filtro, não só a página da tela, como elementos-[modelo]-vN-[data].xlsx (folhas "Elementos" e "Sobre", com o filtro usado). Enquanto lê, o botão mostra "Lendo X de Y…".
 
 ## Mensagens comuns
 - "Esta versão ainda não foi transcrita para as tabelas de consulta…": a versão existe, mas o envio não gravou as tabelas; reenvie o IFC no painel de modelos.
@@ -208,9 +208,9 @@ O quadro "Elemento selecionado" mostra a classe IFC, o "Name", o "GlobalId" e o 
   },
   {
     id: 'federacao-orcamento-4d',
-    title: 'Modelo federado: modelos do Orçamento 4D, corte, medição e seleção',
+    title: 'Modelo federado: modelos do Orçamento 4D, corte, medição e níveis',
     summary:
-      'A fonte "Modelos do Orçamento 4D" do federado: ligar e desligar disciplinas, cor, opacidade, caixa de corte, medir e ver os dados da peça.',
+      'Fonte "Modelos do Orçamento 4D": ligar disciplinas, cor, corte por pavimento, medir distância e área, níveis, grade, tela cheia e atalhos.',
     keywords: [
       'orçamento 4d',
       'modelos do orçamento 4d',
@@ -229,6 +229,24 @@ O quadro "Elemento selecionado" mostra a classe IFC, o "Name", o "GlobalId" e o 
       'desmarcadas somem',
       'recentralizar',
       'ajustar à seleção',
+      'medir área',
+      'ortogonal',
+      'desfazer medida',
+      'níveis',
+      'cota dos pavimentos',
+      'grade',
+      'tela cheia',
+      'atalhos de teclado',
+      'ligar todas',
+      'desligar todas',
+      'corte por pavimento',
+      'shift clique',
+      'selecionar vários',
+      'filtrar elementos',
+      'somar quantitativos',
+      'relatório excel',
+      'linha do orçamento',
+      'insumo sienge',
     ],
     screen: 'federacao',
     body: `## Duas fontes de modelos
@@ -239,40 +257,92 @@ O "Modelo federado" (grupo "Apoio", endereço terminado em /federacao) tem duas 
 Os botões só aparecem quando a obra tem modelos no Orçamento 4D. A ligação é pelo nome da obra (sem diferenciar acentos nem maiúsculas): hoje têm modelos lá Atmos, Bioma, Blentt, Brizz, Essenza, Mozine e Tauá. Obra sem modelo no Orçamento 4D mostra só a tela de arquivos, como antes. Obras privadas do Orçamento 4D nunca aparecem aqui.
 
 ## O que entra na cena
-Nada é copiado: o Obra 360 lê os modelos direto do Orçamento 4D. Quando um IFC é reenviado lá, a revisão nova aparece aqui ao reabrir a tela. Só entram modelos prontos; modelo ainda sem geometria aparece na lista em cinza, sem caixa para ligar. A faixa acima da cena mostra "N modelos · N elementos · N MB de geometria": a geometria é baixada na primeira vez e fica guardada neste navegador, então as próximas aberturas são rápidas. Durante a carga aparece "Carregando modelos x/N…".
+Nada é copiado: o Obra 360 lê os modelos direto do Orçamento 4D. Quando um IFC é reenviado lá, a revisão nova aparece aqui ao reabrir a tela. Só entram modelos prontos; modelo ainda sem geometria aparece na lista em cinza, sem caixa para ligar. A faixa acima da cena mostra "N modelos · N elementos · N MB de geometria".
+
+Cada disciplina só é baixada quando é ligada no painel "Modelos": na primeira visita à obra abre só a Arquitetura (ou a Estrutura, se não houver Arquitetura), e as disciplinas ligadas ficam lembradas para aquela obra neste navegador. A geometria baixada fica guardada no navegador, então religar ou reabrir é rápido. Durante a carga, a disciplina mostra a porcentagem ao lado do nome e o canto inferior esquerdo mostra "Carregando modelo…" com o andamento. Sem nenhuma disciplina ligada, a cena pede "Ligue no painel Modelos as disciplinas que quer ver".
 
 Não dá para enviar, renomear ou apagar modelo do Orçamento 4D pelo Obra 360: isso é feito lá. Aqui não existem composições salvas nem escolha de versão para essa fonte.
 
 ## Navegar e selecionar
-Arraste para girar, role para aproximar, arraste com o botão direito para deslocar. Um clique numa peça a seleciona (fica azul), abre o painel dela à direita e faz a câmera girar em torno dela. Peça de um conjunto (barra de guarda-corpo, degrau de escada) seleciona o conjunto inteiro; com Alt pressionado, só a peça. O botão do canto inferior direito ("Recentralizar a vista") enquadra todos os modelos visíveis ou, com a caixa de corte ligada, a caixa.
+Arraste para girar, role para aproximar, arraste com o botão direito para deslocar. Um clique numa peça a seleciona (fica azul), abre o painel dela à direita e faz a câmera girar em torno dela. Peça de um conjunto (barra de guarda-corpo, degrau de escada) seleciona o conjunto inteiro; com Alt pressionado, só a peça. Shift+clique (ou Ctrl/⌘+clique) soma ou tira uma peça da seleção sem desfazer o resto; com mais de uma peça, o painel da direita vira o resumo da seleção. Esc limpa a seleção. O painel da peça, o resumo de várias, o filtro e o Excel estão na seção "federacao-orcamento-4d-selecao".
+
+## Barra da vista (canto inferior direito)
+- **Níveis** (atalho N): desenha o contorno de cada pavimento em volta do prédio, com o nome e a elevação do IFC ("5° Pavimento +13,92"). A altura de cada nível é acertada pelas lajes, por isso precisa da Arquitetura ou da Estrutura ligada; sem elas aparece "Para mostrar os níveis, ligue a Arquitetura ou a Estrutura". Com a caixa de corte ligada, só aparecem os níveis dentro dela.
+- **Grade** (G): liga e desliga a grade do chão.
+- **Tela cheia** (F): a cena ocupa a tela inteira; F ou Esc saem.
+- **Atalhos de teclado**: a lista abaixo.
+- **Recentralizar a vista**: enquadra todos os modelos visíveis ou, com a caixa de corte ligada, a caixa.
+Níveis e grade ficam lembrados neste navegador.
+
+## Atalhos de teclado
+C liga/desliga a caixa de corte; M mede distância; A mede área; O trava a medição ortogonal; N níveis; G grade; F tela cheia; Ctrl+Z (⌘+Z no Mac) desfaz o último ponto ou a última medida; Esc cancela a medida em curso ou limpa a seleção; Shift+clique soma elementos à seleção. Os atalhos não valem enquanto se digita num campo de texto. Ctrl+S não é atalho (é o salvar do navegador).
 
 ## Painel "Modelos"
-Clique no título "Modelos N" para abrir a lista (com mais de 4 modelos ela começa recolhida). Em cada disciplina:
-- a caixa liga e desliga o modelo;
+O título mostra "Modelos N de M ligados" e abre ou fecha a lista. "Ligar todas" liga todas as disciplinas (a dica diz quantos MB faltam baixar) e "Desligar todas" desliga todas. Em cada disciplina:
+- a caixa liga e desliga o modelo (a primeira vez que liga, ele é baixado);
 - o quadrado de cor pinta o modelo inteiro com a cor escolhida;
 - a barra ajusta a opacidade, de 10% a 100%.
 
-Disciplina desligada vira um vulto bem transparente, só para referência, e não pega o clique: dá para selecionar o que está embutido nela (um eletroduto dentro da parede). Com "Desmarcadas somem em vez de ficar transparentes" marcado, ela some por completo. Disciplina ligada com opacidade abaixo de 100% também deixa o clique passar quando há algo opaco atrás. "Enquadrar tudo" ajusta a câmera; "Resetar" volta cores, opacidade e visibilidade ao original. Essas escolhas ficam guardadas neste navegador, por modelo: outra pessoa ou outro computador não as vê, e nada muda no Orçamento 4D.
+Disciplina desligada some e não pega o clique: dá para selecionar o que está embutido nela (um eletroduto dentro da parede). "Desmarcadas somem em vez de ficar transparentes" vem marcado; desmarcado, a disciplina desligada fica como um vulto bem transparente, só para referência. Disciplina ligada com opacidade abaixo de 100% também deixa o clique passar quando há algo opaco atrás. "Enquadrar tudo" ajusta a câmera; "Resetar cores" volta cor e opacidade ao original. Essas escolhas ficam guardadas neste navegador: outra pessoa ou outro computador não as vê, e nada muda no Orçamento 4D.
 
 ## "Caixa de corte"
 A chave ao lado do título liga a caixa (na primeira vez aparece "Alinhando a caixa às paredes do prédio…", porque ela é girada para acompanhar o prédio, e não os eixos do arquivo). A caixa recorta todos os modelos ao mesmo tempo:
+- "Pavimentos", de um até outro: a altura da caixa vai do piso do primeiro até logo abaixo do piso seguinte ao último (por exemplo, de "5° Pavimento" até "5° Pavimento" mostra só o 5º); depois é possível ajustar à mão;
 - as três barras ("Altura", "Comprimento", "Largura") têm dois cursores cada, início e fim, com as medidas em metros a partir da base do conjunto;
 - as bolinhas coloridas nas faces da caixa podem ser arrastadas direto no 3D;
 - "Ajustar à seleção" fecha a caixa em volta da peça selecionada (sem peça selecionada, pede "Clique numa peça do 3D para ajustar a caixa a ela.");
 - "Modelo inteiro" reabre a caixa no tamanho do conjunto.
-Desligar a chave remove o corte. O corte não fica salvo.
+Desligar a chave remove o corte. O corte não fica salvo. A caixa já corta nos três eixos; não existe um "plano de corte" separado nesta fonte.
 
 ## "Medir"
-A chave liga a medição. Com ela ligada, o clique marca pontos em vez de selecionar: clique em dois pontos do modelo. O ponto encaixa em vértices (verde) e arestas (laranja); sem um deles por perto, fica na superfície (roxo). Cada medida aparece na lista com a distância e, ao lado, "H" (horizontal, no plano do piso) e "V" (vertical, diferença de altura), em metros com duas casas. O X apaga uma medida; "Limpar medidas" apaga todas; Esc cancela o primeiro ponto. Desligar a medição apaga as medidas: elas não ficam salvas.
-
-## Painel do elemento
-Mostra o nome da peça, o modelo e o arquivo, a classe IFC, o tipo, o pavimento, o material, a classificação e o GlobalId. A aba "Quantitativos" lista as medidas que vieram no IFC (selo "IFC") e as calculadas pela geometria (selo "geometria"); "Propriedades (N)" lista as propriedades da peça somadas às do tipo. "Elemento sem registro no banco" aparece em geometria auxiliar do arquivo. O X fecha e limpa a seleção. Os vínculos com o orçamento e os custos não aparecem aqui: ficam no Orçamento 4D.
+A chave liga a medição (atalhos M para distância e A para área). Com ela ligada, o clique marca pontos em vez de selecionar. O ponto encaixa em vértices (verde) e arestas (laranja); sem um deles por perto, fica na superfície (roxo).
+- **Distância**: clique em dois pontos. Cada medida aparece na lista com a distância e, ao lado, "H" (horizontal, no plano do piso) e "V" (vertical, diferença de altura), em metros com duas casas.
+- **Área**: clique nos cantos, um por um; feche clicando de novo no primeiro ponto, com dois cliques no último ou com Enter (ou "Fechar a área"). A área aparece em m² no 3D e na lista ("A1"), com o perímetro e o número de lados. Backspace tira o último canto.
+- **Ortogonal** (atalho O): trava cada trecho no eixo do prédio em que ele mais anda, na vertical ou ao longo das paredes, para não sair medida torta de uma superfície até um canto.
+Ctrl+Z desfaz o último ponto ou, sem medida em curso, a última medida. O X apaga uma medida; "Limpar medidas" apaga todas; Esc cancela a medida em curso. Desligar a medição apaga as medidas: elas não ficam salvas.
 
 ## Avisos
 - "Não foi possível consultar o Orçamento 4D": use "Tentar novamente"; a fonte "Arquivos IFC do Obra 360" continua funcionando.
 - "O modelo recebeu uma revisão nova no Orçamento 4D. Recarregue a página.": o IFC foi reenviado lá enquanto a tela estava aberta.
 - "WebGL não está disponível neste navegador": troque de navegador ou ative a aceleração gráfica.
-- Esta fonte não tem cores por pavimento ou classe, filtro de pavimento nem busca de elementos por nome: isso existe na fonte "Arquivos IFC do Obra 360".`,
+- "O navegador não liberou a tela cheia.": o navegador bloqueou o pedido; tente pelo botão em vez do atalho.
+- Esta fonte não tem cores por pavimento ou classe nem composições salvas: isso existe na fonte "Arquivos IFC do Obra 360".`,
+  },
+  {
+    id: 'federacao-orcamento-4d-selecao',
+    title: 'Modelo federado (Orçamento 4D): peça, seleção de vários, filtro e Excel',
+    summary: 'Painel da peça com a linha do orçamento e o insumo do Sienge, Shift+clique, resumo da seleção, Filtrar elementos e Excel.',
+    keywords: [
+      'elemento selecionado',
+      'linha do orçamento',
+      'insumo sienge',
+      'shift clique',
+      'selecionar vários',
+      'resumo da seleção',
+      'filtrar elementos',
+      'somar quantitativos',
+      'relatório excel',
+      'só a seleção',
+      'unidade dos quantitativos',
+    ],
+    screen: 'federacao',
+    body: `Seleção na fonte "Modelos do Orçamento 4D" do Modelo federado (ver também "federacao-orcamento-4d" para a cena, o corte, a medição e os níveis).
+
+## Painel do elemento
+Mostra o nome da peça e, logo abaixo, em destaque, a descrição da linha do orçamento a que ela está ligada no Orçamento 4D (um nome legível, como "Contrapiso cimentado e=4 cm"), além do modelo e do arquivo, da classe IFC, do tipo, do pavimento, do material, da classificação e do GlobalId. Abas:
+- "Quantitativos": as medidas que vieram no IFC (selo "IFC") e as calculadas pela geometria (selo "geometria"), com a unidade (m³, m², m, un, kg);
+- "Propriedades (N)": as propriedades da peça somadas às do tipo;
+- "Orçamento (N)": a planilha (a versão mais recente não arquivada, com "também em…" quando a peça está em outras), e cada linha com o código, a quantidade que a peça leva, a descrição, o insumo do Sienge (código SNG-…) e a composição. Sem linha, o aviso diz que nenhuma regra do Orçamento 4D liga a peça a um serviço; a regra (ou o insumo, se faltar no Sienge) se cadastra no Orçamento 4D.
+"Elemento sem registro no banco" aparece em geometria auxiliar do arquivo. O X fecha e limpa a seleção. Custos e preços não aparecem aqui: ficam no Orçamento 4D.
+
+## Vários elementos: resumo da seleção
+Com duas ou mais peças selecionadas (Shift+clique ou filtro), o painel da direita mostra "N elementos selecionados", de onde vieram ("Selecionados no 3D com Shift+clique" ou "Filtro: …"), os totais de Volume (m³), Área (m²) e Comprimento (m) e quatro abas: "Grupo", "Tipo", "Pavimento" (de baixo para cima, pela elevação) e "Quantitativos" (todas as quantidades somadas, com a unidade e quantas peças têm o valor). Clicar numa linha de Grupo, Tipo ou Pavimento seleciona só aquelas peças. Botões: "Excel" (baixa o relatório), "Enquadrar" (aproxima a câmera das peças) e "Só a seleção"/"Mostrar tudo" (esconde ou mostra o resto do modelo). A área segue as regras do Orçamento 4D: parede com uma face; laje, piso e forro com a face de cima.
+
+## "Filtrar elementos"
+Painel à esquerda, abaixo de "Medir". Procura nas disciplinas ligadas e já abertas por "Grupo" (Pilar, Parede, Tubulação…, com a contagem), "Pavimento" e "Nome ou tipo contém" (por exemplo "circular", "bomba", "luva"). "Mostrar só o resultado" (marcado) esconde o resto do modelo até limpar a seleção. Sem critério, o botão vira "Todos os elementos". O resultado vira a seleção, com o resumo à direita, e a câmera enquadra as peças. Limite: 25.000 elementos; acima disso aparece "O filtro achou N elementos, acima do limite…" e é preciso estreitar. Sem resultado: "Nenhum elemento com o filtro … nas disciplinas ligadas."
+
+## Relatório em Excel
+O botão "Excel" do resumo baixa modelo-federado-[obra]-[data].xlsx com quatro folhas: "Resumo" (totais, por grupo e por tipo), "Por pavimento", "Quantitativos" e "Elementos" (disciplina, grupo, classe IFC, tipo, nome, pavimento, volume, área, comprimento, GlobalId e Express ID de cada peça).`,
   },
   {
     id: 'federacao-montar-conjunto',

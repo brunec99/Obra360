@@ -71,8 +71,11 @@ test('modelos: só os prontos, em ordem de disciplina, com a geometria em partes
     parts: 0,
     byteSize: 0,
     elements: 1200,
+    groups: {},
   });
   assert.equal(models[1].parts, 3);
+  // a contagem por grupo vem do modelo e alimenta o filtro do Modelo federado
+  assert.deepEqual(toOrcamentoModels([row({ contagem: { Pilar: 12, Viga: '30', Vazio: 0 } })])[0].groups, { Pilar: 12 });
 });
 
 test('modelos: sem disciplina, o nome é o do arquivo', () => {

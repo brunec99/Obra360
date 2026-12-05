@@ -303,3 +303,100 @@ Tour "Como usar" do federado com 8 passos novos (`federado-*`), pulados quando a
 - O visualizador é uma cópia: correções feitas no Orçamento 4D precisam ser trazidas à mão.
 - A marca "That Open Company" aparece no canto da cena; vem da biblioteca, como no Orçamento 4D.
 
+
+## Sugestões da Takt Engenharia no federado do Orçamento 4D (04/12/2026)
+
+Antoni Ferronato (Takt Engenharia) respondeu em 04/12/2026 ao e-mail de 28/11 sobre o Modelo federado com um relatório de sugestões ("REL - 4D - MODELO FEDERADO.pdf"). As 21 sugestões foram listadas com uma recomendação para cada uma, e o usuário aprovou todas como recomendadas. Tudo vale para a fonte **Modelos do Orçamento 4D**, menos os itens 18, 19 e 21, que são do Quantitativo de Arquivos IFC.
+
+### Comportamento entregue
+
+1. **Carga sob demanda**: cada disciplina só é baixada quando é ligada. Na primeira visita à obra abre só a Arquitetura (sem ela, a Estrutura). As ligadas ficam lembradas por obra (`obra360:federado:ligados:{obra}`). Até três modelos abrem em paralelo, cada um com a porcentagem ao lado do nome. Sem nenhuma ligada, a cena pede para ligar uma.
+2. **"Desmarcadas somem"** passou a ser o padrão; o vulto transparente continua como opção.
+3. **"Ligar todas" e "Desligar todas"** no painel Modelos. A dica de "Ligar todas" diz quantos MB faltam baixar.
+4. **Grade do chão** liga e desliga (G), lembrada no navegador.
+5. **Níveis** (N): o contorno tracejado de cada pavimento, 1,5 m fora do prédio e girado com ele, com o rótulo "nome +elevação". Com a caixa de corte ligada, só os níveis dentro dela aparecem.
+6. **Medição ortogonal** (O): cada trecho fica travado no eixo do prédio em que mais anda (vertical ou ao longo das paredes).
+7. **Ctrl/⌘+Z** desfaz o último ponto ou a última medida. Enter fecha a área, Backspace tira o último canto e Esc cancela.
+8. **Medição de área** (A): polígono com encaixe. Fecha no primeiro ponto, com dois cliques ou com Enter. Mostra a área (método de Newell, no plano do polígono), o perímetro e os lados, com preenchimento translúcido.
+9. **Corte de pavimento a pavimento**: "Pavimentos de … até …" na caixa de corte. A altura vai do piso do primeiro menos 0,30 m até o piso seguinte ao último menos 0,02 m.
+10. **Plano de corte**: nada novo. A caixa já corta nos três eixos, e esta é a tela que vai evoluir.
+11. **Atalhos**: C, M, A, O, N, G e F, mais Esc e Ctrl+Z, com a lista no botão de teclado da barra. Nenhum atalho vale enquanto se digita. Ctrl+S ficou de fora, porque é o salvar do navegador.
+12. **Tela cheia** (F) da cena.
+13. **Unidades** nos quantitativos do painel da peça (m³, m², m, un, kg), pelo nome da quantidade.
+14. **Seleção de vários** com Shift+clique (também Ctrl e ⌘, porque no Mac o Ctrl+clique abre o menu de contexto). O clique com modificador no vazio não limpa a seleção.
+15. **Filtrar elementos** nas disciplinas ligadas, por grupo (com a contagem de `modelos_ifc.contagem`), pavimento e um texto no nome ou no tipo. O resultado vira a seleção e é enquadrado. "Mostrar só o resultado" esconde o resto até limpar.
+16. **Relatório em Excel** da seleção ou do filtro, com as folhas Resumo, Por pavimento, Quantitativos e Elementos.
+17. As **estatísticas dos filtrados** ficam no resumo da seleção do federado, não na tela antiga. O resumo tem os totais de volume, área e comprimento, as abas Grupo, Tipo, Pavimento e Quantitativos, e clicar numa linha restringe a seleção.
+18. **Quantitativo de Arquivos IFC**: pavimentos de baixo para cima pelo nome (`storeyRank`), com a troca para "quantidade".
+19. **Consulta de elementos recolhida** por padrão, com "Por página" (25, 50, 100, 250 ou 500; padrão 50). A lista só é pedida ao abrir.
+20. **Nome legível da peça**: a descrição da linha do orçamento a que ela está ligada nos `vinculos` do Orçamento 4D, e não um nome criado por IA. A aba **Orçamento** mostra a planilha (a de maior versão não arquivada, com "também em …"), o código, a quantidade que a peça leva, o insumo do Sienge (SNG-…) e a composição.
+21. **Excel (.xlsx)** também na tela antiga: as quantidades com a distribuição por classe e por pavimento, e todos os elementos do filtro, lidos em blocos de 5000.
+
+### Dados e rotas
+
+Novas rotas, só leitura, com a mesma autorização (`orcamentoAccess`). Todo modelo pedido tem de ser da obra.
+
+- `GET /api/ifc/orcamento/pavimentos?workId=` devolve `{ storeys }` a partir de `orcamento.pavimentos_ifc` (modelo, nome, elevação).
+- `POST /api/ifc/orcamento/elementos` recebe `{ workId, items }` (modelo → express ids, até 25.000) ou `{ workId, filter: { models, group, storey, text } }`. Devolve `{ rows, sums }` de `elementos_ifc`, com as colunas geradas `grupo`, `volume`, `area` e `comprimento` e as somas de `qtd_ifc`/`qtd_geo`. Um filtro acima de 25.000 elementos responde 422 com a contagem.
+- `GET /api/ifc/orcamento/elemento` passou a trazer `budget`, a partir de `vinculos` → `orcamento_itens` (+ `insumos`, `composicoes`) → `orcamentos`.
+- `GET /api/ifc/elements` aceita `porPagina` (25, 50, 100, 250 ou 500; padrão 50; antes eram 500 fixos) e `exportar=1` (blocos de 5000).
+
+Sem migração e sem dependência nova. O .xlsx é gerado por um escritor próprio (`src/domain/xlsx-writer.ts`, zip sem compressão, cabeçalho em negrito e congelado).
+
+### Decisões
+
+- **Níveis pelas lajes.** Os `.frag` não guardam os pavimentos: classes abstratas e relações saem na conversão. Por isso a elevação do IFC é deslocada por modelo: a função `calibrarDeslocamento` vota no topo das lajes (`IFCSLAB`), em faixas de 1 cm, e escolhe o deslocamento que casa mais pavimentos distintos. Níveis de modelos diferentes a menos de 0,25 m viram um só, com o nome da Arquitetura. Sem Arquitetura nem Estrutura ligada, a cena avisa que os níveis dependem delas.
+- **Pavimentos por nome na tela antiga**, porque ela não grava a elevação. A heurística (`src/domain/storey-order.ts`) cobre fundação, subsolos, térreo com cota no nome, pavimentos numerados, ático, barrilete, casa de máquinas, reservatório e cobertura, e ignora prefixos de torre ("T1_").
+- **Isolar** esconde os demais itens com `setVisible` e reaplica o isolamento quando um modelo novo abre. O raycast só considera modelos visíveis.
+- **Atalhos fora de campos de texto**: caixa de seleção, controle deslizante e cor não contam como digitação, senão os atalhos parariam depois de ligar uma disciplina.
+
+### Arquivos
+
+| Arquivo | Responsabilidade |
+| --- | --- |
+| `src/modules/federacao/orcamento/scene.tsx` | Carga sob demanda, barra da vista, atalhos, filtro, seleção e isolamento |
+| `src/modules/federacao/orcamento/visualizador.ts` | Grade, níveis, área, ortogonal, Ctrl+Z, multisseleção, isolar e enquadrar a seleção |
+| `src/modules/federacao/orcamento/medicao.ts`, `medicao-regras.ts` | Área, perímetro e trava ortogonal |
+| `src/modules/federacao/orcamento/niveis.ts` | Calibração, agrupamento e faixa de pavimentos |
+| `src/modules/federacao/orcamento/element-panel.tsx` | Painel da peça (unidades, aba Orçamento) |
+| `src/modules/federacao/orcamento/selection-panel.tsx`, `selection-report.ts`, `filter-panel.tsx` | Resumo da seleção, relatório e filtro |
+| `src/domain/orcamento-models.ts` | Unidades, pavimentos, linhas do orçamento, linhas e somas da seleção, pedido de seleção |
+| `src/domain/xlsx-writer.ts`, `src/shared/xlsx-download.ts`, `src/domain/storey-order.ts` | Excel e ordem dos pavimentos |
+| `src/infrastructure/orcamento/ifc-models.ts`, `src/app/api/ifc/orcamento/{pavimentos,elementos}/route.ts` | Leituras novas |
+| `src/modules/ifc/quantities.tsx`, `src/app/api/ifc/elements/route.ts` | Quantitativo de Arquivos IFC |
+| `tests/federado-sugestoes.test.ts` | 15 testes |
+
+Tour do federado com 3 passos novos (filtro, resumo da seleção, barra da vista) e os passos de Modelos, Caixa de corte, Medir e Elemento revistos. Tour de Arquivos IFC com os textos de Excel e de página. No manual da Claudia, a seção `federacao-orcamento-4d` foi revista e a nova `federacao-orcamento-4d-selecao` cobre a peça, a seleção, o filtro e o Excel. A seção `ifc-quantitativo` também foi revista.
+
+### Validação
+
+- Sequência do `ci.yml` local sobre o `origin/main` (V1.19.1): `verify:portal-kit`, `typecheck`, `lint` (33 avisos, os mesmos de antes), `format:check`, `npm test` (2.260 testes, 15 novos), `validate:migrations`, `build` e `test:e2e` (12 de fumaça), todos aprovados.
+- **Navegador** (Playwright com Chromium sem tela, WebGL por software, sobre o `next dev` local). As rotas `/api/ifc/orcamento/*` foram simuladas no navegador com geometria real: os IFCs do recorte do Apto 501 (arquitetura, estrutura, hidrossanitário e elétrica do Mozine), convertidos pelo conversor do Orçamento 4D. O banco não foi usado. Conferido:
+  - primeira visita baixa só a Arquitetura;
+  - "Ligar todas" baixa as outras e religar não baixa de novo;
+  - níveis calibrados nas cotas do IFC (4° +10,86, 5° +13,92, 6° +16,98);
+  - grade, corte de 5° a 5° (0,0 a 3,3 m, com só o nível do 5°);
+  - medida ortogonal (H 5,15 m, V 0,00) e área de 4,57 m² com perímetro;
+  - Ctrl+Z, painel da peça com a aba Orçamento;
+  - três peças com Shift+clique e o resumo;
+  - filtro "Parede" isolado (71 elementos) com a divisão por pavimento;
+  - Excel com as quatro folhas lidas de volta;
+  - restringir pela linha, "Mostrar tudo", lista de atalhos e tela cheia;
+  - 390 px sem rolagem horizontal e nenhum erro no console.
+- **Quantitativo de Arquivos IFC no navegador** (rota simulada com 12.000 elementos):
+  - pavimentos de FUNDAÇÃO a COBERTURA e a troca para quantidade;
+  - a consulta só é pedida ao abrir;
+  - 50 e 250 por página e a paginação;
+  - filtro por classe;
+  - Excel das quantidades (três folhas) e de todos os elementos (12.000 linhas em três blocos).
+- O teste achou e corrigiu dois defeitos antes da entrega:
+  - o controlador de cancelamento era criado uma vez só e ficava cancelado na remontagem da cena (o modo estrito do React monta duas vezes), e nada era baixado;
+  - os atalhos paravam depois de clicar numa caixa de seleção.
+- **Não validado**: as leituras novas contra o banco real (`pavimentos_ifc`, `vinculos` e o filtro em `elementos_ifc`), o uso logado em produção e as obras grandes (Tauá, Atmos) no navegador de quem usa. O teste local não tinha acesso ao banco.
+
+### Limites e pendências
+
+- Os níveis dependem de lajes na Arquitetura ou na Estrutura. Obra cujo IFC não tem `IfcSlab` fica sem níveis, mas com o corte por pavimento pela elevação crua.
+- O filtro procura só nas disciplinas ligadas e já abertas, com no máximo 25.000 elementos por vez.
+- Com o ortogonal ligado, a área é medida em trechos travados nos eixos, o que serve para cômodos retangulares.
+- Custos e preços continuam só no Orçamento 4D. O painel da peça mostra a linha e a quantidade, não o valor.
