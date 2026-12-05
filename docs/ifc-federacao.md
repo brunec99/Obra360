@@ -394,6 +394,10 @@ Tour do federado com 3 passos novos (filtro, resumo da seleção, barra da vista
   - os atalhos paravam depois de clicar numa caixa de seleção.
 - **Não validado**: as leituras novas contra o banco real (`pavimentos_ifc`, `vinculos` e o filtro em `elementos_ifc`), o uso logado em produção e as obras grandes (Tauá, Atmos) no navegador de quem usa. O teste local não tinha acesso ao banco.
 
+### Publicação
+
+Publicado em 05/12/2026 como **V1.20.1** (`a7af02c4153a`, imagem `sha256:f6c9a023…`). Antes, a produção estava no `c3f30b4a66e0`, que é a versão para voltar. Não houve migração nem variável nova. CI e Imagem passaram, e o `npm audit` não mostrou alerta alto. A resposta ao Antoni, com o Gustavo em cópia, foi enviada no mesmo dia. Falta conferir logado em produção as leituras novas (níveis, aba Orçamento e filtro) numa obra com modelos no Orçamento 4D.
+
 ### Limites e pendências
 
 - Os níveis dependem de lajes na Arquitetura ou na Estrutura. Obra cujo IFC não tem `IfcSlab` fica sem níveis, mas com o corte por pavimento pela elevação crua.
