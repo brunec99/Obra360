@@ -17,10 +17,12 @@ ligado ao Sienge) e quem tem perfil de consulta.
 
 ## Tauá pelo Sienge da Dreamis (05/12/2026)
 
-**Situação:** implementado no worktree `Obra360-taua` (branch `taua-dreamis`), com testes; **ainda não
-publicado**. As migrações `0067_sienge_accounts.sql` e `0068_sienge_account_keys.sql` foram **criadas e ainda
-não aplicadas**. As variáveis
-`SIENGE_DREAMIS_*` estão só no `.env.local` desta máquina: falta o Thiago pô-las no servidor da ATR.
+**Situação:** V1.21.1, **publicada em 05/12/2026** em `dc6cdaaa1f07` (PR #14), a pedido do usuário antes das
+variáveis estarem no servidor: sem elas a ATR segue normal e o Tauá mostra "Sienge da Dreamis não configurado".
+Migrações **aplicadas** no `takt-hub` em 05/12/2026: a `0067_sienge_accounts.sql` antes da publicação e a
+`0068_sienge_account_keys.sql` depois que a versão entrou no ar (chaves conferidas no catálogo). As variáveis
+`SIENGE_DREAMIS_*` estão só no `.env.local` desta máquina: pedidas ao Thiago por e-mail em 05/12/2026 (nomes e
+finalidade; os valores vão pelo usuário, à parte). O Tauá ainda não foi ligado à Dreamis em Configurações.
 
 O Tauá (obra da Takt) fica no **Sienge da Dreamis** (subdomínio `dreamis`, empreendimento 1 "(TAUÁ) - ENG"),
 outra base do Sienge, com outro usuário de API, outra cota e outros códigos. Por isso ele ficou de fora do
@@ -93,9 +95,9 @@ conta.
 
 ### Pendências
 
-- Pedir ao Thiago as variáveis `SIENGE_DREAMIS_SUBDOMAIN`, `SIENGE_DREAMIS_API_USER` e
-  `SIENGE_DREAMIS_API_PASSWORD` no `.env` do servidor (o PUBLICAR.md não deixa publicar variável nova antes
-  disso). Depois: aplicar a 0067, publicar, conferir e aplicar a 0068.
+- O Thiago pôr `SIENGE_DREAMIS_SUBDOMAIN`, `SIENGE_DREAMIS_API_USER` e `SIENGE_DREAMIS_API_PASSWORD` no `.env`
+  do servidor (pedido por e-mail em 05/12/2026; o usuário passa os valores à parte). A V1.21.1 e as migrações
+  0067 e 0068 já estão no ar.
 - Em Configurações do Tauá: conta Dreamis, empreendimento 1; ligar os locais do Tauá aos 5 locais do Sienge
   (1 Demolição … 5 Térreo).
 - Ligar as funções sem insumo de mesmo nome (Mestre de obra → 11 Mestre Geral, Almoxarife → 1151 Apontador /

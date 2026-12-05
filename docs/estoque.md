@@ -11,9 +11,10 @@ entregue, decisões, validações e pendências.
 
 ## Situação (01/12/2026)
 
-- **05/12/2026, em desenvolvimento (sem commit nem publicação):** o estoque passa a falar com dois Sienges; o Tauá
-  lê o Sienge da Dreamis. Migrações `0067_sienge_accounts.sql` e `0068_sienge_account_keys.sql` **criadas e ainda
-  não aplicadas**; variáveis `SIENGE_DREAMIS_*` **ainda não estão no servidor**. Seção
+- **05/12/2026, V1.21.1 publicada em `dc6cdaaa1f07`:** o estoque passa a falar com dois Sienges; o Tauá
+  lê o Sienge da Dreamis. Migrações `0067_sienge_accounts.sql` (antes) e `0068_sienge_account_keys.sql` (depois
+  da publicação) **aplicadas** em 05/12/2026; variáveis `SIENGE_DREAMIS_*` **ainda não estão no servidor**
+  (pedidas ao Thiago). Seção
   [Duas contas do Sienge](#duas-contas-do-sienge-tauá-no-sienge-da-dreamis-05122026).
 
 - **Saída bipada no Sienge: publicada como V1.4.1 em 01/12/2026, no commit `688e8d6`.** Migração `0063_stock_exits.sql` **aplicada
@@ -184,8 +185,8 @@ Tipos em `src/domain/stock.ts`:
 | `0061_stock.sql` | **aplicada no `takt-hub` em 30/11/2026** | Cria `stock_items`, `stock_item_codes`, `stock_minimums` e `stock_movements`. |
 | `0062_stock_sienge_resource.sql` | **aplicada no `takt-hub` em 30/11/2026** | Acrescenta `stock_items.sienge_resource_id integer`, única e nula. Pode ser rodada de novo. |
 | `0063_stock_exits.sql` | **aplicada no `takt-hub` em 01/12/2026** | Cria `stock_exits`, o registro do envio de cada saída bipada ao Sienge (idempotência e auditoria). Pode ser rodada de novo. Sem ela, só a saída bipada fica indisponível. |
-| `0067_sienge_accounts.sql` | **criada em 05/12/2026, ainda NÃO aplicada** (a aplicar ANTES de publicar) | Contas do Sienge (vale também para o Diário e as Configurações). Só acrescenta: no estoque, `stock_items.sienge_account text not null default 'atr'` e a checagem dos valores. Seção [Duas contas do Sienge](#duas-contas-do-sienge-tauá-no-sienge-da-dreamis-05122026). |
-| `0068_sienge_account_keys.sql` | **criada em 05/12/2026, ainda NÃO aplicada** (a aplicar DEPOIS que o código novo estiver no ar) | Tira as únicas de uma coluna `stock_items_sienge_resource_id_key` e `stock_items_sienge_code_key` e cria `stock_items_account_resource_key` (`sienge_account`, `sienge_resource_id`) e `stock_items_account_code_key` (`sienge_account`, `sienge_code`). `name_key` continua único na empresa inteira. Separada da 0067 porque tem `drop` (regra do `PUBLICAR.md`). |
+| `0067_sienge_accounts.sql` | **aplicada em 05/12/2026**, antes da publicação da V1.21.1 | Contas do Sienge (vale também para o Diário e as Configurações). Só acrescenta: no estoque, `stock_items.sienge_account text not null default 'atr'` e a checagem dos valores. Seção [Duas contas do Sienge](#duas-contas-do-sienge-tauá-no-sienge-da-dreamis-05122026). |
+| `0068_sienge_account_keys.sql` | **aplicada em 05/12/2026**, depois que a V1.21.1 entrou no ar | Tira as únicas de uma coluna `stock_items_sienge_resource_id_key` e `stock_items_sienge_code_key` e cria `stock_items_account_resource_key` (`sienge_account`, `sienge_resource_id`) e `stock_items_account_code_key` (`sienge_account`, `sienge_code`). `name_key` continua único na empresa inteira. Separada da 0067 porque tem `drop` (regra do `PUBLICAR.md`). |
 
 | Tabela | O que guarda | Uso |
 | --- | --- | --- |
@@ -859,8 +860,7 @@ O nome (`name_key`) é único na empresa e as duas bases têm materiais de mesmo
 
 ### Pendências
 
-1. **Aplicar a `0067_sienge_accounts.sql`** no `takt-hub` antes de publicar e a **`0068_sienge_account_keys.sql`**
-   depois que o código novo estiver no ar (até a 0068, o Tauá na Dreamis mostra o aviso; a ATR segue normal).
+1. ~~Aplicar a 0067 e a 0068~~: feito em 05/12/2026, na ordem (0067, publicação da V1.21.1, 0068).
 2. **Pôr no servidor** `SIENGE_DREAMIS_SUBDOMAIN`, `SIENGE_DREAMIS_API_USER` e `SIENGE_DREAMIS_API_PASSWORD`
    (pedido ao Thiago).
 3. **Liberar os recursos de estoque** para o usuário de API da Dreamis (`dreamis-planejamento-atr`) no Sienge da
@@ -892,7 +892,7 @@ O nome (`name_key`) é único na empresa e as duas bases têm materiais de mesmo
 10. Teste real com leitor e celular: ainda não feito. A câmera no iPhone ganhou leitor próprio na V1.12.3 (seção própria), sem teste num iPhone de verdade. A ajuda do leitor na tela (seção própria) foi publicada na V1.11.2 (`ff5aebb9a216`).
 11. O cartão do tour (`tour-overlay.tsx`, de todo o sistema) conta com cerca de 220 px de altura: passo com
     texto longo e alvo alto pode ficar com o botão fora da tela em qualquer aba.
-12. **Tauá no Sienge da Dreamis (05/12/2026):** aplicar a `0067` (antes de publicar) e a `0068` (depois), pôr as
+12. **Tauá no Sienge da Dreamis (05/12/2026):** V1.21.1 e migrações 0067/0068 no ar; falta pôr as
     variáveis `SIENGE_DREAMIS_*` no servidor e
     fazer a primeira leitura real (lista completa na seção
     [Duas contas do Sienge](#duas-contas-do-sienge-tauá-no-sienge-da-dreamis-05122026)).
