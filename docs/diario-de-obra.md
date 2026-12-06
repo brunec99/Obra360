@@ -22,7 +22,8 @@ variáveis estarem no servidor: sem elas a ATR segue normal e o Tauá mostra "Si
 Migrações **aplicadas** no `takt-hub` em 05/12/2026: a `0067_sienge_accounts.sql` antes da publicação e a
 `0068_sienge_account_keys.sql` depois que a versão entrou no ar (chaves conferidas no catálogo). As variáveis
 `SIENGE_DREAMIS_*` estão só no `.env.local` desta máquina: pedidas ao Thiago por e-mail em 05/12/2026 (nomes e
-finalidade; os valores vão pelo usuário, à parte). O Tauá ainda não foi ligado à Dreamis em Configurações.
+finalidade; os valores vão pelo usuário, à parte). O Thiago confirmou as variáveis no servidor em 06/12/2026, e o
+Tauá foi configurado no mesmo dia (ver "Configuração do Tauá" abaixo).
 
 O Tauá (obra da Takt) fica no **Sienge da Dreamis** (subdomínio `dreamis`, empreendimento 1 "(TAUÁ) - ENG"),
 outra base do Sienge, com outro usuário de API, outra cota e outros códigos. Por isso ele ficou de fora do
@@ -93,18 +94,40 @@ conta.
   de comportamento.
 - **Não validado:** a tela publicada no Tauá, o envio pela tela à Dreamis e o tempo da primeira abertura.
 
+### Configuração do Tauá (06/12/2026)
+
+- **Obra:** conta Dreamis, empreendimento 1 "(TAUÁ) - ENG", gravada direto no `work_settings` (a extensão do
+  Chrome tinha caído; a tela grava o mesmo). Em produção, Configurações mostra "Ligada ao empreendimento 1 do
+  Sienge da Dreamis", e o diário abre no modo insumo, com 329 insumos de mão de obra e os 5 locais do Sienge.
+- **Locais** (`lob_locals.sienge_site_id`): Contenção e Infra → 2 Infraestrutura; Subsolo 1 → 4 Subsolo 1;
+  TA - Térreo, TB - Térreo e Térreo - Externo → 5 Térreo. Os demais 32 (pavimentos, fachadas, Mezanino
+  Subsolo, Equipamentos) não têm local no Sienge: a atividade vai sem local, e a foto fica fora do Relatório
+  Fotográfico. Os locais 1 Demolição e 3 Subsolo 2 do Sienge não têm local correspondente no Obra 360.
+- **Funções** (`sienge_crew_links`, conta dreamis, 22 ligações), pelos insumos que a equipe usa nos diários feitos
+  à mão no Sienge da Dreamis:
+  - Carpinteiro → 3; Operador e Operador de maquinas → 5502 Operador de maquinário; Engenheiro e Engenheiro civil
+    → 9; Mestre e Mestre de obra → 11 Mestre Geral; Servente e Ajudante / Servente → 5529 Servente.
+  - Almoxarife → 1151 Apontador / Almoxarife; Ajudante → 5551 Ajudante (dia: a maioria é terceiro, CJK);
+    Armador → 4; Estagiário → 5716 Estagiaria; Encarregado → 1156 Encarregado Turma.
+  - Bombista → 5550; Laboratorista → 5579; Auxiliar de bombista → 5581 Ajudante de Bombista; TST → 5603
+    Técnico de Segurança; Engenheira de Segurança → 5604; Pedreiro → 2.
+  - Operador de perfuratriz → 5582 Mão de obra para Furação dos Tirantes; Topógrafo → 5507.
+  - Sem ligação: Aux Suprimentos e Gestora Suprimentos (3 lançamentos ao todo, sem insumo evidente). Aparecem
+    como "não segue" se voltarem.
+  - Os insumos 5579 e 5581 são de categoria OTHER e não entram na lista enquanto não forem usados nos diários
+    recentes. A ligação vale assim mesmo, e o Sienge já os aceitou em diários feitos à mão.
+- **Acesso:** Diário (2.4) e Estoque (2.5) liberados a Alice, Antoni e Gustavo pelo comando `set_access_batch`.
+  O Gabriel da Takt (gabriel@taktengenharia.com.br) tem login, mas não tem perfil no Obra 360.
+- **Estoque:** "Importar do Sienge" pela rota de produção em 06/12/2026 trouxe 1.675 materiais da Dreamis. A
+  posição lê o centro de custo 1, com 145 saldos, e a saída usa o tipo "Consumo" (REQ).
+
 ### Pendências
 
-- O Thiago pôr `SIENGE_DREAMIS_SUBDOMAIN`, `SIENGE_DREAMIS_API_USER` e `SIENGE_DREAMIS_API_PASSWORD` no `.env`
-  do servidor (pedido por e-mail em 05/12/2026; o usuário passa os valores à parte). A V1.21.1 e as migrações
-  0067 e 0068 já estão no ar.
-- Em Configurações do Tauá: conta Dreamis, empreendimento 1; ligar os locais do Tauá aos 5 locais do Sienge
-  (1 Demolição … 5 Térreo).
-- Ligar as funções sem insumo de mesmo nome (Mestre de obra → 11 Mestre Geral, Almoxarife → 1151 Apontador /
-  Almoxarife, Engenheiro civil → 9, Operador de máquinas → 5502, TST → 5603, Ajudante → 38 ou 5551, conforme
-  a equipe usa hoje).
-- A equipe da Takt liga o login da Dreamis (ALICE.TAKT, GUSTAVOTAKT, ENGENHARIA01, ATR.GERAL) e recebe o
-  módulo do diário.
+- Cada pessoa liga o próprio login da Dreamis no aviso do diário. O sistema não deixa ligar o de outra pessoa.
+  Logins vistos nos diários feitos à mão: ALICE.TAKT e 08062026; no cadastro: GUSTAVOTAKT, ENGENHARIA01 e
+  ATR.GERAL.
+- Primeiro envio real pela tela ao Sienge da Dreamis e primeira saída de estoque lançada lá.
+- Perfil e acesso do Gabriel da Takt, se o usuário quiser.
 
 ## Mão de obra só da lista de presença (04/12/2026)
 

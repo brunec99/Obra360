@@ -13,8 +13,8 @@ entregue, decisões, validações e pendências.
 
 - **05/12/2026, V1.21.1 publicada em `dc6cdaaa1f07`:** o estoque passa a falar com dois Sienges; o Tauá
   lê o Sienge da Dreamis. Migrações `0067_sienge_accounts.sql` (antes) e `0068_sienge_account_keys.sql` (depois
-  da publicação) **aplicadas** em 05/12/2026; variáveis `SIENGE_DREAMIS_*` **ainda não estão no servidor**
-  (pedidas ao Thiago). Seção
+  da publicação) **aplicadas** em 05/12/2026; variáveis `SIENGE_DREAMIS_*` no servidor em 06/12/2026. Nesse dia, a
+  importação trouxe 1.675 materiais da Dreamis para o Tauá; a posição lê o centro de custo 1 (145 saldos). Seção
   [Duas contas do Sienge](#duas-contas-do-sienge-tauá-no-sienge-da-dreamis-05122026).
 
 - **Saída bipada no Sienge: publicada como V1.4.1 em 01/12/2026, no commit `688e8d6`.** Migração `0063_stock_exits.sql` **aplicada
@@ -861,8 +861,7 @@ O nome (`name_key`) é único na empresa e as duas bases têm materiais de mesmo
 ### Pendências
 
 1. ~~Aplicar a 0067 e a 0068~~: feito em 05/12/2026, na ordem (0067, publicação da V1.21.1, 0068).
-2. **Pôr no servidor** `SIENGE_DREAMIS_SUBDOMAIN`, `SIENGE_DREAMIS_API_USER` e `SIENGE_DREAMIS_API_PASSWORD`
-   (pedido ao Thiago).
+2. ~~Pôr no servidor as variáveis `SIENGE_DREAMIS_*`~~: feito pelo Thiago em 06/12/2026.
 3. **Liberar os recursos de estoque** para o usuário de API da Dreamis (`dreamis-planejamento-atr`) no Sienge da
    Dreamis, se ainda não estiverem; sem isso a aba do Tauá mostra a recusa.
 4. **Primeira leitura real** do estoque do Tauá (centro de custo 1 da Dreamis): conferir campos, quantas chamadas
