@@ -99,10 +99,15 @@ conta.
 - **Obra:** conta Dreamis, empreendimento 1 "(TAUÁ) - ENG", gravada direto no `work_settings` (a extensão do
   Chrome tinha caído; a tela grava o mesmo). Em produção, Configurações mostra "Ligada ao empreendimento 1 do
   Sienge da Dreamis", e o diário abre no modo insumo, com 329 insumos de mão de obra e os 5 locais do Sienge.
-- **Locais** (`lob_locals.sienge_site_id`): Contenção e Infra → 2 Infraestrutura; Subsolo 1 → 4 Subsolo 1;
-  TA - Térreo, TB - Térreo e Térreo - Externo → 5 Térreo. Os demais 32 (pavimentos, fachadas, Mezanino
-  Subsolo, Equipamentos) não têm local no Sienge: a atividade vai sem local, e a foto fica fora do Relatório
-  Fotográfico. Os locais 1 Demolição e 3 Subsolo 2 do Sienge não têm local correspondente no Obra 360.
+- **Locais** (`lob_locals.sienge_site_id`), **todos os 37 ligados**:
+  - Contenção e Infra → 2 Infraestrutura; Subsolo 1 → 4 Subsolo 1; TA - Térreo, TB - Térreo e Térreo - Externo
+    → 5 Térreo.
+  - Os outros 32 não existiam no Sienge. A pedido do usuário, foram criados em 06/12/2026 na tela "Cadastro de
+    Locais da Obra" do Sienge da Dreamis (Engenharia > Apoio > Locais, obra 1), com o mesmo nome do Obra 360.
+    São os códigos 6 a 37, e "TB - Barrrilete" foi criado como "TB - Barrilete" (31). Depois foram ligados pelo
+    nome.
+  - A API pública do Sienge só lê locais (`GET /sites`): criar é pela tela.
+  - Os locais 1 Demolição e 3 Subsolo 2 do Sienge não têm local correspondente no Obra 360.
 - **Funções** (`sienge_crew_links`, conta dreamis, 22 ligações), pelos insumos que a equipe usa nos diários feitos
   à mão no Sienge da Dreamis:
   - Carpinteiro → 3; Operador e Operador de maquinas → 5502 Operador de maquinário; Engenheiro e Engenheiro civil
@@ -127,6 +132,8 @@ conta.
   Logins vistos nos diários feitos à mão: ALICE.TAKT e 08062026; no cadastro: GUSTAVOTAKT, ENGENHARIA01 e
   ATR.GERAL.
 - Primeiro envio real pela tela ao Sienge da Dreamis e primeira saída de estoque lançada lá.
+- Local novo no Obra 360 precisa ser criado também no Sienge da Dreamis (pela tela) e ligado.
+- E-mail com a novidade e o passo a passo enviado em 06/12/2026 a Gabriel, Antoni, Gustavo e Alice (Takt).
 - Perfil e acesso do Gabriel da Takt, se o usuário quiser.
 
 ## Mão de obra só da lista de presença (04/12/2026)
