@@ -2925,3 +2925,31 @@ Pergunta do usuário: se Mozine, Blentt, Essenza e Atmos estavam no longo prazo 
 - Os casamentos "confira" ficam como gravados: o usuário dispensou a conferência pelas equipes ("não precisam conferir"). Quem quiser trocar o pacote de um item faz na tela Custos.
 - Tela Custos conferida logado em produção em 07/12: Blentt e Mozine abrem com os mesmos números do banco (apropriado, 69 de 69 e 65 de 65 pacotes com custo, itens sem pacote e IDP 0,77 e 0,81). A página leva uns 9 a 10 segundos para abrir, o mesmo tempo do Essenza com 373 linhas: as cerca de 2.700 linhas não pesam.
 - Nenhuma pendência.
+
+## Longo prazo: custos do Brizz pelo orçamento do Sienge (07/12/2026)
+
+Pedido do usuário, logo depois do Blentt e da Mozine: "faz o mesmo para o Brizz". O Brizz (empreendimento 40 do Sienge da ATR) tinha o orçamento por grupo carregado em 23/11/2026 (214 linhas, nenhuma com pacote), e os [pesos do Prevision](#longo-prazo-custos-pelos-pesos-do-prevision-02122026) não servem para ele (o orçamento no Prevision tem outra EAP). Feito pelo mesmo caminho do [Blentt e da Mozine](#longo-prazo-custos-do-blentt-e-da-mozine-pelo-orçamento-do-sienge-07122026), sem código nem versão nova, e gravado direto, sem página de proposta, porque o usuário dispensou a conferência dos casamentos nas obras anteriores.
+
+### O que foi feito
+
+- Orçamento lido de novo no Sienge (uma unidade construtiva por vez) e conferido contra as 214 linhas gravadas: mesmos códigos e valores, ao centavo. Linhas atualizadas no lugar, como no Blentt e na Mozine.
+- A Linha de Balanço do Brizz veio do Prevision e tem pacotes que as outras obras não têm, o que deixou quase tudo apropriado: Churrasqueiras, Mobiliário, Paisagismo, Pavimentação, Revest. Piscina, Balancim (locação), montagem e desmontagem de balancins e de andaimes, Infra frigorígena, ventilação mecânica, Montagem QDE, prumadas e o pacote "IND - Equipe própria de gestão".
+- **Regras próprias do Brizz** (o resto segue as do Blentt e da Mozine):
+  1. Equipe local (UC4 administração e UC5 engenharia) inteira no pacote "IND - Equipe própria de gestão", que a própria Linha de Balanço tem. Os demais indiretos (UC1 projetos, UC2 plantão de vendas, UC3 instalações provisórias e consumos, guincho, guindastes, locações e aquisições diversas, contingências) repartidos pela duração entre os outros 68 pacotes, sem o de equipe.
+  2. Balancim e andaimes divididos pelo que cada item diz: montagem e desmontagem nos pacotes de mesmo nome, locação do balancim no pacote Balancim, locação de andaime no emboço externo e na textura; andaimes internos dos plex no emboço interno e na pintura.
+  3. Sem pacote de contenção na LOB: estacas de contenção, viga de coroamento e fechamento entre estacas em FUN - Estacas. Sem pacote de tampos: peitoris nas esquadrias de alumínio, bancadas em louças e metais, soleiras no revestimento cerâmico.
+  4. Revestimento cerâmico: áreas comuns em Revest Parede, Revest Piso e POR - Porcelanato (halls); apartamentos em Revestimento cerâmico (o piso seco dos apartamentos é vinílico). Pintura das vagas e garagem e piso epóxi no Acabamento do térreo; pintura interna repartida entre as cinco etapas de massa e pintura (apartamentos e halls).
+  5. Fiação: cabos de 1 kV (alimentadores) em PRU - Efiação prumada, o resto em Efiação. Poço do elevador (regularização, pintura e elétrica) em EQP - Preparação poço do elevador.
+  6. Ficam sem pacote só pisos especiais, tecnologia e segurança, carregadores de veículos elétricos e plataforma elevatória.
+
+### Carga feita em produção (`takt-hub`, 07/12/2026)
+
+- 3.854 gravações em dois lotes do `save_costs` (2.992 + 862, cada código inteiro num lote; 210 linhas atualizadas, 3.644 novas). A obra ficou com 3.858 itens, o mesmo total, **99,2% do orçamento nos pacotes**, e os 69 pacotes com blocos têm item (três só com a parte dos indiretos: Lixamento do teto, DRY - Drywall de halls e Acabamentos do barrilete).
+- IDP na M1 (23/11/2026): **1,02** pelo peso por custo (real 13,55%, planejado 13,35%), o mesmo valor da duração (real 4,31%, planejado 4,23%).
+- Cópia de antes: `~/Applications/Obra360-backups/custos-BRZ-antes-sienge-2026-12-07.json`. Leitura do Sienge, de-para e script em `~/Applications/Obra360-backups/custos-BRZ-sienge-2026-12-07/`.
+
+### Validação
+
+- Os dois lotes passaram pelo `parseLobCommand` e pelo `planLobCommand` antes (`saved: 2992` e `saved: 862`, `removed: 0`) e foram conferidos no banco depois, pelo script e por leitura REST à parte: total igual, nenhum pacote com blocos sem item, peso em modo `cost`.
+- Tela Custos aberta logado em produção: mesmos números do banco (69 de 69 pacotes, 4 itens sem pacote, IDP 1,02 "em dia"); a página abriu em cerca de 11 segundos com as 3.858 linhas (9 a 10 segundos nas outras obras).
+- Nenhuma pendência.
