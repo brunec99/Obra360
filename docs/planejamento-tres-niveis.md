@@ -2920,7 +2920,8 @@ Pergunta do usuário: se Mozine, Blentt, Essenza e Atmos estavam no longo prazo 
 - Conferido no banco depois, pelo script e por uma leitura REST à parte: total igual ao de antes nas duas obras, nenhum pacote com blocos sem item, `lobWeights` em modo `cost`.
 - A leitura do orçamento no Sienge da ATR voltou 422 uma vez, com três unidades construtivas lidas ao mesmo tempo; uma por vez, leu tudo.
 
-### Pendências
+### Conferência e pendências
 
-- As equipes do Blentt e da Mozine conferirem os casamentos "confira" e trocarem o pacote na tela Custos onde preciso.
-- Conferir a tela Custos logado nas duas obras (cerca de 2.700 linhas cada).
+- Os casamentos "confira" ficam como gravados: o usuário dispensou a conferência pelas equipes ("não precisam conferir"). Quem quiser trocar o pacote de um item faz na tela Custos.
+- Tela Custos conferida logado em produção em 07/12: Blentt e Mozine abrem com os mesmos números do banco (apropriado, 69 de 69 e 65 de 65 pacotes com custo, itens sem pacote e IDP 0,77 e 0,81). A página leva uns 9 a 10 segundos para abrir, o mesmo tempo do Essenza com 373 linhas: as cerca de 2.700 linhas não pesam.
+- Nenhuma pendência.
