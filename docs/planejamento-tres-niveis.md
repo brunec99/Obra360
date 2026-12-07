@@ -2884,3 +2884,43 @@ Pedido do usuário: "quero ligar as tarefas do longo prazo do tau ao orçamento 
 
 - A equipe do Tauá conferir os 22 casamentos "confira" e trocar o pacote na tela Custos onde preciso.
 - Conferir a tela Custos logado no Tauá, agora com 3.238 linhas (o Atmos tem 1.755).
+
+## Longo prazo: custos do Blentt e da Mozine pelo orçamento do Sienge (07/12/2026)
+
+Pergunta do usuário: se Mozine, Blentt, Essenza e Atmos estavam no longo prazo e com o orçamento ligado e, se não, se dava para ligar pelas APIs do Sienge. Conferido no `takt-hub` em 07/12: as quatro têm Linha de Balanço e empreendimento do Sienge ligado em Configurações (Atmos 32, Essenza 33, Mozine 34, Blentt 35) e o orçamento na visão Custos. Atmos (95,4%) e Essenza (92,0%) já estavam apropriados pelos [pesos do Prevision](#longo-prazo-custos-pelos-pesos-do-prevision-02122026). Blentt e Mozine tinham o orçamento por grupo carregado direto no banco em 24/11/2026 (249 e 235 linhas, nenhuma com pacote), e o IDP deles seguia pelo peso por duração. Os dois não estão no Prevision, então o caminho foi o do [Tauá](#longo-prazo-custos-do-tauá-pelo-orçamento-do-sienge-da-dreamis-06122026): de-para por regras.
+
+### O que foi feito
+
+- **Sem código nem versão nova.** O orçamento foi lido de novo no Sienge da ATR (empreendimentos 35 e 34, uma unidade construtiva por vez) e conferido contra as linhas gravadas em 24/11: mesmos códigos e mesmos valores, ao centavo. As linhas de hoje foram **atualizadas no lugar** (o id fica com a maior parte; cada outra parte vira linha nova com o mesmo código), sem apagar nada.
+- **De-para por regras** sobre o caminho do grupo no Sienge ("capítulo > subcapítulo > grupo"), com os nomes dos pacotes da Linha de Balanço de cada obra (os dois vêm do Agilean e quase coincidem). A proposta (página privada com cada pacote, as divisões e os casamentos a conferir) foi aprovada pelo usuário em 07/12/2026 sem mudanças ("pode gravar como está").
+- **Regras do de-para:**
+  1. Grupo de um serviço vai inteiro para o pacote do mesmo serviço: estacas, viga de coroamento na contenção, tirantes e fechamento entre estacas em Escavação e tirantes, supraestrutura e escoramento na Estrutura, esquadrias, portas, forros, impermeabilização, louças e metais.
+  2. Grupo que serve a várias etapas é repartido pela duração (soma dos dias dos blocos): eletrodutos e telecom nas quatro frentes de infra elétrica, hidráulica nas seis frentes de hidráulica, contrapiso nas duas etapas e na regularização do BWC, pintura interna nas etapas de massa e pintura, drywall, forros nas duas etapas. Elevadores, meio a meio nos dois pacotes.
+  3. Alguns grupos são divididos pelo que cada item diz: fiação (barramento blindado e fiação), pintura das vagas (textura e vagas), limpeza (grossa e fina), andaimes (reboco e pintura).
+  4. Equipamento com pacote fica nele (cremalheira, minigrua); a locação do balancim vai para o serviço que ele atende (reboco externo, pastilha ou textura), como no Tauá.
+  5. Indiretos (UC3 instalações provisórias e consumos, UC4 equipe local, UC5 engenharia, UC11 reparos de vizinhança, guincho, guindastes, locações e aquisições diversas, contingências) **repartidos por todos os pacotes com blocos na proporção da duração**, como no Tauá, cada pacote com uma linha do mesmo código.
+  6. Ficam não apropriados os diretos sem pacote na LOB: personalizações por apartamento (UC9), mobiliário e decoração, paisagismo, passeios externos, piscina e spa, tecnologia e segurança, plataforma elevatória, pisos especiais e, na Mozine, muros de madeira.
+  7. Casamentos por semelhança ficaram marcados "confira" na proposta (55 grupos no Blentt, 48 na Mozine; a maioria são as divisões pela duração). Os de mais peso: no Blentt a cerâmica de parede repartida entre "Azulejo de parede" e "Porcelanato" (mesmos pavimentos e datas) e o piso cerâmico inteiro em "Porcelanato de piso"; na Mozine a pastilha da fachada em "Textura projetada" (não há pacote de pastilha).
+
+### Carga feita em produção (`takt-hub`, 07/12/2026)
+
+- **Blentt:** 2.653 gravações num lote do `save_costs` (205 linhas atualizadas, 2.448 novas). A obra ficou com 2.697 itens, o mesmo total, **95,0% do orçamento nos pacotes**, e os 69 pacotes com blocos têm item. IDP na M1: **0,77** pelo peso por custo (real 67,97%, planejado 88,28%); pela duração era 0,70.
+- **Mozine:** 2.624 gravações num lote (196 atualizadas, 2.428 novas). 2.663 itens, o mesmo total, **92,4% nos pacotes**, os 65 pacotes com item. IDP na M1: **0,81** pelo custo (real 80,63%, planejado 99,75%), igual ao da duração.
+- Cópias de antes: `~/Applications/Obra360-backups/custos-{BLT,MZN}-antes-sienge-2026-12-07.json`. Leitura do Sienge, de-para, proposta e script de gravação em `~/Applications/Obra360-backups/custos-BLT-MZN-sienge-2026-12-07/` (fora do repositório, porque têm os valores).
+
+### Decisões
+
+- Mesmas regras do Tauá, incluindo o rateio dos indiretos pela duração já na primeira carga.
+- Personalizações (UC9) sem pacote: são pedidos por apartamento, fora do cronograma.
+- Nenhum pacote novo; Atmos e Essenza não foram mexidos.
+
+### Validação
+
+- Simulação antes: cada lote passou pelo `parseLobCommand` e pelo `planLobCommand` (`saved: 2653` e `saved: 2624`, `removed: 0`), e o script recusa gravar se alguma linha tiver mudado desde a carga de 24/11.
+- Conferido no banco depois, pelo script e por uma leitura REST à parte: total igual ao de antes nas duas obras, nenhum pacote com blocos sem item, `lobWeights` em modo `cost`.
+- A leitura do orçamento no Sienge da ATR voltou 422 uma vez, com três unidades construtivas lidas ao mesmo tempo; uma por vez, leu tudo.
+
+### Pendências
+
+- As equipes do Blentt e da Mozine conferirem os casamentos "confira" e trocarem o pacote na tela Custos onde preciso.
+- Conferir a tela Custos logado nas duas obras (cerca de 2.700 linhas cada).
