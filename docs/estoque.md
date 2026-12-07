@@ -486,8 +486,10 @@ Na tela, "não está no Sienge" (depois de conferir) troca o `batchId` e libera 
 
 ## Entrada de nota (07/12/2026)
 
-**Situação (07/12/2026, noite): migração 0069 aplicada no `takt-hub` e código publicado em produção como V1.22.1;
-nenhum lançamento real no Sienge ainda.** O dono do produto aprovou o modelo e mandou programar ("pode começar a
+**Situação (07/12/2026, noite): migração 0069 aplicada no `takt-hub` e código publicado em produção como V1.22.1
+(`6e6d9f91fa38`, anterior `dc6cdaaa1f07`; `ver` conferido depois); nenhum lançamento real no Sienge ainda. E-mail à Giovanna, à
+Fabi (Suprimentos) e ao Gabriel enviado na mesma noite contando a evolução e pedindo os destinatários do aviso e um
+primeiro teste com nota pequena.** O dono do produto aprovou o modelo e mandou programar ("pode começar a
 codar") no mesmo dia. O que foi programado está em [O que foi programado](#o-que-foi-programado-07122026), abaixo da
 pesquisa e das regras.
 
@@ -740,7 +742,7 @@ com a frase da migração, e conferir e avisar seguem (o aviso falha ao gravar).
 - CI local completa no ramo inteiro em 07/12/2026 (`verify:portal-kit`, `tsc`, `lint` sem erro, `prettier`, testes de
   unidade, `validate:migrations`, `build` e `e2e` 12 verdes) e `npm audit` sem alerta alto. A 0069 foi aplicada no
   `takt-hub` na noite de 07/12/2026 (tabela, 4 índices, RLS e grant ao `service_role` conferidos no catálogo, iguais
-  aos da `stock_movements`), e o código subiu como V1.22.1.
+  aos da `stock_movements`), e o código subiu como V1.22.1 (`6e6d9f91fa38`).
 - Pendente: QA no navegador logado em produção; marcar em Configurações → Acessos quem recebe o "Aviso de divergência
   de nota"; o primeiro lançamento real (nota pequena, com pedido no Sienge), com aviso ao Gabriel e OK do dono do
   produto; combinar com o fiscal (Amanda) que a nota lançada pela API vai sem a chave no campo próprio (a chave fica
