@@ -12,6 +12,7 @@ import {
 } from '../src/modules/agente/manual';
 import { MODULES } from '../src/application/module-access';
 import { NON_FULFILLMENT_CAUSES } from '../src/domain/entities';
+import { STOCK_ENTRY_NOTICE_PERMISSION, STOCK_ENTRY_STATUS_LABEL } from '../src/domain/stock-entry';
 import { AGENT_TOOL_SPECS, runAgentTool, type ToolContext } from '../src/application/use-cases/agent-tools';
 import { AGENT } from '../src/modules/agente/agent-identity';
 import { screenBlock } from '../src/infrastructure/agent/chat';
@@ -86,7 +87,8 @@ test('toda tela do sistema tem ao menos uma seção do manual, e o índice lista
   // 19500 para 20000 em 01/12/2026 (noite): a seção da tela do dia, do mensal de 30 dias, do embargo e do PDF no checklist.
   // 20000 para 20500 em 02/12/2026: a seção das Informações do projeto (data de início) no médio prazo.
   // 20500 para 21000 em 03/12/2026: as seções de atualizar pelo fluxo e de imprimir a Linha de Balanço.
-  assert.ok(index.length <= 21000, `índice grande demais: ${index.length} caracteres`);
+  // 21000 para 21500 em 07/12/2026: as seções da entrada de nota e da visão Entradas do Estoque (2.5).
+  assert.ok(index.length <= 21500, `índice grande demais: ${index.length} caracteres`);
 });
 
 test('busca pelo id exato e pelo id dentro da frase devolve só aquela seção', () => {
@@ -167,6 +169,37 @@ test('o manual do curto prazo lista todas as causas de não cumprimento, e o da 
   // O nome vem da constante: trocar `NEXT_PUBLIC_AGENT_NAME` troca o manual junto, sem "Claudia" escrito à mão.
   assert.ok(agente.some(s => s.body.includes(AGENT.name)));
   assert.ok(!agente.some(s => /Vagner/.test(s.body)));
+});
+
+test('o manual do estoque explica a entrada de nota: situações, aviso ao Suprimentos, permissão e o que fica fora', () => {
+  const estoque = MANUAL_SECTIONS.filter(s => s.screen === 'estoque')
+    .map(s => s.body)
+    .join('\n');
+  // As situações com o rótulo da tela (as que a visão "Entradas" mostra e a de recusa do Sienge).
+  for (const status of ['launched', 'divergent', 'failed', 'refused'] as const)
+    assert.ok(estoque.includes(STOCK_ENTRY_STATUS_LABEL[status]), `situação fora do manual: ${status}`);
+  for (const piece of [
+    '"Entrada de nota"',
+    '"Salvar entrada"',
+    '"Avisar o Suprimentos"',
+    '44 números',
+    'modelo 55',
+    'R$ 0,01',
+    'R$ 0,05',
+    'Pipefy',
+  ])
+    assert.ok(estoque.includes(piece), `fora do manual do estoque: ${piece}`);
+  // A permissão do e-mail, com o rótulo da grade de acessos, no estoque e nas Configurações.
+  const notice = MODULES.find(m => m.section === STOCK_ENTRY_NOTICE_PERMISSION);
+  assert.ok(notice?.permission);
+  assert.ok(estoque.includes(notice.label));
+  assert.ok(manualSectionById('configuracoes-usuarios-acessos')?.body.includes(notice.label));
+  // O relatório semanal e a assistente sabem das entradas.
+  assert.ok(manualSectionById('resumo-semanal-email')?.body.includes('"Entradas de nota"'));
+  assert.ok(manualSectionById('agente-claudia-geral')?.body.includes('entradas de nota'));
+  const first = (query: string) => findManualSections(query)[0]?.id;
+  assert.equal(first('como dou entrada na nota fiscal pelo código de barras da DANFE?'), 'estoque-entrada-nota');
+  assert.equal(first('o que significa falha no lançamento na visão entradas?'), 'estoque-entradas');
 });
 
 test('screenBlock descreve a tela conhecida e ignora a desconhecida', () => {

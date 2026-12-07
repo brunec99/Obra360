@@ -485,15 +485,16 @@ test('segurança com várias obras e sem dados', () => {
   );
 });
 
-test('STOCK_TOOL_SPEC: consultar_estoque com obra, foco, busca e dias; só leitura e valor pelo custo médio', () => {
+test('STOCK_TOOL_SPEC: consultar_estoque com obra, foco, busca, dias e situação; só leitura e valor pelo custo médio', () => {
   assert.equal(STOCK_TOOL_SPEC.name, 'consultar_estoque');
   const schema = STOCK_TOOL_SPEC.input_schema as {
     additionalProperties: boolean;
     properties: Record<string, { type: string; enum?: string[]; description: string }>;
   };
   assert.equal(schema.additionalProperties, false);
-  assert.deepEqual(Object.keys(schema.properties), ['obra', 'foco', 'busca', 'dias']);
-  assert.deepEqual(schema.properties.foco.enum, ['posicao', 'alertas', 'movimentacoes', 'analises']);
+  // 07/12/2026: o foco "notas" e a "situacao" das entradas de nota.
+  assert.deepEqual(Object.keys(schema.properties), ['obra', 'foco', 'busca', 'dias', 'situacao']);
+  assert.deepEqual(schema.properties.foco.enum, ['posicao', 'alertas', 'movimentacoes', 'analises', 'notas']);
   const terminality = TERMINALITY_TOOL_SPEC.input_schema as unknown as typeof schema;
   assert.equal(schema.properties.obra.description, terminality.properties.obra.description);
   assert.match(STOCK_TOOL_SPEC.description, /custo médio/);

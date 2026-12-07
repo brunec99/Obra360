@@ -7,7 +7,8 @@ import type { DashboardExtrasResponse } from '@/modules/dashboard/extras/types';
 
 /** Quadros novos dos dashboards (12/11/2026, modelo aprovado "Dashboards completos e resumo semanal", regra 11):
  * histograma, produtividade, Quadro de Restrições, IDP da Linha de Balanço, checklist de equipamentos, Diário de
- * Obra e custo (01/12/2026), lista de presença (03/12/2026, do Histograma 2.2) e, com `seguranca=1`, a segurança, já calculados para o intervalo `de`–`ate`. Sem `obra`, todas as obras liberadas
+ * Obra e custo (01/12/2026), lista de presença (03/12/2026, do Histograma 2.2), com `seguranca=1` a segurança e, com
+ * `entradas=1` (07/12/2026, a aba 0), as entradas de nota do Estoque, já calculados para o intervalo `de`–`ate`. Sem `obra`, todas as obras liberadas
  * para a pessoa (Dashboard geral); com `obra`, só ela (aba 0). Como `GET /api/dashboard/obras`, fica fora de
  * `RESTRICTED_API_PREFIXES`: o proxy só exige login, e cada bloco só vem para quem tem o módulo dele (sem 403
  * para quem não tem: a célula não vem). Os reais do custo seguem a visão Custos (`GET /api/lob`): o papel consulta
@@ -37,6 +38,7 @@ export async function GET(request: NextRequest) {
       access: { developer, modules },
       includeSafety: query.includeSafety,
       includePresence: true,
+      includeStockEntries: query.includeStockEntries === true,
       money: profile.role !== 'viewer',
       actorId: profile.id,
       label: ROUTE,

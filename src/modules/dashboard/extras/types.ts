@@ -4,6 +4,7 @@ import type { ChecklistFrequency } from '@/domain/equipment-checklist';
 import type { LobBaselineDuration, LobDuration } from '@/domain/lob-agent-summary';
 import type { LobPerformanceStatus } from '@/domain/lob-performance';
 import type { PendingTag } from '@/domain/pending-board';
+import type { StockEntryBlock } from '@/domain/stock-entry-report';
 import type { PortfolioSafety } from '../portfolio/types';
 import type { PresenceBlock } from '../presence-panel';
 
@@ -291,9 +292,14 @@ export interface WorkExtras {
   /** Só quando a leitura pede (`includeSafety`): a aba 0 pede; o Dashboard geral já recebe a segurança pela
    * rota `GET /api/dashboard/obras`. */
   safety?: ExtrasCell<PortfolioSafety>;
+  /** Entradas de nota do Estoque (2.5), desde 07/12/2026 (regra 15 da entrada de nota): os números da obra no período,
+   * as divergências por fornecedor e todas as entradas dele (`StockEntryBlock`, `domain/stock-entry-report.ts`). Só
+   * quando a leitura pede (`includeStockEntries`, a aba 0) e para quem tem o módulo Estoque; `absent` = nenhuma
+   * entrada registrada no período; `unavailable` = falta a migração 0069. */
+  stockEntries?: ExtrasCell<StockEntryBlock>;
 }
 
-/** Resposta de `GET /api/dashboard/extras?de=&ate=[&obra=][&seguranca=1]`. Os blocos já vêm calculados para o
+/** Resposta de `GET /api/dashboard/extras?de=&ate=[&obra=][&seguranca=1][&entradas=1]`. Os blocos já vêm calculados para o
  * intervalo: uma obra de dois anos tem mais de dez mil linhas de efetivo, que não precisam ir ao navegador. */
 export interface DashboardExtrasResponse {
   range: ExtrasRange;
@@ -301,4 +307,5 @@ export interface DashboardExtrasResponse {
 }
 
 /** O que cada módulo novo precisa em `WorkExtras` (o módulo `balanco` junta `lob` e a legalização do cliente). */
-export type ExtrasKey = 'headcount' | 'production' | 'restrictions' | 'lob' | 'cost' | 'checklist' | 'daily' | 'presence' | 'safety';
+export type ExtrasKey =
+  'headcount' | 'production' | 'restrictions' | 'lob' | 'cost' | 'checklist' | 'daily' | 'presence' | 'safety' | 'stockEntries';

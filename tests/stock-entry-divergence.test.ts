@@ -1,0 +1,495 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import {
+  STOCK_ENTRY_NOTICE_PERMISSION,
+  confrontEntry,
+  entryLinesOf,
+  nfeKeyDigit,
+  normalizeDeliverySchedules,
+  normalizeNfeItems,
+  normalizePurchaseOrderItems,
+  pairEntryItems,
+  withSchedules,
+  type StockEntryLine,
+  type StockEntryRecord,
+} from '../src/domain/stock-entry';
+import {
+  STOCK_ENTRY_DIVERGENCE_BUDGET,
+  STOCK_ENTRY_DIVERGENCE_KIND,
+  STOCK_ENTRY_DIVERGENCE_TEMPLATE,
+  STOCK_ENTRY_NOTHING_LAUNCHED,
+  fitsStockEntryDivergenceLimits,
+  notifyStockEntryDivergence,
+  stockEntriesLink,
+  stockEntryDivergenceEmail,
+  stockEntryDivergenceKey,
+  type StockEntryDivergenceInput,
+} from '../src/infrastructure/email/stock-entry-divergence';
+
+/** E-mail "Avisar o Suprimentos" da entrada de nota do Estoque (aba 2.5, regra 9 do modelo de 07/12/2026): a nota
+ * bipada não bate com o pedido, nada vai ao Sienge, e o Suprimentos e o engenheiro da obra recebem um e-mail por
+ * pessoa com as linhas com erro. As linhas do registro saem do domínio de verdade (pareamento e confronto), com os
+ * itens do PP 31474 da Mozine. */
+
+/** O `Intl` em pt-BR separa "R$" do valor com espaço não separável; nos testes, espaço comum. */
+const plain = (text: string) => text.replace(/ /g, ' ');
+
+/** Chave de 44 dígitos: cUF 41, 12/2026, CNPJ da STROBELETRO, modelo 55, série 1, nº 234089, emissão normal. */
+const FIRST_43 = '4126120282115000019155001000234089112345678';
+const KEY = `${FIRST_43}${nfeKeyDigit(FIRST_43)}`;
+
+const ORDER_ITEMS = normalizePurchaseOrderItems(31474, {
+  results: [
+    {
+      itemNumber: 1,
+      resourceId: 101,
+      resourceCode: '01.02.003',
+      resourceDescription: 'Tubo de Cobre 66mm 2.1/2"',
+      unitOfMeasure: 'm',
+      quantity: 20,
+      unitPrice: 300.77,
+      netPrice: 300.77,
+      freightUnitPrice: 0,
+    },
+    {
+      itemNumber: 2,
+      resourceId: 102,
+      resourceCode: '01.05.010',
+      resourceDescription: 'Tampa de Ferro Fundido 40x60cm com Aro Padrão Sanepar',
+      unitOfMeasure: 'un',
+      quantity: 1,
+      unitPrice: 689.21,
+      netPrice: 689.21,
+      freightUnitPrice: 0,
+    },
+  ],
+}).map(item =>
+  withSchedules(
+    item,
+    normalizeDeliverySchedules([
+      { deliveryScheduleNumber: 1, sheduledDate: '2026-12-01', sheduledQuantity: item.quantity, deliveredQuantity: 0 },
+    ]),
+  ),
+);
+
+const NFE_ITEMS = normalizeNfeItems({
+  results: [
+    {
+      codigoProdutoOuServico: 'TC66',
+      descricaoProdutoOuServico: 'TUBO COBRE 66MM 2.1/2"',
+      unidadeComercial: 'M',
+      quantidadeComercial: 20,
+      valorUnitarioComercializacao: 300.77,
+      valorTotalBrutoProdutosOuServicos: 6015.4,
+      numeroPedido: 'PP 31474',
+      numeroItemPedido: '1',
+    },
+    {
+      codigoProdutoOuServico: 'TFF4060',
+      descricaoProdutoOuServico: 'TAMPA F.F. 40X60 <ARO> & "SANEPAR"',
+      unidadeComercial: 'CX',
+      quantidadeComercial: 1,
+      valorUnitarioComercializacao: 720,
+      valorTotalBrutoProdutosOuServicos: 720,
+    },
+    {
+      codigoProdutoOuServico: 'LV66',
+      descricaoProdutoOuServico: 'LUVA COBRE 66MM',
+      unidadeComercial: 'UN',
+      quantidadeComercial: 4,
+      valorUnitarioComercializacao: 25.5,
+      valorTotalBrutoProdutosOuServicos: 102,
+    },
+  ],
+});
+
+const CONFRONT = confrontEntry(NFE_ITEMS, ORDER_ITEMS, pairEntryItems(NFE_ITEMS, ORDER_ITEMS, [{ nfeIndex: 2, orderItem: '31474-2' }]), 1);
+
+const record = (over: Partial<StockEntryRecord> = {}): StockEntryRecord => ({
+  id: 'entrada-0001',
+  workId: 'w-mozine',
+  account: 'atr',
+  costCenterId: 34,
+  companyId: 1,
+  nfeKey: KEY,
+  nfeNumber: 234089,
+  nfeSeries: 1,
+  issueDate: '2026-12-04',
+  supplierId: 5521,
+  supplierCnpj: '02821150000191',
+  supplierName: 'STROBELETRO',
+  purchaseOrderIds: [31474],
+  total: 6837.4,
+  status: 'divergent',
+  lines: entryLinesOf(CONFRONT),
+  failing: CONFRONT.failing,
+  invoiceSequential: null,
+  payload: null,
+  siengeStatus: null,
+  error: '',
+  notifiedAt: null,
+  createdBy: 'u-tito',
+  createdByName: 'Silvio Tito',
+  // 14:32 em Brasília.
+  createdAt: '2026-12-07T17:32:00.000Z',
+  updatedAt: '2026-12-07T17:32:00.000Z',
+  ...over,
+});
+
+const input = (over: Partial<StockEntryDivergenceInput> = {}): StockEntryDivergenceInput => ({
+  record: record(),
+  workName: 'Mozine',
+  origin: 'https://obra360.example/',
+  recipients: ['Amanda Reis', 'Caio Lima'],
+  firstName: 'Amanda',
+  ...over,
+});
+
+test('o registro de teste sai do domínio: a 1ª linha bate, a 2ª tem unidade diferente e a 3ª ficou sem par', () => {
+  assert.equal(CONFRONT.ok, false);
+  assert.equal(CONFRONT.failing, 2);
+  assert.deepEqual(
+    CONFRONT.lines.map(line => [line.pair.origin, line.issues.map(issue => issue.kind)]),
+    [
+      ['nota', []],
+      ['manual', ['unidade']],
+      [null, ['sem-par']],
+    ],
+  );
+});
+
+test('assunto: número da nota, fornecedor, pedido e obra', () => {
+  const email = stockEntryDivergenceEmail(input());
+  assert.ok(email);
+  assert.equal(email.subject, 'Nota 234089 de STROBELETRO não bate com o pedido 31474 (Mozine)');
+  assert.equal(fitsStockEntryDivergenceLimits(email), true);
+  assert.ok(email.html.startsWith('<!doctype html'));
+  // Dois pedidos, nenhum pedido, sem obra.
+  assert.equal(
+    stockEntryDivergenceEmail(input({ record: record({ purchaseOrderIds: [31474, 31475] }) }))?.subject,
+    'Nota 234089 de STROBELETRO não bate com os pedidos 31474 e 31475 (Mozine)',
+  );
+  assert.equal(
+    stockEntryDivergenceEmail(input({ record: record({ purchaseOrderIds: [] }), workName: '' }))?.subject,
+    'Nota 234089 de STROBELETRO sem pedido de compra ligado',
+  );
+  // Fornecedor sem nome: o CNPJ formatado.
+  assert.equal(
+    stockEntryDivergenceEmail(input({ record: record({ supplierName: '' }) }))?.subject,
+    'Nota 234089 de CNPJ 02.821.150/0001-91 não bate com o pedido 31474 (Mozine)',
+  );
+  // Quebra de linha no nome nunca chega ao assunto.
+  const odd = stockEntryDivergenceEmail(input({ workName: 'Mozine\r\nBcc: alguem', record: record({ supplierName: 'X'.repeat(300) }) }));
+  assert.ok(odd && !/[\r\n]/.test(odd.subject) && odd.subject.length <= 200);
+});
+
+test('corpo: obra, fornecedor com CNPJ, nota, emissão, chave, pedido, quem bipou e quando, no texto e no HTML', () => {
+  const email = stockEntryDivergenceEmail(input());
+  assert.ok(email);
+  const text = plain(email.text);
+  for (const expected of [
+    'Olá, Amanda.',
+    'Silvio Tito bipou a nota abaixo na entrada de nota do Estoque e tocou em "Avisar o Suprimentos": 2 linhas de 3 não batem com o pedido de compra.',
+    'Obra: Mozine',
+    'Fornecedor: STROBELETRO · CNPJ 02.821.150/0001-91',
+    'Nota: nº 234089, série 1',
+    'Emissão: 04/12/2026',
+    `Chave: ${KEY}`,
+    'Pedido: 31474',
+    'Bipada por: Silvio Tito em 07/12/2026 às 14:32',
+  ])
+    assert.ok(text.includes(expected), `faltou no texto: ${expected}`);
+  const html = plain(email.html);
+  for (const expected of [
+    'STROBELETRO · CNPJ 02.821.150/0001-91',
+    'nº 234089, série 1',
+    '04/12/2026',
+    KEY,
+    'Silvio Tito em 07/12/2026 às 14:32',
+  ])
+    assert.ok(html.includes(expected), `faltou no HTML: ${expected}`);
+  // Dois pedidos: o rótulo vai para o plural.
+  const two = stockEntryDivergenceEmail(input({ record: record({ purchaseOrderIds: [31474, 31475] }) }));
+  assert.ok(two?.text.includes('Pedidos: 31474 e 31475'));
+});
+
+test('corpo: cada linha com erro traz a nota, o item do pedido e as frases do confronto; as que bateram vêm resumidas', () => {
+  const email = stockEntryDivergenceEmail(input());
+  assert.ok(email);
+  const text = plain(email.text);
+  // Linha 2: unidade diferente, par escolhido na tela.
+  assert.ok(text.includes('- Item 2 da nota: TAMPA F.F. 40X60 <ARO> & "SANEPAR"'));
+  assert.ok(text.includes('  Nota: 1 CX · R$ 720,00 cada · total R$ 720,00'));
+  assert.ok(
+    text.includes(
+      '  Pedido 31474, item 2: Tampa de Ferro Fundido 40x60cm com Aro Padrão Sanepar · un · R$ 689,21 cada · em aberto 1 un · par escolhido na tela',
+    ),
+  );
+  assert.ok(text.includes('  ! Unidade diferente: nota em CX, pedido em un. Não há conversão automática.'));
+  // Linha 3: sem par.
+  assert.ok(text.includes('- Item 3 da nota: LUVA COBRE 66MM'));
+  assert.ok(text.includes('  Sem item do pedido ligado a esta linha.'));
+  assert.ok(text.includes('  ! Item da nota sem par no pedido. Escolha o item do pedido ou avise o Suprimentos.'));
+  // A linha que bateu: só a referência.
+  assert.ok(text.includes('BATERAM COM O PEDIDO: 1 LINHA'));
+  assert.ok(text.includes('- Item 1: TUBO COBRE 66MM 2.1/2" → pedido 31474, item 1'));
+  assert.ok(!text.includes('- Item 1 da nota'));
+  // Os erros também estão no HTML.
+  assert.ok(email.html.includes('Unidade diferente: nota em CX, pedido em un. Não há conversão automática.'));
+  assert.ok(email.html.includes('Item da nota sem par no pedido.'));
+});
+
+test('corpo: totais, a frase de nada lançado, o link da visão Entradas e para quem foi', () => {
+  const email = stockEntryDivergenceEmail(input());
+  assert.ok(email);
+  const text = plain(email.text);
+  assert.ok(text.includes('Itens da nota: R$ 6.837,40'));
+  // Linhas com par: 6.015,40 + 720,00 na nota contra 6.015,40 + 689,21 pelo pedido.
+  assert.ok(text.includes('Pelo preço do pedido (sem 1 linha sem par): R$ 6.704,61'));
+  assert.ok(text.includes('Diferença nas linhas com par: R$ 30,79 a mais na nota'));
+  assert.ok(text.includes(STOCK_ENTRY_NOTHING_LAUNCHED));
+  assert.equal(
+    STOCK_ENTRY_NOTHING_LAUNCHED,
+    'Nada foi lançado no Sienge. A nota só entra no estoque depois que o pedido ou a nota for corrigido e o almoxarife bipar de novo.',
+  );
+  assert.ok(email.html.includes(STOCK_ENTRY_NOTHING_LAUNCHED));
+  const link = 'https://obra360.example/obras/w-mozine/estoque?ver=entradas';
+  assert.equal(stockEntriesLink('https://obra360.example/', 'w-mozine'), link);
+  assert.ok(text.includes(`Abrir as entradas do Estoque: ${link}`));
+  assert.ok(email.html.includes(`href="${link}"`));
+  assert.ok(text.includes('Enviado para: Amanda Reis e Caio Lima.'));
+  assert.ok(email.html.includes('Enviado para: Amanda Reis e Caio Lima.'));
+  // Origem que não é http(s) não vira link.
+  const noLink = stockEntryDivergenceEmail(input({ origin: 'javascript:alert(1)' }));
+  assert.ok(noLink && !noLink.html.includes('href=') && !noLink.text.includes('Abrir as entradas'));
+  // Sem nenhuma linha com par, só o total da nota.
+  const unpaired: StockEntryLine[] = record().lines.map(line => ({
+    ...line,
+    purchaseOrderId: null,
+    itemNumber: null,
+    orderNetPrice: null,
+    issues: line.issues.length ? line.issues : [{ kind: 'sem-par', message: 'Sem par.' }],
+  }));
+  const onlyNote = stockEntryDivergenceEmail(input({ record: record({ lines: unpaired }) }));
+  assert.ok(onlyNote && !onlyNote.text.includes('Pelo preço do pedido') && plain(onlyNote.text).includes('Itens da nota: R$ 6.837,40'));
+});
+
+test('HTML escapa o que vem da nota e do Sienge; o texto fica como veio', () => {
+  const hostile = record({
+    supplierName: '<script>alert("x")</script> & Cia',
+    lines: record().lines.map(line =>
+      line.index === 3 ? { ...line, issues: [{ kind: 'sem-par', message: 'Erro <img src=x onerror=alert(1)>' }] } : line,
+    ),
+  });
+  const email = stockEntryDivergenceEmail(input({ record: hostile, workName: 'Obra <b>"A"</b>' }));
+  assert.ok(email);
+  assert.ok(!email.html.includes('<script>'));
+  assert.ok(!email.html.includes('<img src=x'));
+  assert.ok(!email.html.includes('<ARO>'));
+  assert.ok(!email.html.includes('<b>"A"</b>'));
+  assert.ok(email.html.includes('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; Cia'));
+  assert.ok(email.html.includes('TAMPA F.F. 40X60 &lt;ARO&gt; &amp; &quot;SANEPAR&quot;'));
+  assert.ok(email.html.includes('Erro &lt;img src=x onerror=alert(1)&gt;'));
+  assert.ok(email.text.includes('<script>alert("x")</script> & Cia'));
+});
+
+test('sem linha com erro não há e-mail', () => {
+  const clean = record({ lines: record().lines.filter(line => !line.issues.length), failing: 0 });
+  assert.equal(stockEntryDivergenceEmail(input({ record: clean })), null);
+});
+
+test('nota enorme: resume para caber na fila e diz o que saiu', () => {
+  const base = record().lines[1];
+  const lines: StockEntryLine[] = Array.from({ length: 400 }, (_, at) => ({
+    ...base,
+    index: at + 1,
+    description: `ITEM ${at + 1} ${'DESCRIÇÃO LONGA DO PRODUTO '.repeat(10)}`,
+    orderDescription: 'Insumo do pedido com detalhe e marca '.repeat(8),
+    issues: [
+      { kind: 'quantidade', message: `Quantidade maior que a em aberto no pedido: ${'x'.repeat(200)}` },
+      { kind: 'unitario', message: `Custo unitário diferente: ${'y'.repeat(200)}` },
+    ],
+  }));
+  const matched: StockEntryLine[] = Array.from({ length: 50 }, (_, at) => ({ ...record().lines[0], index: 401 + at, issues: [] }));
+  const email = stockEntryDivergenceEmail(input({ record: record({ lines: [...lines, ...matched] }) }));
+  assert.ok(email);
+  assert.equal(fitsStockEntryDivergenceLimits(email), true);
+  assert.ok(new TextEncoder().encode(JSON.stringify({ html: email.html, text: email.text })).length <= STOCK_ENTRY_DIVERGENCE_BUDGET);
+  assert.ok(email.text.includes('Resumido para caber no e-mail:'));
+  assert.ok(email.text.includes('A visão Entradas do Estoque tem tudo.'));
+  assert.ok(email.text.includes('NÃO BATE COM O PEDIDO: 400 LINHAS COM ERRO'));
+  // A frase da regra 9 e o link sobrevivem ao corte.
+  assert.ok(email.text.includes(STOCK_ENTRY_NOTHING_LAUNCHED));
+  assert.ok(email.text.includes('?ver=entradas'));
+  // Poucas linhas que bateram: listadas até 30, o resto contado.
+  const few = stockEntryDivergenceEmail(input({ record: record({ lines: [record().lines[1], ...matched] }) }));
+  assert.ok(few?.text.includes('BATERAM COM O PEDIDO: 50 LINHAS'));
+  assert.ok(few?.text.includes('E mais 20 linhas.'));
+});
+
+test('chave de idempotência, tipo e modelo da fila', () => {
+  assert.equal(STOCK_ENTRY_DIVERGENCE_KIND, 'obra360.estoque_divergencia');
+  assert.equal(stockEntryDivergenceKey('entrada-0001', 'u-1'), 'obra360.estoque_divergencia:entrada-0001:u-1');
+  assert.equal(STOCK_ENTRY_DIVERGENCE_TEMPLATE, 'obra360.html');
+});
+
+// ─── Fila (banco falso) ─────────────────────────────────────────────────────────────────────────────
+
+interface FakeOptions {
+  profiles?: { id: string; name: string | null }[];
+  profilesError?: { code: string };
+  emails?: Record<string, string>;
+  rpcError?: { code: string; message: string };
+  explode?: boolean;
+}
+function fakeClient(options: FakeOptions) {
+  const calls = {
+    from: [] as string[],
+    contains: [] as [string, unknown][],
+    rpc: [] as { fn: string; args: Record<string, unknown> }[],
+    schema: [] as string[],
+  };
+  const query = {
+    select: () => query,
+    contains: (column: string, value: unknown) => {
+      calls.contains.push([column, value]);
+      return query;
+    },
+    then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
+      Promise.resolve({ data: options.profiles ?? [], error: options.profilesError ?? null }).then(resolve, reject),
+  };
+  const client = {
+    from: (table: string) => {
+      if (options.explode) throw new Error('banco fora do ar');
+      calls.from.push(table);
+      return query;
+    },
+    auth: {
+      admin: {
+        getUserById: async (id: string) => {
+          const email = options.emails?.[id];
+          return email
+            ? { data: { user: { id, email } }, error: null }
+            : { data: { user: null }, error: { code: 'user_not_found', message: `sem ${id}` } };
+        },
+      },
+    },
+    schema: (name: string) => {
+      calls.schema.push(name);
+      return {
+        rpc: async (fn: string, args: Record<string, unknown>) => {
+          calls.rpc.push({ fn, args });
+          return { data: null, error: options.rpcError ?? null };
+        },
+      };
+    },
+  };
+  return { client: client as unknown as SupabaseClient, calls };
+}
+const notifyInput = (over: Partial<StockEntryRecord> = {}) => ({
+  record: record(over),
+  workName: 'Mozine',
+  origin: 'https://obra360.example',
+  route: 'POST /api/estoque/entrada',
+});
+
+test('fila: um e-mail por pessoa com a permissão e a obra, pelo modelo obra360.html, com a chave da tentativa', async t => {
+  const errors = t.mock.method(console, 'error', () => {});
+  const { client, calls } = fakeClient({
+    profiles: [
+      { id: 'u-caio', name: 'Caio Lima' },
+      { id: 'u-amanda', name: 'Amanda Reis' },
+    ],
+    emails: { 'u-caio': 'caio@example.com', 'u-amanda': 'amanda@example.com' },
+  });
+  const result = await notifyStockEntryDivergence(notifyInput(), { client });
+  assert.deepEqual(result, { notified: 2, recipients: 2 });
+  assert.deepEqual(calls.from, ['profiles']);
+  assert.deepEqual(calls.contains, [
+    ['module_access', [STOCK_ENTRY_NOTICE_PERMISSION]],
+    ['work_ids', ['w-mozine']],
+  ]);
+  assert.deepEqual(calls.schema, ['takt', 'takt']);
+  const byUser = new Map(calls.rpc.map(call => [call.args.p_to_user_id, call]));
+  const amanda = byUser.get('u-amanda');
+  assert.ok(amanda);
+  assert.equal(amanda.fn, 'email_enqueue');
+  assert.equal(amanda.args.p_kind, 'obra360.html');
+  assert.equal(amanda.args.p_template, 'obra360.html');
+  assert.equal(amanda.args.p_to_email, 'amanda@example.com');
+  assert.equal(amanda.args.p_idempotency_key, 'obra360.estoque_divergencia:entrada-0001:u-amanda');
+  assert.equal(amanda.args.p_subject, 'Nota 234089 de STROBELETRO não bate com o pedido 31474 (Mozine)');
+  assert.equal(amanda.args.p_available_at, null);
+  const payload = amanda.args.p_payload as { html: string; text: string };
+  assert.deepEqual(Object.keys(payload).sort(), ['html', 'text']);
+  // Cada cópia com o primeiro nome de quem recebe e a lista de todos, em ordem de nome.
+  assert.ok(payload.text.startsWith('Olá, Amanda.'));
+  assert.ok(payload.text.includes('Enviado para: Amanda Reis e Caio Lima.'));
+  assert.ok((byUser.get('u-caio')?.args.p_payload as { text: string }).text.startsWith('Olá, Caio.'));
+  assert.equal(errors.mock.callCount(), 0);
+});
+
+test('fila: ninguém com a permissão devolve zero sem erro e sem enfileirar', async t => {
+  const errors = t.mock.method(console, 'error', () => {});
+  const { client, calls } = fakeClient({ profiles: [] });
+  assert.deepEqual(await notifyStockEntryDivergence(notifyInput(), { client }), { notified: 0, recipients: 0 });
+  assert.equal(calls.rpc.length, 0);
+  assert.equal(errors.mock.callCount(), 0);
+});
+
+test('fila: quem não tem e-mail no Auth fica de fora, e o log não leva endereço nem texto da nota', async t => {
+  const logged: string[] = [];
+  t.mock.method(console, 'error', (...args: unknown[]) => logged.push(args.map(String).join(' ')));
+  const { client, calls } = fakeClient({
+    profiles: [
+      { id: 'u-amanda', name: 'Amanda Reis' },
+      { id: 'u-sem', name: null },
+    ],
+    emails: { 'u-amanda': 'amanda@example.com' },
+  });
+  assert.deepEqual(await notifyStockEntryDivergence(notifyInput(), { client }), { notified: 1, recipients: 2 });
+  assert.equal(calls.rpc.length, 1);
+  assert.equal(logged.length, 1);
+  const line = JSON.parse(logged[0]) as Record<string, unknown>;
+  assert.equal(line.entryId, 'entrada-0001');
+  assert.equal(line.toUserId, 'u-sem');
+  for (const secret of ['amanda@example.com', 'STROBELETRO', 'TAMPA', KEY, 'sem u-sem'])
+    assert.ok(!logged[0].includes(secret), `vazou no log: ${secret}`);
+});
+
+test('fila: recusa da RPC conta como não enviado e vai a log só com o código', async t => {
+  const logged: string[] = [];
+  t.mock.method(console, 'error', (...args: unknown[]) => logged.push(args.map(String).join(' ')));
+  const { client } = fakeClient({
+    profiles: [{ id: 'u-amanda', name: 'Amanda Reis' }],
+    emails: { 'u-amanda': 'amanda@example.com' },
+    rpcError: { code: 'P0001', message: 'destinatário amanda@example.com recusado' },
+  });
+  assert.deepEqual(await notifyStockEntryDivergence(notifyInput(), { client }), { notified: 0, recipients: 1 });
+  assert.equal(logged.length, 1);
+  assert.ok(logged[0].includes('P0001'));
+  assert.ok(!logged[0].includes('amanda@example.com'));
+});
+
+test('fila: nunca lança, nem com o banco fora do ar ou a leitura dos perfis recusada', async t => {
+  const logged: string[] = [];
+  t.mock.method(console, 'error', (...args: unknown[]) => logged.push(args.map(String).join(' ')));
+  assert.deepEqual(await notifyStockEntryDivergence(notifyInput(), { client: fakeClient({ explode: true }).client }), {
+    notified: 0,
+    recipients: 0,
+  });
+  assert.deepEqual(await notifyStockEntryDivergence(notifyInput(), { client: fakeClient({ profilesError: { code: '42501' } }).client }), {
+    notified: 0,
+    recipients: 0,
+  });
+  assert.equal(logged.length, 2);
+  assert.ok(logged[1].includes('42501'));
+});
+
+test('fila: registro sem linha com erro não lê o banco', async () => {
+  const { client, calls } = fakeClient({ profiles: [{ id: 'u-amanda', name: 'Amanda Reis' }], emails: { 'u-amanda': 'a@example.com' } });
+  const clean = { lines: record().lines.filter(line => !line.issues.length), failing: 0 };
+  assert.deepEqual(await notifyStockEntryDivergence(notifyInput(clean), { client }), { notified: 0, recipients: 0 });
+  assert.equal(calls.from.length, 0);
+});

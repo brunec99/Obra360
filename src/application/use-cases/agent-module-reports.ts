@@ -37,6 +37,7 @@ import {
   STOCK_SHORT_COVERAGE_DAYS,
   STOCK_STATUS_LABEL,
   addStockDays,
+  daysBetween,
   formatStockMoney,
   formatStockQuantity,
   roundQuantity,
@@ -55,6 +56,14 @@ import {
   type StockSiengeState,
   type StockSummary,
 } from '../../domain/stock';
+import {
+  STOCK_ENTRY_STATUS_LABEL,
+  formatCnpj,
+  summarizeStockEntries,
+  type StockEntryRecord,
+  type StockEntryStatus,
+} from '../../domain/stock-entry';
+import { STOCK_ENTRY_WINDOW_DAYS, stockEntriesIn, stockEntrySupplier, stockEntryWindow } from '../../domain/stock-entry-report';
 import type { AgentToolSpec } from './agent-tools';
 
 /** Relatórios de terminalidade (aba 2.1) e de segurança do trabalho (aba 6) para a Claudia geral (08/11/2026).
@@ -1057,15 +1066,35 @@ export function safetyReport(entries: ModuleReportEntry<SafetyData>[], input: Re
  * `STOCK_MOVEMENT_WINDOW_DAYS` dias), pela mesma leitura da tela. Todas as contas vêm de `domain/stock.ts`
  * (`stockLedgerOf`, `stockPosition`, `stockSummary`, `stockAnalysis`), para os números baterem com a aba. O
  * valor é saldo × custo médio do Sienge; insumo sem custo médio fica fora do valor e é contado à parte ("sem
- * preço"). Obra que o Sienge não deixou ler sai com o motivo, sem saldo nenhum. */
+ * preço"). Obra que o Sienge não deixou ler sai com o motivo, sem saldo nenhum.
+ *
+ * Entradas de nota (07/12/2026, regra 15 do modelo "Entrada de nota"): ao lado do estoque vão as entradas que o
+ * almoxarife fez pelo botão "Entrada de nota" da aba 2.5. Elas ficam gravadas no banco do Obra 360 (tabela da
+ * migração 0069), não vêm do Sienge, e por isso saem mesmo quando o Sienge não pôde ser lido. Toda consulta traz a
+ * linha do resumo dos últimos `STOCK_ENTRY_WINDOW_DAYS` dias, a mesma janela do Dashboard geral
+ * (`domain/stock-entry-report.ts`), com as contas de `summarizeStockEntries` (as mesmas da aba 0 e do resumo
+ * semanal); o foco `notas` lista cada entrada, com os erros do confronto
+ * da divergente e a resposta do Sienge na falha. Sem a migração, a linha diz que a entrada de nota não está
+ * disponível e o resto do relatório segue. Dados sem `entries` (carregador sem as entradas, como os testes
+ * antigos e o smoke) deixam o relatório exatamente como era. */
 
-/** O que o relatório recebe: os dados e, quando vêm da leitura do servidor, a situação da ligação com o Sienge. */
-export type StockReportData = StockData & { sienge?: StockSiengeState };
+/** As entradas de nota de uma obra, como o carregador as entrega:
+ * - `ok`: as entradas registradas desde `from` (AAAA-MM-DD, Brasília), em qualquer ordem;
+ * - `unavailable`: a migração 0069 não foi aplicada (a entrada de nota ainda não existe no banco);
+ * - `error`: a leitura falhou agora. O estoque sai mesmo assim. */
+export type StockEntriesState =
+  { status: 'ok'; from: string; records: StockEntryRecord[] } | { status: 'unavailable' } | { status: 'error' };
 
-export const STOCK_FOCUSES = ['posicao', 'alertas', 'movimentacoes', 'analises'] as const;
+/** O que o relatório recebe: os dados e, quando vêm da leitura do servidor, a situação da ligação com o Sienge e
+ * as entradas de nota da obra. */
+export type StockReportData = StockData & { sienge?: StockSiengeState; entries?: StockEntriesState };
+
+export const STOCK_FOCUSES = ['posicao', 'alertas', 'movimentacoes', 'analises', 'notas'] as const;
 export type StockFocus = (typeof STOCK_FOCUSES)[number];
 export const STOCK_DEFAULT_DAYS = 30;
-/** Os movimentos lidos do Sienge cobrem só esta janela. */
+/** Os movimentos lidos do Sienge cobrem só esta janela. As entradas de nota são lidas na janela de
+ * `STOCK_ENTRY_WINDOW_DAYS` (90 dias, a mesma), que é também o padrão do foco `notas`: são poucas por obra, e
+ * "quais notas divergiram?" espera todas as que existem. */
 const STOCK_MAX_DAYS = STOCK_MOVEMENT_WINDOW_DAYS;
 /** Linhas listadas uma a uma em cada foco; o resto vira "e mais N". */
 const STOCK_MAX_ROWS = 60;
@@ -1073,11 +1102,17 @@ const STOCK_MAX_MOVEMENTS = 40;
 const STOCK_MAX_LIST = 15;
 /** Alertas listados por obra quando a consulta é de todas as obras. */
 const STOCK_MAX_ALERTS_PER_WORK = 10;
+/** Entradas de nota listadas no foco `notas` de uma obra, erros mostrados por entrada divergente e entradas que
+ * pedem atenção mostradas por obra quando a consulta é de todas. */
+const STOCK_MAX_ENTRIES = 30;
+const STOCK_MAX_ISSUES_PER_ENTRY = 6;
+const STOCK_MAX_ATTENTION_PER_WORK = 5;
+const STOCK_ENTRY_SITUATIONS = ['todas', 'lancada', 'divergente', 'falha', 'recusada'] as const;
 
 export const STOCK_TOOL_SPEC: AgentToolSpec = {
   name: 'consultar_estoque',
   description:
-    'Consulta o estoque (aba 2.5, o almoxarifado) de uma obra. A posição vem sempre do Sienge (saldo e custo médio do centro de custo da obra, lidos no máximo a cada 15 minutos; o relatório diz quando foi lido) e os movimentos são os dos últimos 90 dias. Use quando a pessoa perguntar quanto há de um insumo, o que está acabando ou zerado, o que entrou e saiu, quanto vale o estoque, curva ABC, cobertura em dias ou material parado. Traz sempre o resumo (insumos com saldo, abaixo do mínimo, zerados, valor em estoque e quantos estão sem preço) e, conforme o "foco": posicao (insumo, saldo e unidade, mínimo, situação, custo médio e valor), alertas (abaixo do mínimo, zerados e com saldo negativo), movimentacoes (as últimas entradas e saídas do Sienge: data, tipo de movimento, quantidade, insumo, documento, fornecedor e valor) ou analises (quanto entrou e saiu no período, curva ABC, cobertura curta, parados e saídas por tipo de movimento). O valor é saldo × custo médio do Sienge e ignora insumo sem preço (contado à parte). O mínimo de cada insumo é cadastrado no Obra 360, por obra. Se o Sienge não pôde ser lido (obra sem empreendimento ligado, recurso de estoque não liberado para o usuário de API, outra falha), o relatório traz o motivo e nenhum saldo: repasse o motivo e não estime números. Com "todas" as obras, traz o resumo de cada obra (e os alertas, no foco alertas); o detalhe é de uma obra por vez. Só leitura: você não registra entrada, saída nem ajuste. A saída é bipada pela pessoa na tela ("Bipar saída"), que a lança no Sienge; a entrada chega pela nota fiscal no Sienge e o acerto de contagem é lançado lá.',
+    'Consulta o estoque (aba 2.5, o almoxarifado) de uma obra. A posição vem sempre do Sienge (saldo e custo médio do centro de custo da obra, lidos no máximo a cada 15 minutos; o relatório diz quando foi lido) e os movimentos são os dos últimos 90 dias. Use quando a pessoa perguntar quanto há de um insumo, o que está acabando ou zerado, o que entrou e saiu, quanto vale o estoque, curva ABC, cobertura em dias, material parado ou as entradas de nota. Traz sempre o resumo (insumos com saldo, abaixo do mínimo, zerados, valor em estoque e quantos estão sem preço), a linha das entradas de nota dos últimos 90 dias e, conforme o "foco": posicao (insumo, saldo e unidade, mínimo, situação, custo médio e valor), alertas (abaixo do mínimo, zerados e com saldo negativo), movimentacoes (as últimas entradas e saídas do Sienge: data, tipo de movimento, quantidade, insumo, documento, fornecedor e valor), analises (quanto entrou e saiu no período, curva ABC, cobertura curta, parados e saídas por tipo de movimento) ou notas (as entradas de nota, uma a uma). O valor é saldo × custo médio do Sienge e ignora insumo sem preço (contado à parte). O mínimo de cada insumo é cadastrado no Obra 360, por obra. Se o Sienge não pôde ser lido (obra sem empreendimento ligado, recurso de estoque não liberado para o usuário de API, outra falha), o relatório traz o motivo e nenhum saldo: repasse o motivo e não estime números. ENTRADAS DE NOTA (desde 07/12/2026): o almoxarife bipa na tela ("Entrada de nota") a chave da NF-e; o Obra 360 traz a nota do Sienge, liga cada item ao pedido de compra do fornecedor na obra e confronta quantidade, unidade, custo unitário, custo total e frete; batendo, lança a nota de compra no Sienge e os insumos entram no estoque; não batendo, nada vai ao Sienge e a pessoa avisa o Suprimentos por e-mail. Cada entrada fica gravada no Obra 360 (não vem do Sienge, e por isso sai mesmo sem a leitura do Sienge) com a situação: Lançada no Sienge, Divergente, Falha no lançamento (o Sienge criou a nota de compra e recusou os itens: excluir lá) ou Recusada pelo Sienge (nada criado). A linha do resumo traz notas lançadas e o valor, divergentes (a mesma nota avisada várias vezes conta uma; a que divergiu e depois foi lançada conta nas duas), falhas, recusadas, a média e o máximo de dias da emissão da nota à entrada e os fornecedores com divergência. O foco notas lista cada entrada: quando foi bipada, NF-e e série, emissão, fornecedor, pedidos de compra, valor e itens, situação, quem bipou, número da nota de compra no Sienge, os erros do confronto (nota × pedido, com os dois valores) da divergente, se o Suprimentos foi avisado, e a resposta do Sienge na falha ou na recusa; aceita "busca" e "situacao". Se a entrada de nota não estiver disponível no sistema, o relatório diz e o resto vale: diga isso e não estime. Com "todas" as obras, traz o resumo de cada obra (e os alertas, no foco alertas; e as entradas que pedem atenção, no foco notas); o detalhe é de uma obra por vez. Só leitura: você não registra entrada, saída nem ajuste e não lança nem refaz nota. A saída é bipada pela pessoa na tela ("Bipar saída"), que a lança no Sienge; a entrada é a nota fiscal, lançada pela pessoa na "Entrada de nota" da tela ou direto no Sienge; o acerto de contagem é lançado no Sienge; parcelas, vencimento, boleto e título da nota são do financeiro, no Sienge.',
   input_schema: {
     type: 'object',
     properties: {
@@ -1086,18 +1121,24 @@ export const STOCK_TOOL_SPEC: AgentToolSpec = {
         type: 'string',
         enum: [...STOCK_FOCUSES],
         description:
-          'O que detalhar depois do resumo. posicao (padrão): saldo de cada insumo. alertas: só o que pede atenção. movimentacoes: últimas entradas e saídas do Sienge. analises: valores do período, ABC, cobertura, parados e saídas por tipo de movimento.',
+          'O que detalhar depois do resumo. posicao (padrão): saldo de cada insumo. alertas: só o que pede atenção. movimentacoes: últimas entradas e saídas do Sienge. analises: valores do período, ABC, cobertura, parados e saídas por tipo de movimento. notas: as entradas de nota feitas pela tela, com situação, divergências e resposta do Sienge.',
       },
       busca: {
         type: 'string',
         description:
-          'Nome do insumo (ou parte dele, sem acento nem caixa), código do Sienge ou código de barras. Vale para posicao, alertas e movimentacoes.',
+          'Nome do insumo (ou parte dele, sem acento nem caixa), código do Sienge ou código de barras. Vale para posicao, alertas e movimentacoes. No foco notas: número da NF-e, fornecedor, CNPJ, número do pedido de compra, quem bipou ou o insumo da nota.',
       },
       dias: {
         type: 'integer',
         minimum: 1,
         maximum: STOCK_MAX_DAYS,
-        description: `Período, em dias corridos até hoje, das movimentações e das análises (padrão ${STOCK_DEFAULT_DAYS}; no máximo ${STOCK_MAX_DAYS}, a janela lida do Sienge).`,
+        description: `Período, em dias corridos até hoje, das movimentações, das análises e das entradas de nota (padrão ${STOCK_DEFAULT_DAYS} nas movimentações e análises e ${STOCK_ENTRY_WINDOW_DAYS} nas entradas de nota; no máximo ${STOCK_MAX_DAYS}, a janela lida).`,
+      },
+      situacao: {
+        type: 'string',
+        enum: [...STOCK_ENTRY_SITUATIONS],
+        description:
+          'Só no foco notas: lista só as entradas desta situação. lancada = Lançada no Sienge; divergente; falha = Falha no lançamento; recusada = Recusada pelo Sienge. Padrão: todas.',
       },
     },
     additionalProperties: false,
@@ -1125,19 +1166,32 @@ function parseStockFocus(value: unknown, warnings: string[]): StockFocus {
   if (!key) return 'posicao';
   if (/^(posi|saldo)/.test(key)) return 'posicao';
   if (/^(alert|falta|minim)/.test(key)) return 'alertas';
+  // "entradas de nota" antes de "entradas", que são as movimentações do Sienge.
+  if (/^(nota|nfe?\b|entradas?[ _](de[ _]|da[ _])?nota|diverg|confront|recebiment)/.test(key)) return 'notas';
   if (/^(moviment|entrada|saida|retirad)/.test(key)) return 'movimentacoes';
   if (/^(analis|abc|cobertura|valor)/.test(key)) return 'analises';
   warnings.push(`foco "${text(value)}" não reconhecido; usei posicao.`);
   return 'posicao';
 }
-function parseStockDays(value: unknown, warnings: string[]) {
-  if (value === undefined || value === null || value === '') return STOCK_DEFAULT_DAYS;
+function parseStockDays(value: unknown, warnings: string[], fallback = STOCK_DEFAULT_DAYS) {
+  if (value === undefined || value === null || value === '') return fallback;
   const n = typeof value === 'number' ? value : Number(text(value));
   if (!Number.isFinite(n) || n < 1) {
-    warnings.push(`"dias" (${text(value) || String(value)}) inválido; usei ${STOCK_DEFAULT_DAYS}.`);
-    return STOCK_DEFAULT_DAYS;
+    warnings.push(`"dias" (${text(value) || String(value)}) inválido; usei ${fallback}.`);
+    return fallback;
   }
   return Math.min(STOCK_MAX_DAYS, Math.floor(n));
+}
+/** A situação pedida no foco `notas`; nulo = todas. */
+function parseEntrySituation(value: unknown, warnings: string[]): StockEntryStatus | null {
+  const key = nameKey(text(value));
+  if (!key || /^(toda|tudo|all)/.test(key)) return null;
+  if (/^(lanc|launch)/.test(key)) return 'launched';
+  if (/^diverg/.test(key)) return 'divergent';
+  if (/^(falh|fail)/.test(key)) return 'failed';
+  if (/^(recus|refus)/.test(key)) return 'refused';
+  warnings.push(`situacao "${text(value)}" não reconhecida; listei todas.`);
+  return null;
 }
 
 function stockSummaryLine(summary: StockSummary) {
@@ -1170,14 +1224,204 @@ function stockAlertLine(row: StockPositionRow) {
 }
 const more = (hidden: number, one: string, many: string, hint = '') => (hidden > 0 ? [`(e mais ${count(hidden, one, many)}${hint}.)`] : []);
 
-/** O relatório de uma obra: resumo e o foco pedido. `input`: `foco`, `busca` e `dias` (a obra já foi resolvida). */
+// ─── Entradas de nota (07/12/2026) ──────────────────────────────────────────────
+
+export const STOCK_ENTRY_UNAVAILABLE_TEXT =
+  'a entrada de nota ainda não está disponível no sistema (falta aplicar a migração 0069 no banco de dados); o resto do estoque vale.';
+const STOCK_ENTRY_ERROR_TEXT = 'não foi possível lê-las agora; o resto do estoque vale. Tente de novo em instantes.';
+const STOCK_ENTRY_SUPPLIERS_SHOWN = 8;
+
+const supplierOf = (record: StockEntryRecord) => stockEntrySupplier(record) || 'fornecedor sem nome';
+const newestFirst = (a: StockEntryRecord, b: StockEntryRecord) => b.createdAt.localeCompare(a.createdAt);
+/** Entradas registradas no período [from, to], pelo dia de Brasília em que foram bipadas. */
+const entriesIn = (records: readonly StockEntryRecord[], from: string, to: string) => stockEntriesIn(records, { from, to });
+
+/** "Entradas de nota de 09/09/2026 a 07/12/2026 (90 dias): 3 notas lançadas no Sienge (R$ …) · 1 divergente · …",
+ * pelas contas de `summarizeStockEntries`. Fora do `ok`, a frase da indisponibilidade ou da falha. */
+function stockEntriesLine(state: StockEntriesState, from: string, today: string): string {
+  if (state.status === 'unavailable') return `Entradas de nota: ${STOCK_ENTRY_UNAVAILABLE_TEXT}`;
+  if (state.status === 'error') return `Entradas de nota: ${STOCK_ENTRY_ERROR_TEXT}`;
+  const start = from < state.from ? state.from : from;
+  const head = `Entradas de nota de ${dmy(start)} a ${dmy(today)} (${count(daysBetween(start, today) + 1, 'dia', 'dias')})`;
+  const records = entriesIn(state.records, start, today);
+  if (!records.length) return `${head}: nenhuma entrada de nota registrada no período.`;
+  const summary = summarizeStockEntries(records);
+  const sending = records.filter(record => record.status === 'sending').length;
+  const parts = [
+    `${count(summary.launched, 'nota lançada', 'notas lançadas')} no Sienge (${money(summary.launchedValue)})`,
+    count(summary.divergent, 'divergente', 'divergentes'),
+    count(summary.failed, 'falha no lançamento', 'falhas no lançamento'),
+    ...(summary.refused ? [count(summary.refused, 'recusada pelo Sienge', 'recusadas pelo Sienge')] : []),
+    ...(sending ? [`${count(sending, 'em lançamento ou interrompida', 'em lançamento ou interrompidas')} (conferir no Sienge)`] : []),
+    ...(summary.averageDays !== null
+      ? [
+          `da emissão à entrada: média de ${decimal(summary.averageDays)} ${summary.averageDays === 1 ? 'dia' : 'dias'} (máximo ${count(summary.maxDays ?? 0, 'dia', 'dias')})`,
+        ]
+      : []),
+  ];
+  if (summary.bySupplier.length) {
+    const shown = summary.bySupplier
+      .slice(0, STOCK_ENTRY_SUPPLIERS_SHOWN)
+      .map(row => `${clip(row.supplier, BRIEF_CHARS)} (${row.divergent})`);
+    const rest = summary.bySupplier.length - shown.length;
+    parts.push(`fornecedores com divergência: ${shown.join('; ')}${rest > 0 ? `; e mais ${rest}` : ''}`);
+  }
+  if (summary.lastAt) parts.push(`última em ${stockMoment(summary.lastAt)}`);
+  return `${head}: ${parts.join(' · ')}.`;
+}
+
+/** A situação de uma entrada, com o que a pessoa precisa saber para agir. `later`: a mesma nota lançada depois
+ * (só para a divergente). */
+function stockEntrySituation(record: StockEntryRecord, later: StockEntryRecord | undefined): string {
+  const label = STOCK_ENTRY_STATUS_LABEL[record.status];
+  const sequential = record.invoiceSequential;
+  switch (record.status) {
+    case 'launched':
+      return `${label}${sequential ? ` (nota de compra ${sequential})` : ''}`;
+    case 'failed':
+      return sequential
+        ? `${label} (o Sienge criou a nota de compra ${sequential} e recusou os itens: o Suprimentos exclui a nota no Sienge antes de bipar de novo)`
+        : `${label} (o Sienge não confirmou: conferir no Sienge se a nota de compra foi criada antes de bipar de novo)`;
+    case 'refused':
+      return `${label} (nada foi criado no Sienge nem entrou no estoque)`;
+    case 'sending':
+      return `${label} (em andamento ou interrompido: conferir no Sienge antes de bipar de novo)`;
+    case 'divergent': {
+      const notice = record.notifiedAt ? `Suprimentos avisado em ${stockMoment(record.notifiedAt)}` : 'Suprimentos não avisado';
+      const after = later ? `; a nota foi lançada depois, em ${stockMoment(later.createdAt)}` : '';
+      return `${label} (${count(record.failing, 'item com erro', 'itens com erro')}; ${notice}${after})`;
+    }
+  }
+}
+
+/** Uma entrada em uma linha, mais as linhas dos erros (divergente) ou da resposta do Sienge (falha e recusa). */
+function stockEntryLines(record: StockEntryRecord, later: StockEntryRecord | undefined, indent = ''): string[] {
+  const orders = record.purchaseOrderIds.length ? record.purchaseOrderIds.map(id => `PP ${id}`).join(', ') : 'sem pedido';
+  const issued = record.issueDate ? `, emitida em ${dmy(record.issueDate)}` : '';
+  const lines = [
+    `${indent}- ${stockMoment(record.createdAt)} | NF-e ${record.nfeNumber} série ${record.nfeSeries}${issued} | ${clip(supplierOf(record), BRIEF_CHARS)} | ${orders} | ${money(record.total)} (${count(record.lines.length, 'item', 'itens')}) | ${stockEntrySituation(record, later)} | ${clip(record.createdByName || 'pessoa fora do cadastro', NOTE_CHARS)}`,
+  ];
+  if (record.status === 'divergent') {
+    const issues = record.lines.flatMap(line =>
+      line.issues.map(issue => {
+        const order =
+          line.purchaseOrderId !== null && line.itemNumber !== null ? ` → PP ${line.purchaseOrderId}, item ${line.itemNumber}` : '';
+        return `${indent}  - item ${line.index} da nota (${clip(line.description, BRIEF_CHARS)})${order}: ${clip(issue.message, 240)}`;
+      }),
+    );
+    lines.push(...issues.slice(0, STOCK_MAX_ISSUES_PER_ENTRY));
+    lines.push(
+      ...more(issues.length - STOCK_MAX_ISSUES_PER_ENTRY, 'erro', 'erros', ' na tela da entrada').map(line => `${indent}  ${line}`),
+    );
+  } else if ((record.status === 'failed' || record.status === 'refused') && record.error.trim())
+    lines.push(`${indent}  - resposta do Sienge: ${clip(record.error, 300)}`);
+  return lines;
+}
+
+/** Para cada divergente, a mesma nota lançada depois dela, se houve. */
+function launchedLater(records: readonly StockEntryRecord[]): Map<StockEntryRecord, StockEntryRecord> {
+  const launched = records.filter(record => record.status === 'launched');
+  const out = new Map<StockEntryRecord, StockEntryRecord>();
+  for (const record of records) {
+    if (record.status !== 'divergent') continue;
+    const after = launched
+      .filter(other => other.nfeKey === record.nfeKey && other.createdAt >= record.createdAt)
+      .sort(newestFirst)
+      .at(-1);
+    if (after) out.set(record, after);
+  }
+  return out;
+}
+
+/** O que pede atenção numa obra: falha no lançamento, lançamento em andamento ou interrompido, e a divergente
+ * mais recente de cada nota que ainda não foi lançada. A mais recente primeiro. */
+function stockEntriesAttention(records: readonly StockEntryRecord[]): StockEntryRecord[] {
+  const launchedKeys = new Set(records.filter(record => record.status === 'launched').map(record => record.nfeKey));
+  const seen = new Set<string>();
+  return [...records].sort(newestFirst).filter(record => {
+    if (record.status === 'failed' || record.status === 'sending') return true;
+    if (record.status !== 'divergent' || launchedKeys.has(record.nfeKey) || seen.has(record.nfeKey)) return false;
+    seen.add(record.nfeKey);
+    return true;
+  });
+}
+
+/** Texto em que a `busca` do foco `notas` procura: número e chave da nota, fornecedor e CNPJ, pedidos, quem
+ * bipou, nota de compra no Sienge e os insumos da nota e do pedido. */
+const entrySearchText = (record: StockEntryRecord) =>
+  stockKey(
+    [
+      record.nfeNumber,
+      record.nfeKey,
+      record.supplierName,
+      record.supplierCnpj,
+      formatCnpj(record.supplierCnpj),
+      ...record.purchaseOrderIds.map(id => `pp ${id}`),
+      record.createdByName,
+      record.invoiceSequential ?? '',
+      ...record.lines.map(line => `${line.description} ${line.orderDescription}`),
+    ].join(' '),
+  );
+
+/** O foco `notas` de uma obra: a linha do período e as entradas, a mais recente primeiro. */
+function stockEntriesFocus(
+  state: StockEntriesState | undefined,
+  options: { days: number; search: string; situation: StockEntryStatus | null },
+  today: string,
+): string[] {
+  if (!state) return ['Entradas de nota: esta consulta não trouxe as entradas de nota.'];
+  const from = addStockDays(today, -(options.days - 1));
+  const lines = [stockEntriesLine(state, from, today)];
+  if (state.status !== 'ok') return lines;
+  const start = from < state.from ? state.from : from;
+  const inPeriod = entriesIn(state.records, start, today);
+  const tokens = stockKey(options.search).split(/\s+/).filter(Boolean);
+  const listed = inPeriod
+    .filter(record => (options.situation ? record.status === options.situation : true))
+    .filter(record => {
+      if (!tokens.length) return true;
+      const haystack = entrySearchText(record);
+      return tokens.every(token => haystack.includes(token));
+    })
+    .sort(newestFirst);
+  const filters = [
+    options.situation ? `situação "${STOCK_ENTRY_STATUS_LABEL[options.situation]}"` : '',
+    tokens.length ? `com "${options.search}"` : '',
+  ].filter(Boolean);
+  const filtered = filters.length ? ` (${filters.join(', ')})` : '';
+  if (!inPeriod.length) return lines;
+  if (!listed.length) {
+    lines.push(`Nenhuma entrada de nota${filtered} no período.`);
+    return lines;
+  }
+  lines.push(
+    `Entradas${filtered}: ${listed.length}, a mais recente primeiro. Colunas: bipada em | nota | fornecedor | pedidos | valor (itens) | situação | quem bipou. Embaixo da divergente, os erros do confronto (nota × pedido); embaixo da falha e da recusada, a resposta do Sienge.`,
+  );
+  const later = launchedLater(state.records);
+  for (const record of listed.slice(0, STOCK_MAX_ENTRIES)) lines.push(...stockEntryLines(record, later.get(record)));
+  lines.push(...more(listed.length - STOCK_MAX_ENTRIES, 'entrada', 'entradas', '; use "busca", "situacao" ou reduza "dias"'));
+  return lines;
+}
+
+/** O relatório de uma obra: resumo e o foco pedido. `input`: `foco`, `busca`, `dias` e `situacao` (a obra já foi
+ * resolvida). As entradas de nota não dependem do Sienge: saem também quando a posição não pôde ser lida. */
 export function stockReport(data: StockReportData, input: Record<string, unknown>, today: string): string {
-  const unread = stockUnread(data.sienge);
-  if (unread) return [`Estoque (aba 2.5) · hoje ${dmy(today)}`, unread].join('\n');
   const warnings: string[] = [];
   const focus = parseStockFocus(input.foco, warnings);
-  const days = parseStockDays(input.dias, warnings);
+  const days = parseStockDays(input.dias, warnings, focus === 'notas' ? STOCK_ENTRY_WINDOW_DAYS : STOCK_DEFAULT_DAYS);
+  const situation = focus === 'notas' ? parseEntrySituation(input.situacao, warnings) : null;
   const search = text(input.busca);
+  const entriesFocus = () => stockEntriesFocus(data.entries, { days, search, situation }, today);
+  const entriesSummary = () => (data.entries ? [stockEntriesLine(data.entries, stockEntryWindow(today).from, today)] : []);
+  const unread = stockUnread(data.sienge);
+  if (unread) {
+    const lines = [`Estoque (aba 2.5) · hoje ${dmy(today)}`, unread];
+    if (focus === 'notas') {
+      if (warnings.length) lines.push(`Avisos: ${warnings.join(' ')}`);
+      lines.push(...entriesFocus());
+    } else lines.push(...entriesSummary());
+    return lines.join('\n');
+  }
   const ledger = stockLedgerOf(data);
   const position = stockPosition(data, ledger);
   const summary = stockSummary(position, data.movements, today);
@@ -1189,6 +1433,8 @@ export function stockReport(data: StockReportData, input: Record<string, unknown
   if (read?.movementsError)
     lines.push(`Aviso: os movimentos não foram lidos (${read.movementsError}); entradas, saídas, cobertura e parados ficam sem dado.`);
   if (warnings.length) lines.push(`Avisos: ${warnings.join(' ')}`);
+  if (focus === 'notas') return [...lines, ...entriesFocus()].join('\n');
+  lines.push(...entriesSummary());
   if (!summary.registered && !data.movements.length) return lines.join('\n');
 
   // Busca: todas as palavras no nome, ou um trecho do código do Sienge ou de um código de barras.
@@ -1354,28 +1600,57 @@ export function stockReport(data: StockReportData, input: Record<string, unknown
   return lines.join('\n');
 }
 
-/** Para a despachante: uma obra = `stockReport`; "todas" = o resumo de cada obra (e os alertas, no foco alertas). */
+/** Para a despachante: uma obra = `stockReport`; "todas" = o resumo de cada obra, com a linha das entradas de nota
+ * (e os alertas, no foco alertas). No foco `notas`, só as entradas: a linha do período de cada obra e as que pedem
+ * atenção (falha, lançamento interrompido e divergente ainda não lançada). */
 export function stockModuleReport(entries: ModuleReportEntry<StockReportData>[], input: Record<string, unknown>, today: string): string {
   if (entries.length === 1) return stockReport(entries[0].data, input, today);
   const focus = parseStockFocus(input.foco, []);
   const lines = [`Estoque (aba 2.5) · ${count(entries.length, 'obra', 'obras')} · hoje ${dmy(today)}`];
+  if (focus === 'notas') {
+    const days = parseStockDays(input.dias, [], STOCK_ENTRY_WINDOW_DAYS);
+    const from = addStockDays(today, -(days - 1));
+    for (const entry of entries) {
+      const state = entry.data.entries;
+      if (!state) {
+        lines.push(`${entry.workName}. Entradas de nota: esta consulta não trouxe as entradas de nota.`);
+        continue;
+      }
+      lines.push(`${entry.workName}. ${stockEntriesLine(state, from, today)}`);
+      if (state.status !== 'ok') continue;
+      const start = from < state.from ? state.from : from;
+      const attention = stockEntriesAttention(entriesIn(state.records, start, today));
+      const later = launchedLater(state.records);
+      for (const record of attention.slice(0, STOCK_MAX_ATTENTION_PER_WORK))
+        lines.push(...stockEntryLines(record, later.get(record), '  '));
+      lines.push(...more(attention.length - STOCK_MAX_ATTENTION_PER_WORK, 'entrada', 'entradas').map(line => `  ${line}`));
+    }
+    lines.push(
+      'Com todas as obras saem a linha das entradas de nota de cada uma e as que pedem atenção (falha no lançamento, lançamento interrompido e divergente ainda não lançada); para a lista completa, consulte uma obra por vez.',
+    );
+    return lines.join('\n');
+  }
+  const windowFrom = stockEntryWindow(today).from;
   for (const entry of entries) {
     const unread = stockUnread(entry.data.sienge);
+    const entriesLine = entry.data.entries ? [`  ${stockEntriesLine(entry.data.entries, windowFrom, today)}`] : [];
     if (unread) {
-      lines.push(`${entry.workName}. ${unread}`);
+      lines.push(`${entry.workName}. ${unread}`, ...entriesLine);
       continue;
     }
     const position = stockPosition(entry.data);
     lines.push(`${entry.workName}. ${stockSummaryLine(stockSummary(position, entry.data.movements, today))}`);
-    if (focus !== 'alertas') continue;
-    const alerts = stockAlerts(position);
-    for (const row of alerts.slice(0, STOCK_MAX_ALERTS_PER_WORK)) lines.push(`  ${stockAlertLine(row)}`);
-    lines.push(...more(alerts.length - STOCK_MAX_ALERTS_PER_WORK, 'insumo', 'insumos').map(line => `  ${line}`));
+    if (focus === 'alertas') {
+      const alerts = stockAlerts(position);
+      for (const row of alerts.slice(0, STOCK_MAX_ALERTS_PER_WORK)) lines.push(`  ${stockAlertLine(row)}`);
+      lines.push(...more(alerts.length - STOCK_MAX_ALERTS_PER_WORK, 'insumo', 'insumos').map(line => `  ${line}`));
+    }
+    lines.push(...entriesLine);
   }
   lines.push(
     focus === 'alertas'
       ? 'Para a lista completa de uma obra, consulte a obra sozinha.'
-      : 'Com todas as obras sai só o resumo de cada uma (e os alertas, com foco "alertas"); para posição, movimentações ou análises, consulte uma obra por vez.',
+      : 'Com todas as obras sai só o resumo de cada uma (e os alertas, com foco "alertas"; e as entradas de nota que pedem atenção, com foco "notas"); para posição, movimentações, análises ou a lista das entradas de nota, consulte uma obra por vez.',
   );
   return lines.join('\n');
 }

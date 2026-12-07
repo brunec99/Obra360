@@ -232,9 +232,15 @@ test('Catálogo: os abertos não são liberáveis, e a lista gravada é limpa e 
   // logo depois do módulo, e é gravável, mas não entra nas seções restritas (menu, proxy, páginas).
   // 01/12/2026: "Aviso de embargo" (e-mail da 3ª não conformidade seguida no checklist) é outra permissão, logo
   // depois do checklist de equipamentos. 03/12/2026: "Aviso da lista de presença", logo depois do histograma.
+  // 07/12/2026: "Aviso de divergência de nota" (e-mail de "Avisar o Suprimentos" na entrada de nota), logo depois do
+  // estoque.
   assert.deepEqual(
     MODULES.filter(m => m.permission).map(m => m.section),
-    ['seguranca-concluir', 'presenca-aviso', 'checklist-embargo'],
+    ['seguranca-concluir', 'presenca-aviso', 'estoque-divergencia', 'checklist-embargo'],
+  );
+  assert.equal(
+    MODULES.findIndex(m => m.section === 'estoque-divergencia'),
+    MODULES.findIndex(m => m.section === 'estoque') + 1,
   );
   assert.equal(
     MODULES.findIndex(m => m.section === 'presenca-aviso'),
@@ -248,7 +254,7 @@ test('Catálogo: os abertos não são liberáveis, e a lista gravada é limpa e 
     MODULES.findIndex(m => m.section === 'checklist-embargo'),
     MODULES.findIndex(m => m.section === 'checklist') + 1,
   );
-  for (const permission of ['seguranca-concluir', 'checklist-embargo']) {
+  for (const permission of ['seguranca-concluir', 'checklist-embargo', 'estoque-divergencia']) {
     assert.ok(!(RESTRICTED_SECTIONS as readonly string[]).includes(permission), permission);
     assert.equal(grantableSection(permission), true, permission);
     assert.equal(restrictedSectionOf(`/obras/obra-1/${permission}`), null, permission);

@@ -2,6 +2,7 @@ import type { LocalDate } from './entities';
 import { planDurationText } from './lob-agent-summary';
 import { formatIdp } from './lob-performance';
 import { NO_TAG_LABEL, PENDING_TAG_LABELS, PENDING_TAGS, type PendingTag } from './pending-board';
+import { formatStockMoney } from './stock';
 import { addDays, startOfWeek } from './validation';
 import { joinList, PLAN_OK_PERCENT, PLAN_PARTIAL_PERCENT, type WeeklyCell, type WeeklyRow, type WeeklyVerdict } from './weekly-summary';
 import type {
@@ -11,6 +12,7 @@ import type {
   ReportRoutineRow,
   ReportSection,
   ReportTone,
+  StockEntryWeek,
   StockWeek,
   UsageWeek,
   WeeklyReport,
@@ -44,7 +46,13 @@ import type { PortfolioRow, PortfolioShort } from '../modules/dashboard/portfoli
  * - Etiqueta da restrição (01/12/2026, MAT, MO, SST, Método): a célula "Restrições" lista, depois de "de N em aberto",
  *   as etiquetas com card em aberto e os vencidos de cada uma ("de 12 em aberto: MAT 5 (2 vencidas), Método 7"); as
  *   zeradas ficam de fora para caber na célula (nos dashboards as quatro aparecem sempre). O ponto de atenção das
- *   restrições vencidas diz as etiquetas dos vencidos, somando as obras ("6 restrições vencidas (MAT 4, SST 2); …"). */
+ *   restrições vencidas diz as etiquetas dos vencidos, somando as obras ("6 restrições vencidas (MAT 4, SST 2); …").
+ * - Entradas de nota (07/12/2026, regra 15 do modelo da entrada de nota): seção própria "Entradas de nota (2.5)",
+ *   logo depois de Controles de obra, só com as obras que registraram entrada na semana (a obra sem entrada não vai
+ *   para "Sem dado de…": a entrada de nota é nova e ainda não é usada em todas). Colunas: lançadas (com o valor),
+ *   divergentes (com os fornecedores), falhas no lançamento (com as recusadas pelo Sienge) e dias da emissão à
+ *   entrada (média e máximo). Com duas obras ou mais, uma nota com o total. Divergência e falha viram o 9º ponto de
+ *   atenção (o último, o primeiro a sair quando já há oito). Sem a leitura das entradas, a seção some. */
 
 /** Mais de 10 p.p. atrás do planejado fica vermelho (faixas do Dashboard geral, regra 7). */
 export const PHYSICAL_BAD_PP = 10;
@@ -127,6 +135,8 @@ interface WorkContext {
   row?: PortfolioRow;
   diary?: DiaryWeek;
   stock?: StockWeek;
+  /** Entradas de nota da semana (07/12/2026); ausente sem entrada na semana ou sem a leitura. */
+  entries?: StockEntryWeek;
 }
 
 /** As obras do resumo e, se houver, as que só o Dashboard geral traz, em ordem de nome. */
@@ -142,7 +152,8 @@ function worksOf(week: WeeklyReportWeek): WorkContext[] {
     .map(work => {
       const diary: DiaryWeek | undefined = week.diary[work.id];
       const stock: StockWeek | undefined = week.stock[work.id];
-      return { ...work, ...(diary ? { diary } : {}), ...(stock ? { stock } : {}) };
+      const entries: StockEntryWeek | undefined = week.entries?.[work.id];
+      return { ...work, ...(diary ? { diary } : {}), ...(stock ? { stock } : {}), ...(entries ? { entries } : {}) };
     })
     .sort((a, b) => byName(a.name, b.name));
 }
@@ -649,6 +660,78 @@ const checklistColumn: Column = {
   },
 };
 
+// ─── Entradas de nota (2.5), 07/12/2026 ───────────────────────────────────────────────────────────────
+
+/** "STROBEL ELETRO (2), MADEBRAL": os fornecedores com divergência, o número só quando passa de uma nota. */
+const supplierList = (rows: readonly { supplier: string; divergent: number }[]) =>
+  rows.map(row => `${row.supplier}${row.divergent > 1 ? ` (${formatInt(row.divergent)})` : ''}`).join(', ');
+/** "2,5 dias"; "1,0 dia". */
+const daysLabel = (value: number) => `${formatDecimal(roundTo(value, 1), 1)} ${value === 1 ? 'dia' : 'dias'}`;
+
+function entryCells(entries: StockEntryWeek): ReportCell[] {
+  const cell = (main: string, extra: Omit<ReportCell, 'main'> = {}): ReportCell => filled(main, extra).cell;
+  return [
+    cell(formatInt(entries.launched), entries.launched ? { detail: formatStockMoney(entries.launchedValue) } : {}),
+    cell(formatInt(entries.divergent), {
+      ...(entries.divergent ? { tone: 'bad' as const } : {}),
+      ...(entries.bySupplier.length ? { detail: supplierList(entries.bySupplier) } : {}),
+    }),
+    cell(formatInt(entries.failed), {
+      ...(entries.failed ? { tone: 'bad' as const } : {}),
+      ...(entries.refused ? { detail: `${count(entries.refused, 'recusada', 'recusadas')} pelo Sienge` } : {}),
+    }),
+    entries.averageDays === null
+      ? { main: '—' }
+      : cell(
+          daysLabel(entries.averageDays),
+          entries.maxDays === null ? {} : { detail: `média · máximo ${count(entries.maxDays, 'dia', 'dias')}` },
+        ),
+  ];
+}
+
+/** A seção das entradas de nota: uma linha por obra com entrada na semana e, com duas ou mais, o total. Sem nenhuma
+ * obra com entrada (ou sem a leitura), a seção fica fora. */
+function entriesSection(list: readonly WorkContext[]): ReportSection | undefined {
+  const used = list.flatMap(work => (work.entries ? [{ name: work.name, entries: work.entries }] : []));
+  if (!used.length) return undefined;
+  const footnotes: string[] = [];
+  if (used.length > 1) {
+    const total = (pick: (entries: StockEntryWeek) => number) => sum(used, item => pick(item.entries));
+    const launched = total(entries => entries.launched);
+    const refused = total(entries => entries.refused);
+    footnotes.push(
+      `Total: ${count(launched, 'nota lançada', 'notas lançadas')}${launched ? ` (${formatStockMoney(total(entries => entries.launchedValue))})` : ''}, ${count(
+        total(entries => entries.divergent),
+        'divergente',
+        'divergentes',
+      )}, ${count(
+        total(entries => entries.failed),
+        'falha',
+        'falhas',
+      )} no lançamento${refused ? `, ${count(refused, 'recusada', 'recusadas')} pelo Sienge` : ''}.`,
+    );
+  }
+  return {
+    key: 'entradas',
+    title: 'Entradas de nota (2.5)',
+    note: 'notas registradas na semana',
+    columns: ['Lançadas', 'Divergentes', 'Falhas', 'Emissão → entrada'],
+    rows: used.map(item => ({ work: item.name, cells: entryCells(item.entries) })),
+    footnotes,
+  };
+}
+
+/** Os fornecedores com divergência somando as obras, do que mais diverge para o que menos. */
+function suppliersOf(list: readonly WorkContext[]): { supplier: string; divergent: number }[] {
+  const totals = new Map<string, number>();
+  for (const work of list)
+    for (const row of work.entries?.bySupplier ?? []) totals.set(row.supplier, (totals.get(row.supplier) ?? 0) + row.divergent);
+  return [...totals]
+    .map(([supplier, divergent]) => ({ supplier, divergent }))
+    .filter(row => row.divergent > 0)
+    .sort((a, b) => b.divergent - a.divergent || byName(a.supplier, b.supplier));
+}
+
 /** "14 h"; abaixo de uma hora, em minutos. */
 function hoursLabel(seconds: number): { text: string; value: number } {
   if (seconds < 3600) {
@@ -715,6 +798,7 @@ function sectionsOf(list: readonly WorkContext[], usage: UsageWeek | undefined):
       list,
       'Sem dado de controles',
     ),
+    entriesSection(list),
     sectionOf(
       { key: 'sst', title: '3 · SST' },
       [safetyOpenColumn, safetyFlowColumn, deathColumn, checklistColumn],
@@ -854,6 +938,31 @@ function attentionOf(list: readonly WorkContext[], sources: WeeklyReportSources,
       const names = shown.length ? ` (${joinList(shown)}${items.length > shown.length ? ' e outros' : ''})` : '';
       out.push(`Estoque: ${count(total, 'item', 'itens')} da obra ${below[0].name} abaixo do mínimo${names}.`);
     } else out.push(`Estoque abaixo do mínimo: ${count(total, 'item', 'itens')} ${byWorkList(below)}.`);
+  }
+
+  // 9. Entradas de nota divergentes (com os fornecedores) e falhas no lançamento (07/12/2026).
+  const divergent = ranked(list.map(work => ({ name: work.name, count: work.entries?.divergent ?? 0 })));
+  const failed = ranked(list.map(work => ({ name: work.name, count: work.entries?.failed ?? 0 })));
+  if (divergent.length || failed.length) {
+    const suppliers = suppliersOf(list);
+    const shown = suppliers.slice(0, 3);
+    const parts = [
+      divergent.length
+        ? `${count(
+            sum(divergent, item => item.count),
+            'nota divergente',
+            'notas divergentes',
+          )} ${byWorkList(divergent)}${shown.length ? `, de ${supplierList(shown)}${suppliers.length > shown.length ? ' e outros' : ''}` : ''}`
+        : '',
+      failed.length
+        ? `${count(
+            sum(failed, item => item.count),
+            'falha no lançamento',
+            'falhas no lançamento',
+          )} ${byWorkList(failed)}, a conferir no Sienge`
+        : '',
+    ].filter(Boolean);
+    out.push(`Entradas de nota: ${parts.join('; ')}.`);
   }
 
   return out.slice(0, ATTENTION_MAX);

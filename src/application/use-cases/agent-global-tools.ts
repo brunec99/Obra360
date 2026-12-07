@@ -44,6 +44,8 @@ import {
   TERMINALITY_TOOL_SPEC,
   terminalityReport,
   type ModuleReportEntry,
+  type StockEntriesState,
+  type StockReportData,
 } from './agent-module-reports';
 import { FVS_TOOL_SPEC, fvsReport, parseFvsInput } from './agent-fvs-report';
 import { parsePresenceInput, PRESENCE_TOOL_SPEC, presenceReport, type PresenceInput, type PresenceRead } from './agent-presence-report';
@@ -96,6 +98,10 @@ export interface AgentDataLoader {
   /** Estoque da obra (aba 2.5, 30/11/2026); null = indisponível (migração 0061 ou 0062 não aplicada) ou módulo não liberado à
    * pessoa. Opcional: sem ele (carregadores de teste e do smoke), `consultar_estoque` responde que não está disponível. */
   stock?: (workId: string) => Promise<StockRead | null>;
+  /** Entradas de nota da obra (aba 2.5, 07/12/2026), gravadas no Obra 360, dos últimos 90 dias; null = módulo Estoque
+   * não liberado à pessoa; `{ status: 'unavailable' }` = migração 0069 não aplicada. Opcional: sem ele (carregadores
+   * de teste e do smoke), `consultar_estoque` sai sem a linha das entradas de nota. */
+  stockEntries?: (workId: string) => Promise<StockEntriesState | null>;
   /** FVS da obra (01/12/2026), o sistema de fichas de verificação à parte, lido pela consulta do Thiago com a chave do
    * servidor. Os estados sem dado (chave ausente, obra sem correspondente, FVS fora) voltam como `FvsRead`, não como
    * exceção. Opcional: sem ele (carregadores de teste e do smoke), `consultar_fvs` responde que não está disponível. */
@@ -874,6 +880,25 @@ interface ModuleTool<T> {
   report: (entries: ModuleReportEntry<T>[], input: Record<string, unknown>, today: string) => string;
 }
 
+/** O estoque da obra e, ao lado, as entradas de nota (07/12/2026). As entradas vêm do banco do Obra 360, não do
+ * Sienge: a falha da leitura delas não derruba o relatório (sai como "não foi possível lê-las agora", e a causa vai
+ * a `onError`), e o carregador sem `stockEntries` deixa o relatório como era. Sem o estoque (módulo não liberado
+ * ou migrações do estoque faltando), nada sai. */
+async function loadStockWithEntries(workId: string, ctx: GlobalToolContext, tool: string): Promise<StockReportData | null> {
+  const readEntries = ctx.loader.stockEntries;
+  const [stock, entries] = await Promise.all([
+    ctx.loader.stock ? ctx.loader.stock(workId) : Promise.resolve(null),
+    readEntries
+      ? readEntries(workId).catch((cause: unknown): StockEntriesState => {
+          ctx.onError?.(cause, { tool, workId });
+          return { status: 'error' };
+        })
+      : Promise.resolve(null),
+  ]);
+  if (!stock) return null;
+  return entries ? { ...stock, entries } : stock;
+}
+
 /** Uma obra ou "todas": lê cada obra em paralelo, pula as sem o módulo (e diz quais) e passa as entradas ao
  * relatório do módulo, com a entrada da ferramenta sem `obra`. */
 async function runModuleTool<T>(m: ModuleTool<T>, args: Record<string, unknown>, ctx: GlobalToolContext): Promise<GlobalToolOutcome> {
@@ -962,12 +987,12 @@ async function dispatch(name: string, args: Record<string, unknown>, ctx: Global
         ctx,
       );
     case STOCK_TOOL_SPEC.name:
-      return runModuleTool<StockRead>(
+      return runModuleTool<StockReportData>(
         {
           tool: name,
           label: 'Estoque',
           what: 'o estoque',
-          load: async id => (await ctx.loader.stock?.(id)) ?? null,
+          load: id => loadStockWithEntries(id, ctx, name),
           report: stockModuleReport,
         },
         args,

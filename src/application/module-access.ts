@@ -2,6 +2,7 @@ import type { Command } from './use-cases/commands';
 import { SAFETY_RESOLVE_PERMISSION } from '../domain/safety';
 import { CHECKLIST_EMBARGO_PERMISSION } from '../domain/checklist-streak';
 import { PRESENCE_NOTICE_PERMISSION } from '../domain/presence';
+import { STOCK_ENTRY_NOTICE_PERMISSION } from '../domain/stock-entry';
 
 /** Acesso aos módulos da obra. Abertos a todos que têm a obra: a lista de obras, o dashboard (aba 0) e as
  * configurações da obra. Os demais — inclusive o curto prazo e a terminalidade desde 08/11/2026 e, desde
@@ -139,7 +140,17 @@ export const MODULES: readonly ModuleInfo[] = [
   { section: 'diario', label: 'Diário de Obra', hint: 'Diário do dia, com fotos e envio ao Sienge', group: 'Planejamento' },
   // 30/11/2026: aba 2.5, liberada por pessoa; quem tem o módulo bipa a saída (lançada no Sienge) e define mínimo, o papel consulta só
   // visualiza, e só o admin altera o cadastro de insumos e importa do Sienge.
-  { section: 'estoque', label: 'Estoque', hint: 'Almoxarifado: posição do Sienge e saída bipada', group: 'Planejamento' },
+  { section: 'estoque', label: 'Estoque', hint: 'Almoxarifado: posição do Sienge, saída bipada e entrada de nota', group: 'Planejamento' },
+  // 07/12/2026: quem recebe, com a obra, o e-mail de "Avisar o Suprimentos" quando o confronto da nota com o pedido não
+  // bate na entrada de nota do Estoque (o Suprimentos e o engenheiro da obra). Não abre tela: só entra na lista do e-mail.
+  {
+    section: STOCK_ENTRY_NOTICE_PERMISSION,
+    label: 'Aviso de divergência de nota',
+    hint: 'Estoque: recebe o e-mail quando a nota bipada não bate com o pedido de compra (Suprimentos e engenheiro da obra)',
+    group: 'Planejamento',
+    permission: true,
+    notice: true,
+  },
   // Liberado por pessoa desde 12/11/2026; TST e admins registram, o cadastro é do admin. O QR do operador não passa por aqui.
   { section: 'checklist', label: 'Checklist de equipamentos', hint: 'Inspeção diária, semanal e mensal', group: 'Planejamento' },
   // 01/12/2026: o engenheiro da obra que recebe, junto com os TSTs, o e-mail de embargo quando um item do checklist é
@@ -161,7 +172,8 @@ export const MODULES: readonly ModuleInfo[] = [
 const RESTRICTED = new Set<string>(RESTRICTED_SECTIONS);
 const isRestrictedSection = (section: string) => RESTRICTED.has(section);
 /** Permissões dentro de módulo (não são telas): "Concluir apontamentos" da segurança do trabalho, "Aviso de embargo"
- * do checklist de equipamentos (01/12/2026) e "Aviso da lista de presença" do histograma (03/12/2026). */
+ * do checklist de equipamentos (01/12/2026), "Aviso da lista de presença" do histograma (03/12/2026) e "Aviso de
+ * divergência de nota" do estoque (07/12/2026). */
 const PERMISSIONS = new Set<string>(MODULES.filter(m => m.permission).map(m => m.section));
 /** O que o admin libera por pessoa: as seções restritas e as permissões. */
 export const grantableSection = (section: string) => isRestrictedSection(section) || PERMISSIONS.has(section);

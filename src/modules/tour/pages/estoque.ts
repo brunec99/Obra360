@@ -10,16 +10,21 @@ import type { TourStep } from '../tours';
  * 30/11/2026). Pelo mesmo motivo o texto dos cartões é curto: no celular eles empilham e o alvo fica alto.
  * Passo com alvo fora da tela (outra visão aberta, leitura do Sienge recusada, aviso de módulo indisponível) é
  * pulado sozinho. O passo "Bipar saída" aponta para o botão do cabeçalho (`stock-scan`), que só existe para
- * quem pode movimentar e com o Sienge lido: para os demais, é pulado. */
+ * quem pode movimentar e com o Sienge lido: para os demais, é pulado.
+ *
+ * 07/12/2026, entrada de nota (modelo aprovado "Entrada de nota"): o passo do botão "Entrada de nota"
+ * (`stock-entry`, no cabeçalho, ao lado de "Bipar saída", só para quem movimenta e na obra ligada ao Sienge: para os
+ * demais, pulado) e o da visão "Entradas" (`stock-entries`, o botão "Entradas" do alternador das visões, que aparece
+ * para todos que têm o módulo). Textos curtos pelo mesmo motivo dos cartões. */
 export const steps: TourStep[] = [
   {
     title: 'Aba 2.5 · Estoque',
-    body: 'O almoxarifado da obra, com a posição lida do Sienge: saldo e custo médio de cada insumo são os do centro de custo da obra, e o Obra 360 não guarda saldo próprio. A entrada chega pela nota fiscal no Sienge; a saída pode ser bipada aqui e é lançada lá. Aqui ficam também o mínimo por obra, os códigos de barras e as análises.',
+    body: 'O almoxarifado da obra, com a posição lida do Sienge: saldo e custo médio de cada insumo são os do centro de custo da obra, e o Obra 360 não guarda saldo próprio. A entrada é pela nota fiscal ("Entrada de nota") e a saída pode ser bipada ("Bipar saída"): as duas são lançadas no Sienge. Aqui ficam também o mínimo por obra, os códigos de barras e as análises.',
   },
   {
     target: 'stock-views',
     title: 'Visões',
-    body: 'O alternador troca entre "Posição" (o saldo de cada insumo), "Movimentações" (entradas e saídas do Sienge nos últimos 90 dias, com filtros e planilha) e "Análises" (valor, cobertura e curva ABC). "Insumos e etiquetas" (cadastro, códigos e etiquetas com QR) fica no botão do cabeçalho.',
+    body: 'O alternador troca entre "Posição" (o saldo de cada insumo), "Movimentações" (entradas e saídas do Sienge nos últimos 90 dias, com filtros e planilha), "Análises" (valor, cobertura e curva ABC) e "Entradas" (as entradas de nota feitas aqui). "Insumos e etiquetas" (cadastro, códigos e etiquetas com QR) fica no botão do cabeçalho.',
   },
   {
     target: 'stock-source',
@@ -42,8 +47,18 @@ export const steps: TourStep[] = [
     body: 'O cadastro de insumos é um só para a empresa e é ligado ao insumo do Sienge. Aqui você liga códigos de barras, imprime etiquetas com QR e traz um insumo do cadastro para acompanhar o mínimo nesta obra.',
   },
   {
+    target: 'stock-entry',
+    title: 'Entrada de nota',
+    body: 'Bipe a chave da NF-e (os 44 números embaixo do código de barras da DANFE). A nota vem do Sienge, é ligada ao pedido de compra e conferida item a item. Bateu: "Salvar entrada" lança a nota de compra no Sienge e os insumos entram no estoque. Não bateu: nada é lançado e você avisa o Suprimentos.',
+  },
+  {
     target: 'stock-scan',
     title: 'Bipar saída',
-    body: 'Bipe os insumos que saem (leitor, câmera ou nome), escolha o tipo de saída e a apropriação de cada um e registre: o movimento é lançado no Sienge e não pode ser desfeito pelo Obra 360. A entrada não é bipada: chega pela nota fiscal, no Sienge.',
+    body: 'Bipe os insumos que saem (leitor, câmera ou nome), escolha o tipo de saída e a apropriação de cada um e registre: o movimento é lançado no Sienge e não pode ser desfeito pelo Obra 360. A entrada é pelo botão "Entrada de nota".',
+  },
+  {
+    target: 'stock-entries',
+    title: 'Entradas',
+    body: 'Abre as entradas de nota da obra e a situação de cada uma: Lançada no Sienge, Divergente (o Suprimentos foi avisado) ou Falha no lançamento (confira no Sienge; se a nota foi criada sem os itens, o Suprimentos a exclui lá). Na lista, clique numa linha para ver o confronto e a resposta do Sienge.',
   },
 ];

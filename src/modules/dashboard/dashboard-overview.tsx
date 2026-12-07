@@ -47,6 +47,7 @@ import {
   type ExtrasPanelContext,
 } from './extras/panels';
 import { PresencePanel } from './extras/presence-panels';
+import { StockEntryModule } from './extras/stock-entry-panel';
 
 /** Aba 0, Dashboard da obra (04/11/2026, modelo aprovado): os cinco níveis numa página, até a semana
  * analisada, só com os módulos que a pessoa pode abrir e que têm dado nesta obra. Filtros no topo (escala e
@@ -62,7 +63,11 @@ import { PresencePanel } from './extras/presence-panels';
  * qualidade e SST": o quadro Custo (orçamento e valor agregado da visão Custos da 1.1) e os quadros em grupos,
  * com um título por grupo (Prazo, Custo, Controles de obra, Qualidade, SST; `PANEL_GROUPS`).
  * 03/12/2026: o quadro da lista de presença (2.2, `PresencePanel` em `extras/presence-panels.tsx`) em Controles de
- * obra, logo depois do histograma, para quem tem o histograma. */
+ * obra, logo depois do histograma, para quem tem o histograma.
+ * 07/12/2026 (regra 15 da entrada de nota): o quadro 2.5 · Entradas de nota (`StockEntryModule`, em
+ * `extras/stock-entry-panel.tsx`) em Controles de obra, logo depois do Diário de Obra, para quem tem o Estoque e só
+ * com entrada registrada no período. Não é um `DashboardModule` (ver `use-dashboard-data.ts`): não entra em
+ * "Quadros" nem em "Módulos sem dados". */
 
 export function Text({ segments }: { segments: Segment[] }) {
   return (
@@ -360,6 +365,13 @@ const HELP = (
       pessoas a conferir) e os e-mails à SST. No PDF ela tem folha própria e as tabelas saem inteiras.
     </p>
     <p>
+      <strong>Entradas de nota.</strong> Para quem tem o Estoque, o quadro 2.5 · Entradas de nota mostra as notas bipadas na aba 2.5 e
+      registradas no período: lançadas no Sienge (com o valor), divergentes (o confronto com o pedido não bateu e o Suprimentos foi avisado;
+      a mesma nota avisada de novo conta uma vez), falhas no lançamento e recusadas pelo Sienge, e os dias da emissão da nota ao registro da
+      entrada (média e máximo das lançadas). Mostra também as divergências por fornecedor e todas as entradas do período. Só aparece quando
+      houve entrada no período.
+    </p>
+    <p>
       <strong>Nada se edita aqui.</strong> Os números saem das abas de origem; "Abrir aba" leva até elas. "Gerar PDF" imprime a página com
       os filtros de agora, uma folha de resumo e uma por módulo.
     </p>
@@ -419,8 +431,14 @@ export function DashboardOverview({
     const id = MODULE_OF[key];
     return access[id] && (!modulesChosen || modulesChosen.has(id)) && panels[key].status !== 'absent';
   };
+  // As entradas de nota (07/12/2026) entram no grupo do Diário de Obra, logo depois dele.
+  const stockVisible = dash.stockEntries.status !== 'absent';
   // Os grupos com algum quadro na tela; grupo sem quadro não mostra o título.
-  const groups = PANEL_GROUPS.map(group => ({ label: group.label, keys: group.keys.filter(visible) })).filter(group => group.keys.length);
+  const groups = PANEL_GROUPS.map(group => ({
+    label: group.label,
+    keys: group.keys.filter(visible),
+    stock: stockVisible && group.keys.includes('daily'),
+  })).filter(group => group.keys.length || group.stock);
   const shownKeys = groups.flatMap(group => group.keys);
 
   return (
@@ -582,8 +600,11 @@ export function DashboardOverview({
               card
             );
           }),
+          group.stock ? (
+            <StockEntryModule key="entradas-de-nota" workId={workId} state={dash.stockEntries} ctx={extrasContext(dash)} />
+          ) : null,
         ])}
-        {!shownKeys.length && (
+        {!shownKeys.length && !stockVisible && (
           <div className="panel p-6 text-sm text-slate-500">
             Nenhum quadro para mostrar:{' '}
             {available.length ? 'os módulos que você pode abrir ainda não têm dados nesta obra.' : 'nenhum módulo liberado para você.'}
@@ -591,9 +612,9 @@ export function DashboardOverview({
         )}
       </div>
       <p data-tour="dash-rodape" className="dsh-foot-note">
-        Ranking das obras, avanço físico e os quadros 1.1 (Linha de Balanço e legalização, Custo), 1.4, 2.2, 2.3, 2.4, 3.1 e 3.2 consideram
-        sempre a obra inteira; o recorte por empreiteiro e pavimento vale nos demais quadros. Nada aqui se edita: os links levam à aba de
-        origem.{' '}
+        Ranking das obras, avanço físico e os quadros 1.1 (Linha de Balanço e legalização, Custo), 1.4, 2.2, 2.3, 2.4, 2.5, 3.1 e 3.2
+        consideram sempre a obra inteira; o recorte por empreiteiro e pavimento vale nos demais quadros. Nada aqui se edita: os links levam
+        à aba de origem.{' '}
         {dash.unavailable.length > 0 && (
           <button type="button" className="text-link inline-flex items-center gap-1" onClick={() => window.location.reload()}>
             <RefreshCw size={12} aria-hidden /> Recarregar a página

@@ -4,7 +4,16 @@ import { addDays, startOfWeek } from '../../domain/validation';
 import { accessScreen, screenOrder } from '../../domain/access-usage';
 import { agentConfigFromEnv } from '../../domain/agent-cost';
 import { stockPosition, type StockRead } from '../../domain/stock';
-import type { DiaryWeek, StockWeek, UsageWeek, WeeklyReportSources, WeeklyReportWeek } from '../../domain/weekly-report-types';
+import type { StockEntryRecord } from '../../domain/stock-entry';
+import { stockEntrySince, stockEntryWeekOf } from '../../domain/stock-entry-report';
+import type {
+  DiaryWeek,
+  StockEntryWeek,
+  StockWeek,
+  UsageWeek,
+  WeeklyReportSources,
+  WeeklyReportWeek,
+} from '../../domain/weekly-report-types';
 import type { PlanningRepository } from '../../application/ports/planning-repository';
 import { getPlanning, type Planning } from '../../application/use-cases/get-planning';
 import { localDay, workdayCoverage } from '../../modules/dashboard/extras/blocks';
@@ -20,6 +29,7 @@ import { getServiceClient } from '../repositories/supabase/client';
 import { readDashboardExtras } from '../repositories/supabase/dashboard-extras';
 import { SupabasePlanningRepository } from '../repositories/supabase/planning-repository';
 import { mapLimited, readPortfolioSources } from '../repositories/supabase/portfolio-sources';
+import { listStockEntriesForWorks, StockEntryUnavailableError } from '../repositories/supabase/stock-entry-repository';
 import { composeWeeklySummary } from './weekly-summary';
 
 /** Fontes do relatório semanal por e-mail (01/12/2026, modelo aprovado "Relatório semanal do Obra 360"): lê o banco
@@ -37,7 +47,10 @@ import { composeWeeklySummary } from './weekly-summary';
  * - `diary`: Diário de Obra (2.4), dias úteis com diário enviado ao Sienge (`daily_reports.status = 'sent'`, o mesmo
  *   "Enviado" da tela; o envio grava `sent_at` junto e a reabertura limpa os dois);
  * - `stock`: Estoque (2.5), lotes de saída lançados no Sienge (`stock_exits.status = 'sent'`, pela `movement_date`,
- *   o dia de Brasília do lançamento) e, só na semana do relatório, os itens abaixo do mínimo pela posição do Sienge.
+ *   o dia de Brasília do lançamento) e, só na semana do relatório, os itens abaixo do mínimo pela posição do Sienge;
+ * - `entries` (07/12/2026, regra 15 da entrada de nota): as entradas de nota do Estoque, pelo dia de Brasília do
+ *   registro (`stock_entries.created_at`, `listStockEntriesForWorks` desde a segunda da semana anterior), só das
+ *   obras com entrada na semana. Sem a migração 0069 ou com a leitura falhando, o campo não vem e a seção some.
  * E, só na semana do relatório, `usage`: uso do sistema por obra (`access_usage`) e a Claudia (`agent_usage`).
  *
  * Falhas: a semana do relatório sem planejamento ou sem resumo derruba a leitura (não há relatório sem eles); a
@@ -294,6 +307,41 @@ export async function readStockBelowMinimum(
   return new Map(results.filter(item => item !== undefined));
 }
 
+// ─── Entradas de nota (2.5), 07/12/2026 ──────────────────────────────────────────────────────────────
+
+/** As entradas de nota de cada obra na semana `range` (segunda a sábado), pelo dia de Brasília do registro: só as
+ * obras de `workIds` com alguma entrada na semana têm a chave (`stockEntryWeekOf`). Puro. */
+export function stockEntryWeeks(
+  workIds: readonly string[],
+  records: readonly StockEntryRecord[],
+  range: Pick<ExtrasRange, 'start' | 'end'>,
+): Record<string, StockEntryWeek> {
+  const byWork = new Map<string, StockEntryRecord[]>(workIds.map(id => [id, []]));
+  for (const record of records) byWork.get(record.workId)?.push(record);
+  return Object.fromEntries(
+    [...byWork].flatMap(([id, list]) => {
+      const week = stockEntryWeekOf(list, { from: range.start, to: range.end });
+      return week ? [[id, week] as const] : [];
+    }),
+  );
+}
+
+/** As entradas registradas desde `from` (a segunda da semana anterior). `undefined` sem a migração 0069 (calado) ou
+ * com a leitura falhando (com registro): a seção some do e-mail. `read` é para os testes. */
+export async function readStockEntries(
+  workIds: readonly string[],
+  from: LocalDate,
+  read: (workIds: readonly string[], since: string) => Promise<StockEntryRecord[]> = listStockEntriesForWorks,
+): Promise<StockEntryRecord[] | undefined> {
+  if (!workIds.length) return [];
+  try {
+    return await read(workIds, stockEntrySince(from));
+  } catch (cause) {
+    if (!(cause instanceof StockEntryUnavailableError)) logRouteError(LABEL, cause, { part: 'entradas', from });
+    return undefined;
+  }
+}
+
 // ─── Uso do sistema e Claudia ────────────────────────────────────────────────────────────────────────
 
 export interface AccessUsageRow {
@@ -548,12 +596,14 @@ export async function composeWeeklyReportSources(input: {
   const currentRange = weekRange(week, today);
   const previousRange = weekRange(previousWeek, today);
 
-  const [base, diary, stock, usage] = await Promise.all([
+  const [base, diary, stock, usage, entries] = await Promise.all([
     loadPortfolioBase(workIds, today, actorId),
     loadDiary(client, workIds, previousRange.start, currentRange.end),
     loadStock(client, workIds, currentRange.end),
     loadUsage(client, workIds, currentRange),
+    readStockEntries(workIds, previousRange.start),
   ]);
+  const entriesOf = (range: ExtrasRange) => (entries ? { entries: stockEntryWeeks(workIds, entries, range) } : {});
 
   // A posição do Sienge é um retrato de agora: só vale para a semana do relatório, e só para quem tem mínimo.
   // Corre junto com as composições; nunca rejeita (cada obra devolve a própria falha). Cada obra lê o Sienge da
@@ -585,6 +635,7 @@ export async function composeWeeklyReportSources(input: {
       portfolio: previousPortfolio,
       diary: diaryOf(diary, workIds, previousRange),
       stock: stockOf(stock, workIds, previousRange),
+      ...entriesOf(previousRange),
     };
   } catch (cause) {
     logRouteError(LABEL, cause, { part: 'semana-anterior', week: previousWeek });
@@ -595,6 +646,7 @@ export async function composeWeeklyReportSources(input: {
     portfolio,
     diary: diaryOf(diary, workIds, currentRange),
     stock: stockOf(stock, workIds, currentRange, await positions),
+    ...entriesOf(currentRange),
   };
   return { week, today, current, ...(previous ? { previous } : {}), ...(usage ? { usage } : {}) };
 }

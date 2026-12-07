@@ -480,8 +480,257 @@ Na tela, "não está no Sienge" (depois de conferir) troca o `batchId` e libera 
 3. ~~Confirmar se o usuário de API tem a gravação de movimentos~~: tem; o usuário local tem (teste de
    01/12/2026). O usuário de API do servidor ainda não foi exercitado.
 4. Avisar os usuários do módulo e rever o modelo de UX publicado.
-5. **Entrada bipada como conferência do recebimento**: em desenho desde 01/12/2026 (caminho A, modelo publicado, sem código).
+5. ~~Entrada bipada como conferência do recebimento~~: trocada pela **Entrada de nota** (seção
+   [Entrada de nota](#entrada-de-nota-modelo-de-07122026-aguardando-aprovação)), que lança a nota no Sienge.
 6. Uma tela com os envios registrados (`stock_exits`), hoje só consultável no banco.
+
+## Entrada de nota (07/12/2026)
+
+**Situação (07/12/2026, fim do dia): código pronto no ramo `entrada-nota`, não publicado; migração 0069 criada, não
+aplicada; nenhum lançamento real no Sienge.** O dono do produto aprovou o modelo e mandou programar ("pode começar a
+codar") no mesmo dia. O que foi programado está em [O que foi programado](#o-que-foi-programado-07122026), abaixo da
+pesquisa e das regras.
+
+Pedido do dono do produto em 07/12/2026: tela de entrada no estoque em que o almoxarife
+escaneia a chave de acesso da nota fiscal, associa a nota ao pedido de compra, o sistema confronta quantidade,
+custo unitário e custo total por insumo (não batendo, mensagem de erro), e, batendo, o almoxarife salva, os
+insumos entram no estoque e o financeiro preenche o resto. Depois, a nota sobe para a Central de Faturas pelo
+Pipefy, também dentro do Obra 360.
+
+Substitui o modelo da "Conferência do recebimento" de 01/12/2026 (caminho A, que só conferia e não lançava
+nada no Sienge).
+
+- **Modelo de UX (canvas com o resumo, 15 regras numeradas e as telas A–E):**
+  https://claude.ai/artifact/ToDtBowi8Aw7skKwrYMamM. Aprovado em 07/12/2026 sem mudança nas regras 1 a 10, 14 e 15.
+- **Decisão do dono do produto (07/12/2026): por ora, sem Pipefy.** Esta etapa só lança a nota no Sienge e dá
+  entrada no estoque; a Central de Faturas e o Suprimentos seguem como hoje. As regras 11 a 13 do modelo
+  (envio pelo Pipefy, anexos, avaliação do fornecedor) ficaram como "fora desta etapa"; o desenho dos dois
+  caminhos está guardado abaixo para a próxima etapa.
+
+### O que a pesquisa de 07/12/2026 achou (leituras com a credencial local, nenhuma gravação)
+
+- **Processo de hoje (resposta da Amanda, 02/12/2026):** o almoxarife faz o pré-lançamento da nota no
+  Sienge quando itens, quantidades e valores batem e avisa o Suprimentos; o Suprimentos confere, corrige ou
+  exclui, junta boleto e dados bancários e protocola na Central de Faturas (pipe 7.0); o financeiro só lança
+  depois do protocolo. Havia muitos erros nos pré-lançamentos do almoxarifado. Entrega parcial: o Sienge deixa
+  baixar do pedido só a quantidade da nota. Não existe compra de obra sem pedido aprovado.
+- **Notas de compra de 20/11 a 07/12/2026** (`GET /purchase-invoices`, 200): 146 notas, 104 NF-e. Os
+  almoxarifes (EZER, GENILSON.MACIEL, SILVIO.TITO, WILLIANG, JOAO.VICTOR) lançaram 35 NF-e, **todas pela
+  chave** (`eletronicInvoiceId` preenchido). O usuário `INTEGRADOR` (robô) lançou 3 NF-e **sem a chave**,
+  pela API. Card do PP 31475 no pipe 6.1 (02/12): "nota fiscal lançada mais não vinculada a o.c 31475".
+- **NF-e pela chave:** o Sienge tem a API "Notas Fiscais Eletrônicas de Produto" (`nfe-api-v1`):
+  `GET /nfes/{chave}`, `/nfes/{chave}/itens` (descrição, unidade, quantidade, valor unitário, total, desconto,
+  frete, e `numeroPedido`/`numeroItemPedido` quando o fornecedor os escreve), `/issuers-recipients`,
+  `/payments`. São as notas que o Sienge importa da SEFAZ ou recebe por upload. **Responde 403 ao usuário de
+  API do Obra 360** (`GET /nfes?startDate=…` em 07/12/2026): precisa liberar.
+- **Lançar a nota ligada ao pedido:** `POST /purchase-invoices` (documento, número, série, fornecedor,
+  empresa, tipo de movimento, datas, observação) e `POST /purchase-invoices/{sequentialNumber}/items/
+  purchase-orders/delivery-schedules` (`purchaseOrderId`, `itemNumber`, `deliveryScheduleNumber`,
+  `deliveredQuantity`, `keepBalance`). A especificação diz que **este segundo recurso só vale para nota lançada
+  à mão, sem a chave da NF-e**; nota lançada pela chave responde 422. O cabeçalho da API não tem campo para a
+  chave. Gravação não testada (permissão desconhecida).
+- **Pedido e fornecedor (200):** `GET /purchase-orders/{id}` (status, autorizado, `supplierId`, `buildingId`,
+  `costCenterId`), `/items` (`unitPrice`, `netPrice`, `unitOfMeasure`, `quantity`, `freightUnitPrice`, IPI),
+  `/items/{n}/delivery-schedules` (`openQuantity`), `GET /creditors/{id}` (CNPJ do fornecedor, para casar com o
+  CNPJ do emitente que está na chave) e `GET /purchase-invoices/deliveries-attended?purchaseOrderId=` (o PP
+  31474 já consta entregue pela nota de compra 35290, de 04/12).
+- **Pipefy:** a Central de Faturas é o pipe **7.0 (303001360)**; o dono do produto é membro com permissão "My
+  Cards Only". O pipe 6.1 Suprimentos tem um card por pedido ("MZN 34 - TIGRE (…) - PP 31475 - NF 20905"),
+  com as fases 16 "Aguardando Entrega" e 18 "Chegada do Material". O título do card na Central precisa seguir
+  a ordem que o robô de lançamento espera (Amanda, 30/11/2026; padrão das medições: "ESZ 33 - CT/ESZ0083 -
+  MEDIÇÃO 18 - SUPERMIX - NFSE 227"). O Obra 360 não tem chave de API do Pipefy.
+- **Como o card da Central nasce (IT "Protocolo NF via Pipe", R00 de 24/09/2025, do financeiro, para
+  medições):** no card do pipe 8.2 na fase "08. Liberação para Lançamento", a seção "Protocolo NF Central de
+  Faturas" tem o botão "Criar novo card", que abre o formulário do 7.0 já ligado ao card de origem. Um card por
+  documento (NF, NFS ou FAT). Campos: nome do solicitante; título no padrão "[sigla + nº] – [contrato] – Medição
+  nº [n] – [fornecedor] – [NF|NFS|FAT] nº [n]" (ex.: "MYS 36 – CT/MYS0170 – Medição nº 1 – MADEBRAL MEDEIREIRA –
+  NF nº 12345"); etiqueta "Tipo de pagamento" (ex.: "Lançamento Via Medição/Contrato"); fora do prazo
+  financeiro (sim/não, com área, motivo e justificativa); adiantamento; caução/retenção; abatimento ou
+  regularização (com descrição); avaliação do fornecedor de 0 a 10 (qualidade, prazo, atendimento); valor
+  total; data do vencimento; parcelado e quantas parcelas; forma de pagamento (TED, PIX ou boleto) com
+  favorecido, CNPJ/CPF, banco, agência e conta ou chave PIX; anexo. Não achei a instrução do caminho de
+  material (pipe 6.1): falta confirmar se o card nasce do mesmo jeito, pelo card do pedido, e o padrão do
+  título com o PP.
+
+### Regras do modelo (resumo; o texto completo está no canvas)
+
+Botão "Entrada de nota" ao lado de "Bipar saída" (mesma liberação); chave de 44 dígitos com dígito
+verificador; itens vindos do Sienge (sem digitação); nota repetida para na chave; pedidos autorizados do
+fornecedor na obra com saldo, o citado na nota marcado, mais de um pedido por nota; pareamento automático pelo
+item do pedido escrito na nota, com troca manual; quantidade da nota ≤ em aberto, unidade diferente é erro;
+custo unitário = preço líquido do pedido (folga R$ 0,01), total do item com folga R$ 0,05, frete igual; não
+bateu trava o salvar e oferece "Avisar o Suprimentos" (e-mail); salvar lança a nota de compra no Sienge
+(documento NFE, tipo de movimento 1, itens pelas entregas do pedido, saldo mantido, chave na observação) e
+os insumos entram no estoque; se o Sienge recusar, a tela mostra o motivo dele; se aceitar a nota e recusar os
+itens, a entrada fica "Falha no lançamento" com o número da nota no Sienge, para ser excluída lá (a API não
+exclui nota), e o Obra 360 nunca tenta de novo sozinho; visão "Entradas" com a situação (Divergente, Lançada no
+Sienge, Falha no lançamento); números no Dashboard geral, aba 0, resumo semanal e Claudia.
+
+**Guardado para a próxima etapa (Pipefy, fora desta por decisão de 07/12/2026):** dois caminhos a partir do card
+do pedido no 6.1 (achado pelo número do PP): **com o boleto em mãos**, o Obra 360 abre o card no
+7.0 ligado ao card do pedido (como o "Criar novo card" da medição), um por nota, com solicitante, título no padrão
+do robô ("MZN 34 – PP 31474 – STROBELETRO – NF nº 234089", a confirmar), valor, vencimento e parcelas das
+duplicatas, forma de pagamento Boleto com o fornecedor como favorecido, exceções como "Não", nota e boleto
+anexados e a avaliação do fornecedor dada pelo almoxarife; **sem o boleto, TED/PIX ou exceção**, anexa a nota
+no card do pedido, comenta o recebimento com a avaliação e move para "Chegada do Material", e o Suprimentos
+segue como hoje; foto da nota obrigatória nos dois caminhos, boleto opcional (decide o caminho), avaliação de 0
+a 10 obrigatória para abrir o card na Central; falha do Pipefy não refaz o Sienge.
+
+### Dependências externas
+
+1. **Administrador do Sienge (Gabriel): PEDIDO por e-mail em 07/12/2026** ("Entrada de nota no Obra 360 –
+   liberação de recursos na API do Sienge"), para `atrincorporadora-bruno` e para o usuário de API do servidor:
+   consulta "Notas Fiscais Eletrônicas de Produto" (`GET /nfes`, `/nfes/{chave}` e detalhes), inclusão de "Nota
+   Fiscal de Compra" (`POST /purchase-invoices`) e inclusão de itens pelo pedido (`POST /purchase-invoices/
+   {sequentialNumber}/items/purchase-orders/delivery-schedules`). Prometido avisar antes de qualquer
+   lançamento de teste. Sem resposta ainda. **Enquanto não liberar, a tela para em "sem liberação" (403 na
+   nota) e nada é lançado.**
+2. Amanda (fiscal): aceitar a nota lançada pela API sem a chave da NF-e, com a chave na observação (regra 10).
+   Não pedido.
+3. Só na próxima etapa (Pipefy): chave de API de um usuário de serviço com acesso aos pipes 6.1 e 7.0; campos do
+   formulário de material e padrão do título com o PP, com a Amanda.
+
+### O que foi programado (07/12/2026)
+
+Tudo no ramo `entrada-nota` (worktree `Obra360-entrada`), sem commit no fechamento deste texto. Seis agentes em
+paralelo, por posse de arquivo; o núcleo das regras, a rota e a casca da aba ficaram com o coordenador.
+
+#### Fluxo e contrato
+
+- **Botão "Entrada de nota"** no cabeçalho da aba 2.5, ao lado de "Bipar saída", para quem movimenta o estoque
+  (módulo e obra liberados, papel diferente de consulta) numa obra ligada ao Sienge. Não depende da leitura da
+  posição: a tela lê a nota e os pedidos por conta própria. Abre por `?ver=entrada`.
+- **Visão "Entradas"** (`?ver=entradas`), ao lado de Posição, Movimentações e Análises: as notas que passaram pela
+  entrada, com a situação (Divergente, Lançada no Sienge, Falha no lançamento; Recusada pelo Sienge e Lançando só
+  em "Todas"). Vem do banco do Obra 360, então abre mesmo sem o Sienge.
+- **Rota `POST /api/estoque/entrada?workId=`** com `{ action, key, purchaseOrderIds?, pairs?, entryId? }`:
+  - `conferir`: chave (regra 2), ligação da obra, nota no Sienge (`GET /nfes/{chave}`, `/issuers-recipients`,
+    `/itens`, `/icms`), paradas por nota de devolução, complementar ou não autorizada, nota repetida no Obra 360
+    (`stock_entries` lançada ou em lançamento há menos de 15 min) e no Sienge (`GET /purchase-invoices?supplierId=
+    &number=`, mesmo fornecedor, número e série), fornecedor pelo CNPJ da chave (`GET /creditors?cnpj=`), pedidos
+    autorizados e em aberto do fornecedor na obra (`GET /purchase-orders?buildingId=&supplierId=&authorized=true`),
+    itens e entregas dos pedidos marcados, pareamento e confronto. Não grava nada. Pedidos marcados: os da tela;
+    na primeira leitura, os que a nota cita (`numeroPedido`); sem citação, o único em aberto.
+  - `avisar`: refaz o confronto e, não batendo, grava a divergência (`status divergent`) e manda o e-mail. Nada vai ao
+    Sienge.
+  - `lancar`: o mesmo `entryId` devolve o resultado guardado sem chamar o Sienge (a tela repete o id depois de uma
+    falha de rede); refaz tudo com os pedidos **relidos** do Sienge (nunca da memória de 2 minutos); lê a empresa do
+    empreendimento (`GET /enterprises/{id}`, `companyId`); reserva a entrada (`sending`) ANTES da primeira gravação;
+    `POST /purchase-invoices` (documento `NFE`, número, série, fornecedor, empresa, tipo de movimento 1, data do
+    movimento = hoje, emissão da nota, observação com a chave, quem conferiu e os pedidos); `POST /purchase-invoices/
+    {n}/items/purchase-orders/delivery-schedules` com a quantidade de cada item distribuída pelas entregas em aberto
+    (da mais antiga para a mais nova, `keepBalance: true`). Depois, a posição e os pedidos guardados são descartados e
+    a posição é relida, para a tela D mostrar o saldo de antes e o de agora.
+  - Resultados do `lancar`: `launched` (nº interno da nota de compra, `sequentialNumber`); `refused` (o cabeçalho foi
+    recusado: nada criado, com o texto do Sienge; 403 vira "sem liberação de gravação"); `failed` (sem confirmação do
+    cabeçalho; ou nota criada e itens recusados ou sem confirmação, com o nº da nota para excluí-la no Sienge, porque a
+    API não exclui nota). O Obra 360 nunca tenta de novo sozinho.
+  - `GET /api/estoque/entrada?workId=`: a lista da visão "Entradas" (aberta ao papel consulta).
+- **Paradas antes do confronto** (resposta `{ error, reason }`): `chave`, `repetida`, `nao-chegou` (404 na nota: o
+  Sienge recebe a NF-e da SEFAZ horas depois da emissão), `sem-liberacao` (403), `sem-fornecedor`, `sem-pedido`,
+  `nota`, `sienge`, `lancamento-incerto`, `preparo` (falha do servidor antes de falar com o Sienge: nada gravado, pode
+  tentar de novo; sem motivo, a tela trata um 5xx no `lancar` como "sem confirmação").
+- **Permissão nova "Aviso de divergência de nota"** (`estoque-divergencia`, só e-mail, como o "Aviso de embargo"): quem a
+  tem, com a obra, recebe o e-mail de "Avisar o Suprimentos". Pensada para o Suprimentos e o engenheiro da obra.
+  Ninguém está marcado ainda.
+
+#### Regras no código (`src/domain/stock-entry.ts`, puro, 48 testes)
+
+- `parseNfeKey`: 44 dígitos (aceita espaços, pontos e barras, e a chave dentro de um texto maior), UF e mês válidos,
+  dígito verificador (módulo 11), só modelo 55 (65 recebe a frase da NFC-e).
+- `pairEntryItems`: escolha da tela > pedido e item escritos na nota > descrição parecida (Jaccard de palavras ≥ 0,5,
+  quantidade cabendo no em aberto, do par mais parecido para o menos, sem empate) > único que sobrou (do pedido
+  citado, se citar). Um item do pedido recebe no máximo um item da nota, fora a escolha da tela.
+- `confrontEntry`: sem par é erro; unidade diferente é erro e as contas não seguem (sinônimos: UND = un, M² = m2, sem
+  conversão); quantidade ≤ em aberto, descontando o que outras linhas da mesma nota já levam do mesmo item; unitário
+  líquido da nota ((total − desconto) ÷ quantidade) = preço líquido do pedido, folga R$ 0,01; total do item folga
+  R$ 0,05; frete do item = quantidade × frete unitário do pedido, folga R$ 0,05. Cada erro é uma frase com os dois
+  valores e a diferença.
+- Leitura tolerante do JSON do Sienge: `null` é "não informado" (não é zero); a quantidade da NF-e guarda 4 casas
+  (qCom); "sheduled" (grafia do Sienge) e "scheduled" são aceitos; `codigoProdutoOuServico;` (com ponto e vírgula, como
+  na especificação) também.
+- `summarizeStockEntries`: lançadas, divergentes (uma por chave), falhas, recusadas, valor lançado, média e máximo de
+  dias entre a emissão e a entrada, fornecedores com divergência.
+
+#### Lançamento: como não grava em dobro
+
+1. `stock_entries` tem índice único parcial em `nfe_key` para `status in ('sending','launched')`: duas reservas da
+   mesma nota não coexistem; divergente, falha e recusada não bloqueiam uma nova tentativa (quem decide é a
+   conferência do Sienge, que acha a nota criada como repetida).
+2. A reserva (`sending`) entra antes do `POST`; o id (`entryId`) é gerado pela tela a cada tentativa, e repetir o id
+   devolve o resultado gravado.
+3. Gravação no Sienge é uma tentativa só (`siengeRequest`): sem resposta vira `failed` ("conferir no Sienge").
+4. Uma `sending` com 15 minutos ou mais é trocada para `failed` pela leitura seguinte ("lançamento interrompido").
+
+#### E-mail "Avisar o Suprimentos"
+
+Montado inteiro pelo Obra 360 (`src/infrastructure/email/stock-entry-divergence.ts`) e entregue pela fila do Takt Hub
+(`takt.email_enqueue`, modelo `obra360.html`, payload `{ html, text }`, mesmos limites do embargo). Chave de
+idempotência `obra360.estoque_divergencia:<entrada>:<pessoa>`. Assunto "Nota 234089 de STROBELETRO não bate com o
+pedido 31474 (Mozine)". Corpo: obra, fornecedor e CNPJ, nota (nº, série, emissão, chave), pedidos, quem bipou e quando,
+as linhas com erro (descrição da nota, item do pedido, em aberto, cada erro), as que bateram resumidas, totais, a frase
+"Nada foi lançado no Sienge…" e o link da visão "Entradas". Nota grande é resumida em etapas até caber. Sem destinatário,
+a divergência fica gravada e a tela avisa que ninguém está marcado.
+
+#### Banco (`0069_stock_entries.sql`, criada, **não aplicada**)
+
+Tabela `stock_entries`: uma linha por tentativa (id da tela, obra, conta do Sienge, centro de custo, empresa, chave,
+nº, série, emissão, fornecedor, pedidos, total, situação, linhas do confronto em JSON, nº de linhas com erro, nº da
+nota de compra criada, corpo enviado, status e erro do Sienge, quando o aviso saiu, quem e quando). RLS ligada sem
+política, grant a `service_role`, `notify pgrst`. Sem ela: a visão "Entradas" diz "indisponível", o salvar fica travado
+com a frase da migração, e conferir e avisar seguem (o aviso falha ao gravar). Verificação em `migrations.ts`
+(`critical: false`).
+
+#### Código
+
+- `src/domain/stock-entry.ts`: regras, tipos da rota e dos registros, textos.
+- `src/app/api/estoque/entrada/route.ts`: o fluxo.
+- `src/infrastructure/integrations/sienge/stock-entry.ts`: leituras e as duas gravações; memórias por conta (nota
+  completa 10 min, fornecedor 1 h, empresa 6 h, pedidos e itens 2 min, `fresh` ignora).
+- `src/infrastructure/repositories/supabase/stock-entry-repository.ts`: reserva, resultado, divergência, listas.
+- `src/infrastructure/email/stock-entry-divergence.ts`: o e-mail.
+- `src/modules/estoque/entry-api.ts`, `entry-view.tsx` (telas A a D), `entries-view.tsx` (tela E),
+  `stock-overview.tsx` (botão e visão).
+- Regra 15: `src/domain/stock-entry-report.ts` (contas puras: janela de 90 dias, dias da emissão à entrada,
+  fornecedores, soma das obras, bloco da aba 0 e da semana), painel em `src/modules/dashboard/extras/stock-entry-panel.tsx`
+  (aba 0, cartão "2.5 Entradas de nota" em Controles de obra e as listas completas do PDF), aba Estoque do Dashboard
+  geral (três tabelas dos últimos 90 dias: por obra, divergências por fornecedor e últimas entradas, 10 linhas e "Ver
+  todas (N)"; tour `stock-portfolio-entries`), resumo semanal (seção "Entradas de nota (2.5)", ver
+  [docs/resumo-semanal.md](resumo-semanal.md)). Na aba 0 o dado vem pela leitura de extras (`entradas=1`, só para quem tem
+  Estoque) e o painel não entra na lista "Quadros".
+- Claudia: `consultar_estoque` traz, em toda chamada, uma linha por obra com as entradas dos últimos 90 dias (lançadas e
+  valor, divergentes, falhas, recusadas, dias da emissão à entrada, fornecedores com divergência, última entrada) e ganhou
+  `foco: "notas"` (até 30 entradas, com filtros `busca`, `situacao` e `dias`; divergentes mostram os erros, falhas e
+  recusadas a resposta do Sienge). Sem a 0069, diz que a entrada de nota não está disponível e segue. Manual em
+  `manual/estoque.ts` (seções `estoque-entrada-nota` e `estoque-entradas`), `acesso-configuracoes.ts` (permissão
+  "Aviso de divergência de nota"), `resumo-semanal.ts`, `geral.ts` e `agente.ts`; prompt em `infrastructure/agent/chat.ts`.
+- Tour: `src/modules/tour/pages/estoque.ts` (`stock-entry`, `stock-entries`) e `estoque-geral.ts`
+  (`stock-portfolio-entries`).
+- Testes: `tests/stock-entry*.test.ts`, `tests/stock-entry-report.test.ts` e `tests/agent-stock-entries.test.ts`; os de
+  `delete-work`, `module-access`, `tour-targets`, `agent-manual`, `agent-global-tools` e `agent-module-reports` foram
+  atualizados.
+- Fora das telas, por falta de campo no contrato: data da entrada e observação (tela B do modelo) e "pedido entregue"
+  (tela D). A data do movimento é hoje; a observação do Sienge é a padrão (chave, quem conferiu, pedidos).
+
+#### Decisões tomadas na implementação, a conferir com o dono do produto
+
+- Pedidos de **cadastros diferentes do mesmo CNPJ** (dois credores com o mesmo CNPJ) não entram na mesma nota: o
+  cabeçalho tem um fornecedor só.
+- A **data do movimento** é o dia do lançamento (Brasília); a de emissão vem da nota.
+- Nota **sem data de emissão** no Sienge não entra (a API exige a data).
+- Frete: comparado por item (quantidade × frete unitário do pedido). Pedido com frete no cabeçalho e nota com frete nos
+  itens dará erro de frete: a decidir com o Suprimentos se vale a alternativa em porcentagem da regra 8.
+- O papel consulta vê a visão "Entradas", mas não bipa.
+
+#### Validações (07/12/2026)
+
+- Leituras reais com a credencial local, só consulta: `GET /creditors?cnpj=` acha o fornecedor com ou sem máscara;
+  `GET /enterprises/34` traz `companyId: 7`; `GET /purchase-orders?buildingId=34&authorized=true&status=PENDING` lista
+  14 pedidos. `GET /nfes` segue 403.
+- Testes de unidade com Sienge e Supabase simulados. **Nenhuma gravação real** no Sienge nem no banco.
+- Pendente: o `tsc`, `lint`, `prettier`, `test`, `validate:migrations`, `build` e `e2e` da CI no ramo inteiro (em
+  andamento no fechamento deste texto); QA no navegador com APIs simuladas; aplicar a 0069; o primeiro lançamento
+  real, só depois da liberação do Gabriel, com aviso a ele e OK do dono do produto.
 
 ## Decisões
 

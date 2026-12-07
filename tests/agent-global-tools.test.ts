@@ -19,7 +19,9 @@ import {
   safetyReport,
   terminalityReport,
   type ModuleReportEntry,
+  type StockEntriesState,
 } from '../src/application/use-cases/agent-module-reports';
+import type { StockEntryRecord } from '../src/domain/stock-entry';
 import { getPlanning, type Planning } from '../src/application/use-cases/get-planning';
 import type { AgentBriefing } from '../src/domain/agent-briefing';
 import type { PlanningData } from '../src/domain/entities';
@@ -1009,6 +1011,84 @@ test('consultar_estoque: relatório da obra, indisponível sem leitor ou sem mó
   assert.equal(all.consulted, 'Estoque · todas as obras');
   assert.deepEqual(all.workIds, ['w1', 'w2', 'w4', 'w5']);
   assert.ok(all.result.includes('Mozine. Resumo: 1 insumo na obra'));
+  assert.ok(all.result.endsWith('Sem o estoque disponível no sistema: Tauá.'));
+});
+
+test('consultar_estoque com as entradas de nota (07/12/2026): lidas ao lado do estoque; a falha delas não derruba o relatório', async () => {
+  const at = '2026-10-27T12:00:00.000Z';
+  const stock = {
+    items: [],
+    codes: [],
+    minimums: [],
+    movements: [],
+    sienge: { status: 'ok' as const, costCenterId: 32, readAt: at, nextReadAt: at, movementsReadAt: at },
+  };
+  const divergent: StockEntryRecord = {
+    id: 'e1',
+    workId: 'w2',
+    account: 'atr',
+    costCenterId: 32,
+    companyId: 1,
+    nfeKey: '32261102821150000191550010002340891000000017',
+    nfeNumber: 234089,
+    nfeSeries: 1,
+    issueDate: '2026-10-15',
+    supplierId: 77,
+    supplierCnpj: '02821150000191',
+    supplierName: 'Strobeletro',
+    purchaseOrderIds: [31474],
+    total: 6704.61,
+    status: 'divergent',
+    lines: [],
+    failing: 1,
+    invoiceSequential: null,
+    payload: null,
+    siengeStatus: null,
+    error: '',
+    notifiedAt: null,
+    createdBy: 'u1',
+    createdByName: 'Silvio Tito',
+    createdAt: '2026-10-20T15:00:00.000Z',
+    updatedAt: '2026-10-20T15:00:00.000Z',
+  };
+  const errors: { tool: string; workId?: string }[] = [];
+  const { loader, calls } = fakeLoader({
+    stock: async id => (id === 'w3' ? null : stock),
+    stockEntries: async (id): Promise<StockEntriesState | null> => {
+      if (id === 'w4') throw new Error('banco fora');
+      if (id === 'w5') return { status: 'unavailable' };
+      return { status: 'ok', from: '2026-07-30', records: id === 'w2' ? [divergent] : [] };
+    },
+  });
+  const ctx = gctx({ loader, onError: (_cause, info) => errors.push(info) });
+
+  const one = await runGlobalTool('consultar_estoque', { obra: 'MZN', foco: 'notas' }, ctx);
+  assert.equal(one.error, undefined);
+  assert.ok(one.result.startsWith('Obra Mozine (MZN). Estoque (aba 2.5)'));
+  assert.ok(
+    one.result.includes('Entradas de nota de 30/07/2026 a 27/10/2026 (90 dias): 0 notas lançadas no Sienge (R$ 0,00) · 1 divergente'),
+  );
+  assert.ok(
+    one.result.includes(
+      '- 20/10 12:00 | NF-e 234089 série 1, emitida em 15/10/2026 | Strobeletro | PP 31474 | R$ 6.704,61 (0 itens) | Divergente',
+    ),
+  );
+  assert.deepEqual(
+    calls.map(call => call.method),
+    ['stock', 'stockEntries'],
+  );
+
+  // A leitura das entradas falhou: o estoque sai, a linha diz que não deu para ler, e a causa vai ao registro.
+  const failed = await runGlobalTool('consultar_estoque', { obra: 'BZS' }, ctx);
+  assert.equal(failed.error, undefined);
+  assert.ok(failed.result.includes('Resumo: nenhum insumo em estoque'));
+  assert.ok(failed.result.includes('Entradas de nota: não foi possível lê-las agora; o resto do estoque vale.'));
+  assert.deepEqual(errors, [{ tool: 'consultar_estoque', workId: 'w4' }]);
+
+  const all = await runGlobalTool('consultar_estoque', { obra: 'todas' }, ctx);
+  assert.deepEqual(all.workIds, ['w1', 'w2', 'w4', 'w5']);
+  assert.ok(all.result.includes('Brizz Norte. Resumo: nenhum insumo em estoque'));
+  assert.ok(all.result.includes('  Entradas de nota: a entrada de nota ainda não está disponível no sistema'));
   assert.ok(all.result.endsWith('Sem o estoque disponível no sistema: Tauá.'));
 });
 

@@ -1,4 +1,5 @@
 import type { LocalDate } from './entities';
+import type { StockEntrySummary } from './stock-entry';
 import type { WeeklyCell, WeeklySummary } from './weekly-summary';
 import type { WorkdayCoverage } from '../modules/dashboard/extras/types';
 import type { PortfolioData } from '../modules/dashboard/portfolio/types';
@@ -30,6 +31,22 @@ export type DiaryWeek = { kind: 'absent' } | { kind: 'unavailable' } | { kind: '
 export type StockWeek =
   { kind: 'absent' } | { kind: 'unavailable' } | { kind: 'ready'; exits: number; belowMinimum?: number; belowMinimumItems?: string[] };
 
+/** Entradas de nota do Estoque (2.5) de uma obra na semana (07/12/2026, regra 15 do modelo da entrada de nota), pelo
+ * dia de Brasília em que cada entrada foi registrada, de segunda a sábado (`summarizeStockEntries`):
+ * - `launched`: notas lançadas no Sienge; `launchedValue`: a soma dos totais delas;
+ * - `divergent`: notas divergentes (o confronto com o pedido não bateu e o Suprimentos foi avisado; a mesma nota
+ *   avisada de novo conta uma vez);
+ * - `failed`: falhas no lançamento (o Sienge criou a nota e recusou os itens, ou não confirmou); `refused`: recusadas
+ *   pelo Sienge sem nada criado lá;
+ * - `averageDays` e `maxDays`: dias da emissão da nota ao registro da entrada, só das lançadas com data de emissão
+ *   (nulos sem nenhuma);
+ * - `bySupplier`: os fornecedores com divergência na semana, do que mais diverge para o que menos.
+ * Só a obra com alguma entrada na semana tem a chave. */
+export type StockEntryWeek = Pick<
+  StockEntrySummary,
+  'launched' | 'divergent' | 'failed' | 'refused' | 'launchedValue' | 'averageDays' | 'maxDays' | 'bySupplier'
+>;
+
 /** Uso do sistema na semana (segunda a sábado, `access_usage`), por obra, e a Claudia. */
 export interface UsageWeek {
   byWork: {
@@ -48,12 +65,15 @@ export interface UsageWeek {
 
 /** Uma semana inteira de fontes: o resumo de 12/11 (planejamento, histograma e produtividade com as regras de
  * "cumprir"), o Dashboard geral composto no servidor para a semana (escala semanal) e o que o Dashboard geral não
- * tem (diário, estoque). As chaves de `diary` e `stock` são os ids das obras. */
+ * tem (diário, estoque). As chaves de `diary`, `stock` e `entries` são os ids das obras. `entries` (07/12/2026): as
+ * entradas de nota, só das obras com entrada na semana; ausente quando não foram lidas (sem a migração 0069 ou
+ * falha da leitura): a seção some do e-mail. */
 export interface WeeklyReportWeek {
   summary: WeeklySummary;
   portfolio: PortfolioData;
   diary: Record<string, DiaryWeek>;
   stock: Record<string, StockWeek>;
+  entries?: Record<string, StockEntryWeek>;
 }
 
 export interface WeeklyReportSources {
@@ -99,11 +119,12 @@ export interface ReportRoutineRow {
   all: boolean;
 }
 
-/** Uma tabela por grupo do menu (regra 4): Prazo, Controles de obra, SST e Uso do sistema. Até 4 colunas de
- * indicadores além da obra. Obra sem nenhum dado na seção fica fora de `rows` e entra em `footnotes`
+/** Uma tabela por grupo do menu (regra 4): Prazo, Controles de obra, SST e Uso do sistema e, desde 07/12/2026, as
+ * Entradas de nota do Estoque (2.5), logo depois dos Controles de obra (só as obras com entrada na semana). Até 4
+ * colunas de indicadores além da obra. Obra sem nenhum dado na seção fica fora de `rows` e entra em `footnotes`
  * ("Sem dado de prazo: Bioma, Sonatta."), assim como a legalização, que só algumas obras têm. */
 export interface ReportSection {
-  key: 'prazo' | 'controles' | 'sst' | 'uso';
+  key: 'prazo' | 'controles' | 'entradas' | 'sst' | 'uso';
   title: string;
   /** Texto pequeno à direita do título ("fluxo na semana, retrato no sábado"). */
   note?: string;
@@ -123,7 +144,7 @@ export interface WeeklyReport {
   sentence: string;
   cards: ReportCard[];
   routine: { rows: ReportRoutineRow[]; score: { ok: number; of: number } };
-  /** Na ordem: prazo, controles, sst, uso. Seção sem nenhuma linha e sem nota fica fora. */
+  /** Na ordem: prazo, controles, entradas, sst, uso. Seção sem nenhuma linha e sem nota fica fora. */
   sections: ReportSection[];
   /** Até 8 pontos de atenção, sem IA (regra 9). */
   attention: string[];

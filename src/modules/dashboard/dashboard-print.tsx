@@ -38,6 +38,7 @@ import {
 } from './extras/panels';
 import { flowSheets } from './extras/extras-summary';
 import { PRESENCE_DETAIL_FLOW, presenceDetailItems, PresencePanel } from './extras/presence-panels';
+import { stockEntryDetailItems, StockEntryPanel } from './extras/stock-entry-panel';
 
 /** O PDF da aba 0 (regra 11 do modelo aprovado): A4 paisagem, cabeçalho igual ao do painel do fechamento
  * (logos, nome da obra, semana analisada e atual; fora da escala semanal, a escala e o período — escalas de
@@ -60,7 +61,12 @@ import { PRESENCE_DETAIL_FLOW, presenceDetailItems, PresencePanel } from './extr
  *
  * 03/12/2026: depois das listas completas dos controles, a folha "Lista de presença" (quadro 2.2 da lista, para quem
  * tem o histograma) e as folhas "Lista de presença · listas completas", com TODAS as tabelas dela em uma coluna larga
- * por folha (`presenceDetailItems` + `PRESENCE_DETAIL_FLOW`); o texto longo quebra em linhas, sem corte. */
+ * por folha (`presenceDetailItems` + `PRESENCE_DETAIL_FLOW`); o texto longo quebra em linhas, sem corte.
+ *
+ * 07/12/2026 (regra 15 da entrada de nota): por último, a folha "Entradas de nota" (quadro 2.5, para quem tem o
+ * Estoque e só com entrada no período) e, quando as listas passam do que a folha mostra, as folhas "Entradas de nota ·
+ * listas completas", com TODOS os fornecedores com divergência e TODAS as entradas do período, em duas colunas
+ * (`stockEntryDetailItems` + `flowSheets`). A impressão espera também por esse quadro. */
 
 /** Espera máxima pelos quadros (plano de longo prazo, terminalidade, ranking) antes de imprimir assim mesmo. */
 const PANELS_TIMEOUT_MS = 10000;
@@ -111,7 +117,7 @@ function Foot({ dash, page, total, generated }: { dash: DashboardReady; page: nu
       <span>
         Todos os quadros contam até sáb {formatDate(dash.ref.weekEnd)}; nada depois{' '}
         {isWeekly(dash.ref) ? 'da semana analisada' : `do período (${dash.ref.period.label})`}. Ranking das obras e avanço físico consideram
-        a obra inteira, assim como os quadros 1.1 (Linha de Balanço e Custo), 1.4, 2.2, 2.3, 2.4, 3.1 e 3.2. Gerado em {generated}
+        a obra inteira, assim como os quadros 1.1 (Linha de Balanço e Custo), 1.4, 2.2, 2.3, 2.4, 2.5, 3.1 e 3.2. Gerado em {generated}
         {dash.actorName ? ` por ${dash.actorName}` : ''}.
       </span>
       <span>
@@ -153,7 +159,9 @@ export function DashboardPrint({ workId, filters }: { workId: string; filters: P
     const timer = setTimeout(() => setExpired(true), PANELS_TIMEOUT_MS);
     return () => clearTimeout(timer);
   }, []);
-  const ready = dash.status === 'ready' && dash.settingsReady && (expired || dash.loading.length === 0);
+  // As entradas de nota (07/12/2026) ficam fora de `loading` (não são um `DashboardModule`): a espera conta com elas.
+  const ready =
+    dash.status === 'ready' && dash.settingsReady && (expired || (dash.loading.length === 0 && dash.stockEntries.status !== 'loading'));
   const title =
     dash.status === 'ready'
       ? `Dashboard ${dash.work.code || dash.work.name} - ${isWeekly(dash.ref) ? `Semana ${dash.ref.weekNumber}` : dash.ref.period.label}`
@@ -196,9 +204,11 @@ export function DashboardPrint({ workId, filters }: { workId: string; filters: P
   const presence = panels.presence.status === 'ready' ? panels.presence.data : undefined;
   const safety = panels.safety.status === 'ready' ? panels.safety.data : undefined;
   const checklist = panels.checklist.status === 'ready' ? panels.checklist.data : undefined;
+  const stockEntries = dash.stockEntries.status === 'ready' ? dash.stockEntries.data : undefined;
   const ctx = extrasContext(dash);
+  const unavailableEntries = dash.stockEntries.status === 'error' ? ['entradas de nota'] : [];
   const filtersLine = filtersText(dash.filters);
-  const unavailable = dash.unavailable.map(m => moduleInfo(m).label.toLowerCase());
+  const unavailable = [...dash.unavailable.map(m => moduleInfo(m).label.toLowerCase()), ...unavailableEntries];
 
   // As folhas presentes, na ordem: resumo (+ curto prazo), longo prazo e vagões, Linha de Balanço e Quadro de
   // Restrições, médio prazo, terminalidade, controles de obra e SST, Diário de Obra e listas completas.
@@ -502,6 +512,37 @@ export function DashboardPrint({ workId, filters }: { workId: string; filters: P
           <div className="dsh-row" style={{ gridTemplateColumns: '1fr' }}>
             {columns.map((pieces, column) => (
               <DetailColumn key={column} items={presenceDetails} pieces={pieces} />
+            ))}
+          </div>
+          <Foot dash={dash} page={page} total={total} generated={generated} />
+        </Sheet>
+      ));
+    });
+  }
+
+  if (stockEntries) {
+    sheets.push((page, total) => (
+      <Sheet key="entradas">
+        <Head dash={dash} title="ENTRADAS DE NOTA" filters={filtersLine} />
+        <div className="dsh-row" style={{ gridTemplateColumns: '1fr' }}>
+          <StockEntryPanel data={stockEntries} variant="paper" ctx={ctx} />
+        </div>
+        <Foot dash={dash} page={page} total={total} generated={generated} />
+      </Sheet>
+    ));
+    const entryDetails = stockEntryDetailItems(stockEntries, ctx);
+    const entrySheets = flowSheets(entryDetails.map(detailFlowItem));
+    entrySheets.forEach((columns, index) => {
+      sheets.push((page, total) => (
+        <Sheet key={`entradas-listas-${index}`}>
+          <Head
+            dash={dash}
+            title={`ENTRADAS DE NOTA · LISTAS COMPLETAS${entrySheets.length > 1 ? ` (${index + 1} DE ${entrySheets.length})` : ''}`}
+            filters={filtersLine}
+          />
+          <div className="dsh-row" style={{ gridTemplateColumns: '1fr 1fr' }}>
+            {columns.map((pieces, column) => (
+              <DetailColumn key={column} items={entryDetails} pieces={pieces} />
             ))}
           </div>
           <Foot dash={dash} page={page} total={total} generated={generated} />

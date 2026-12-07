@@ -1,5 +1,7 @@
 import { hasSectionAccess, type ModuleAccess } from '../../../application/module-access';
 import { CHECKLIST_WINDOW_DAYS, shiftDay } from '../../../domain/equipment-checklist';
+import type { StockEntryRecord } from '../../../domain/stock-entry';
+import { buildStockEntryBlock, stockEntrySince } from '../../../domain/stock-entry-report';
 import {
   buildChecklistBlock,
   buildCostBlock,
@@ -23,11 +25,13 @@ import { mapLimited } from './portfolio-sources';
 import { loadPresenceRange, PresenceDashboardUnavailableError } from './presence-dashboard-repository';
 import { loadProductionRange, ProductionUnavailableError } from './production-repository';
 import { loadSafetyOverview, SafetyUnavailableError } from './safety-repository';
+import { listStockEntriesForWorks, StockEntryUnavailableError } from './stock-entry-repository';
 
 /** Quadros novos dos dashboards (12/11/2026, modelo aprovado "Dashboards completos e resumo semanal", regra 11):
  * histograma, produtividade, Quadro de Restrições, Linha de Balanço (IDP), checklist de equipamentos, Diário de
- * Obra e custo (os dois desde 01/12/2026) e, quando pedida, a segurança, já calculados para o intervalo, de todas
- * as obras pedidas numa leitura. Serve a rota `GET /api/dashboard/extras` (aba 0 e Dashboard geral), a Claudia e o resumo
+ * Obra e custo (os dois desde 01/12/2026), quando pedidas, a segurança e as entradas de nota do Estoque (07/12/2026,
+ * uma leitura para todas as obras, como a segurança), já calculados para o intervalo, de todas as obras pedidas numa
+ * leitura. Serve a rota `GET /api/dashboard/extras` (aba 0 e Dashboard geral), a Claudia e o resumo
  * semanal por e-mail (`access: 'all'`). Sem migração.
  *
  * Custo: o efetivo, a produtividade e o diário leem só as linhas do intervalo (mais consultas de uma linha para o
@@ -53,6 +57,7 @@ export const EXTRAS_ERRORS: Record<ExtrasKey, string> = {
   daily: 'Não foi possível carregar o Diário de Obra.',
   presence: 'Não foi possível carregar a lista de presença.',
   safety: 'Não foi possível carregar os apontamentos de segurança.',
+  stockEntries: 'Não foi possível carregar as entradas de nota.',
 };
 /** A seção de `module-access` que libera cada célula. */
 export const EXTRAS_SECTIONS: Record<ExtrasKey, string> = {
@@ -67,17 +72,26 @@ export const EXTRAS_SECTIONS: Record<ExtrasKey, string> = {
   // A lista de presença (03/12/2026) é do Histograma (2.2): segue o acesso a ele, e só quem o tem recebe os nomes.
   presence: 'histograma',
   safety: 'seguranca',
+  // As entradas de nota (07/12/2026) são do Estoque (2.5).
+  stockEntries: 'estoque',
 };
 const EXTRAS_KEYS = Object.keys(EXTRAS_SECTIONS) as ExtrasKey[];
 
 /** As células que este acesso recebe. A segurança e, desde 03/12/2026, a lista de presença só entram quando a leitura
- * as pede (a rota e a Claudia pedem a lista; o resumo semanal por e-mail, não). */
-export function allowedExtras(access: ModuleAccess | 'all', includeSafety: boolean, includePresence = false): Set<ExtrasKey> {
+ * as pede (a rota e a Claudia pedem a lista; o resumo semanal por e-mail, não). As entradas de nota (07/12/2026)
+ * também: só a aba 0 pede (o Dashboard geral as lê na aba Estoque, e o resumo semanal e a Claudia, direto). */
+export function allowedExtras(
+  access: ModuleAccess | 'all',
+  includeSafety: boolean,
+  includePresence = false,
+  includeStockEntries = false,
+): Set<ExtrasKey> {
   return new Set(
     EXTRAS_KEYS.filter(
       key =>
         (key !== 'safety' || includeSafety) &&
         (key !== 'presence' || includePresence) &&
+        (key !== 'stockEntries' || includeStockEntries) &&
         (access === 'all' || hasSectionAccess(EXTRAS_SECTIONS[key], access)),
     ),
   );
@@ -107,6 +121,25 @@ export async function readCell<T>(
     onError(cause);
     return { kind: 'error', message: EXTRAS_ERRORS[key] };
   }
+}
+
+/** A célula de entradas de nota de cada obra a partir da leitura única (07/12/2026): o bloco do período ou `absent`
+ * sem entrada registrada nele. Puro. */
+export function stockEntryCells(
+  workIds: readonly string[],
+  read: { kind: 'ready'; records: readonly StockEntryRecord[] } | { kind: 'unavailable' } | { kind: 'error' },
+  range: Pick<ExtrasRange, 'start' | 'end'>,
+): Map<string, NonNullable<WorkExtras['stockEntries']>> {
+  if (read.kind === 'unavailable') return new Map(workIds.map(id => [id, { kind: 'unavailable' }]));
+  if (read.kind === 'error') return new Map(workIds.map(id => [id, { kind: 'error', message: EXTRAS_ERRORS.stockEntries }]));
+  const byWork = new Map<string, StockEntryRecord[]>(workIds.map(id => [id, []]));
+  for (const record of read.records) byWork.get(record.workId)?.push(record);
+  return new Map(
+    workIds.map(id => {
+      const block = buildStockEntryBlock(byWork.get(id) ?? [], { from: range.start, to: range.end });
+      return [id, block ? { kind: 'ready', data: block } : { kind: 'absent' }];
+    }),
+  );
 }
 
 /** A célula de segurança de cada obra a partir da leitura única. Puro. */
@@ -140,6 +173,8 @@ export interface DashboardExtrasRequest {
   includeSafety?: boolean;
   /** Traz também a lista de presença (03/12/2026): a rota (aba 0 e Dashboard geral) e o panorama da Claudia pedem. */
   includePresence?: boolean;
+  /** Traz também as entradas de nota do Estoque (07/12/2026, regra 15 da entrada de nota): só a aba 0 pede. */
+  includeStockEntries?: boolean;
   /** Põe os reais no bloco de custo (`CostBlock.money`). A rota passa `role !== 'viewer'`, a regra da visão Custos
    * (`GET /api/lob`); sem o campo, o bloco sai só com percentuais e contagens. */
   money?: boolean;
@@ -153,7 +188,12 @@ export interface DashboardExtrasRequest {
 export async function readDashboardExtras(request: DashboardExtrasRequest): Promise<DashboardExtrasResponse> {
   const { range, actorId, durations, label = ROUTE } = request;
   const workIds = [...new Set(request.workIds)];
-  const allowed = allowedExtras(request.access, request.includeSafety === true, request.includePresence === true);
+  const allowed = allowedExtras(
+    request.access,
+    request.includeSafety === true,
+    request.includePresence === true,
+    request.includeStockEntries === true,
+  );
   const money = request.money === true;
   // A primeira obra sem a migração de um módulo dispensa a consulta nas seguintes.
   const missing = new Set<ExtrasKey>();
@@ -245,15 +285,34 @@ export async function readDashboardExtras(request: DashboardExtrasRequest): Prom
     }
   };
 
-  const [works, safety] = await Promise.all([
+  // As entradas de nota numa leitura para todas as obras, registradas desde o começo do período (dia de Brasília).
+  const readStockEntries = async (): Promise<Map<string, NonNullable<WorkExtras['stockEntries']>> | undefined> => {
+    if (!allowed.has('stockEntries') || !workIds.length) return undefined;
+    try {
+      const records = await listStockEntriesForWorks(workIds, stockEntrySince(range.start));
+      return stockEntryCells(workIds, { kind: 'ready', records }, range);
+    } catch (cause) {
+      if (cause instanceof StockEntryUnavailableError) return stockEntryCells(workIds, { kind: 'unavailable' }, range);
+      logRouteError(label, cause, { actorId, part: 'stockEntries' });
+      return stockEntryCells(workIds, { kind: 'error' }, range);
+    }
+  };
+
+  const [works, safety, stockEntries] = await Promise.all([
     timed('works', mapLimited(workIds, WORK_CONCURRENCY, readWork)),
     timed('safety', readSafety()),
+    timed('stockEntries', readStockEntries()),
   ]);
   return {
     range,
     works: works.map(work => {
       const cellOfSafety = safety?.get(work.workId);
-      return cellOfSafety ? { ...work, safety: cellOfSafety } : work;
+      const cellOfEntries = stockEntries?.get(work.workId);
+      return {
+        ...work,
+        ...(cellOfSafety ? { safety: cellOfSafety } : {}),
+        ...(cellOfEntries ? { stockEntries: cellOfEntries } : {}),
+      };
     }),
   };
 }
@@ -269,8 +328,10 @@ const validDay = (value: string | null): value is string =>
 /** O maior intervalo aceito: dez anos (a escala anual de uma obra longa cabe com folga). */
 export const EXTRAS_MAX_DAYS = 3660;
 
-export type ExtrasQuery = { ok: true; start: string; end: string; workId?: string; includeSafety: boolean } | { ok: false; error: string };
-/** Lê `de`, `ate`, `obra` e `seguranca` da URL. Puro. */
+export type ExtrasQuery =
+  | { ok: true; start: string; end: string; workId?: string; includeSafety: boolean; includeStockEntries?: true }
+  | { ok: false; error: string };
+/** Lê `de`, `ate`, `obra`, `seguranca` e `entradas` (07/12/2026; o campo só vem quando pedido) da URL. Puro. */
 export function parseExtrasQuery(params: URLSearchParams): ExtrasQuery {
   const start = params.get('de');
   const end = params.get('ate');
@@ -279,5 +340,12 @@ export function parseExtrasQuery(params: URLSearchParams): ExtrasQuery {
   const days = (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000;
   if (days > EXTRAS_MAX_DAYS) return { ok: false, error: 'Período longo demais.' };
   const workId = params.get('obra')?.trim();
-  return { ok: true, start, end, ...(workId ? { workId } : {}), includeSafety: params.get('seguranca') === '1' };
+  return {
+    ok: true,
+    start,
+    end,
+    ...(workId ? { workId } : {}),
+    includeSafety: params.get('seguranca') === '1',
+    ...(params.get('entradas') === '1' ? { includeStockEntries: true as const } : {}),
+  };
 }

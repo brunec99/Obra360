@@ -6,7 +6,8 @@ import { resolveTourKey, tours, type TourKey } from '../src/modules/tour/tours';
 
 /** O tour pula em silêncio o passo cujo alvo não está na tela (papel sem permissão, celular, seção
  * fechada). Isso esconde também o alvo que deixou de existir porque alguém renomeou ou tirou a marcação:
- * este teste pega esse caso, conferindo que cada alvo aparece em algum `data-tour` (ou `tourId`) do código. */
+ * este teste pega esse caso, conferindo que cada alvo aparece em algum `data-tour` (ou `tourId`, ou `tour:` de uma
+ * opção do `Segmented`) do código. */
 const files = (dir: string): string[] =>
   readdirSync(dir).flatMap(name => {
     const path = join(dir, name);
@@ -15,7 +16,8 @@ const files = (dir: string): string[] =>
 const source = files('src')
   .map(path => readFileSync(path, 'utf8'))
   .join('\n');
-const declared = new Set([...source.matchAll(/(?:data-tour|tourId)=["']([^"']+)["']/g)].map(m => m[1]));
+// 07/12/2026: a opção de um `Segmented` declara o alvo por `tour: '…'` (o componente escreve o `data-tour`).
+const declared = new Set([...source.matchAll(/(?:(?:data-tour|tourId)=|\btour: )["']([^"']+)["']/g)].map(m => m[1]));
 
 test('todo alvo de tour existe em alguma marcação data-tour', () => {
   const missing = (Object.entries(tours) as [TourKey, (typeof tours)[TourKey]][]).flatMap(([key, steps]) =>

@@ -13,10 +13,12 @@ import {
   type StockPortfolioWork,
   type StockStatus,
 } from '@/domain/stock';
+import { STOCK_ENTRY_STATUS_LABEL, type StockEntryStatus, type StockEntrySummary } from '@/domain/stock-entry';
+import type { StockEntryListItem, StockPortfolioEntries } from '@/domain/stock-entry-report';
 import { brasiliaClock } from '@/domain/weekly-summary';
 import { fetchStockPortfolio } from '@/modules/estoque/api';
 import { LoadState } from '@/modules/planejamento/ui';
-import { workPath } from '@/shared/format';
+import { formatDate, workPath } from '@/shared/format';
 import { DashboardTabs, type DashboardExtraTab } from '../dashboard-tabs';
 
 /** Aba "Estoque" do Dashboard geral (30/11/2026, modelo aprovado "Dashboard geral — estoque por obra"). De cima
@@ -26,12 +28,21 @@ import { DashboardTabs, type DashboardExtraTab } from '../dashboard-tabs';
  *
  * A posição de cada obra vem do Sienge. A obra que não pôde ser lida (sem empreendimento ligado, estoque não
  * liberado para o usuário de API, outra falha) aparece com o motivo no cartão e "sem leitura" na coluna, sem
- * derrubar as outras e sem entrar em total nem em alerta. No celular, os cartões empilham e a tabela rola de lado. */
+ * derrubar as outras e sem entrar em total nem em alerta. No celular, os cartões empilham e a tabela rola de lado.
+ *
+ * 07/12/2026 (regra 15 da entrada de nota): entre os cartões e a matriz, o quadro "Entradas de nota" dos últimos 90
+ * dias (a aba não tem filtro de período): por obra, notas lançadas, valor lançado, divergentes, falhas, média e
+ * máximo de dias da emissão à entrada e a última entrada; as divergências por fornecedor juntando as obras; e as
+ * entradas do período, as 10 mais novas com "Ver todas (N)". As entradas vêm do banco do Obra 360 e aparecem mesmo
+ * com a obra sem leitura do Sienge; sem a migração 0069 o quadro diz isso e o resto da aba segue. A aba não tem PDF. */
 
 type PortfolioWorks = StockPortfolioWork[];
 const TIME = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
 type State =
-  { status: 'loading' } | { status: 'error'; message: string } | { status: 'unavailable' } | { status: 'ready'; works: PortfolioWorks };
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'unavailable' }
+  | { status: 'ready'; works: PortfolioWorks; entries?: StockPortfolioEntries };
 
 /** Cor + peso da célula: o alerta não depende só da cor. `null` = a obra não usa o insumo. */
 const CELL_TONE: Record<StockStatus, string> = {
@@ -49,7 +60,15 @@ function useStockPortfolio() {
   useEffect(() => {
     let active = true;
     fetchStockPortfolio()
-      .then(response => active && setState(response.available ? { status: 'ready', works: response.works } : { status: 'unavailable' }))
+      .then(
+        response =>
+          active &&
+          setState(
+            response.available
+              ? { status: 'ready', works: response.works, ...(response.entries ? { entries: response.entries } : {}) }
+              : { status: 'unavailable' },
+          ),
+      )
       .catch(
         error => active && setState({ status: 'error', message: error instanceof Error ? error.message : 'Falha ao carregar o estoque.' }),
       );
@@ -79,7 +98,9 @@ export function StockPortfolio({ tabs }: { tabs: readonly DashboardExtraTab[] })
           <div className="min-w-0">
             <p className="eyebrow">Dashboard geral · Todas as obras</p>
             <h1 className="page-title">Estoque por obra</h1>
-            <p className="mt-1 text-sm text-slate-500">O saldo de cada insumo em cada almoxarifado, lido do Sienge, lado a lado</p>
+            <p className="mt-1 text-sm text-slate-500">
+              O saldo de cada insumo em cada almoxarifado, lido do Sienge, lado a lado, e as entradas de nota dos últimos 90 dias
+            </p>
           </div>
         </div>
       </header>
@@ -102,7 +123,7 @@ export function StockPortfolio({ tabs }: { tabs: readonly DashboardExtraTab[] })
           Falta aplicar a migração 0062 no banco (e a 0061, se ainda faltar). Depois dela, esta aba mostra o saldo de cada obra.
         </Notice>
       )}
-      {state.status === 'ready' && <Ready works={state.works} />}
+      {state.status === 'ready' && <Ready works={state.works} entries={state.entries} />}
     </div>
   );
 }
@@ -116,7 +137,7 @@ function Notice({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Ready({ works }: { works: PortfolioWorks }) {
+function Ready({ works, entries }: { works: PortfolioWorks; entries?: StockPortfolioEntries }) {
   // "Hoje" é o dia de Brasília, o mesmo fuso de `stockDay`.
   const [today] = useState(() => brasiliaClock(new Date()).day);
   const matrix = useMemo(() => stockMatrix(works, today), [works, today]);
@@ -139,6 +160,7 @@ function Ready({ works }: { works: PortfolioWorks }) {
     return (
       <>
         <Cards matrix={matrix} readAt={readAt} />
+        <Entries works={works} entries={entries} />
         {matrix.works.every(work => work.failure) ? (
           <Notice title="Nenhuma obra pôde ser lida do Sienge.">
             O motivo de cada uma está no cartão acima. A posição do estoque vem sempre do Sienge: sem a leitura, não há saldo a mostrar.
@@ -153,8 +175,316 @@ function Ready({ works }: { works: PortfolioWorks }) {
   return (
     <>
       <Cards matrix={matrix} readAt={readAt} />
+      <Entries works={works} entries={entries} />
       <Table matrix={matrix} codes={codes} />
     </>
+  );
+}
+
+// ─── Entradas de nota (regra 15, 07/12/2026) ────────────────────────────────────────────────────────
+
+/** Linhas das listas antes de "Ver todas (N)". */
+const ENTRY_ROWS = 10;
+const DATE_TIME = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'America/Sao_Paulo',
+});
+const ONE_DECIMAL = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
+const dateTime = (iso: string) => DATE_TIME.format(new Date(iso)).replace(', ', ' ');
+/** "2,5 dias", "1 dia". */
+const daysText = (value: number) => `${ONE_DECIMAL.format(value)} ${value === 1 ? 'dia' : 'dias'}`;
+/** Situação com cor e texto (o texto diz tudo; a cor só ajuda a achar). */
+const ENTRY_TONE: Record<StockEntryStatus, string> = {
+  launched: 'bg-emerald-50 text-emerald-800',
+  divergent: 'bg-amber-50 text-amber-800',
+  failed: 'bg-rose-50 text-rose-800',
+  refused: 'bg-rose-50 text-rose-800',
+  sending: 'bg-slate-100 text-slate-600',
+};
+const TH = 'px-3 py-2.5 font-semibold';
+const TD = 'px-3 py-2';
+
+/** "Ver todas (N)" / "Ver só as 10 primeiras", que abre a lista inteira ali mesmo. */
+function useExpand<T>(items: readonly T[]) {
+  const [open, setOpen] = useState(false);
+  const extra = items.length > ENTRY_ROWS;
+  return { shown: open || !extra ? items : items.slice(0, ENTRY_ROWS), extra, open, toggle: () => setOpen(value => !value) };
+}
+function ExpandButton({ open, total, gender, onClick }: { open: boolean; total: number; gender: 'f' | 'm'; onClick: () => void }) {
+  return (
+    <button type="button" className="text-link px-4 py-3 text-sm font-semibold" aria-expanded={open} onClick={onClick}>
+      {open
+        ? `Ver só ${gender === 'f' ? 'as' : 'os'} ${ENTRY_ROWS} ${gender === 'f' ? 'primeiras' : 'primeiros'}`
+        : `Ver ${gender === 'f' ? 'todas' : 'todos'} (${total})`}
+    </button>
+  );
+}
+
+/** As contas de uma linha da tabela por obra (ou do total). */
+function SummaryCells({ summary }: { summary: StockEntrySummary | undefined }) {
+  if (!summary)
+    return (
+      <td colSpan={6} className={`${TD} text-slate-400`}>
+        —
+      </td>
+    );
+  const muted = (value: number) => (value ? 'font-semibold text-slate-900' : 'text-slate-400');
+  return (
+    <>
+      <td className={`${TD} text-right tabular-nums ${muted(summary.launched)}`}>{summary.launched}</td>
+      <td className={`${TD} text-right tabular-nums ${summary.launchedValue ? 'text-slate-900' : 'text-slate-400'}`}>
+        {summary.launchedValue ? formatStockMoney(summary.launchedValue) : '—'}
+      </td>
+      <td className={`${TD} text-right tabular-nums ${summary.divergent ? 'font-bold text-amber-800' : 'text-slate-400'}`}>
+        {summary.divergent}
+      </td>
+      <td className={`${TD} text-right tabular-nums`}>
+        <span className={summary.failed ? 'font-bold text-rose-800' : 'text-slate-400'}>{summary.failed}</span>
+        {summary.refused > 0 && (
+          <small className="block text-xs text-rose-800">
+            +{summary.refused} {summary.refused === 1 ? 'recusada' : 'recusadas'} pelo Sienge
+          </small>
+        )}
+      </td>
+      <td className={`${TD} text-right tabular-nums`}>
+        {summary.averageDays === null ? (
+          <span className="text-slate-400">—</span>
+        ) : (
+          <>
+            <span className="font-semibold text-slate-900">{daysText(summary.averageDays)}</span>
+            {summary.maxDays !== null && <small className="block text-xs text-slate-500">máx. {daysText(summary.maxDays)}</small>}
+          </>
+        )}
+      </td>
+      <td className={`${TD} whitespace-nowrap text-slate-600`}>{summary.lastAt ? dateTime(summary.lastAt) : '—'}</td>
+    </>
+  );
+}
+
+function Entries({ works, entries }: { works: PortfolioWorks; entries?: StockPortfolioEntries }) {
+  const recent = useExpand(entries?.status === 'ready' ? entries.recent : []);
+  const suppliers = useExpand(entries?.status === 'ready' ? entries.suppliers : []);
+  if (!entries) return null;
+  const header = (
+    <div className="border-b border-slate-100 px-4 py-3.5">
+      <h2 className="text-[15px] font-semibold text-slate-900">
+        Entradas de nota
+        {entries.status === 'ready' && (
+          <span className="ml-2 text-xs font-normal text-slate-500">
+            últimos 90 dias · {formatDate(entries.from).slice(0, 5)} a {formatDate(entries.to)}
+          </span>
+        )}
+      </h2>
+      <p className="mt-0.5 text-xs text-slate-500">
+        Notas bipadas na aba 2.5: lançadas no Sienge, divergentes (avisadas ao Suprimentos) e falhas no lançamento. Dias = da emissão da
+        nota ao registro da entrada.
+      </p>
+    </div>
+  );
+  if (entries.status !== 'ready')
+    return (
+      <section data-tour="stock-portfolio-entries" aria-label="Entradas de nota" className="panel mb-5">
+        {header}
+        <p role="status" className="px-4 py-4 text-sm text-slate-600">
+          {entries.message}
+        </p>
+      </section>
+    );
+  const names = new Map(works.map(work => [work.workId, work]));
+  const workLabel = (workId: string) => names.get(workId)?.code || names.get(workId)?.name || 'Obra';
+  const none = !entries.recent.length;
+  return (
+    <section data-tour="stock-portfolio-entries" aria-label="Entradas de nota" className="panel mb-5 flex flex-col">
+      {header}
+      {none ? (
+        <p role="status" className="px-4 py-4 text-sm text-slate-600">
+          Nenhuma nota entrou pelo Obra 360 nos últimos 90 dias nas obras liberadas para você.
+        </p>
+      ) : (
+        <>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[820px] border-collapse text-sm" aria-label="Entradas de nota por obra">
+              <thead>
+                <tr className="text-xs text-slate-500">
+                  <th scope="col" className={`${TH} px-4 text-left`}>
+                    Obra
+                  </th>
+                  <th scope="col" className={`${TH} text-right`}>
+                    Lançadas
+                  </th>
+                  <th scope="col" className={`${TH} text-right`}>
+                    Valor lançado
+                  </th>
+                  <th scope="col" className={`${TH} text-right`}>
+                    Divergentes
+                  </th>
+                  <th scope="col" className={`${TH} text-right`}>
+                    Falhas
+                  </th>
+                  <th scope="col" className={`${TH} text-right`} title="Média das lançadas, da emissão da nota ao registro da entrada">
+                    Emissão → entrada
+                  </th>
+                  <th scope="col" className={`${TH} text-left`}>
+                    Última entrada
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {works.map(work => (
+                  <tr key={work.workId} className="border-t border-slate-100">
+                    <th scope="row" className="px-4 py-2 text-left font-semibold text-slate-900" title={work.name}>
+                      <span className="text-xs font-bold tracking-wider text-primary-ink">{work.code || '—'}</span>{' '}
+                      <span className="font-normal text-slate-600">{work.name}</span>
+                    </th>
+                    <SummaryCells summary={work.entries} />
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-slate-200 bg-slate-50/60">
+                  <th scope="row" className="px-4 py-2 text-left font-bold text-slate-900">
+                    Todas as obras
+                  </th>
+                  <SummaryCells summary={entries.total} />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <div className="border-t border-slate-100">
+            <h3 className="px-4 pt-3.5 text-sm font-semibold text-slate-900">Divergências por fornecedor</h3>
+            {entries.suppliers.length ? (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[560px] border-collapse text-sm" aria-label="Divergências por fornecedor">
+                  <thead>
+                    <tr className="text-xs text-slate-500">
+                      <th scope="col" className={`${TH} px-4 text-left`}>
+                        Fornecedor
+                      </th>
+                      <th scope="col" className={`${TH} text-right`}>
+                        Divergentes
+                      </th>
+                      <th scope="col" className={`${TH} text-right`}>
+                        Lançadas
+                      </th>
+                      <th scope="col" className={`${TH} text-left`}>
+                        Obras com divergência
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {suppliers.shown.map(row => (
+                      <tr key={row.supplier} className="border-t border-slate-100">
+                        <th scope="row" className="px-4 py-2 text-left font-semibold text-slate-900">
+                          {row.supplier}
+                        </th>
+                        <td className={`${TD} text-right font-bold tabular-nums text-amber-800`}>{row.divergent}</td>
+                        <td className={`${TD} text-right tabular-nums text-slate-600`}>{row.launched}</td>
+                        <td className={`${TD} text-slate-600`}>{row.workIds.map(workLabel).join(', ') || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="px-4 pb-3.5 pt-1 text-sm text-slate-500">Nenhuma nota divergente nos últimos 90 dias.</p>
+            )}
+            {suppliers.extra && (
+              <ExpandButton open={suppliers.open} total={entries.suppliers.length} gender="m" onClick={suppliers.toggle} />
+            )}
+          </div>
+          <div className="border-t border-slate-100">
+            <h3 className="px-4 pt-3.5 text-sm font-semibold text-slate-900">Últimas entradas</h3>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[960px] border-collapse text-sm" aria-label="Últimas entradas de nota">
+                <thead>
+                  <tr className="text-xs text-slate-500">
+                    <th scope="col" className={`${TH} px-4 text-left`}>
+                      Registrada em
+                    </th>
+                    <th scope="col" className={`${TH} text-left`}>
+                      Obra
+                    </th>
+                    <th scope="col" className={`${TH} text-left`}>
+                      Nota
+                    </th>
+                    <th scope="col" className={`${TH} text-left`}>
+                      Fornecedor
+                    </th>
+                    <th scope="col" className={`${TH} text-right`}>
+                      Valor
+                    </th>
+                    <th scope="col" className={`${TH} text-left`}>
+                      Situação
+                    </th>
+                    <th scope="col" className={`${TH} text-right`}>
+                      Emissão → entrada
+                    </th>
+                    <th scope="col" className={`${TH} text-left`}>
+                      Por
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recent.shown.map(entry => (
+                    <EntryRow key={entry.id} entry={entry} work={workLabel(entry.workId)} />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {recent.extra && <ExpandButton open={recent.open} total={entries.recent.length} gender="f" onClick={recent.toggle} />}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function EntryRow({ entry, work }: { entry: StockEntryListItem; work: string }) {
+  const detail =
+    entry.status === 'divergent'
+      ? `${entry.failing} ${entry.failing === 1 ? 'linha' : 'linhas'} com erro`
+      : entry.status === 'launched' && entry.invoiceSequential
+        ? `nota de compra ${entry.invoiceSequential}`
+        : entry.status === 'failed' && entry.invoiceSequential
+          ? `excluir a nota ${entry.invoiceSequential} no Sienge`
+          : '';
+  return (
+    <tr className="border-t border-slate-100">
+      <td className="whitespace-nowrap px-4 py-2 text-slate-600">{dateTime(entry.createdAt)}</td>
+      <td className={`${TD} font-bold text-primary-ink`}>{work}</td>
+      <td className={`${TD} whitespace-nowrap text-slate-900`}>
+        {entry.nfeNumber}
+        <span className="text-slate-500">/{entry.nfeSeries}</span>
+        {entry.purchaseOrderIds.length > 0 && (
+          <small className="block text-xs text-slate-500">
+            {entry.purchaseOrderIds.length === 1 ? 'PP' : 'PPs'} {entry.purchaseOrderIds.join(', ')}
+          </small>
+        )}
+      </td>
+      <td className={`${TD} text-slate-900`}>{entry.supplier || '—'}</td>
+      <td className={`${TD} text-right tabular-nums text-slate-900`}>{formatStockMoney(entry.total)}</td>
+      <td className={TD} title={entry.error || undefined}>
+        <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${ENTRY_TONE[entry.status]}`}>
+          {STOCK_ENTRY_STATUS_LABEL[entry.status]}
+        </span>
+        {detail && <small className="block text-xs text-slate-500">{detail}</small>}
+      </td>
+      <td className={`${TD} text-right tabular-nums`}>
+        {entry.days === null ? (
+          <span className="text-slate-400">—</span>
+        ) : (
+          <>
+            {daysText(entry.days)}
+            {entry.issueDate && <small className="block text-xs text-slate-500">emitida em {formatDate(entry.issueDate)}</small>}
+          </>
+        )}
+      </td>
+      <td className={`${TD} text-slate-600`}>{entry.createdByName || '—'}</td>
+    </tr>
   );
 }
 

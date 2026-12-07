@@ -549,10 +549,12 @@ export function buildChecklistBlock(data: ChecklistData, range: ExtrasRange): Ch
  * `safety`, traz também a segurança (a aba 0 pede). */
 export function dashboardExtrasPath(
   range: Pick<ExtrasRange, 'start' | 'end'>,
-  options: { workId?: string; safety?: boolean } = {},
+  options: { workId?: string; safety?: boolean; stockEntries?: boolean } = {},
 ): string {
   const params = new URLSearchParams({ de: range.start, ate: range.end });
   if (options.workId) params.set('obra', options.workId);
   if (options.safety) params.set('seguranca', '1');
+  // As entradas de nota do Estoque (07/12/2026): só a aba 0 pede.
+  if (options.stockEntries) params.set('entradas', '1');
   return `/api/dashboard/extras?${params}`;
 }

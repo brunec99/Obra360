@@ -402,6 +402,14 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
       'As obras seguem no Sienge da ATR como antes; só não dá para ligar uma obra ao Sienge da Dreamis (Tauá) nem usar o diário e o estoque dela.',
     critical: false,
   },
+  {
+    migration: '0069_stock_entries',
+    label: 'Estoque: registro de cada entrada de nota (NF-e) conferida, avisada ou lançada no Sienge (idempotência e auditoria)',
+    probe: { kind: 'table', table: 'stock_entries' },
+    effect:
+      'A entrada de nota do módulo 2.5 (Estoque) fica indisponível: não avisa o Suprimentos nem lança a nota no Sienge. Posição, saída bipada, movimentações e análises seguem normais.',
+    critical: false,
+  },
 ];
 
 export type MigrationStatus = { migration: string; label: string; effect: string; critical: boolean; applied: boolean; detail?: string };

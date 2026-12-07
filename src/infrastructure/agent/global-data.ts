@@ -17,6 +17,9 @@ import { loadLob, LobUnavailableError } from '../repositories/supabase/lob-repos
 import { listLobHistory } from '../repositories/supabase/lob-history-repository';
 import { StockUnavailableError } from '../repositories/supabase/stock-repository';
 import { readStock } from '../integrations/sienge/stock-read';
+import { listStockEntriesForWorks, StockEntryUnavailableError } from '../repositories/supabase/stock-entry-repository';
+import type { StockEntriesState } from '../../application/use-cases/agent-module-reports';
+import { stockEntrySince, stockEntryWindow } from '../../domain/stock-entry-report';
 import { loadSiengeLink } from '../repositories/supabase/daily-report-repository';
 import { atrSiengeBuildingId } from '../../domain/sienge-account';
 import { createFvsReader } from '../integrations/fvs/client';
@@ -214,6 +217,20 @@ export function createAgentDataLoader(access: LoaderAccess): AgentDataLoader {
       guard(workId);
       if (!hasSectionAccess('estoque', { developer, modules })) return null;
       return orUnavailable(() => readStock(workId, { actorId: profile.id }), StockUnavailableError);
+    }),
+    // Entradas de nota (aba 2.5, 07/12/2026): o mesmo recorte do estoque (a visão "Entradas" abre para quem tem o
+    // módulo, inclusive o papel consulta). Vêm do banco do Obra 360, dos últimos 90 dias; sem a migração 0069 a
+    // resposta diz que a entrada de nota não está disponível, e o resto do estoque sai normalmente.
+    stockEntries: memo(async (workId: string): Promise<StockEntriesState | null> => {
+      guard(workId);
+      if (!hasSectionAccess('estoque', { developer, modules })) return null;
+      const { from } = stockEntryWindow(today);
+      try {
+        return { status: 'ok', from, records: await listStockEntriesForWorks([workId], stockEntrySince(from)) };
+      } catch (cause) {
+        if (cause instanceof StockEntryUnavailableError) return { status: 'unavailable' };
+        throw cause;
+      }
     }),
     fvs: async (workId: string, request: FvsRequest) => {
       guard(workId);

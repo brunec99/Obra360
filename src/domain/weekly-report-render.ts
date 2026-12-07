@@ -159,7 +159,9 @@ function compose(report: WeeklyReport, options: WeeklyReportRenderOptions, fit: 
     fit.compact &&
     [...report.routine.rows, ...report.sections.flatMap(s => s.rows)].some(row => clip(row.work, MAX.name).length > MAX.shortName);
 
-  const sections = report.sections.filter(section => fit.usage || section.key !== 'uso').slice(0, 4);
+  // Até cinco tabelas: Prazo, Controles de obra, Entradas de nota (desde 07/12/2026, só com obra que registrou
+  // entrada na semana), SST e Uso do sistema.
+  const sections = report.sections.filter(section => fit.usage || section.key !== 'uso').slice(0, 5);
   const routineRows = report.routine.rows.slice(0, fit.maxRows);
   const routineMore = report.routine.rows.length - routineRows.length;
   const attention = report.attention.map(item => clip(item, MAX.attention)).filter(Boolean);

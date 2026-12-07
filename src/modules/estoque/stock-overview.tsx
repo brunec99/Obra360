@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import Link from 'next/link';
-import { RefreshCw, ScanLine, Tags } from 'lucide-react';
+import { ReceiptText, RefreshCw, ScanLine, Tags } from 'lucide-react';
 import {
   STOCK_ENTRY_NOTE,
   STOCK_EXIT_VIA_SIENGE,
@@ -15,6 +15,8 @@ import { TabHeader } from '@/modules/layout/tab-header';
 import { workPath } from '@/shared/format';
 import { useStock } from './api';
 import { AnalysisView } from './analysis-view';
+import { EntriesView } from './entries-view';
+import { EntryView } from './entry-view';
 import { ItemsView } from './items-view';
 import { MovementsView } from './movements-view';
 import { PositionView } from './position-view';
@@ -30,14 +32,22 @@ import { Segmented, stockReadWhen, stockTime, type StockViewProps } from './stoc
  * "Tentar de novo": a tela nunca mostra um saldo próprio. "Insumos e etiquetas" continua aberta, porque o
  * cadastro, os códigos de barras e o mínimo são do Obra 360. O botão "Bipar saída" aparece para quem pode
  * movimentar, com a leitura do Sienge feita e `STOCK_EXIT_VIA_SIENGE` ligado: a saída bipada é lançada no
- * Sienge (a tela de bipar diz o motivo quando a obra ainda não pode, por exemplo sem nenhuma saída lá). */
+ * Sienge (a tela de bipar diz o motivo quando a obra ainda não pode, por exemplo sem nenhuma saída lá).
+ *
+ * Desde 07/12/2026, "Entrada de nota" (mesma liberação da saída, obra ligada ao Sienge) abre a conferência da
+ * NF-e com o pedido de compra e o lançamento da nota de compra no Sienge, e a visão "Entradas" lista as notas que
+ * passaram por ali. As duas não dependem da leitura da posição: a entrada lê a nota e os pedidos por conta própria,
+ * e as entradas vêm do banco do Obra 360. */
 
-const VIEWS = ['posicao', 'movimentacoes', 'analises', 'bipar', 'insumos'] as const;
+const VIEWS = ['posicao', 'movimentacoes', 'analises', 'entradas', 'bipar', 'entrada', 'insumos'] as const;
 type ViewId = (typeof VIEWS)[number];
-const TABS: { id: ViewId; label: string }[] = [
+const TABS: { id: ViewId; label: string; tour?: string }[] = [
   { id: 'posicao', label: 'Posição' },
   { id: 'movimentacoes', label: 'Movimentações' },
   { id: 'analises', label: 'Análises' },
+  // 07/12/2026: as notas que passaram pela "Entrada de nota", com a situação de cada uma. Vem do banco do Obra 360,
+  // não do Sienge: abre mesmo quando a leitura do Sienge falhou.
+  { id: 'entradas', label: 'Entradas', tour: 'stock-entries' },
 ];
 const isView = (value: string | undefined): value is ViewId => VIEWS.some(view => view === value);
 
@@ -93,7 +103,9 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
   // A saída bipada precisa da leitura do Sienge. Sem ela, com a chave desligada ou para quem só consulta, o
   // endereço com ?ver=bipar cai na Posição.
   const canScan = STOCK_EXIT_VIA_SIENGE && !!ready?.canEdit && !!ready.exit;
-  const view: ViewId = picked === 'bipar' && ready && !canScan ? 'posicao' : picked;
+  // A entrada de nota precisa só da obra ligada ao Sienge e de quem movimenta (a rota confere de novo).
+  const canEnter = !!ready?.canEdit && ready.siengeLinked;
+  const view: ViewId = ready && ((picked === 'bipar' && !canScan) || (picked === 'entrada' && !canEnter)) ? 'posicao' : picked;
   const retry = () => {
     setRetrying(true);
     reload().finally(() => setRetrying(false));
@@ -106,7 +118,7 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
 
   // No celular, bipando, os botões do cabeçalho saem: a tela de bipar já tem "Voltar à posição" e o
   // almoxarife chega ao campo do leitor sem rolar.
-  const compact = view === 'bipar' ? 'max-sm:hidden' : '';
+  const compact = view === 'bipar' || view === 'entrada' ? 'max-sm:hidden' : '';
   const header = (
     <TabHeader
       workId={workId}
@@ -121,10 +133,17 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
             de quando é a leitura; ela vale 15 minutos, e “Atualizar” dentro desse tempo devolve a mesma.
           </p>
           <p>
-            A entrada nasce da nota fiscal de compra, no Sienge, e o acerto de contagem também é lançado lá. A saída pode ser bipada aqui,
-            em “Bipar saída”: ao registrar, o Obra 360 lança um movimento de saída no Sienge (tipo “Consumo” por padrão), com a apropriação
-            de cada insumo no item do orçamento. Esse lançamento não pode ser desfeito pelo Obra 360. As Movimentações e as Análises mostram
-            os movimentos dos últimos {STOCK_MOVEMENT_WINDOW_DAYS} dias, com o valor que o Sienge informa.
+            A entrada nasce da nota fiscal de compra. Em “Entrada de nota”, o almoxarife bipa a chave de acesso da DANFE: o Obra 360 traz a
+            nota do Sienge, liga cada item ao pedido de compra da obra e confere quantidade, custo unitário, custo total e frete. Se bater,
+            “Salvar entrada” lança a nota de compra no Sienge, ligada ao pedido, e os insumos entram no estoque; o financeiro completa
+            parcelas e vencimento no Sienge. Se não bater, nada é lançado e “Avisar o Suprimentos” manda o e-mail com os erros. A visão
+            “Entradas” mostra as notas e a situação de cada uma.
+          </p>
+          <p>
+            O acerto de contagem é lançado no Sienge. A saída pode ser bipada aqui, em “Bipar saída”: ao registrar, o Obra 360 lança um
+            movimento de saída no Sienge (tipo “Consumo” por padrão), com a apropriação de cada insumo no item do orçamento. Esse lançamento
+            não pode ser desfeito pelo Obra 360. As Movimentações e as Análises mostram os movimentos dos últimos{' '}
+            {STOCK_MOVEMENT_WINDOW_DAYS} dias, com o valor que o Sienge informa.
           </p>
           <p>
             O valor em estoque é saldo × custo médio do Sienge. Insumo que o Sienge traz sem custo médio fica fora do valor e aparece como
@@ -155,6 +174,18 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
             <Tags size={15} aria-hidden />
             Insumos e etiquetas
           </button>
+          {canEnter && (
+            <button
+              type="button"
+              className={`button-ghost ${compact}`}
+              data-tour="stock-entry"
+              aria-pressed={view === 'entrada'}
+              onClick={() => open('entrada')}
+            >
+              <ReceiptText size={15} aria-hidden />
+              Entrada de nota
+            </button>
+          )}
           {canScan && (
             <button
               type="button"
@@ -214,6 +245,14 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
       {header}
       {view === 'bipar' ? (
         <ScanView workId={workId} data={data} execute={execute} onClose={() => open('posicao')} onRegistered={() => void reload()} />
+      ) : view === 'entrada' ? (
+        <EntryView
+          workId={workId}
+          data={data}
+          onClose={() => open('posicao')}
+          onLaunched={() => void reload()}
+          onOpenEntries={() => open('entradas')}
+        />
       ) : (
         <>
           <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -237,13 +276,16 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
               </p>
             )}
           </div>
-          {sienge.status === 'ok' && view !== 'insumos' && (
+          {sienge.status === 'ok' && view !== 'insumos' && view !== 'entradas' && (
             <p className="mb-5 text-xs text-slate-500">
-              {STOCK_ENTRY_NOTE} {canScan ? 'A saída bipada em “Bipar saída” é lançada no Sienge.' : 'As saídas são lançadas no Sienge.'} O
-              acerto de contagem também é feito lá.
+              {canEnter
+                ? 'A entrada chega ao estoque pela nota de compra do Sienge, que “Entrada de nota” lança depois de conferir com o pedido.'
+                : STOCK_ENTRY_NOTE}{' '}
+              {canScan ? 'A saída bipada em “Bipar saída” é lançada no Sienge.' : 'As saídas são lançadas no Sienge.'} O acerto de contagem
+              é feito lá.
             </p>
           )}
-          {sienge.status === 'ok' && sienge.movementsError && view !== 'insumos' && (
+          {sienge.status === 'ok' && sienge.movementsError && view !== 'insumos' && view !== 'entradas' && (
             <div className="mb-5">
               <Callout tone="warning" role="status">
                 A posição foi lida, mas os movimentos não: {sienge.movementsError} Movimentações, cobertura e parados ficam sem dado até a
@@ -253,6 +295,8 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
           )}
           {view === 'insumos' ? (
             <ItemsView {...props} />
+          ) : view === 'entradas' ? (
+            <EntriesView workId={workId} today={planning.today} userName={props.userName} />
           ) : sienge.status !== 'ok' ? (
             <SiengeNotice workId={workId} sienge={sienge} retrying={retrying} onRetry={retry} />
           ) : (

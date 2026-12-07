@@ -19,6 +19,8 @@
  * Tudo aqui é puro: as contas rodam no navegador, no servidor e nos testes. */
 
 import type { StockExitSetup } from './stock-exit';
+import type { StockEntrySummary } from './stock-entry';
+import type { StockPortfolioEntries } from './stock-entry-report';
 
 export type StockId = string;
 export type StockMovementKind = 'in' | 'out' | 'adjust';
@@ -206,10 +208,17 @@ export interface StockPortfolioWork {
   name: string;
   data: StockData;
   sienge: StockSiengeState;
+  /** Entradas de nota da obra no período de `StockPortfolioResponse.entries` (regra 15 da entrada de nota,
+   * 07/12/2026): lançadas, divergentes, falhas, valor lançado, dias da emissão à entrada e a última. Vem do banco do
+   * Obra 360, não do Sienge: aparece mesmo com a obra sem leitura do Sienge. Ausente quando as entradas não foram
+   * lidas (sem a migração 0069 ou falha da leitura). */
+  entries?: StockEntrySummary;
 }
 /** Resposta de GET /api/estoque/geral: o estoque de cada obra liberada à pessoa, para o Dashboard geral.
- * Aqui os movimentos não são lidos (o quadro só usa a posição), para poupar a cota do Sienge. */
-export type StockPortfolioResponse = { available: true; works: StockPortfolioWork[] } | { available: false };
+ * Aqui os movimentos não são lidos (o quadro só usa a posição), para poupar a cota do Sienge. `entries` (07/12/2026):
+ * as entradas de nota das obras nos últimos 90 dias (`StockPortfolioEntries`); ausente em resposta antiga. */
+export type StockPortfolioResponse =
+  { available: true; works: StockPortfolioWork[]; entries?: StockPortfolioEntries } | { available: false };
 
 export const STOCK_LIMITS = {
   name: 120,

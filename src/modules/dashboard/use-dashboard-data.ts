@@ -4,6 +4,7 @@ import type { LocalDate, Work } from '@/domain/entities';
 import type { LongTermPlanDocument } from '@/domain/long-term-plan';
 import type { TerminalityData, TerminalityResponse } from '@/domain/terminality';
 import type { ClosingRankingResponse } from '@/domain/closing-ranking';
+import type { StockEntryBlock } from '@/domain/stock-entry-report';
 import { startOfWeek } from '@/domain/validation';
 import { hasSectionAccess } from '@/application/module-access';
 import { useDeveloper, useModules, usePlanning } from '@/modules/planejamento/planning-provider';
@@ -71,7 +72,13 @@ import type {
  * ser mostrados em grupos (pedido "prazo, custo, qualidade e SST"): `PANEL_GROUPS`.
  *
  * 03/12/2026: a lista de presença do Histograma (2.2, `presence`) vem na mesma leitura (célula
- * `WorkExtras.presence`, acesso pela seção `histograma`), com quadro próprio em "Controles de obra". */
+ * `WorkExtras.presence`, acesso pela seção `histograma`), com quadro próprio em "Controles de obra".
+ *
+ * 07/12/2026 (regra 15 da entrada de nota): as entradas de nota do Estoque (2.5) vêm na mesma leitura (`entradas=1`,
+ * célula `WorkExtras.stockEntries`), só para quem tem a seção `estoque`. Ficam fora de `DashboardPanels` e de
+ * `DashboardModule` de propósito: módulo novo ali entraria também no Dashboard geral (`PortfolioModule` é o mesmo
+ * tipo), que mostra o estoque na aba própria. Por isso o quadro não aparece em "Quadros" nem em "Módulos sem
+ * dados"; o estado vai em `DashboardReady.stockEntries`. */
 
 type Fetched<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'absent' } | { status: 'ready'; data: T };
 
@@ -208,6 +215,9 @@ export interface DashboardReady {
   loading: DashboardModule[];
   /** As configurações da obra (semana 1) já responderam: o número da semana é o definitivo. */
   settingsReady: boolean;
+  /** Entradas de nota do Estoque (2.5) no período, desde 07/12/2026: `absent` para quem não tem o módulo ou sem
+   * entrada registrada no período. Fora de `panels` (ver o cabeçalho). */
+  stockEntries: PanelState<StockEntryBlock>;
 }
 export type DashboardState =
   | { status: 'loading' }
@@ -332,13 +342,16 @@ export function useDashboard(input: DashboardInput): DashboardState {
     ready && shown('curto-prazo') && commitments.length > 0,
     parseRanking,
   );
-  // Quadros novos: uma leitura por período. A segurança só é pedida quando o quadro dela entra.
-  const extrasWanted = EXTRA_MODULES.some(module => shown(module));
+  // Quadros novos: uma leitura por período. A segurança só é pedida quando o quadro dela entra; as entradas de nota
+  // (07/12/2026), quando a pessoa tem o Estoque.
+  const stockShown = allowed && hasSectionAccess('estoque', { developer, modules });
+  const extrasWanted = EXTRA_MODULES.some(module => shown(module)) || stockShown;
   const extrasUrl = ref
-    ? dashboardExtrasPath({ start: ref.period.start, end: ref.weekEnd }, { workId, safety: shown('seguranca') })
+    ? dashboardExtrasPath({ start: ref.period.start, end: ref.weekEnd }, { workId, safety: shown('seguranca'), stockEntries: stockShown })
     : undefined;
   const parseWorkExtras = useMemo(() => parseExtras(workId), [workId]);
   const extras = useFetched(extrasUrl, ready && extrasWanted, parseWorkExtras);
+  const stockEntries = useMemo(() => fromCell(stockShown, extras, e => e.stockEntries), [stockShown, extras]);
 
   const filters = useMemo<DashboardFilters>(
     () => ({
@@ -467,5 +480,6 @@ export function useDashboard(input: DashboardInput): DashboardState {
     unavailable: byStatus('error'),
     loading: byStatus('loading'),
     settingsReady: settings.status !== 'loading',
+    stockEntries,
   };
 }

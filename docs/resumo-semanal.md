@@ -111,6 +111,22 @@ usuário. **Falta:** o primeiro sábado real (05/12) e conferir a situação do 
 O payload antigo (`weeklyPayload`, modelo `obra360.resumo_semanal`) não é mais usado pelo envio; fica no domínio
 com os testes, e o modelo antigo continua registrado no Takt Hub.
 
+## Entradas de nota no resumo (07/12/2026; código no ramo `entrada-nota`, não publicado)
+
+Regra 15 do modelo "Entrada de nota" da aba 2.5 ([Estoque](estoque.md#entrada-de-nota-07122026)): o resumo ganhou a
+seção **"Entradas de nota (2.5)"**, em Controles de obra, só com as obras que tiveram entrada de nota na semana
+(registro em `stock_entries`, pelo dia em que a entrada foi registrada). Colunas: Lançadas (o valor no detalhe),
+Divergentes (os fornecedores no detalhe), Falhas (as recusadas pelo Sienge no detalhe) e Emissão → entrada (média de
+dias, com "média · máximo" no detalhe). Com duas obras ou mais, sai uma nota com o total. Ponto de atenção novo:
+"Entradas de nota: N notas divergentes (Obra n), de Fornecedor (n)…; N falhas no lançamento (Obra), a conferir no
+Sienge." Sem a migração 0069 a seção some, sem derrubar o resto.
+
+No contrato (`src/domain/weekly-report-types.ts`): `WeeklyReportWeek.entries?: Record<workId, StockEntryWeek>`, com
+`launched`, `divergent`, `failed`, `refused`, `launchedValue`, `averageDays`, `maxDays` e `bySupplier`; a chave da
+seção é `'entradas'`. As contas puras estão em `src/domain/stock-entry-report.ts`; a leitura, em
+`weekly-report-sources.ts` (`listStockEntriesForWorks`). O limite de seções de Controles de obra passou de 4 para 5,
+porque a nova não cabia. Não validado com e-mail real.
+
 ## Incidente: o envio de sábado nunca ligou (corrigido em 01/12/2026, publicado na V1.7.1)
 
 **O que se viu.** Em 01/12/2026 o usuário avisou que os e-mails automáticos tinham parado. Na fila

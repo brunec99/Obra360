@@ -1,0 +1,1168 @@
+import { daysBetween, formatStockMoney, formatStockQuantity, roundMoney, roundQuantity, stockDay, stockKey } from './stock';
+import type { SiengeAccount } from './sienge-account';
+
+/** Entrada de nota no estoque (aba 2.5), modelo aprovado em 07/12/2026.
+ *
+ * O almoxarife bipa a chave de acesso da NF-e; o Obra 360 traz a nota do Sienge (`GET /nfes/{chave}`), liga
+ * cada item a um item de pedido de compra autorizado do mesmo fornecedor na obra e confronta quantidade, custo
+ * unitário, custo total e frete. Batendo, "Salvar entrada" lança a nota de compra no Sienge em duas chamadas:
+ * o cabeçalho (`POST /purchase-invoices`) e os itens a partir das entregas do pedido
+ * (`POST /purchase-invoices/{n}/items/purchase-orders/delivery-schedules`). É essa ligação com o pedido que
+ * dá a entrada no estoque do Sienge. Não batendo, nada vai ao Sienge: a tela diz o erro de cada linha e
+ * "Avisar o Suprimentos" grava a divergência e manda o e-mail.
+ *
+ * Regras do modelo (numeração da seção "Entrada de nota" de `docs/estoque.md`):
+ *   2  chave de 44 dígitos com o dígito verificador conferido, só modelo 55 (`parseNfeKey`);
+ *   4  nota repetida para logo (no Obra 360 e no Sienge: `sameInvoice`);
+ *   5  pedidos autorizados do fornecedor na obra com saldo em aberto (`isOpenPurchaseOrder`), o citado marcado;
+ *   6  pareamento: número do item do pedido escrito na nota, senão descrição parecida com quantidade que cabe,
+ *      senão o único que sobrou (do pedido citado, se citar); a pessoa pode trocar (`pairEntryItems`);
+ *   7  quantidade da nota ≤ em aberto (parcial pode), unidade diferente é erro;
+ *   8  unitário igual ao preço líquido do pedido (folga R$ 0,01), total do item (folga R$ 0,05), frete igual;
+ *   9  não bateu: nada é lançado (`confrontEntry().ok`);
+ *   10 o corpo das duas gravações (`buildInvoiceHeader`, `buildInvoiceDeliveries`).
+ *
+ * Tudo aqui é puro: a rede fica em `infrastructure/integrations/sienge/stock-entry.ts`, o banco em
+ * `stock-entry-repository.ts` e o fluxo em `/api/estoque/entrada`. */
+
+/** Quem recebe, com a obra, o e-mail de "Avisar o Suprimentos" (regra 9): o Suprimentos e o engenheiro da obra.
+ * Não abre tela: só entra na lista do e-mail (mesmo desenho do "Aviso de embargo"). */
+export const STOCK_ENTRY_NOTICE_PERMISSION = 'estoque-divergencia';
+
+/** Liga a gravação da nota de compra no Sienge. Desligada, a tela confere e avisa, mas não salva. */
+export const STOCK_ENTRY_VIA_SIENGE = true as boolean;
+export const STOCK_ENTRY_OFF_MESSAGE = 'O lançamento da nota no Sienge pelo Obra 360 está desligado. Lance a nota direto no Sienge.';
+
+// ----- Chave de acesso -----
+
+/** A chave de acesso decomposta. O CNPJ é o do emitente (o fornecedor). */
+export interface NfeKey {
+  key: string;
+  /** Código da UF do emitente (cUF). */
+  uf: number;
+  /** Ano e mês da emissão, AAAA-MM. */
+  yearMonth: string;
+  cnpj: string;
+  model: number;
+  series: number;
+  number: number;
+  /** Forma de emissão (tpEmis): 1 normal, as demais são contingência. */
+  emission: number;
+}
+export type NfeKeyResult = { ok: true; key: NfeKey } | { ok: false; error: string };
+
+const UF_CODES = new Set([11, 12, 13, 14, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 31, 32, 33, 35, 41, 42, 43, 50, 51, 52, 53]);
+export const NFE_KEY_LENGTH = 44;
+export const NFE_MODEL = 55;
+
+/** Dígito verificador da chave (módulo 11, pesos de 2 a 9 da direita para a esquerda) sobre os 43 primeiros. */
+export function nfeKeyDigit(first43: string): number {
+  let sum = 0;
+  let weight = 2;
+  for (let index = first43.length - 1; index >= 0; index--) {
+    sum += Number(first43[index]) * weight;
+    weight = weight === 9 ? 2 : weight + 1;
+  }
+  const rest = sum % 11;
+  return rest < 2 ? 0 : 11 - rest;
+}
+
+/** Lê a chave como o leitor de mão, a câmera ou a digitação a entregam: aceita espaços e pontos no meio e acha
+ * 44 dígitos seguidos dentro de um texto maior (endereço de QR). Confere UF, mês, modelo e dígito verificador. */
+export function parseNfeKey(raw: string): NfeKeyResult {
+  const text = String(raw ?? '');
+  // Primeiro a chave inteira dentro de um texto maior ("Nota 234089 <chave>", endereço de QR); depois a chave
+  // digitada com espaços, pontos ou barras no meio.
+  const whole = text.match(/(?<!\d)\d{44}(?!\d)/)?.[0];
+  const joined = text.replace(/[\s.\-/]/g, '');
+  const digits = whole ?? (/^\d+$/.test(joined) ? joined : (joined.match(/\d{44}/)?.[0] ?? joined.replace(/\D/g, '')));
+  if (!digits) return { ok: false, error: 'Bipe ou digite a chave de acesso da nota: os 44 números embaixo do código de barras da DANFE.' };
+  if (digits.length !== NFE_KEY_LENGTH)
+    return {
+      ok: false,
+      error: `A chave de acesso tem 44 números; vieram ${digits.length}. Bipe o código de barras da DANFE de novo ou confira a digitação.`,
+    };
+  const uf = Number(digits.slice(0, 2));
+  const month = Number(digits.slice(4, 6));
+  const model = Number(digits.slice(20, 22));
+  if (!UF_CODES.has(uf) || month < 1 || month > 12)
+    return { ok: false, error: 'Esta sequência não é uma chave de acesso de nota fiscal. Bipe o código de barras da DANFE.' };
+  if (nfeKeyDigit(digits.slice(0, 43)) !== Number(digits[43]))
+    return { ok: false, error: 'A chave foi lida errada (o dígito verificador não confere). Bipe de novo ou confira a digitação.' };
+  if (model !== NFE_MODEL)
+    return {
+      ok: false,
+      error:
+        model === 65
+          ? 'Esta chave é de uma NFC-e (cupom, modelo 65). A entrada de nota aceita só NF-e de produto (modelo 55).'
+          : `Esta chave é de um documento modelo ${model}. A entrada de nota aceita só NF-e de produto (modelo 55).`,
+    };
+  return {
+    ok: true,
+    key: {
+      key: digits,
+      uf,
+      yearMonth: `20${digits.slice(2, 4)}-${digits.slice(4, 6)}`,
+      cnpj: digits.slice(6, 20),
+      model,
+      series: Number(digits.slice(22, 25)),
+      number: Number(digits.slice(25, 34)),
+      emission: Number(digits[34]),
+    },
+  };
+}
+
+/** "02.821.150/0001-91". */
+export const formatCnpj = (digits: string) =>
+  digits.length === 14
+    ? `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8, 12)}-${digits.slice(12)}`
+    : digits;
+export const onlyDigits = (value: unknown) => String(value ?? '').replace(/\D/g, '');
+
+// ----- Leitura tolerante do JSON do Sienge -----
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+/** O campo veio informado (o Sienge manda `null` para "não informado", e `null` não é zero). */
+const given = (value: unknown) => value !== undefined && value !== null;
+/** Quantidade da NF-e (qCom), que tem até 4 casas: arredondar a 3 mudaria o unitário líquido. */
+const roundNfeQuantity = (value: number) => Math.round(value * 10_000) / 10_000;
+const str = (value: unknown) =>
+  typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : typeof value === 'number' ? String(value) : '';
+const num = (value: unknown): number => {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (typeof value === 'string' && value.trim()) {
+    const clean = value.trim();
+    // "1.234,56" (pt-BR) ou "1234.56".
+    const parsed = clean.includes(',') ? Number(clean.replace(/\./g, '').replace(',', '.')) : Number(clean);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+};
+const int = (value: unknown): number | null => {
+  const parsed = typeof value === 'number' ? value : typeof value === 'string' && /^\s*\d+\s*$/.test(value) ? Number(value) : NaN;
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+};
+/** "25/12/2017" ou "2017-12-25[T…]" para AAAA-MM-DD; nulo quando não é data. */
+export function siengeDate(value: unknown): string | null {
+  const text = str(value);
+  const br = text.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (br) return `${br[3]}-${br[2]}-${br[1]}`;
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return iso ? `${iso[1]}-${iso[2]}-${iso[3]}` : null;
+}
+/** O objeto de uma resposta que pode vir solta ou dentro de `results` (o Sienge usa as duas formas). */
+export function firstRecord(body: unknown): Record<string, unknown> | null {
+  if (isRecord(body) && Array.isArray(body.results)) return isRecord(body.results[0]) ? body.results[0] : null;
+  if (Array.isArray(body)) return isRecord(body[0]) ? body[0] : null;
+  return isRecord(body) ? body : null;
+}
+export const resultsOf = (body: unknown): unknown[] =>
+  isRecord(body) && Array.isArray(body.results) ? body.results : Array.isArray(body) ? body : [];
+
+// ----- A nota (NF-e), como o Sienge a devolve -----
+
+export interface NfeItem {
+  /** Posição na nota, a partir de 1. */
+  index: number;
+  /** Código do produto no fornecedor. */
+  code: string;
+  description: string;
+  /** Unidade comercial da nota ("UN", "CX", "M"). */
+  unit: string;
+  quantity: number;
+  /** Valor unitário de comercialização (bruto, antes do desconto do item). */
+  unitPrice: number;
+  /** Valor total bruto do item (quantidade × unitário). */
+  total: number;
+  discount: number;
+  freight: number;
+  insurance: number;
+  otherExpenses: number;
+  /** Pedido de compra que o fornecedor escreveu no item (xPed), quando escreveu. */
+  purchaseOrderId: number | null;
+  /** Item do pedido que o fornecedor escreveu (nItemPed). */
+  purchaseOrderItem: number | null;
+}
+
+export interface NfeNote {
+  key: string;
+  number: number;
+  series: number;
+  issueDate: string | null;
+  supplierCnpj: string;
+  supplierName: string;
+  /** Valor total da nota (com impostos e frete), quando o Sienge informar. */
+  total: number | null;
+  freight: number | null;
+  /** Situação da autorização na SEFAZ, como o Sienge escreve ("Autorizado o uso da NF-e"). */
+  authorization: string;
+  /** Finalidade (1 normal, 2 complementar, 3 ajuste, 4 devolução), quando informada. */
+  purpose: number | null;
+  items: NfeItem[];
+}
+
+/** O pedido citado no item: os primeiros números de 3 a 9 dígitos do campo (o fornecedor escreve "PP 31474",
+ * "31474/1", "OC31474"). */
+export function citedPurchaseOrder(value: unknown): number | null {
+  const match = str(value).match(/\d{3,9}/);
+  return match ? Number(match[0]) : null;
+}
+
+/** Os itens de `GET /nfes/{chave}/itens`. O Sienge documenta o código como `codigoProdutoOuServico;` (com o
+ * ponto e vírgula); os dois nomes são aceitos. */
+export function normalizeNfeItems(body: unknown): NfeItem[] {
+  return resultsOf(body)
+    .filter(isRecord)
+    .map((row, at) => {
+      const quantity = roundNfeQuantity(num(row.quantidadeComercial));
+      const unitPrice = num(row.valorUnitarioComercializacao);
+      const total = given(row.valorTotalBrutoProdutosOuServicos)
+        ? num(row.valorTotalBrutoProdutosOuServicos)
+        : roundMoney(quantity * unitPrice);
+      return {
+        index: at + 1,
+        code: str(row.codigoProdutoOuServico ?? row['codigoProdutoOuServico;']),
+        description: str(row.descricaoProdutoOuServico),
+        unit: str(row.unidadeComercial),
+        quantity,
+        unitPrice,
+        total: roundMoney(total),
+        discount: roundMoney(num(row.valorDesconto)),
+        freight: roundMoney(num(row.valorTotalFrete)),
+        insurance: roundMoney(num(row.valorTotalSeguro)),
+        otherExpenses: roundMoney(num(row.valorOutrasDespesas)),
+        purchaseOrderId: citedPurchaseOrder(row.numeroPedido),
+        purchaseOrderItem: int(row.numeroItemPedido),
+      };
+    });
+}
+
+/** O cabeçalho (`GET /nfes/{chave}`), o emitente (`/issuers-recipients`) e os totais (`/icms`) numa nota. A
+ * chave lida vale sobre o que vier vazio: número e série saem dela quando o Sienge não informa. */
+export function normalizeNfeNote(key: NfeKey, parts: { document: unknown; issuer: unknown; totals: unknown; items: unknown }): NfeNote {
+  const doc = firstRecord(parts.document) ?? {};
+  const issuer = firstRecord(parts.issuer) ?? {};
+  const totals = firstRecord(parts.totals) ?? {};
+  const issuerCnpj = onlyDigits(issuer.cnpjEmitente);
+  const total = given(totals.totalNotaFiscal) ? roundMoney(num(totals.totalNotaFiscal)) : null;
+  const freight = given(totals.totalFrete) ? roundMoney(num(totals.totalFrete)) : null;
+  return {
+    key: key.key,
+    number: int(doc.numeroDocumentoFiscal) ?? key.number,
+    series: (typeof doc.serieDocumentoFiscal === 'number' ? doc.serieDocumentoFiscal : int(doc.serieDocumentoFiscal)) ?? key.series,
+    issueDate: siengeDate(doc.dataEmissaoDocumentoFiscal),
+    supplierCnpj: issuerCnpj.length === 14 ? issuerCnpj : key.cnpj,
+    supplierName: str(issuer.nomeEmitente),
+    total,
+    freight,
+    authorization: str(doc.statusRespostaLote),
+    purpose: int(doc.codigoFinalidadeDeEmissao),
+    items: normalizeNfeItems(parts.items),
+  };
+}
+
+/** Motivo de a nota não poder entrar por aqui, ou nulo. Só confere o que o Sienge informou. */
+export function nfeNoteRefusal(note: NfeNote): string | null {
+  if (!note.items.length) return 'O Sienge trouxe a nota sem nenhum item. Confira a nota no Sienge.';
+  if (note.purpose === 4) return 'Esta é uma nota de devolução. Devolução não entra pela entrada de nota: fale com o Suprimentos.';
+  if (note.purpose === 2 || note.purpose === 3)
+    return 'Esta é uma nota complementar ou de ajuste. Ela não entra pela entrada de nota: fale com o Suprimentos.';
+  if (/cancel|denega/i.test(note.authorization))
+    return `A SEFAZ não autorizou esta nota (${note.authorization}). Não receba o material e fale com o Suprimentos.`;
+  if (!note.issueDate) return 'O Sienge trouxe a nota sem a data de emissão. Confira a nota no Sienge antes de dar entrada.';
+  return null;
+}
+
+// ----- Pedidos de compra -----
+
+export type PurchaseOrderStatus = 'PENDING' | 'PARTIALLY_DELIVERED' | 'FULLY_DELIVERED' | 'CANCELED';
+export const PURCHASE_ORDER_STATUS_LABEL: Record<string, string> = {
+  PENDING: 'Pendente',
+  PARTIALLY_DELIVERED: 'Parcialmente entregue',
+  FULLY_DELIVERED: 'Totalmente entregue',
+  CANCELED: 'Cancelado',
+};
+
+export interface PurchaseOrderSummary {
+  id: number;
+  supplierId: number;
+  buildingId: number | null;
+  status: string;
+  authorized: boolean;
+  disapproved: boolean;
+  date: string | null;
+  totalAmount: number;
+  /** Comprador no Sienge (login). */
+  buyer: string;
+}
+
+export function normalizePurchaseOrders(body: unknown): PurchaseOrderSummary[] {
+  return resultsOf(body)
+    .filter(isRecord)
+    .flatMap(row => {
+      const id = int(row.id);
+      const supplierId = int(row.supplierId);
+      if (!id || !supplierId) return [];
+      return [
+        {
+          id,
+          supplierId,
+          buildingId: int(row.buildingId),
+          status: str(row.status).toUpperCase(),
+          authorized: row.authorized === true,
+          disapproved: row.disapproved === true,
+          date: siengeDate(row.date),
+          totalAmount: roundMoney(num(row.totalAmount)),
+          buyer: str(row.buyerId),
+        },
+      ];
+    });
+}
+
+/** Regra 5: autorizado, não reprovado e com algo a entregar. */
+export const isOpenPurchaseOrder = (order: PurchaseOrderSummary) =>
+  order.authorized && !order.disapproved && (order.status === 'PENDING' || order.status === 'PARTIALLY_DELIVERED');
+
+export interface DeliverySchedule {
+  number: number;
+  date: string | null;
+  scheduled: number;
+  delivered: number;
+  open: number;
+}
+
+/** Entregas de um item (`/purchase-orders/{id}/items/{n}/delivery-schedules`). O Sienge escreve "sheduled"
+ * (sem o c); os dois nomes são aceitos. */
+export function normalizeDeliverySchedules(body: unknown): DeliverySchedule[] {
+  return resultsOf(body)
+    .filter(isRecord)
+    .flatMap(row => {
+      const number = int(row.deliveryScheduleNumber);
+      if (!number) return [];
+      const scheduled = roundQuantity(num(row.sheduledQuantity ?? row.scheduledQuantity));
+      const delivered = roundQuantity(num(row.deliveredQuantity));
+      const open = given(row.openQuantity) ? roundQuantity(num(row.openQuantity)) : roundQuantity(Math.max(0, scheduled - delivered));
+      return [{ number, date: siengeDate(row.sheduledDate ?? row.scheduledDate), scheduled, delivered, open: Math.max(0, open) }];
+    })
+    .sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') || a.number - b.number);
+}
+
+export interface PurchaseOrderItem {
+  purchaseOrderId: number;
+  itemNumber: number;
+  resourceId: number;
+  resourceCode: string;
+  /** Descrição do insumo no Sienge, com detalhe e marca quando houver. */
+  description: string;
+  unit: string;
+  quantity: number;
+  unitPrice: number;
+  /** Preço líquido (depois do desconto do item): é o que a nota tem de repetir (regra 8). */
+  netPrice: number;
+  freightUnitPrice: number;
+  ipiPercent: number;
+  schedules: DeliverySchedule[];
+  /** Soma do que está em aberto nas entregas. */
+  open: number;
+}
+
+export const orderItemKey = (item: { purchaseOrderId: number; itemNumber: number }) => `${item.purchaseOrderId}-${item.itemNumber}`;
+
+/** Os itens de um pedido (`/purchase-orders/{id}/items`), ainda sem as entregas. */
+export function normalizePurchaseOrderItems(purchaseOrderId: number, body: unknown): Omit<PurchaseOrderItem, 'schedules' | 'open'>[] {
+  return resultsOf(body)
+    .filter(isRecord)
+    .flatMap(row => {
+      const itemNumber = int(row.itemNumber);
+      const resourceId = int(row.resourceId);
+      if (!itemNumber || !resourceId) return [];
+      const extra = [str(row.detailDescription), str(row.trademarkDescription)].filter(Boolean).join(' · ');
+      const unitPrice = num(row.unitPrice);
+      return [
+        {
+          purchaseOrderId,
+          itemNumber,
+          resourceId,
+          resourceCode: str(row.resourceCode),
+          description: `${str(row.resourceDescription) || `Insumo ${resourceId}`}${extra ? ` · ${extra}` : ''}`,
+          unit: str(row.unitOfMeasure),
+          quantity: roundQuantity(num(row.quantity)),
+          unitPrice,
+          netPrice: given(row.netPrice) ? num(row.netPrice) : unitPrice,
+          freightUnitPrice: num(row.freightUnitPrice),
+          ipiPercent: num(row.ipiTaxPercentage),
+        },
+      ];
+    })
+    .sort((a, b) => a.itemNumber - b.itemNumber);
+}
+
+export const withSchedules = (item: Omit<PurchaseOrderItem, 'schedules' | 'open'>, schedules: DeliverySchedule[]): PurchaseOrderItem => ({
+  ...item,
+  schedules,
+  open: roundQuantity(schedules.reduce((sum, schedule) => sum + schedule.open, 0)),
+});
+
+// ----- Notas de compra já lançadas no Sienge (regra 4) -----
+
+export interface SiengeInvoiceSummary {
+  sequentialNumber: number;
+  documentId: string;
+  number: string;
+  series: string;
+  supplierId: number;
+  companyId: number | null;
+  createdBy: string;
+  createdAt: string | null;
+  issueDate: string | null;
+  /** Lançada pela chave da NF-e (tem `eletronicInvoiceId`). */
+  electronic: boolean;
+}
+
+export function normalizePurchaseInvoices(body: unknown): SiengeInvoiceSummary[] {
+  return resultsOf(body)
+    .filter(isRecord)
+    .flatMap(row => {
+      const sequentialNumber = int(row.sequentialNumber);
+      const supplierId = int(row.supplierId);
+      if (!sequentialNumber || !supplierId) return [];
+      return [
+        {
+          sequentialNumber,
+          documentId: str(row.documentId),
+          number: str(row.number),
+          series: str(row.series),
+          supplierId,
+          companyId: int(row.companyId),
+          createdBy: str(row.createdBy),
+          createdAt: str(row.createdAt) || null,
+          issueDate: siengeDate(row.issueDate),
+          electronic: row.eletronicInvoiceId !== null && row.eletronicInvoiceId !== undefined,
+        },
+      ];
+    });
+}
+
+/** Mesmo número e mesma série (comparados como número quando os dois são números: "001" = "1"). */
+const sameCode = (a: string, b: string | number) => {
+  const left = a.trim();
+  const right = String(b).trim();
+  return /^\d+$/.test(left) && /^\d+$/.test(right) ? Number(left) === Number(right) : left.toUpperCase() === right.toUpperCase();
+};
+export const sameInvoice = (invoice: SiengeInvoiceSummary, note: { number: number; series: number; supplierIds: readonly number[] }) =>
+  note.supplierIds.includes(invoice.supplierId) && sameCode(invoice.number, note.number) && sameCode(invoice.series || '0', note.series);
+
+// ----- Pareamento (regra 6) -----
+
+export type PairOrigin = 'manual' | 'nota' | 'descricao' | 'unico';
+export const PAIR_ORIGIN_LABEL: Record<PairOrigin, string> = {
+  manual: 'escolhido na tela',
+  nota: 'citado na nota',
+  descricao: 'pela descrição',
+  unico: 'único item em aberto',
+};
+
+/** A escolha da tela para um item da nota: o item do pedido (`orderItemKey`) ou `null` para "sem par". */
+export interface EntryPairChoice {
+  nfeIndex: number;
+  orderItem: string | null;
+}
+export interface EntryPair {
+  nfeIndex: number;
+  /** `orderItemKey` do item do pedido; nulo quando ficou sem par. */
+  orderItem: string | null;
+  origin: PairOrigin | null;
+}
+
+const STOP_WORDS = new Set(['de', 'da', 'do', 'das', 'dos', 'com', 'para', 'em', 'e', 'a', 'o', 'p', 'c']);
+const tokens = (text: string) =>
+  new Set(
+    stockKey(text)
+      .replace(/[^a-z0-9/,]+/g, ' ')
+      .split(' ')
+      .filter(word => word.length > 1 && !STOP_WORDS.has(word)),
+  );
+/** Parecença entre duas descrições: palavras em comum sobre o total (0 a 1), sem acento nem caixa. */
+export function descriptionSimilarity(a: string, b: string): number {
+  const left = tokens(a);
+  const right = tokens(b);
+  if (!left.size || !right.size) return 0;
+  let common = 0;
+  for (const word of left) if (right.has(word)) common++;
+  return common / (left.size + right.size - common);
+}
+/** A partir de quanto a descrição vale como par sozinha. */
+export const DESCRIPTION_MATCH = 0.5;
+const QUANTITY_EPS = 0.0001;
+
+/** Liga cada item da nota a um item dos pedidos marcados. Ordem: a escolha da tela; o pedido e o item que o
+ * fornecedor escreveu na nota; a descrição parecida (≥ 0,5) com quantidade que cabe no em aberto, do par mais
+ * parecido para o menos, sem empate; por fim, sobrando um item da nota e um item do pedido, os dois. Fora a
+ * escolha da tela, um item do pedido recebe no máximo um item da nota. */
+export function pairEntryItems(
+  items: readonly NfeItem[],
+  orderItems: readonly PurchaseOrderItem[],
+  choices: readonly EntryPairChoice[] = [],
+): EntryPair[] {
+  const byKey = new Map(orderItems.map(item => [orderItemKey(item), item]));
+  const pairs = new Map<number, EntryPair>();
+  const taken = new Set<string>();
+  for (const choice of choices) {
+    if (!items.some(item => item.index === choice.nfeIndex)) continue;
+    if (choice.orderItem !== null && !byKey.has(choice.orderItem)) continue;
+    pairs.set(choice.nfeIndex, { nfeIndex: choice.nfeIndex, orderItem: choice.orderItem, origin: 'manual' });
+    if (choice.orderItem) taken.add(choice.orderItem);
+  }
+  const free = () => items.filter(item => !pairs.has(item.index));
+  // O que o fornecedor escreveu na nota.
+  for (const item of free()) {
+    if (item.purchaseOrderId === null || item.purchaseOrderItem === null) continue;
+    const key = `${item.purchaseOrderId}-${item.purchaseOrderItem}`;
+    if (byKey.has(key) && !taken.has(key)) {
+      pairs.set(item.index, { nfeIndex: item.index, orderItem: key, origin: 'nota' });
+      taken.add(key);
+    }
+  }
+  // Descrição parecida, com a quantidade cabendo no em aberto. Item que cita um pedido só procura nele.
+  const candidates = free().flatMap(item =>
+    orderItems
+      .filter(order => !taken.has(orderItemKey(order)))
+      .filter(
+        order =>
+          item.purchaseOrderId === null ||
+          !orderItems.some(o => o.purchaseOrderId === item.purchaseOrderId) ||
+          order.purchaseOrderId === item.purchaseOrderId,
+      )
+      .filter(order => item.quantity <= order.open + QUANTITY_EPS)
+      .map(order => ({ item, order, score: descriptionSimilarity(item.description, order.description) }))
+      .filter(candidate => candidate.score >= DESCRIPTION_MATCH),
+  );
+  candidates.sort((a, b) => b.score - a.score);
+  for (const candidate of candidates) {
+    const key = orderItemKey(candidate.order);
+    if (pairs.has(candidate.item.index) || taken.has(key)) continue;
+    // Empate (outro item do pedido livre com a mesma parecença para este item da nota): a pessoa escolhe.
+    const rival = candidates.some(
+      other =>
+        other !== candidate &&
+        other.item.index === candidate.item.index &&
+        !taken.has(orderItemKey(other.order)) &&
+        Math.abs(other.score - candidate.score) < 0.05,
+    );
+    if (rival) continue;
+    pairs.set(candidate.item.index, { nfeIndex: candidate.item.index, orderItem: key, origin: 'descricao' });
+    taken.add(key);
+  }
+  // Sobrou um de cada lado (e, se o item da nota cita um pedido marcado, o que sobrou é desse pedido).
+  const leftItems = free();
+  const leftOrders = orderItems.filter(order => !taken.has(orderItemKey(order)) && order.open > QUANTITY_EPS);
+  const citesSelected = (item: NfeItem) =>
+    item.purchaseOrderId !== null && orderItems.some(o => o.purchaseOrderId === item.purchaseOrderId);
+  if (
+    leftItems.length === 1 &&
+    leftOrders.length === 1 &&
+    (!citesSelected(leftItems[0]) || leftOrders[0].purchaseOrderId === leftItems[0].purchaseOrderId)
+  ) {
+    pairs.set(leftItems[0].index, { nfeIndex: leftItems[0].index, orderItem: orderItemKey(leftOrders[0]), origin: 'unico' });
+  }
+  return items.map(item => pairs.get(item.index) ?? { nfeIndex: item.index, orderItem: null, origin: null });
+}
+
+// ----- Confronto (regras 7 e 8) -----
+
+export const UNIT_PRICE_TOLERANCE = 0.01;
+export const ITEM_TOTAL_TOLERANCE = 0.05;
+export const FREIGHT_TOLERANCE = 0.05;
+
+const UNIT_SYNONYMS: Record<string, string> = {
+  un: 'un',
+  und: 'un',
+  unid: 'un',
+  unidade: 'un',
+  uni: 'un',
+  pc: 'pc',
+  pca: 'pc',
+  peca: 'pc',
+  pecas: 'pc',
+  m: 'm',
+  mt: 'm',
+  mts: 'm',
+  metro: 'm',
+  ml: 'm',
+  m2: 'm2',
+  mq: 'm2',
+  m3: 'm3',
+  kg: 'kg',
+  kgs: 'kg',
+  l: 'l',
+  lt: 'l',
+  litro: 'l',
+  cx: 'cx',
+  caixa: 'cx',
+  sc: 'sc',
+  saco: 'sc',
+  br: 'br',
+  barra: 'br',
+  rl: 'rl',
+  rolo: 'rl',
+  pr: 'par',
+  par: 'par',
+  gl: 'gl',
+  galao: 'gl',
+  lata: 'lata',
+  balde: 'balde',
+  tb: 'tb',
+  tubo: 'tb',
+  cj: 'cj',
+  conj: 'cj',
+  conjunto: 'cj',
+  jg: 'jg',
+  jogo: 'jg',
+  t: 't',
+  ton: 't',
+};
+/** Unidade para comparar: sem acento, caixa, ponto nem espaço, com os sinônimos comuns ("UND" = "un", "M²" = "m2").
+ * Não converte uma unidade em outra (regra 7: caixa e unidade são unidades diferentes). */
+export function normalizeUnit(unit: string): string {
+  const key = stockKey(unit).replace(/²/g, '2').replace(/³/g, '3').replace(/[\s.]/g, '');
+  return UNIT_SYNONYMS[key] ?? key;
+}
+export const sameUnit = (a: string, b: string) => normalizeUnit(a) === normalizeUnit(b);
+
+export type ConfrontIssueKind = 'sem-pedido' | 'sem-par' | 'unidade' | 'quantidade' | 'unitario' | 'total' | 'frete';
+export interface ConfrontIssue {
+  kind: ConfrontIssueKind;
+  /** Frase pronta para a tela e o e-mail, com os dois valores e a diferença. */
+  message: string;
+}
+
+export interface ConfrontLine {
+  item: NfeItem;
+  pair: EntryPair;
+  orderItem: PurchaseOrderItem | null;
+  /** Unitário líquido da nota: (total − desconto) ÷ quantidade. */
+  unitNet: number;
+  /** Total líquido do item na nota: total − desconto. */
+  totalNet: number;
+  /** Em aberto no item do pedido para esta linha (descontado o que outras linhas da nota já levam). */
+  open: number | null;
+  issues: ConfrontIssue[];
+}
+
+export interface Confront {
+  lines: ConfrontLine[];
+  ok: boolean;
+  /** Quantas linhas têm erro. */
+  failing: number;
+  /** Nenhum pedido marcado: a tela pede para marcar antes de qualquer conta. */
+  needsOrder: boolean;
+  /** Soma dos totais líquidos da nota e do pedido (quantidade da nota × preço líquido), só das linhas com par. */
+  totals: { nfe: number; order: number };
+}
+
+const money = formatStockMoney;
+const signed = (value: number, format: (value: number) => string, unit = '') =>
+  `${format(Math.abs(value))}${unit} a ${value > 0 ? 'mais' : 'menos'}`;
+
+/** Confronta cada item da nota com o item do pedido ligado a ele. Linha sem par é erro; com par, unidade
+ * diferente é erro (e as contas não seguem, porque comparariam coisas diferentes); senão quantidade (≤ em
+ * aberto), unitário líquido, total do item e frete, cada um com a sua folga. */
+export function confrontEntry(
+  items: readonly NfeItem[],
+  orderItems: readonly PurchaseOrderItem[],
+  pairs: readonly EntryPair[],
+  ordersSelected: number,
+): Confront {
+  const byKey = new Map(orderItems.map(item => [orderItemKey(item), item]));
+  const used = new Map<string, number>();
+  const lines: ConfrontLine[] = items.map(item => {
+    const pair = pairs.find(entry => entry.nfeIndex === item.index) ?? { nfeIndex: item.index, orderItem: null, origin: null };
+    const orderItem = pair.orderItem ? (byKey.get(pair.orderItem) ?? null) : null;
+    const totalNet = roundMoney(item.total - item.discount);
+    const unitNet = item.quantity > 0 ? totalNet / item.quantity : 0;
+    const issues: ConfrontIssue[] = [];
+    if (!orderItem) {
+      issues.push(
+        ordersSelected
+          ? { kind: 'sem-par', message: 'Item da nota sem par no pedido. Escolha o item do pedido ou avise o Suprimentos.' }
+          : { kind: 'sem-pedido', message: 'Marque o pedido de compra desta nota.' },
+      );
+      return { item, pair, orderItem, unitNet, totalNet, open: null, issues };
+    }
+    const key = orderItemKey(orderItem);
+    const open = roundQuantity(Math.max(0, orderItem.open - (used.get(key) ?? 0)));
+    used.set(key, roundQuantity((used.get(key) ?? 0) + item.quantity));
+    if (!sameUnit(item.unit, orderItem.unit)) {
+      issues.push({
+        kind: 'unidade',
+        message: `Unidade diferente: nota em ${item.unit || '(sem unidade)'}, pedido em ${orderItem.unit || '(sem unidade)'}. Não há conversão automática.`,
+      });
+      return { item, pair, orderItem, unitNet, totalNet, open, issues };
+    }
+    const unit = ` ${orderItem.unit}`;
+    if (item.quantity > open + QUANTITY_EPS)
+      issues.push({
+        kind: 'quantidade',
+        message: `Quantidade maior que a em aberto no pedido: nota ${formatStockQuantity(item.quantity)}${unit}, em aberto ${formatStockQuantity(open)}${unit} (${signed(roundQuantity(item.quantity - open), formatStockQuantity, unit)}).`,
+      });
+    const unitDiff = unitNet - orderItem.netPrice;
+    if (Math.abs(unitDiff) > UNIT_PRICE_TOLERANCE + 1e-9)
+      issues.push({
+        kind: 'unitario',
+        message: `Custo unitário diferente: nota ${money(unitNet)}, pedido ${money(orderItem.netPrice)} (${signed(roundMoney(unitDiff), money)}).`,
+      });
+    const orderTotal = roundMoney(item.quantity * orderItem.netPrice);
+    const totalDiff = roundMoney(totalNet - orderTotal);
+    if (Math.abs(totalDiff) > ITEM_TOTAL_TOLERANCE + 1e-9)
+      issues.push({
+        kind: 'total',
+        message: `Custo total do item diferente: nota ${money(totalNet)}, pedido ${money(orderTotal)} (${signed(totalDiff, money)}).`,
+      });
+    const orderFreight = roundMoney(item.quantity * orderItem.freightUnitPrice);
+    const freightDiff = roundMoney(item.freight - orderFreight);
+    if (Math.abs(freightDiff) > FREIGHT_TOLERANCE + 1e-9)
+      issues.push({
+        kind: 'frete',
+        message: `Frete diferente: nota ${money(item.freight)}, pedido ${money(orderFreight)} (${signed(freightDiff, money)}).`,
+      });
+    return { item, pair, orderItem, unitNet, totalNet, open, issues };
+  });
+  const failing = lines.filter(line => line.issues.length).length;
+  const paired = lines.filter(line => line.orderItem);
+  return {
+    lines,
+    ok: lines.length > 0 && failing === 0,
+    failing,
+    needsOrder: ordersSelected === 0,
+    totals: {
+      nfe: roundMoney(paired.reduce((sum, line) => sum + line.totalNet, 0)),
+      order: roundMoney(paired.reduce((sum, line) => sum + line.item.quantity * (line.orderItem?.netPrice ?? 0), 0)),
+    },
+  };
+}
+
+// ----- O lançamento no Sienge (regra 10) -----
+
+/** Documento das notas de compra da ATR no Sienge (o Sienge guarda "NFE " com o espaço do campo de 4). */
+export const STOCK_ENTRY_DOCUMENT_ID = 'NFE';
+/** Tipo de movimento "Compra". */
+export const STOCK_ENTRY_MOVEMENT_TYPE = 1;
+
+export interface InvoiceHeaderBody {
+  documentId: string;
+  number: string;
+  series: string;
+  supplierId: number;
+  companyId: number;
+  movementTypeId: number;
+  movementDate: string;
+  issueDate: string;
+  notes: string;
+}
+
+/** Corpo de `POST /purchase-invoices`. A chave da NF-e não tem campo no cabeçalho da API (a nota entra como
+ * "à mão"), então vai escrita nas observações, com quem conferiu e os pedidos. */
+export function buildInvoiceHeader(input: {
+  note: NfeNote;
+  supplierId: number;
+  companyId: number;
+  movementDate: string;
+  actorName: string;
+  purchaseOrderIds: readonly number[];
+}): InvoiceHeaderBody {
+  const { note } = input;
+  if (!note.issueDate) throw new Error('A nota está sem data de emissão.');
+  const orders =
+    input.purchaseOrderIds.length === 1 ? `ao pedido ${input.purchaseOrderIds[0]}` : `aos pedidos ${input.purchaseOrderIds.join(', ')}`;
+  return {
+    documentId: STOCK_ENTRY_DOCUMENT_ID,
+    number: String(note.number),
+    series: String(note.series),
+    supplierId: input.supplierId,
+    companyId: input.companyId,
+    movementTypeId: STOCK_ENTRY_MOVEMENT_TYPE,
+    movementDate: input.movementDate,
+    issueDate: note.issueDate,
+    notes:
+      `Chave de acesso da NF-e: ${note.key}. Entrada conferida ${orders} e lançada pelo Obra 360 (aba 2.5) por ${input.actorName}.`.slice(
+        0,
+        500,
+      ),
+  };
+}
+
+export interface InvoiceDelivery {
+  purchaseOrderId: number;
+  itemNumber: number;
+  deliveryScheduleNumber: number;
+  deliveredQuantity: number;
+  keepBalance: boolean;
+}
+
+/** Corpo de `POST /purchase-invoices/{n}/items/purchase-orders/delivery-schedules`: a quantidade de cada item do
+ * pedido (somadas as linhas da nota ligadas a ele) distribuída pelas entregas em aberto, da mais antiga para a
+ * mais nova, sempre mantendo o saldo do pedido. Só de confronto que bateu. */
+export function buildInvoiceDeliveries(confront: Confront): { deliveriesOrder: InvoiceDelivery[] } {
+  if (!confront.ok) throw new Error('O confronto não bateu: nada é lançado no Sienge.');
+  const totals = new Map<string, { orderItem: PurchaseOrderItem; quantity: number }>();
+  for (const line of confront.lines) {
+    if (!line.orderItem) continue;
+    const key = orderItemKey(line.orderItem);
+    const current = totals.get(key) ?? { orderItem: line.orderItem, quantity: 0 };
+    current.quantity = roundQuantity(current.quantity + line.item.quantity);
+    totals.set(key, current);
+  }
+  const deliveriesOrder: InvoiceDelivery[] = [];
+  for (const { orderItem, quantity } of totals.values()) {
+    let rest = quantity;
+    for (const schedule of orderItem.schedules) {
+      if (rest <= QUANTITY_EPS) break;
+      if (schedule.open <= QUANTITY_EPS) continue;
+      const take = roundQuantity(Math.min(schedule.open, rest));
+      deliveriesOrder.push({
+        purchaseOrderId: orderItem.purchaseOrderId,
+        itemNumber: orderItem.itemNumber,
+        deliveryScheduleNumber: schedule.number,
+        deliveredQuantity: take,
+        keepBalance: true,
+      });
+      rest = roundQuantity(rest - take);
+    }
+    if (rest > QUANTITY_EPS)
+      throw new Error(
+        `O item ${orderItem.itemNumber} do pedido ${orderItem.purchaseOrderId} não tem entrega em aberto que receba a quantidade.`,
+      );
+  }
+  return { deliveriesOrder };
+}
+
+/** O número interno da nota criada, do corpo do 201 ou do `Location` (".../purchase-invoices/35341"). */
+export function invoiceSequentialOf(body: unknown, location: string | null): number | null {
+  const fromBody = isRecord(body) ? int(body.sequentialNumber) : null;
+  if (fromBody) return fromBody;
+  const fromLocation = location?.match(/purchase-invoices\/(\d+)/)?.[1];
+  return fromLocation ? Number(fromLocation) : null;
+}
+
+// ----- O registro de cada entrada (tabela `stock_entries`, migração 0069) -----
+
+/** Situações (regra 14). A tela mostra três para quem acompanha: Divergente, Lançada no Sienge e Falha no
+ * lançamento; "lançando" só existe durante a gravação e "recusada" é a recusa do Sienge sem nada criado lá. */
+export const STOCK_ENTRY_STATUSES = ['divergent', 'sending', 'launched', 'failed', 'refused'] as const;
+export type StockEntryStatus = (typeof STOCK_ENTRY_STATUSES)[number];
+export const STOCK_ENTRY_STATUS_LABEL: Record<StockEntryStatus, string> = {
+  divergent: 'Divergente',
+  sending: 'Lançando',
+  launched: 'Lançada no Sienge',
+  failed: 'Falha no lançamento',
+  refused: 'Recusada pelo Sienge',
+};
+
+/** Uma linha do confronto como fica gravada (e como o e-mail e a visão "Entradas" a mostram). */
+export interface StockEntryLine {
+  index: number;
+  description: string;
+  unit: string;
+  quantity: number;
+  unitNet: number;
+  totalNet: number;
+  purchaseOrderId: number | null;
+  itemNumber: number | null;
+  resourceId: number | null;
+  orderDescription: string;
+  orderUnit: string;
+  orderNetPrice: number | null;
+  open: number | null;
+  pairOrigin: PairOrigin | null;
+  issues: ConfrontIssue[];
+}
+
+export const entryLinesOf = (confront: Confront): StockEntryLine[] =>
+  confront.lines.map(line => ({
+    index: line.item.index,
+    description: line.item.description,
+    unit: line.item.unit,
+    quantity: line.item.quantity,
+    unitNet: Math.round(line.unitNet * 10_000) / 10_000,
+    totalNet: line.totalNet,
+    purchaseOrderId: line.orderItem?.purchaseOrderId ?? null,
+    itemNumber: line.orderItem?.itemNumber ?? null,
+    resourceId: line.orderItem?.resourceId ?? null,
+    orderDescription: line.orderItem?.description ?? '',
+    orderUnit: line.orderItem?.unit ?? '',
+    orderNetPrice: line.orderItem?.netPrice ?? null,
+    open: line.open,
+    pairOrigin: line.pair.origin,
+    issues: line.issues,
+  }));
+
+export interface StockEntryRecord {
+  /** Gerado pela tela a cada tentativa de salvar ou avisar (idempotência do envio). */
+  id: string;
+  workId: string;
+  account: SiengeAccount;
+  costCenterId: number;
+  companyId: number | null;
+  nfeKey: string;
+  nfeNumber: number;
+  nfeSeries: number;
+  issueDate: string | null;
+  supplierId: number | null;
+  supplierCnpj: string;
+  supplierName: string;
+  purchaseOrderIds: number[];
+  /** Soma dos totais líquidos dos itens da nota. */
+  total: number;
+  status: StockEntryStatus;
+  lines: StockEntryLine[];
+  /** Linhas com erro no confronto (0 quando bateu). */
+  failing: number;
+  /** Número interno da nota de compra criada no Sienge (`sequentialNumber`), quando foi criada. */
+  invoiceSequential: number | null;
+  /** O que foi enviado ao Sienge: cabeçalho e entregas. */
+  payload: { header: InvoiceHeaderBody; deliveries: { deliveriesOrder: InvoiceDelivery[] } } | null;
+  siengeStatus: number | null;
+  error: string;
+  /** Quando o e-mail da divergência entrou na fila (só nas divergentes). */
+  notifiedAt: string | null;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ----- Pedidos e respostas da rota /api/estoque/entrada -----
+
+export const STOCK_ENTRY_ACTIONS = ['conferir', 'avisar', 'lancar'] as const;
+export type StockEntryAction = (typeof STOCK_ENTRY_ACTIONS)[number];
+
+export interface StockEntryRequest {
+  action: StockEntryAction;
+  key: string;
+  /** Pedidos marcados na tela; ausente na primeira leitura (o servidor marca os citados na nota). */
+  purchaseOrderIds?: number[];
+  /** Pares trocados na tela. */
+  pairs?: EntryPairChoice[];
+  /** `avisar` e `lancar`: identificador da tentativa, gerado pela tela. */
+  entryId?: string;
+}
+
+/** Valida o corpo do POST. Lança `Error` com a mensagem para a tela. */
+export function parseStockEntryRequest(body: unknown): StockEntryRequest {
+  if (!isRecord(body)) throw new Error('Pedido inválido.');
+  const action = body.action;
+  if (typeof action !== 'string' || !(STOCK_ENTRY_ACTIONS as readonly string[]).includes(action)) throw new Error('Ação inválida.');
+  if (typeof body.key !== 'string' || body.key.length > 400) throw new Error('Chave de acesso inválida.');
+  const request: StockEntryRequest = { action: action as StockEntryAction, key: body.key };
+  if (body.purchaseOrderIds !== undefined) {
+    if (!Array.isArray(body.purchaseOrderIds) || body.purchaseOrderIds.length > 20) throw new Error('Pedidos inválidos.');
+    const ids = body.purchaseOrderIds.map(int);
+    if (ids.some(id => id === null)) throw new Error('Pedidos inválidos.');
+    request.purchaseOrderIds = [...new Set(ids as number[])];
+  }
+  if (body.pairs !== undefined) {
+    if (!Array.isArray(body.pairs) || body.pairs.length > 500) throw new Error('Pares inválidos.');
+    request.pairs = body.pairs.map(pair => {
+      if (!isRecord(pair)) throw new Error('Pares inválidos.');
+      const nfeIndex = int(pair.nfeIndex);
+      const orderItem = pair.orderItem;
+      if (!nfeIndex || !(orderItem === null || (typeof orderItem === 'string' && /^\d+-\d+$/.test(orderItem))))
+        throw new Error('Pares inválidos.');
+      return { nfeIndex, orderItem };
+    });
+  }
+  if (action !== 'conferir') {
+    if (typeof body.entryId !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(body.entryId))
+      throw new Error('Identificador da entrada inválido.');
+    request.entryId = body.entryId;
+  }
+  return request;
+}
+
+/** Um pedido do fornecedor na obra, como a tela o lista. */
+export interface StockEntryOrderOption {
+  id: number;
+  date: string | null;
+  status: string;
+  totalAmount: number;
+  buyer: string;
+  /** A nota cita este pedido em algum item. */
+  cited: boolean;
+  selected: boolean;
+}
+
+/** Resposta de `conferir` (e de `avisar`/`lancar` quando o confronto refeito no servidor não deixa seguir). */
+export interface StockEntryCheck {
+  key: string;
+  note: NfeNote;
+  supplier: { ids: number[]; name: string; cnpj: string };
+  orders: StockEntryOrderOption[];
+  /** Itens dos pedidos marcados, para a troca de par na tela. */
+  orderItems: PurchaseOrderItem[];
+  pairs: EntryPair[];
+  confront: Confront;
+  /** Pode salvar: confronto bateu e o lançamento está disponível. */
+  canLaunch: boolean;
+  /** Por que o lançamento não está disponível mesmo com o confronto batendo (ex.: migração não aplicada). */
+  launchBlocked?: string;
+}
+
+/** Linha da tela D: o que entrou no estoque, com o saldo antes e depois (relido do Sienge). */
+export interface StockEntryStockLine {
+  resourceId: number;
+  description: string;
+  unit: string;
+  entered: number;
+  unitNet: number;
+  before: number | null;
+  after: number | null;
+}
+
+export type StockEntryLaunchResponse =
+  | {
+      status: 'launched';
+      entryId: string;
+      invoiceSequential: number | null;
+      launchedAt: string;
+      total: number;
+      purchaseOrderIds: number[];
+      stock: StockEntryStockLine[];
+      /** A posição não pôde ser relida depois do lançamento (a nota entrou mesmo assim). */
+      stockError?: string;
+      /** Repetição de um lançamento já feito com o mesmo identificador. */
+      duplicate?: boolean;
+    }
+  | { status: 'failed'; entryId: string; invoiceSequential: number | null; message: string }
+  | { status: 'refused'; entryId: string; message: string };
+
+export interface StockEntryNoticeResponse {
+  entryId: string;
+  /** Quantos e-mails entraram na fila. */
+  notified: number;
+  recipients: number;
+}
+
+export interface StockEntryListResponse {
+  available: boolean;
+  entries: StockEntryRecord[];
+}
+
+/** Erro de leitura que para a tela A antes de qualquer confronto (regras 2 a 5). */
+export interface StockEntryError {
+  error: string;
+  /** Qual parada: a tela escolhe o tom e o que oferecer. */
+  reason?:
+    | 'chave'
+    | 'repetida'
+    | 'nao-chegou'
+    | 'sem-liberacao'
+    | 'sem-fornecedor'
+    | 'sem-pedido'
+    | 'nota'
+    | 'sienge'
+    | 'lancamento-incerto'
+    /** O servidor falhou antes de falar com o Sienge (banco, configuração): nada foi gravado, pode tentar de novo. */
+    | 'preparo';
+  check?: StockEntryCheck;
+}
+
+export const STOCK_ENTRY_MESSAGES = {
+  migration: 'A entrada de nota está indisponível: aplique a migração 0069_stock_entries.sql no banco.',
+  notLinked: 'Esta obra ainda não está ligada a um empreendimento do Sienge. Faça a ligação em Configurações da obra.',
+  nfeDenied:
+    'O Sienge ainda não liberou a leitura de notas fiscais eletrônicas para o Obra 360 (pedido ao TI em 07/12/2026). Até lá, lance a nota direto no Sienge.',
+  notArrived:
+    'Esta nota ainda não chegou ao Sienge. O Sienge recebe a NF-e da SEFAZ algumas horas depois da emissão: tente mais tarde. Se o material precisar entrar hoje, fale com o Suprimentos.',
+  noSupplier: (cnpj: string) =>
+    `O fornecedor da nota (CNPJ ${formatCnpj(cnpj)}) não está cadastrado no Sienge. Fale com o Suprimentos: não há pedido de compra para ligar a nota.`,
+  noOrder: (supplier: string) =>
+    `Não há pedido de compra autorizado de ${supplier} com saldo em aberto nesta obra. Sem pedido, a nota não entra pelo Obra 360: fale com o Suprimentos.`,
+  writeDenied:
+    'O Sienge ainda não liberou a gravação de nota fiscal de compra para o Obra 360. Nada foi lançado. Lance a nota direto no Sienge.',
+  uncertain:
+    'O Sienge não confirmou o lançamento. Confira no Sienge se a nota de compra foi criada antes de qualquer nova tentativa. O Obra 360 não tenta de novo sozinho.',
+  sending:
+    'Esta nota está sendo lançada agora (ou o lançamento foi interrompido há pouco). Confira no Sienge em alguns minutos antes de bipar de novo.',
+  itemsFailed: (sequential: number | null, reason: string) =>
+    `O Sienge criou a nota de compra${sequential ? ` ${sequential}` : ''} e recusou os itens: ${reason} Peça ao Suprimentos para excluí-la no Sienge antes de bipar de novo. O Obra 360 não tenta de novo sozinho.`,
+  refused: (reason: string) => `O Sienge não lançou a nota: ${reason} Nada entrou no estoque.`,
+} as const;
+
+/** "já entrou pelo Obra 360 em 07/12 às 14:32 por Silvio Tito". */
+export function repeatedInObra360(entry: Pick<StockEntryRecord, 'createdAt' | 'createdByName' | 'invoiceSequential'>): string {
+  const at = new Date(Date.parse(entry.createdAt) - 3 * 3_600_000);
+  const day = `${String(at.getUTCDate()).padStart(2, '0')}/${String(at.getUTCMonth() + 1).padStart(2, '0')}`;
+  const time = `${String(at.getUTCHours()).padStart(2, '0')}:${String(at.getUTCMinutes()).padStart(2, '0')}`;
+  return `Esta nota já entrou pelo Obra 360 em ${day} às ${time}, por ${entry.createdByName || 'pessoa fora do cadastro'}${entry.invoiceSequential ? ` (nota de compra ${entry.invoiceSequential} no Sienge)` : ''}. Não dê entrada de novo.`;
+}
+/** "o Sienge já tem a nota de compra nº 234089 deste fornecedor, lançada em 04/12/2026 por GENILSON.MACIEL". */
+export function repeatedInSienge(invoice: SiengeInvoiceSummary): string {
+  const day = siengeDate(invoice.createdAt);
+  const when = day ? ` em ${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}` : '';
+  return `O Sienge já tem esta nota de compra (nº ${invoice.number}, série ${invoice.series || '—'}, lançamento ${invoice.sequentialNumber})${when}${invoice.createdBy ? ` por ${invoice.createdBy}` : ''}. Não dê entrada de novo. Se ela foi criada sem itens pelo Obra 360, peça ao Suprimentos para excluí-la no Sienge e bipe de novo.`;
+}
+
+// ----- Indicadores (regra 15: Dashboard geral, aba 0, resumo semanal e Claudia) -----
+
+export interface StockEntrySupplierRow {
+  supplier: string;
+  launched: number;
+  divergent: number;
+}
+
+export interface StockEntrySummary {
+  launched: number;
+  divergent: number;
+  failed: number;
+  refused: number;
+  /** Soma dos totais das lançadas. */
+  launchedValue: number;
+  /** Média de dias entre a emissão da nota e a entrada (só lançadas com data de emissão). */
+  averageDays: number | null;
+  maxDays: number | null;
+  /** Fornecedores com divergência, do que mais diverge para o que menos. */
+  bySupplier: StockEntrySupplierRow[];
+  lastAt: string | null;
+}
+
+/** Os números das entradas de uma obra (ou de todas) no período [from, to] (dias civis de Brasília, inclusive),
+ * pelo dia em que a entrada foi registrada. Sem período, conta tudo. A mesma nota divergente avisada várias
+ * vezes conta uma vez (pela chave); a nota que divergiu e depois foi lançada conta nas duas colunas. */
+export function summarizeStockEntries(records: readonly StockEntryRecord[], period?: { from: string; to: string }): StockEntrySummary {
+  const inPeriod = records.filter(record => {
+    if (!period) return true;
+    const day = stockDay(record.createdAt);
+    return day >= period.from && day <= period.to;
+  });
+  const launched = inPeriod.filter(record => record.status === 'launched');
+  const divergentKeys = new Map<string, StockEntryRecord>();
+  for (const record of inPeriod) if (record.status === 'divergent') divergentKeys.set(record.nfeKey, record);
+  const days = launched.flatMap(record =>
+    record.issueDate ? [Math.max(0, daysBetween(record.issueDate, stockDay(record.createdAt)))] : [],
+  );
+  const suppliers = new Map<string, StockEntrySupplierRow>();
+  const supplierOf = (record: StockEntryRecord) => record.supplierName || formatCnpj(record.supplierCnpj);
+  for (const record of launched) {
+    const row = suppliers.get(supplierOf(record)) ?? { supplier: supplierOf(record), launched: 0, divergent: 0 };
+    row.launched++;
+    suppliers.set(row.supplier, row);
+  }
+  for (const record of divergentKeys.values()) {
+    const row = suppliers.get(supplierOf(record)) ?? { supplier: supplierOf(record), launched: 0, divergent: 0 };
+    row.divergent++;
+    suppliers.set(row.supplier, row);
+  }
+  return {
+    launched: launched.length,
+    divergent: divergentKeys.size,
+    failed: inPeriod.filter(record => record.status === 'failed').length,
+    refused: inPeriod.filter(record => record.status === 'refused').length,
+    launchedValue: roundMoney(launched.reduce((sum, record) => sum + record.total, 0)),
+    averageDays: days.length ? Math.round((days.reduce((sum, value) => sum + value, 0) / days.length) * 10) / 10 : null,
+    maxDays: days.length ? Math.max(...days) : null,
+    bySupplier: [...suppliers.values()]
+      .filter(row => row.divergent > 0)
+      .sort((a, b) => b.divergent - a.divergent || a.supplier.localeCompare(b.supplier, 'pt-BR')),
+    lastAt: inPeriod.reduce<string | null>((last, record) => (!last || record.createdAt > last ? record.createdAt : last), null),
+  };
+}

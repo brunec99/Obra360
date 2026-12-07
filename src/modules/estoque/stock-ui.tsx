@@ -38,7 +38,8 @@ export function Segmented<T extends string>({
 }: {
   label: string;
   value: T | null;
-  options: readonly { id: T; label: string }[];
+  /** `tour`: o `data-tour` do botão da opção, para o passo do tour que aponta uma visão só. */
+  options: readonly { id: T; label: string; tour?: string }[];
   onChange: (value: T) => void;
   tourId?: string;
 }) {
@@ -48,6 +49,7 @@ export function Segmented<T extends string>({
         <button
           key={option.id}
           type="button"
+          data-tour={option.tour}
           aria-pressed={value === option.id}
           onClick={() => onChange(option.id)}
           className={`rounded-md px-3.5 py-1.5 text-sm font-semibold transition-colors ${value === option.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
