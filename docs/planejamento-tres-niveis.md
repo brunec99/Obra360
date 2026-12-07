@@ -2854,20 +2854,23 @@ Pedido do usuário: "quero ligar as tarefas do longo prazo do tau ao orçamento 
   1. Grupo de um serviço só vai inteiro para o pacote, no nível de grupo (código "UC5 04.001"), como o "Buscar do Sienge" por grupo.
   2. Grupo com itens de pacotes diferentes (contrapiso, pinturas, eletrodutos, quadros, fiação, elevadores, limpeza, balancins) é aberto item a item ("grupo › item"), como o nível item do "Buscar do Sienge".
   3. Grupo que serve a vários pacotes sem que os itens digam a qual (mão de obra elétrica e hidráulica de empreitada, materiais hidrossanitários, drywall, parte dos eletrodutos e das pinturas) é repartido pela duração planejada dos blocos de cada pacote; entre T1 e T2, meio a meio (cremalheira, elevadores). A repartição é em centavos pelo maior resto, e a soma das partes é o valor do grupo; as linhas de mesmo código são um item repartido para o "Buscar do Sienge", que mantém as proporções numa nova busca.
-  4. Indiretos (plantão de vendas, projetos, canteiro, consumos, segurança do trabalho, equipe e contingências) ficam não apropriados: não acompanham o avanço físico. No Atmos e no Essenza o Prevision os rateava por todos os pacotes.
+  4. Indiretos (plantão de vendas, projetos, canteiro, consumos, segurança do trabalho, equipe, equipamentos diversos e contingências) entraram primeiro não apropriados e, no mesmo dia, a pedido do usuário ("distribua os indiretos pela duração dos pacotes"), foram **repartidos por todos os 58 pacotes na proporção da duração de cada um** (soma das durações dos blocos em dias úteis, a mesma medida do peso por duração; 9.427 dias no total). Cada linha indireta virou uma por pacote, com o mesmo código (item repartido), e a linha de antes ficou com a maior parte. No Atmos e no Essenza o Prevision também os rateava por todos os pacotes.
   5. Grupos diretos sem pacote na Linha de Balanço (piscina e spa, tecnologia e segurança, churrasqueiras, pisos especiais do lazer) ficam não apropriados.
   6. 22 grupos foram para o pacote mais próximo e ficaram marcados "confira" na proposta (exemplos: brises em EXT - Revestimentos, portas corta-fogo e vistas de elevador em RET - Finalização Corredores, locação de balancins e andaimes em EXT - Emboço Externo, gás e bombas na prumada hidráulica).
-  7. Pacote sem item no orçamento (EXT - Piso elevado) ganha a linha "Sem custo no orçamento do Sienge (peso zero)", de R$ 0,00, sem código, para valer a regra do IDP (peso por custo só com todo pacote com blocos apropriado; zero conta).
+  7. Pacote sem item no orçamento (EXT - Piso elevado) ganhou a linha "Sem custo no orçamento do Sienge (peso zero)", de R$ 0,00, sem código, para valer a regra do IDP (peso por custo só com todo pacote com blocos apropriado; zero conta). Com o rateio dos indiretos ele passou a ter custo, e essa linha foi apagada.
 
 ### Carga feita em produção (`takt-hub`, 06/12/2026)
 
 - 275 linhas gravadas pelo `save_costs` da tela (mesma validação do "Salvar"), nenhuma apagada: 217 apropriadas, com 82,6% do orçamento, e 58 não apropriadas. Os 58 pacotes têm custo (57 com valor e o Piso elevado com R$ 0). O total da obra é o total do orçamento do Sienge.
 - O IDP passou ao peso por custo. Na medição 1 (23/11/2026), contra a linha de base "Prevision": **1,39** (real 6,52%, planejado 4,70%); pelo peso por duração era 1,07 (real 1,26%, planejado 1,18%). Os pacotes já iniciados (escavação, contenção e fundações) pesam bem mais no custo do que na duração.
+- Ainda em 06/12, às 22h44, três linhas foram trocadas de pacote pela tela: guincho de coluna e guindastes (indiretos) para EQP - Grua e churrasqueiras (direto sem pacote) para CLI - Infra de climatização Alv. O rateio respeitou essas trocas.
+- **Rateio dos indiretos** (gravado em 06/12, perto das 22h50): 52 linhas indiretas repartidas pelos 58 pacotes, 3.016 gravações em dois lotes do `save_costs` (cada código inteiro num lote, para o total não variar entre eles) e a linha de R$ 0 apagada. A obra ficou com 3.238 itens, o mesmo total, **98,3% do orçamento nos pacotes** e só 3 linhas sem pacote (piscina e spa, tecnologia e segurança, pisos especiais). IDP pelo custo na medição 1: **1,37** (real 5,67%, planejado 4,13%; era 1,39). Perdem peso os pacotes caros e curtos (Estrutura de concreto de 21,1% para 18,5% do apropriado, Esquadrias, Revestimentos externos, Escavação, Contenção); ganham os longos e baratos (infras elétricas, massa corrida, contrapiso).
+- Cópia de antes do rateio: `~/Applications/Obra360-backups/custos-TAU-antes-indiretos-2026-12-07.json` (data UTC).
 - Cópia dos itens de antes (lista vazia): `~/Applications/Obra360-backups/custos-TAU-antes-sienge-2026-12-06.json`. O de-para, a proposta e o script de gravação ficaram em `~/Applications/Obra360-backups/custos-TAU-sienge-2026-12-06/` (fora do repositório, porque têm os valores).
 
 ### Decisões
 
-- Peso de cada pacote = custo direto dele; indiretos não rateados (pode ser revisto, rateando-os como o Prevision faz).
+- Peso de cada pacote = custo direto dele mais a parte dos indiretos proporcional à sua duração (decisão do usuário, no lugar de deixar os indiretos de fora). A duração é a soma das durações dos blocos, não o intervalo do primeiro ao último bloco: um pacote com blocos espaçados não ganha indireto pelo tempo parado.
 - Nenhum pacote novo para piscina, tecnologia e churrasqueiras.
 - Sem script no repositório: a carga é única e tudo segue editável na tela Custos; um novo "Buscar do Sienge" mantém os pacotes e as repartições.
 
@@ -2875,8 +2878,9 @@ Pedido do usuário: "quero ligar as tarefas do longo prazo do tau ao orçamento 
 
 - Simulação antes da gravação: as 275 linhas passaram pelo `parseLobCommand` e pelo `planLobCommand` (`saved: 275`, `removed: 0`), com o Tauá confirmado sem itens.
 - Conferido no banco depois: 275 itens, total igual ao do orçamento, nenhum pacote com blocos sem item, `lobWeights` em modo `cost`.
+- Rateio: o script parou na primeira simulação porque três linhas tinham mudado pela tela depois da carga; passou a pular indireto já apropriado e a recusar qualquer outra diferença. Os dois lotes foram validados contra o banco (`saved: 2958` e `saved: 58, removed: 1`) e, depois de gravados, conferidos: 3.238 itens, total igual ao de antes, nenhum pacote com blocos sem item.
 
 ### Pendências
 
 - A equipe do Tauá conferir os 22 casamentos "confira" e trocar o pacote na tela Custos onde preciso.
-- Conferir a tela Custos logado no Tauá.
+- Conferir a tela Custos logado no Tauá, agora com 3.238 linhas (o Atmos tem 1.755).
