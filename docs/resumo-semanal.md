@@ -111,7 +111,7 @@ usuário. **Falta:** o primeiro sábado real (05/12) e conferir a situação do 
 O payload antigo (`weeklyPayload`, modelo `obra360.resumo_semanal`) não é mais usado pelo envio; fica no domínio
 com os testes, e o modelo antigo continua registrado no Takt Hub.
 
-## Entradas de nota no resumo (07/12/2026; código no ramo `entrada-nota`, não publicado)
+## Entradas de nota no resumo (07/12/2026; publicado como V1.22.1)
 
 Regra 15 do modelo "Entrada de nota" da aba 2.5 ([Estoque](estoque.md#entrada-de-nota-07122026)): o resumo ganhou a
 seção **"Entradas de nota (2.5)"**, em Controles de obra, só com as obras que tiveram entrada de nota na semana

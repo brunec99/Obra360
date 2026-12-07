@@ -41,6 +41,19 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.22.1',
+    date: '2026-12-07',
+    level: 'feature',
+    title: 'Estoque: entrada de nota pela chave da NF-e, conferida com o pedido e lançada no Sienge',
+    changes: [
+      'Estoque (2.5): botão “Entrada de nota”. O almoxarife bipa ou digita a chave de 44 dígitos da NF-e; o Obra 360 busca a nota no Sienge, acha os pedidos de compra em aberto do fornecedor na obra e confronta cada insumo: quantidade, custo unitário, custo total e frete.',
+      'Bateu tudo: “Salvar entrada” lança a nota de compra no Sienge ligada às entregas do pedido, e os insumos entram no estoque. O financeiro completa o resto da nota no Sienge, como hoje.',
+      'Não bateu: a tela mostra o que está diferente em cada insumo, nada vai ao Sienge, e “Avisar o Suprimentos” manda um e-mail a quem tem “Aviso de divergência de nota” marcado em Configurações → Acessos.',
+      'A mesma nota não entra duas vezes: nota já lançada no Obra 360 ou já existente no Sienge para o fornecedor é barrada antes de qualquer gravação.',
+      'Aba “Entradas” no Estoque com o histórico das notas conferidas, lançadas e divergentes. Quadro de entradas de nota no Dashboard geral, na aba 0, no PDF e no resumo semanal; a Claudia responde sobre as notas de cada obra.',
+    ],
+  },
+  {
     version: '1.21.1',
     date: '2026-12-05',
     level: 'feature',
@@ -51,6 +64,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'O login do Sienge vale por Sienge: no Tauá, cada pessoa liga o login da Dreamis, guardado à parte do da ATR.',
       'Estoque (2.5) e “Buscar do Sienge” da visão Custos leem o Sienge da obra: no Tauá, a posição, as saídas e o orçamento vêm da Dreamis.',
     ],
+    commit: 'dc6cdaaa1f07',
   },
   {
     version: '1.20.1',

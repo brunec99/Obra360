@@ -486,8 +486,8 @@ Na tela, "não está no Sienge" (depois de conferir) troca o `batchId` e libera 
 
 ## Entrada de nota (07/12/2026)
 
-**Situação (07/12/2026, fim do dia): código pronto no ramo `entrada-nota`, não publicado; migração 0069 criada, não
-aplicada; nenhum lançamento real no Sienge.** O dono do produto aprovou o modelo e mandou programar ("pode começar a
+**Situação (07/12/2026, noite): migração 0069 aplicada no `takt-hub` e código publicado em produção como V1.22.1;
+nenhum lançamento real no Sienge ainda.** O dono do produto aprovou o modelo e mandou programar ("pode começar a
 codar") no mesmo dia. O que foi programado está em [O que foi programado](#o-que-foi-programado-07122026), abaixo da
 pesquisa e das regras.
 
@@ -680,7 +680,7 @@ as linhas com erro (descrição da nota, item do pedido, em aberto, cada erro), 
 "Nada foi lançado no Sienge…" e o link da visão "Entradas". Nota grande é resumida em etapas até caber. Sem destinatário,
 a divergência fica gravada e a tela avisa que ninguém está marcado.
 
-#### Banco (`0069_stock_entries.sql`, criada, **não aplicada**)
+#### Banco (`0069_stock_entries.sql`, aplicada no `takt-hub` em 07/12/2026)
 
 Tabela `stock_entries`: uma linha por tentativa (id da tela, obra, conta do Sienge, centro de custo, empresa, chave,
 nº, série, emissão, fornecedor, pedidos, total, situação, linhas do confronto em JSON, nº de linhas com erro, nº da
@@ -737,9 +737,14 @@ com a frase da migração, e conferir e avisar seguem (o aviso falha ao gravar).
   14 pedidos. `GET /nfes` respondia 403 até a liberação do Gabriel (17h29); às 20h, a NF-e inteira já vinha (ver
   Dependências externas).
 - Testes de unidade com Sienge e Supabase simulados. **Nenhuma gravação real** no Sienge nem no banco.
-- Pendente: o `tsc`, `lint`, `prettier`, `test`, `validate:migrations`, `build` e `e2e` da CI no ramo inteiro (em
-  andamento no fechamento deste texto); QA no navegador com APIs simuladas; aplicar a 0069; o primeiro lançamento
-  real, só depois da liberação do Gabriel, com aviso a ele e OK do dono do produto.
+- CI local completa no ramo inteiro em 07/12/2026 (`verify:portal-kit`, `tsc`, `lint` sem erro, `prettier`, testes de
+  unidade, `validate:migrations`, `build` e `e2e` 12 verdes) e `npm audit` sem alerta alto. A 0069 foi aplicada no
+  `takt-hub` na noite de 07/12/2026 (tabela, 4 índices, RLS e grant ao `service_role` conferidos no catálogo, iguais
+  aos da `stock_movements`), e o código subiu como V1.22.1.
+- Pendente: QA no navegador logado em produção; marcar em Configurações → Acessos quem recebe o "Aviso de divergência
+  de nota"; o primeiro lançamento real (nota pequena, com pedido no Sienge), com aviso ao Gabriel e OK do dono do
+  produto; combinar com o fiscal (Amanda) que a nota lançada pela API vai sem a chave no campo próprio (a chave fica
+  nas observações).
 
 ## Decisões
 
