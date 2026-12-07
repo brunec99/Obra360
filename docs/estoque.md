@@ -583,8 +583,14 @@ a 10 obrigatória para abrir o card na Central; falha do Pipefy não refaz o Sie
    consulta "Notas Fiscais Eletrônicas de Produto" (`GET /nfes`, `/nfes/{chave}` e detalhes), inclusão de "Nota
    Fiscal de Compra" (`POST /purchase-invoices`) e inclusão de itens pelo pedido (`POST /purchase-invoices/
    {sequentialNumber}/items/purchase-orders/delivery-schedules`). Prometido avisar antes de qualquer
-   lançamento de teste. Sem resposta ainda. **Enquanto não liberar, a tela para em "sem liberação" (403 na
-   nota) e nada é lançado.**
+   lançamento de teste. **Resposta do Gabriel às 17h29 de 07/12/2026: liberou todos os recursos para
+   `atrincorporadora-bruno`** e pediu a lista completa e o nome do usuário de API do servidor do Obra 360 (o
+   Thiago sabe qual é: "o mesmo dos sistemas de IA da ATR", 24/11) para liberar também. Conferido por leitura às
+   20h: `GET /nfes?startDate=&endDate=` (147 NF-e de 01 a 07/12), `/nfes/{chave}`, `/itens`, `/issuers-recipients`
+   e `/icms` respondem 200, com os nomes de campo que o domínio lê (`codigoProdutoOuServico` sem o ponto e
+   vírgula, `valorTotalBrutoProdutosOuServicos`, `totalNotaFiscal`, `totalFrete`). A gravação não foi exercitada.
+   **Enquanto o usuário do servidor não for liberado, em produção a tela para em "sem liberação" e nada é
+   lançado.**
 2. Amanda (fiscal): aceitar a nota lançada pela API sem a chave da NF-e, com a chave na observação (regra 10).
    Não pedido.
 3. Só na próxima etapa (Pipefy): chave de API de um usuário de serviço com acesso aos pipes 6.1 e 7.0; campos do
@@ -726,7 +732,8 @@ com a frase da migração, e conferir e avisar seguem (o aviso falha ao gravar).
 
 - Leituras reais com a credencial local, só consulta: `GET /creditors?cnpj=` acha o fornecedor com ou sem máscara;
   `GET /enterprises/34` traz `companyId: 7`; `GET /purchase-orders?buildingId=34&authorized=true&status=PENDING` lista
-  14 pedidos. `GET /nfes` segue 403.
+  14 pedidos. `GET /nfes` respondia 403 até a liberação do Gabriel (17h29); às 20h, a NF-e inteira já vinha (ver
+  Dependências externas).
 - Testes de unidade com Sienge e Supabase simulados. **Nenhuma gravação real** no Sienge nem no banco.
 - Pendente: o `tsc`, `lint`, `prettier`, `test`, `validate:migrations`, `build` e `e2e` da CI no ramo inteiro (em
   andamento no fechamento deste texto); QA no navegador com APIs simuladas; aplicar a 0069; o primeiro lançamento
