@@ -584,13 +584,15 @@ a 10 obrigatória para abrir o card na Central; falha do Pipefy não refaz o Sie
    Fiscal de Compra" (`POST /purchase-invoices`) e inclusão de itens pelo pedido (`POST /purchase-invoices/
    {sequentialNumber}/items/purchase-orders/delivery-schedules`). Prometido avisar antes de qualquer
    lançamento de teste. **Resposta do Gabriel às 17h29 de 07/12/2026: liberou todos os recursos para
-   `atrincorporadora-bruno`** e pediu a lista completa e o nome do usuário de API do servidor do Obra 360 (o
-   Thiago sabe qual é: "o mesmo dos sistemas de IA da ATR", 24/11) para liberar também. Conferido por leitura às
-   20h: `GET /nfes?startDate=&endDate=` (147 NF-e de 01 a 07/12), `/nfes/{chave}`, `/itens`, `/issuers-recipients`
-   e `/icms` respondem 200, com os nomes de campo que o domínio lê (`codigoProdutoOuServico` sem o ponto e
-   vírgula, `valorTotalBrutoProdutosOuServicos`, `totalNotaFiscal`, `totalFrete`). A gravação não foi exercitada.
-   **Enquanto o usuário do servidor não for liberado, em produção a tela para em "sem liberação" e nada é
-   lançado.**
+   `atrincorporadora-bruno`** e perguntou qual é o usuário de API do servidor. **Não há outro (dono do produto,
+   07/12/2026): o Obra 360 fala com o Sienge da ATR sempre com esse mesmo usuário de API, no servidor também, como no
+   Diário de Obra; o que muda por pessoa é o login do Sienge de cada um (`profiles.sienge_user_code`), que o diário
+   manda como responsável.** A liberação está completa. Conferido por leitura às 20h: `GET /nfes?startDate=&endDate=`
+   (147 NF-e de 01 a 07/12), `/nfes/{chave}`, `/itens`, `/issuers-recipients` e `/icms` respondem 200, com os nomes de
+   campo que o domínio lê (`codigoProdutoOuServico` sem o ponto e vírgula, `valorTotalBrutoProdutosOuServicos`,
+   `totalNotaFiscal`, `totalFrete`). A gravação não foi exercitada. Diferença em relação ao diário: o cadastro da
+   nota de compra não tem campo de responsável na API, então o Sienge grava a nota como criada pelo usuário de API;
+   quem conferiu fica na observação da nota e em `stock_entries`.
 2. Amanda (fiscal): aceitar a nota lançada pela API sem a chave da NF-e, com a chave na observação (regra 10).
    Não pedido.
 3. Só na próxima etapa (Pipefy): chave de API de um usuário de serviço com acesso aos pipes 6.1 e 7.0; campos do
