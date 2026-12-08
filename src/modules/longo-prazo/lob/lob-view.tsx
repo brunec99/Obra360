@@ -1034,6 +1034,9 @@ function LobViewInner({ workId }: { workId: string }) {
   const calendar = data.calendar;
   /** A linha de base que o IDP usa quando o seletor está vazio (regra 4), para o rótulo da opção vazia. */
   const defaultIdpBaseline = performanceBaseline(data.baselines);
+  /** Linha de base das datas da Tabela e do painel do bloco (08/12/2026): a do seletor ou, sem escolha, a
+   * mesma do IDP (a manual mais recente). O gráfico só desenha a linha de base quando ela é escolhida. */
+  const datesBaseline = baseline ?? defaultIdpBaseline;
   const physical = progress?.physical;
   const planned = progress?.planned;
   const baselinePlanned = progress?.baselinePlanned;
@@ -1735,7 +1738,7 @@ function LobViewInner({ workId }: { workId: string }) {
             key={selected.id}
             activity={selected}
             data={data}
-            baseline={baseline}
+            baseline={datesBaseline}
             percents={percents}
             today={today}
             readOnly={readOnly}
@@ -1855,7 +1858,9 @@ function LobViewInner({ workId }: { workId: string }) {
           >
             {/* Vazio = nada no gráfico; o IDP cai na regra 4 (manual mais recente) e diz qual usa na dica. */}
             <option value="">
-              {defaultIdpBaseline ? `Linha de base: nenhuma no gráfico (IDP: “${defaultIdpBaseline.name}”)` : 'Linha de base: nenhuma'}
+              {defaultIdpBaseline
+                ? `Linha de base: nenhuma no gráfico (IDP e datas: “${defaultIdpBaseline.name}”)`
+                : 'Linha de base: nenhuma'}
             </option>
             {[...data.baselines]
               .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -2045,7 +2050,7 @@ function LobViewInner({ workId }: { workId: string }) {
         ) : showTable ? (
           <LobTable
             data={data}
-            baseline={baseline}
+            baseline={datesBaseline}
             percents={percents}
             today={today}
             hiddenServiceIds={hiddenServiceIds}
@@ -2184,7 +2189,7 @@ function LobViewInner({ workId }: { workId: string }) {
             key={selected.id}
             activity={selected}
             data={data}
-            baseline={baseline}
+            baseline={datesBaseline}
             percents={percents}
             today={today}
             readOnly={readOnly}

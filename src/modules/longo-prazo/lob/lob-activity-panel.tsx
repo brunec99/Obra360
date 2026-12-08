@@ -143,7 +143,8 @@ export function LobActivityPanel({
 }: {
   activity: LobActivity;
   data: LobData;
-  /** Linha de base em comparação no gráfico: o painel mostra as datas dela e o desvio do bloco. */
+  /** Linha de base das datas do painel: a escolhida no seletor ou, sem escolha, a manual mais recente
+   * (08/12/2026). O painel mostra o início e o término do bloco nela e o desvio. */
   baseline?: LobBaseline;
   percents: Record<string, number>;
   today: LocalDate;
@@ -294,7 +295,7 @@ export function LobActivityPanel({
 
       <div className="grid gap-x-8 @2xl:grid-cols-2 @4xl:grid-cols-3">
         <div className={column}>
-          <dl className="mt-3 grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
+          <dl className="mt-3 grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
             <dt className="text-slate-500">Início</dt>
             <dd className="m-0">
               <CommitField
@@ -330,34 +331,47 @@ export function LobActivityPanel({
             </dd>
             <dt className="text-slate-500">Término</dt>
             <dd className="m-0 font-medium tabular-nums text-slate-900">{dateLabel(finish)}</dd>
-            {baseline && deviation && (
-              <>
-                <dt className="text-slate-500">Linha de base</dt>
-                <dd className="m-0 text-xs" data-tour="longo-lob-desvio-bloco">
-                  {deviation.status === 'compared' ? (
-                    <>
-                      <span className="block tabular-nums text-slate-700">
-                        {dateLabel(deviation.baselineStart)} → {dateLabel(deviation.baselineFinish)} ·{' '}
-                        {plural(deviation.baselineDurationDays, 'dia útil', 'dias úteis')}
-                      </span>
-                      <span
-                        className="block font-semibold"
-                        style={
-                          deviation.finishDays
-                            ? { color: deviation.finishDays > 0 ? DEVIATION_COLORS.late : DEVIATION_COLORS.ahead }
-                            : undefined
-                        }
-                      >
-                        Desvio: {deviationText(deviation)}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-slate-500">Este bloco {deviationText(deviation)}.</span>
-                  )}
-                  <span className="block truncate text-slate-400">“{baseline.name}”</span>
-                </dd>
-              </>
-            )}
+            {/* Início e término da linha de base sempre à vista (08/12/2026, pedido do usuário): a do seletor
+                ou, sem escolha, a manual mais recente; "—" quando o bloco não estava nela ou a obra não tem. */}
+            <dt className="text-slate-500">Início (base)</dt>
+            <dd className="m-0 tabular-nums text-slate-700">
+              {deviation?.status === 'compared' ? dateLabel(deviation.baselineStart) : '—'}
+            </dd>
+            <dt className="text-slate-500">Término (base)</dt>
+            <dd className="m-0 tabular-nums text-slate-700">
+              {deviation?.status === 'compared' ? (
+                <>
+                  {dateLabel(deviation.baselineFinish)}
+                  <span className="text-xs text-slate-500"> · {plural(deviation.baselineDurationDays, 'dia útil', 'dias úteis')}</span>
+                </>
+              ) : (
+                '—'
+              )}
+            </dd>
+            <dt className="text-slate-500">Desvio</dt>
+            <dd className="m-0 text-xs" data-tour="longo-lob-desvio-bloco">
+              {!baseline || !deviation ? (
+                <span className="text-slate-500">
+                  Nenhuma linha de base para comparar: escolha uma no seletor “Linha de base” ou salve uma em “Linhas de base”.
+                </span>
+              ) : deviation.status === 'compared' ? (
+                <span
+                  className="block font-semibold"
+                  style={
+                    deviation.finishDays ? { color: deviation.finishDays > 0 ? DEVIATION_COLORS.late : DEVIATION_COLORS.ahead } : undefined
+                  }
+                >
+                  {deviationText(deviation)}
+                </span>
+              ) : (
+                <span className="text-slate-500">Este bloco {deviationText(deviation)}.</span>
+              )}
+              {baseline && (
+                <span className="block truncate text-slate-400" title={baseline.name}>
+                  “{baseline.name}”
+                </span>
+              )}
+            </dd>
             <dt className="text-slate-500">Equipe</dt>
             <dd className="m-0">
               <CommitField

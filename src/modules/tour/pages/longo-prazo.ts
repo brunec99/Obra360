@@ -132,7 +132,7 @@ export const steps: TourStep[] = [
   {
     target: 'longo-lob-linha-base',
     title: 'Linhas de base',
-    body: 'Guarde uma foto das datas, compare com o atual ou restaure. Antes de cada lançamento de fluxo o sistema grava uma automaticamente. Com uma linha de base escolhida no gráfico, o tracejado mostra onde cada bloco estava, e a dica, o selo no bloco e a Tabela mostram o desvio em dias úteis.',
+    body: 'Guarde uma foto das datas, compare com o atual ou restaure. Antes de cada lançamento de fluxo o sistema grava uma automaticamente. Com uma linha de base escolhida no gráfico, o tracejado mostra onde cada bloco estava, e a dica e o selo no bloco mostram o desvio em dias úteis. A Tabela e o painel do bloco mostram sempre o início e o término na linha de base e o desvio: da escolhida ou, sem escolha, da manual mais recente.',
   },
   {
     target: 'longo-lob-custos',

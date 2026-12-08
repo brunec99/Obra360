@@ -18,8 +18,9 @@ import { formatDate } from '@/shared/format';
 import { DEVIATION_COLORS, baselineDeviations, orderedLocals, signedWorkdays } from './lob-model';
 
 /** Visão em tabela da Linha de Balanço (regra 17 do modelo): uma linha por bloco, com datas,
- * previsto, medido e situação. Respeita os mesmos filtros do gráfico e compartilha a seleção. Com uma
- * linha de base escolhida (23/11/2026), ganha as datas dela e o desvio do término em dias úteis. */
+ * previsto, medido e situação. Respeita os mesmos filtros do gráfico e compartilha a seleção. As datas da
+ * linha de base e o desvio do término em dias úteis (23/11/2026) ficam sempre à vista desde 08/12/2026:
+ * da linha de base escolhida no seletor ou, sem escolha, da manual mais recente; "—" sem nenhuma. */
 
 type SortKey =
   | 'local'
@@ -58,7 +59,7 @@ const SITUATION: Record<Situation, { label: string; className: string; rank: num
   pending: { label: 'a iniciar', className: 'not_started', rank: 2 },
   done: { label: 'concluído', className: 'terminal', rank: 3 },
 };
-/** `baseline`: coluna que só existe com uma linha de base escolhida. */
+/** `baseline`: coluna tirada da linha de base (o cabeçalho diz qual é). */
 const COLUMNS: { key: SortKey; label: string; numeric?: boolean; baseline?: boolean }[] = [
   { key: 'local', label: 'Local' },
   { key: 'service', label: 'Serviço' },
@@ -114,7 +115,8 @@ export function LobTable({
 }: {
   /** `calendar` = dias úteis da obra, para o término, o previsto e a situação. */
   data: Pick<LobData, 'locals' | 'services' | 'activities' | 'calendar'>;
-  /** Linha de base em comparação: acrescenta as colunas das datas dela e do desvio. */
+  /** Linha de base das colunas de datas e desvio: a do seletor ou, sem escolha, a manual mais recente.
+   * Ausente (nenhuma escolhida e nenhuma manual), as colunas ficam com "—". */
   baseline?: LobBaseline;
   percents: Record<string, number>;
   today: string;
@@ -159,7 +161,6 @@ export function LobTable({
     list.sort((a, b) => sign * primary(a, b) || compare.local(a, b) || compare.service(a, b));
     return list;
   }, [locals, services, activities, calendar, baseline, visibleLocalIds, hiddenServiceIds, percents, today, sort]);
-  const columns = baseline ? COLUMNS : COLUMNS.filter(c => !c.baseline);
 
   const toggleSort = (key: SortKey) =>
     setSort(current => ({ key, direction: current.key === key && current.direction === 'asc' ? 'desc' : 'asc' }));
@@ -179,7 +180,7 @@ export function LobTable({
         <caption className="sr-only">
           {rows.length} {rows.length === 1 ? 'bloco' : 'blocos'} da Linha de Balanço, ordenados por{' '}
           {COLUMNS.find(c => c.key === sort.key)?.label.toLowerCase()}
-          {baseline ? `, comparados com a linha de base “${baseline.name}”` : ''}
+          {baseline ? `, comparados com a linha de base “${baseline.name}”` : ', sem linha de base para comparar'}
         </caption>
         <thead>
           <tr>
@@ -201,7 +202,7 @@ export function LobTable({
                 />
               </th>
             )}
-            {columns.map(column => {
+            {COLUMNS.map(column => {
               const active = sort.key === column.key;
               const Icon = active ? (sort.direction === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
               return (
@@ -210,6 +211,13 @@ export function LobTable({
                   scope="col"
                   aria-sort={active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
                   className={column.numeric ? 'text-right' : ''}
+                  title={
+                    column.baseline
+                      ? baseline
+                        ? `Linha de base “${baseline.name}”`
+                        : 'Nenhuma linha de base para comparar: escolha uma no seletor ou salve uma em “Linhas de base”'
+                      : undefined
+                  }
                 >
                   <button
                     type="button"
@@ -263,34 +271,41 @@ export function LobTable({
                 <td className="whitespace-nowrap tabular-nums">{formatDate(a.start)}</td>
                 <td className="whitespace-nowrap tabular-nums">{formatDate(row.finish)}</td>
                 <td className="text-right tabular-nums">{a.durationDays}</td>
-                {baseline &&
-                  (() => {
-                    const deviation = compared(row);
-                    if (!deviation)
-                      return (
-                        <td colSpan={3} className="whitespace-nowrap text-xs text-slate-500">
-                          não estava na linha de base
-                        </td>
-                      );
-                    const days = deviation.finishDays;
+                {(() => {
+                  if (!baseline)
                     return (
                       <>
-                        <td className="whitespace-nowrap tabular-nums text-slate-500">{formatDate(deviation.baselineStart)}</td>
-                        <td className="whitespace-nowrap tabular-nums text-slate-500">{formatDate(deviation.baselineFinish)}</td>
-                        <td
-                          className="whitespace-nowrap text-right font-semibold tabular-nums"
-                          style={days ? { color: days > 0 ? DEVIATION_COLORS.late : DEVIATION_COLORS.ahead } : undefined}
-                          title={
-                            deviation.startDays !== days
-                              ? `Início: ${signedWorkdays(deviation.startDays)} · término: ${signedWorkdays(days)}`
-                              : undefined
-                          }
-                        >
-                          {days ? `${days > 0 ? '+' : '−'}${Math.abs(days)} ${days > 0 ? '(atrasado)' : '(adiantado)'}` : 'no prazo'}
-                        </td>
+                        <td className="text-slate-400">—</td>
+                        <td className="text-slate-400">—</td>
+                        <td className="text-right text-slate-400">—</td>
                       </>
                     );
-                  })()}
+                  const deviation = compared(row);
+                  if (!deviation)
+                    return (
+                      <td colSpan={3} className="whitespace-nowrap text-xs text-slate-500">
+                        não estava na linha de base
+                      </td>
+                    );
+                  const days = deviation.finishDays;
+                  return (
+                    <>
+                      <td className="whitespace-nowrap tabular-nums text-slate-500">{formatDate(deviation.baselineStart)}</td>
+                      <td className="whitespace-nowrap tabular-nums text-slate-500">{formatDate(deviation.baselineFinish)}</td>
+                      <td
+                        className="whitespace-nowrap text-right font-semibold tabular-nums"
+                        style={days ? { color: days > 0 ? DEVIATION_COLORS.late : DEVIATION_COLORS.ahead } : undefined}
+                        title={
+                          deviation.startDays !== days
+                            ? `Início: ${signedWorkdays(deviation.startDays)} · término: ${signedWorkdays(days)}`
+                            : undefined
+                        }
+                      >
+                        {days ? `${days > 0 ? '+' : '−'}${Math.abs(days)} ${days > 0 ? '(atrasado)' : '(adiantado)'}` : 'no prazo'}
+                      </td>
+                    </>
+                  );
+                })()}
                 <td className="text-right tabular-nums">{row.planned}%</td>
                 <td className={`text-right tabular-nums ${row.situation === 'late' ? 'font-semibold text-danger' : ''}`}>
                   {percentText(row.measured)}

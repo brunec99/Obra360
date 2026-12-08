@@ -2953,3 +2953,25 @@ Pedido do usuário, logo depois do Blentt e da Mozine: "faz o mesmo para o Brizz
 - Os dois lotes passaram pelo `parseLobCommand` e pelo `planLobCommand` antes (`saved: 2992` e `saved: 862`, `removed: 0`) e foram conferidos no banco depois, pelo script e por leitura REST à parte: total igual, nenhum pacote com blocos sem item, peso em modo `cost`.
 - Tela Custos aberta logado em produção: mesmos números do banco (69 de 69 pacotes, 4 itens sem pacote, IDP 1,02 "em dia"); a página abriu em cerca de 11 segundos com as 3.858 linhas (9 a 10 segundos nas outras obras).
 - Nenhuma pendência.
+
+## Linha de Balanço: início e término da linha de base sempre à vista (08/12/2026)
+
+Pedido do usuário: "No longo prazo, falta colocar o início e término da linha de base. Tanto quando você clica na tarefa e mostra o card dela, quanto naquela tabela." A Tabela e o painel do bloco já tinham essas datas desde 23/11/2026, mas só com uma linha de base escolhida no seletor "Linha de base", e o seletor abre vazio ("nenhuma no gráfico"). Por isso, para quem usa a tela, elas não existiam. V1.22.2, sem migração e sem mudança no servidor.
+
+### O que mudou
+
+- **Qual linha de base:** a escolhida no seletor ou, sem escolha, a manual mais recente (`performanceBaseline`, a mesma do IDP e da "linha de base até hoje"). As automáticas ("Antes do lançamento…", "Antes de atualizar pelo fluxo…") só valem quando escolhidas, como no IDP. A opção vazia do seletor diz qual vale: "Linha de base: nenhuma no gráfico (IDP e datas: “<nome>”)".
+- **Gráfico:** não muda. O tracejado cinza, a dica e o selo de desvio no bloco continuam só com a linha de base escolhida, para o gráfico não ficar carregado.
+- **Tabela** (`lob-table.tsx`): "Início (linha de base)", "Término (linha de base)" e "Desvio (dias úteis)" ficam sempre à vista, depois de "Duração". O cabeçalho mostra, ao passar o mouse, qual é a linha de base. Bloco criado depois dela mostra "não estava na linha de base", como antes. Sem nenhuma linha de base para comparar (nenhuma escolhida e nenhuma manual), as três colunas ficam com "—".
+- **Painel do bloco** (`lob-activity-panel.tsx`, o card do clique e da janela do duplo clique): logo abaixo de "Término", as linhas **"Início (base)"**, **"Término (base)"** (com a duração em dias úteis) e **"Desvio"**, com o nome da linha de base embaixo. Antes era uma linha só, "Linha de base", que só aparecia com escolha. Bloco fora da linha de base mostra "—" nas datas e "Este bloco não estava na linha de base."; sem linha de base para comparar, "—" e a orientação para escolher uma no seletor ou salvar uma em "Linhas de base".
+- Manual da Claudia: a seção da Linha de Balanço cita as datas na Tabela e no painel em poucas palavras (ela já estava no limite de 9.000 caracteres do teste) e a explicação completa entrou na seção do painel do bloco ("Datas da linha de base na Tabela e no painel"), com palavras-chave novas. Tour da gaveta "Linhas de base" atualizado.
+
+### Situação das obras (takt-hub, 08/12/2026)
+
+Atmos, Brizz, Essenza, Tauá, Blentt e Mozine têm uma linha de base manual cada (a carga do Prevision ou do relatório de avanço), então mostram as datas sem escolher nada. A Bioma só tem linhas de base automáticas: mostra "—" até alguém escolher uma no seletor ou salvar uma manual.
+
+### Validação
+
+- `next dev` local com o Supabase falso e a resposta de `/api/lob` montada com os dados reais lidos (só leitura) do Atmos e da Bioma, no Chromium do Playwright. Atmos: a Tabela abre com as três colunas preenchidas (EQP - GRUA: linha de base 18/05/2026 a 04/08/2027, +10 dias úteis atrasado), o painel do bloco mostra "Início (base)", "Término (base)", "Desvio" e o nome "Prevision — Atmos.xml (11/11/2026)", e o seletor diz "IDP e datas". Bioma: colunas e painel com "—" e a orientação, sem erro.
+- Sequência da CI (typecheck, lint, Prettier, testes, migrações, build e e2e) verde no worktree antes do commit.
+

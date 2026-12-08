@@ -41,6 +41,17 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.22.2',
+    date: '2026-12-08',
+    level: 'fix',
+    title: 'Longo prazo: início e término da linha de base sempre à vista na Tabela e no painel do bloco',
+    changes: [
+      'Linha de Balanço (1.1): a Tabela mostra sempre as colunas “Início (linha de base)”, “Término (linha de base)” e “Desvio (dias úteis)”. Antes elas só apareciam com uma linha de base escolhida no seletor.',
+      'O painel do bloco (clique ou dois cliques no bloco) ganhou “Início (base)” e “Término (base)”, logo abaixo do início e do término atuais, e o “Desvio” com o nome da linha de base.',
+      'Sem linha de base escolhida, as datas vêm da manual mais recente, a mesma do IDP; o seletor diz “IDP e datas: <nome>”. Obra sem linha de base manual mostra “—”.',
+    ],
+  },
+  {
     version: '1.22.1',
     date: '2026-12-07',
     level: 'feature',
@@ -52,6 +63,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'A mesma nota não entra duas vezes: nota já lançada no Obra 360 ou já existente no Sienge para o fornecedor é barrada antes de qualquer gravação.',
       'Aba “Entradas” no Estoque com o histórico das notas conferidas, lançadas e divergentes. Quadro de entradas de nota no Dashboard geral, na aba 0, no PDF e no resumo semanal; a Claudia responde sobre as notas de cada obra.',
     ],
+    commit: '6e6d9f91fa38',
   },
   {
     version: '1.21.1',

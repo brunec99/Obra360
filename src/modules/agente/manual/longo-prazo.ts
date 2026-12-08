@@ -403,11 +403,11 @@ No alto (desde 02/12/2026, no lugar de "Serviços" e "Locais"): Duração da lin
 - Zoom: "Semana" (uma coluna por semana, com o número de cada dia), "Mês", "Trimestre" (T1 a T4 de cada ano) e "Obra inteira" (a obra toda na largura da tela); "−", "+" e Ctrl + roda do mouse no gráfico fazem o ajuste fino.
 - Os dias sem trabalho (fins de semana, feriados e recessos do calendário da obra) aparecem como faixas cinza-claras atrás dos blocos na "Semana", no "Mês" e nos ajustes em que cabem; mais afastado, somem para não virar um listrado.
 - "Caminho crítico" destaca os blocos sem folga, isto é, os que, se atrasarem, empurram o término da obra; os outros ficam esmaecidos e o selo do botão diz quantos são críticos. A folga sai das dependências entre os blocos ("depois de" e "equipe segue", com a espera) e da data atual de cada bloco; a dica do bloco mostra a folga em dias úteis. Sem dependências cadastradas, só os blocos que terminam no último dia aparecem como críticos.
-- "Tabela" troca o gráfico por uma lista com local, serviço, início, término, duração, previsto, medido, situação e datas reais, ordenável pelos cabeçalhos. Com uma linha de base escolhida, ganha o início e o término dela e a coluna "Desvio (dias úteis)".
+- "Tabela" troca o gráfico por uma lista com local, serviço, início, término, duração, início e término na linha de base, desvio, previsto, medido, situação e datas reais, ordenável pelos cabeçalhos.
 - "Atrasos" abre a lista dos blocos atrasados (previsto, medido e atraso em dias úteis); clicar num deles seleciona o bloco no gráfico.
 
 ## Painel do bloco selecionado
-"Editar o pacote" (ao lado do serviço) muda o pacote em massa. Início e duração (em dias úteis) editáveis, término calculado, as datas da linha de base escolhida com o desvio do bloco, equipe e unidade do serviço, observação, as predecessoras ("Depois de", com a espera em dias e a ligação "equipe segue" para o mesmo serviço no local anterior; para ligar uma nova, o campo "buscar predecessora…" filtra os blocos enquanto você digita parte do serviço ou do local, sem diferenciar acento nem maiúscula e com as palavras em qualquer ordem, por exemplo "alv 12" acha "Alvenaria · 12º pavimento"; escolha o bloco na lista, informe a espera em dias úteis e clique em "Ligar"), quantos blocos acompanham ao arrastar, o aviso de atraso com o motivo informado na medição, as datas reais (início real e término real, que a medição preenche e aqui podem ser corrigidas), as fotos da última medição e "Excluir bloco". Um bloco já medido não pode ser excluído.
+"Editar o pacote" (ao lado do serviço) muda o pacote em massa. Início e duração (em dias úteis) editáveis, término calculado, início e término na linha de base com o desvio, equipe e unidade do serviço, observação, as predecessoras ("Depois de", com a espera em dias e a ligação "equipe segue" para o mesmo serviço no local anterior; para ligar uma nova, o campo "buscar predecessora…" filtra os blocos enquanto você digita parte do serviço ou do local, sem diferenciar acento nem maiúscula e com as palavras em qualquer ordem, por exemplo "alv 12" acha "Alvenaria · 12º pavimento"; escolha o bloco na lista, informe a espera em dias úteis e clique em "Ligar"), quantos blocos acompanham ao arrastar, o aviso de atraso com o motivo informado na medição, as datas reais (início real e término real, que a medição preenche e aqui podem ser corrigidas), as fotos da última medição e "Excluir bloco". Um bloco já medido não pode ser excluído.
 
 **"Criar pendência do serviço"**, logo abaixo de equipe e unidade, cria um card no "Quadro de Restrições" (aba 1.4) ligado ao serviço do bloco (ao serviço inteiro, não ao local). Você informa o título, a etiqueta, o tempo de execução em dias úteis e o responsável: a entrega é o dia útil anterior ao primeiro início do serviço na obra (o bloco que começa mais cedo) e acompanha a reprogramação. O botão só aparece para quem tem o Quadro de Restrições liberado; o perfil não muda isso.
 
@@ -835,8 +835,9 @@ Com o custo de todos os pacotes com blocos apropriado, o avanço físico, o prev
   },
   {
     id: 'longo-prazo-bloco-linhas-restricoes-detalhes',
-    title: 'Linha de Balanço: linhas vermelhas do bloco, restrições do serviço e janela de detalhes',
-    summary: 'Ao clicar num bloco: linhas vermelhas do que o prende, restrições do serviço no painel; dois cliques abrem os detalhes.',
+    title: 'Linha de Balanço: datas da linha de base, linhas vermelhas do bloco, restrições do serviço e janela de detalhes',
+    summary:
+      'Datas da linha de base na Tabela e no painel; linhas vermelhas do que prende o bloco, restrições do serviço; dois cliques abrem os detalhes.',
     keywords: [
       'linhas vermelhas',
       'linha vermelha fina',
@@ -848,9 +849,16 @@ Com o custo de todos os pacotes com blocos apropriado, o avanço físico, o prev
       'janela de detalhes',
       'detalhes da atividade',
       'predecessoras no gráfico',
+      'início da linha de base',
+      'término da linha de base',
+      'datas da linha de base',
     ],
     screen: 'longo-prazo',
-    body: `## Um clique: o que prende o bloco
+    body: `## Datas da linha de base na Tabela e no painel
+
+Desde 08/12/2026, a **Tabela** tem sempre as colunas "Início (linha de base)", "Término (linha de base)" e "Desvio (dias úteis)", e o **painel do bloco** tem, abaixo de "Término", as linhas "Início (base)", "Término (base)" (com a duração em dias úteis) e "Desvio", com o nome da linha de base embaixo. Antes elas só apareciam com uma linha de base escolhida no seletor. As datas vêm da linha de base escolhida no seletor "Linha de base" ou, sem escolha, da manual mais recente, a mesma do IDP: a opção vazia do seletor diz "IDP e datas: <nome>", e o cabeçalho da coluna mostra o nome ao passar o mouse. As automáticas só valem quando escolhidas. Bloco criado depois da linha de base mostra "não estava na linha de base"; sem nenhuma para comparar (nenhuma escolhida e nenhuma manual), as datas ficam "—". O gráfico só desenha o tracejado da linha de base quando ela é escolhida.
+
+## Um clique: o que prende o bloco
 
 Desde 24/11/2026, ao clicar num bloco da visão "Linha de Balanço", o gráfico desenha **linhas vermelhas finas** com seta: de cada **predecessora** até o bloco e do bloco até cada **sucessora**. São as dependências cadastradas em "Depois de" (inclusive as de "equipe segue"); só aparecem as do bloco selecionado, entre blocos visíveis no filtro, e somem enquanto você arrasta. Bloco sem dependência não ganha linha. Não confunda com o **contorno** vermelho, que marca atraso.
 
