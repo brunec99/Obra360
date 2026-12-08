@@ -136,6 +136,82 @@ conta.
 - E-mail com a novidade e o passo a passo enviado em 06/12/2026 a Gabriel, Antoni, Gustavo e Alice (Takt).
 - Perfil e acesso do Gabriel da Takt, se o usuário quiser.
 
+## Modo da mão de obra por obra: Brizz por função (08/12/2026)
+
+**Situação:** implementado em 08/12/2026 (V1.23.1), com a migração `0070_sienge_daily_mode.sql`; situação da
+publicação e da configuração do Brizz na seção "Validação e configuração" abaixo.
+
+### De onde veio
+
+Dois retornos no mesmo dia, 08/12/2026:
+
+- **Tauá (Alice, Takt), no grupo da obra:** "O diário não foi enviado. O insumo Operador de maquinário não é do
+  tipo esperado." É a `clientMessage` do Sienge, repassada pela tela. A função "Operador de maquinas" estava
+  ligada ao insumo **5502 "Operador de maquinário"**, de categoria **OTHER** (grupo 04.001 Verbas): a tela do
+  Sienge aceita qualquer insumo na mão de obra do diário (a equipe usava o 5502 à mão), mas **a API exige
+  categoria LABOR em `crews[]`**. O Sienge não deixa mover um insumo para um grupo de outro tipo ("Nenhum
+  registro encontrado"), então o usuário criou o insumo **7089 "Operador de maquinário"**, de mão de obra, no
+  orçamento do Tauá. Os insumos 5579 Laboratorista e 5581 Ajudante de Bombista continuam OTHER (ligados a
+  Laboratorista e Auxiliar de bombista) e vão dar o mesmo bloqueio se essas funções voltarem à lista.
+- **Brizz (Wilmar, ATR), vídeo pelo WhatsApp:** o diário nº 119, enviado pelo Obra 360, saiu só com "ATR × 3"
+  na mão de obra. A conta da ATR mandava a mão de obra por empresa (tipo de equipe), e Madri, Trento e
+  Argailha não têm tipo de equipe nem ligação; já os diários que o Wilmar faz à mão (nº 107 a 118) vão **por
+  insumo** do orçamento (Pessoal / Carpinteiro 1637, Pessoal / Servente I 1657, Pessoal / Mestre de Obra 1652,
+  Pessoal / Almoxarife 1617, Pessoal / Mestre Geral 1653, Pessoal / Engenheiro Residente 1644, Serviço de
+  Montagem de Armaduras 1563), com o equipamento por **tipo** (ESCAVADEIRA 2, MARTELETE 3, BOMBA DE SUCÇÃO 4).
+  O orçamento do Brizz tem 415 insumos LABOR e nenhum EQUIPMENT. Opção escolhida pelo usuário: o modo da mão
+  de obra passa a ser **por obra**, e o Brizz vai por função, como o Tauá.
+
+### O que mudou
+
+- **`work_settings.sienge_daily_mode`** (migração 0070): `'type'`, `'resource'` ou nulo = padrão da conta
+  (`SIENGE_DAILY_MODE`: ATR `type`, Dreamis `resource`). Resolvido em `siengeCrewMode(conta, escolha)` e lido
+  junto com a ligação da obra (`loadSiengeLink().crewMode`), com degraus para a coluna ausente (sem a 0070 o
+  modo é o da conta; sem a 0067, ATR).
+- **Só a mão de obra muda.** O equipamento segue o padrão da conta (`siengeEquipmentMode`): tipo de equipamento
+  na ATR, insumo na Dreamis. `DailySupport` ganhou `equipmentMode` (opcional, para o pacote antigo guardado no
+  aparelho, que então usa `dailyMode` para os dois, como era), e `buildSiengeDailyReport` monta `crews[]` por
+  `dailyMode` e `equipments[]` por `equipmentMode`. A API aceita `crews[].resourceId` com
+  `equipments[].equipmentTypeId` no mesmo diário: são listas independentes (é o que os diários do Wilmar têm).
+- **Listas** (`loadSiengeLists`): obra da ATR por função lê os tipos (ocorrência e equipamento) **e** os insumos
+  do orçamento (`listDailyResources`, 3 h de memória por conta e empreendimento); a rota de envio idem.
+- **Configurações da obra → Orçamento do Sienge:** com a obra ligada, o administrador escolhe "Mão de obra no
+  Diário de Obra (2.4)": padrão da conta, por empresa ou por função; todos veem o modo em vigor. Rota
+  `PUT /api/work-settings` com `siengeDailyMode` (só admin; sem a 0070 responde a mensagem da migração).
+- **Casamento pelo nome sem o grupo "Pessoal /"** (`crewOptionKey`): "Pedreiro" casa com "Pessoal / Pedreiro".
+  Só esse prefixo, de propósito: tirar qualquer "grupo / " faria nomes de serviço casarem com função por
+  acidente. Nome repetido continua levando o código e sem casar sozinho (os dois "Pessoal / Carpinteiro" do
+  Brizz, 1637 e 1638).
+- **Só LABOR na lista de mão de obra** (`normalizeDailyResources`): os insumos usados nos diários recentes
+  continuam primeiro, mas só os que estão no orçamento com categoria LABOR. O 5502 sai da lista do Tauá. No
+  equipamento nada mudou (os usados entram mesmo de outra categoria: a equipe do Tauá usa a Perfuratriz para
+  tirante, que é MATERIAL, e a API aceitou insumo fora de EQUIPMENT no diário de teste nº 151).
+- **Ligação inválida bloqueia** (`resolveCrewLink`): no modo por função, com a lista carregada, função ligada
+  à mão a um código que não está na lista (insumo que não é de mão de obra ou que saiu do orçamento) **para o
+  envio** com a frase "Função ligada a um insumo que o Sienge não aceita como mão de obra (…): Operador de
+  maquinas → cód. 5502. O administrador troca a ligação em "Ligações com o Sienge", seção Funções." A seção
+  Funções mostra a ligação marcada (opção "Cód. 5502 (não é mão de obra do orçamento: troque)", borda de aviso)
+  e conta como pendente. Lista vazia (Sienge fora) não invalida nada; no modo por empresa nada mudou. Função
+  sem ligação nenhuma continua só aviso, como antes.
+- **As ligações função → insumo da ATR** ficam em `sienge_crew_links` com a conta `atr`, ao lado das ligações
+  empresa → tipo de equipe. A chave é o nome normalizado; empresa e função com o mesmo nome na mesma conta
+  seria o único conflito, e não acontece na prática. Uma ligação de função vale para todas as obras da ATR que
+  forem por função: o insumo tem de estar no orçamento da obra, senão a ligação aparece como inválida lá.
+- **Tauá:** as funções "Operador de maquinas" e "Operador" foram religadas ao **7089** pela tela do diário
+  (`sienge_crew_links`, conta dreamis), em 08/12/2026, antes da publicação. A Alice precisa enviar de novo o
+  diário de 08/12.
+
+### Validação e configuração
+
+- Testes: `tests/sienge-daily-mode.test.ts` (ligação da obra nos três estados do banco; listas da ATR por função,
+  por empresa e da Dreamis), `tests/sienge-daily-report-dreamis.test.ts` (modo por obra, casamento sem o grupo,
+  crews por insumo com equipamento por tipo, ligação inválida bloqueando e a lista só com LABOR) e
+  `tests/sienge-accounts.test.ts` (rota de Configurações: gravar, ler, nulo, inválido, não admin, antes da 0070).
+- Brizz: configuração (modo por função e ligações das funções aos insumos que o Wilmar usa) e o resultado da
+  publicação ficam registrados no README (seção do Diário de Obra) e na seção abaixo quando feitos.
+- O diário nº 119 do Brizz (08/12/2026, só "ATR") só se corrige por "Excluir do Sienge e reabrir" (administrador)
+  e novo envio depois da configuração.
+
 ## Mão de obra só da lista de presença (04/12/2026)
 
 **Situação:** V1.18.1, no ar desde 04/12/2026 dentro da V1.19.1 (`c3f30b4a66e0`), que outra sessão publicou por cima do commit da V1.18.1 (`c2dc38fe06c8`), junto com a mudança do Histograma que tira o lançamento em massa do efetivo. Sem

@@ -260,17 +260,23 @@ export interface DailyCompanyLink {
 export interface DailySupport {
   /** De qual Sienge é a obra (`work_settings.sienge_account`, 05/12/2026): 'atr' ou 'dreamis' (Tauá). */
   siengeAccount: SiengeAccount;
-  /** Como o diário dessa base recebe mão de obra e equipamento: `type` (tipos de equipe e de equipamento, ATR)
-   * ou `resource` (insumos do orçamento da obra, Dreamis). Ver `SIENGE_DAILY_MODE`. */
+  /** Como a MÃO DE OBRA desta obra vai ao Sienge: `type` (uma linha por empresa, tipo de equipe) ou `resource` (uma
+   * linha por função, insumo de mão de obra do orçamento da obra). Padrão da conta (`SIENGE_DAILY_MODE`: ATR
+   * `type`, Dreamis `resource`) ou o escolhido em Configurações da obra (08/12/2026, `siengeCrewMode`). */
   dailyMode: SiengeDailyMode;
+  /** Como o EQUIPAMENTO vai: sempre o padrão da conta (`siengeEquipmentMode`). Pacote antigo guardado no aparelho
+   * pode não ter o campo: aí é o mesmo de `dailyMode`, como antes de 08/12/2026. */
+  equipmentMode?: SiengeDailyMode;
   /** Empreendimento do Sienge ligado à obra (`work_settings.sienge_building_id`), ou nulo. */
   siengeBuildingId: number | null;
   /** As variáveis do Sienge da conta da obra estão no servidor. */
   siengeConfigured: boolean;
   eventTypes: SiengeOption[];
-  /** Modo `type`: tipos de equipe. Modo `resource`: insumos de mão de obra do orçamento da obra. */
+  /** `dailyMode` `type`: tipos de equipe. `resource`: insumos de MÃO DE OBRA (categoria LABOR) do orçamento da obra,
+   * os usados nos diários recentes primeiro. Desde 08/12/2026 só LABOR: a API do Sienge recusa outra categoria em
+   * `crews[]` ("O insumo Operador de maquinário não é do tipo esperado", Tauá, 08/12/2026). */
   crewTypes: SiengeOption[];
-  /** Modo `type`: tipos de equipamento. Modo `resource`: insumos de equipamento do orçamento da obra. */
+  /** `equipmentMode` `type`: tipos de equipamento. `resource`: insumos de equipamento do orçamento da obra. */
   equipmentTypes: SiengeOption[];
   /** Locais cadastrados no Sienge para a obra; nulo quando a consulta não está liberada (403) ou falhou. */
   sites: SiengeOption[] | null;

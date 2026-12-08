@@ -763,7 +763,7 @@ export function DiaryEditor({
           <EquipmentsSection
             equipments={content.equipments}
             types={support.equipmentTypes}
-            resourceMode={support.dailyMode === 'resource'}
+            resourceMode={(support.equipmentMode ?? support.dailyMode) === 'resource'}
             disabled={!editable}
             onChange={equipments => update({ equipments })}
           />

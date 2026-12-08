@@ -41,6 +41,17 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.23.1',
+    date: '2026-12-08',
+    level: 'feature',
+    title: 'Diário de Obra: mão de obra por função em qualquer obra (Brizz) e ligação a insumo que o Sienge recusa',
+    changes: [
+      'Configurações da obra → Orçamento do Sienge: o administrador escolhe como a mão de obra do Diário de Obra (2.4) vai ao Sienge nesta obra: por empresa (tipo de equipe, padrão das obras da ATR) ou por função (insumo de mão de obra do orçamento, padrão do Tauá). O Brizz passa a ir por função, como a equipe já lançava à mão no Sienge; pelo Obra 360 o diário saía só com “ATR”, porque as empreiteiras não têm tipo de equipe.',
+      'Por função, cada função da lista de presença casa com o insumo do orçamento de mesmo nome, também quando o nome vem com o grupo “Pessoal /” (Pessoal / Pedreiro). As outras o administrador liga em “Ligações com o Sienge”, seção Funções. O equipamento segue como antes: tipo de equipamento nas obras da ATR, insumo no Tauá.',
+      'A lista de insumos de mão de obra passa a trazer só insumos de mão de obra: o Sienge recusava o diário quando a função estava ligada a um insumo de outra categoria (“O insumo Operador de maquinário não é do tipo esperado”, Tauá, 08/12). Ligação assim agora bloqueia o envio dizendo a função e o código a trocar, em vez da recusa do Sienge.',
+    ],
+  },
+  {
     version: '1.22.2',
     date: '2026-12-08',
     level: 'fix',
@@ -50,6 +61,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'O painel do bloco (clique ou dois cliques no bloco) ganhou “Início (base)” e “Término (base)”, logo abaixo do início e do término atuais, e o “Desvio” com o nome da linha de base.',
       'Sem linha de base escolhida, as datas vêm da manual mais recente, a mesma do IDP; o seletor diz “IDP e datas: <nome>”. Obra sem linha de base manual mostra “—”.',
     ],
+    commit: '4bde3e93baf6',
   },
   {
     version: '1.22.1',

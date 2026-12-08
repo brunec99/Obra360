@@ -42,16 +42,39 @@ export const SIENGE_DAILY_MODE: Record<SiengeAccount, SiengeDailyMode> = {
   atr: 'type',
   dreamis: 'resource',
 };
+export const SIENGE_DAILY_MODES = ['type', 'resource'] as const satisfies readonly SiengeDailyMode[];
+export const isSiengeDailyMode = (value: unknown): value is SiengeDailyMode => value === 'type' || value === 'resource';
+
+/** O modo em uma frase curta, para a tela de Configurações e para os avisos. */
+export const SIENGE_DAILY_MODE_LABEL: Record<SiengeDailyMode, string> = {
+  type: 'por empresa, com os tipos de equipe do Sienge',
+  resource: 'por função, com os insumos de mão de obra do orçamento da obra',
+};
+
+/** Modo da MÃO DE OBRA de uma obra (08/12/2026): o escolhido pelo administrador em Configurações da obra
+ * (`work_settings.sienge_daily_mode`, migração 0070) ou, sem escolha (nulo, coluna ausente), o padrão da conta.
+ * Nasceu do Brizz, obra da ATR cujos diários feitos à mão no Sienge vão por insumo ("Pessoal / Carpinteiro",
+ * "Pessoal / Servente I"): as empreiteiras dele não têm tipo de equipe, e o diário saía só com "ATR".
+ *
+ * Vale só para a mão de obra. O EQUIPAMENTO segue o padrão da conta (`siengeEquipmentMode`): o orçamento das
+ * obras da ATR não tem insumo de equipamento (o Brizz tem 415 de mão de obra e nenhum de equipamento) e o Sienge
+ * da Dreamis não tem tipos. O Sienge aceita `crews[].resourceId` com `equipments[].equipmentTypeId` no mesmo
+ * diário: são listas independentes. */
+export const siengeCrewMode = (account: SiengeAccount, chosen: unknown): SiengeDailyMode =>
+  isSiengeDailyMode(chosen) ? chosen : SIENGE_DAILY_MODE[account];
+export const siengeEquipmentMode = (account: SiengeAccount): SiengeDailyMode => SIENGE_DAILY_MODE[account];
 
 /** Chave das memórias de leitura (orçamento, estoque, locais): o mesmo número de empreendimento ou de centro
  * de custo existe nas duas bases. */
 export const siengeScopedKey = (account: SiengeAccount, id: number | string) => `${account}:${id}`;
 
 /** A ligação de uma obra com o Sienge: a conta e o empreendimento (que é também o centro de custo do
- * estoque), ou nulo se a obra ainda não foi ligada. */
+ * estoque), ou nulo se a obra ainda não foi ligada; e, desde 08/12/2026, como a mão de obra do diário vai ao
+ * Sienge nessa obra (`crewMode`, já resolvido: o escolhido ou o padrão da conta). */
 export interface SiengeLink {
   account: SiengeAccount;
   buildingId: number | null;
+  crewMode: SiengeDailyMode;
 }
 
 /** O empreendimento que vale para casar a obra com os sistemas da ATR que guardam o código do Sienge da ATR

@@ -1,6 +1,12 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { DEFAULT_SIENGE_ACCOUNT, toSiengeAccount, type SiengeAccount } from '@/domain/sienge-account';
+import {
+  DEFAULT_SIENGE_ACCOUNT,
+  isSiengeDailyMode,
+  toSiengeAccount,
+  type SiengeAccount,
+  type SiengeDailyMode,
+} from '@/domain/sienge-account';
 
 export type WorkLocation = { place: string; latitude: number; longitude: number };
 export type WorkSettings = {
@@ -19,6 +25,11 @@ export type WorkSettings = {
   siengeAccount: SiengeAccount;
   /** Falso enquanto a migração 0067 não foi aplicada: toda obra é da ATR e a Dreamis não pode ser escolhida. */
   siengeAccountAvailable: boolean;
+  /** Como a mão de obra do Diário de Obra vai ao Sienge nesta obra (08/12/2026): 'type' (por empresa, tipo de
+   * equipe), 'resource' (por função, insumo de mão de obra do orçamento) ou nulo = o padrão da conta. */
+  siengeDailyMode: SiengeDailyMode | null;
+  /** Falso enquanto a migração 0070 não foi aplicada: o modo é sempre o padrão da conta. */
+  siengeDailyModeAvailable: boolean;
 };
 type State = { status: 'loading' } | { status: 'error' } | ({ status: 'ready' } & WorkSettings);
 
@@ -58,6 +69,7 @@ export function useWorkSettings(workId: string) {
       location?: WorkLocation | null;
       siengeBuildingId?: number | null;
       siengeAccount?: SiengeAccount;
+      siengeDailyMode?: SiengeDailyMode | null;
     }) => {
       const res = await fetch('/api/work-settings', {
         method: 'PUT',
@@ -79,6 +91,8 @@ export function useWorkSettings(workId: string) {
       save(siengeBuildingId === null ? { siengeBuildingId } : { siengeBuildingId, siengeAccount }),
     [save],
   );
+  /** Escolhe como a mão de obra do diário vai ao Sienge nesta obra; nulo volta ao padrão da conta. */
+  const saveSiengeDailyMode = useCallback((siengeDailyMode: SiengeDailyMode | null) => save({ siengeDailyMode }), [save]);
   const ready = state.status === 'ready';
   return {
     state,
@@ -89,8 +103,11 @@ export function useWorkSettings(workId: string) {
     siengeAvailable: ready && !!state.siengeAvailable,
     siengeAccount: ready ? toSiengeAccount(state.siengeAccount) : DEFAULT_SIENGE_ACCOUNT,
     siengeAccountAvailable: ready && !!state.siengeAccountAvailable,
+    siengeDailyMode: ready && isSiengeDailyMode(state.siengeDailyMode) ? state.siengeDailyMode : null,
+    siengeDailyModeAvailable: ready && !!state.siengeDailyModeAvailable,
     saveWeekOne,
     saveLocation,
     saveSiengeBuilding,
+    saveSiengeDailyMode,
   };
 }

@@ -764,7 +764,7 @@ export function conference(day: DiaryDay, view: DiaryView): Conference {
         company: name,
         quantity: crew.quantity,
         own,
-        linked: resolveCrewTypeId(name, view.support.companyLinks, view.support.crewTypes) !== null,
+        linked: resolveCrewTypeId(name, view.support.companyLinks, view.support.crewTypes, mode) !== null,
       });
   }
   const siteOf = new Map(view.support.locals.map(local => [local.id, local.siengeSiteId]));
@@ -802,7 +802,7 @@ export function companiesToLink(
   const names = new Map<string, string>();
   for (const crew of cleanCrews(crews)) {
     const name = crewLinkName(crew, mode);
-    if (resolveCrewTypeId(name, [], crewTypes) === null) names.set(headcountKey(name), name);
+    if (resolveCrewTypeId(name, [], crewTypes, mode) === null) names.set(headcountKey(name), name);
   }
   return [...names.values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 }

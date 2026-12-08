@@ -192,8 +192,11 @@ export function normalizeDailyResources(budget: readonly unknown[], recent: read
     }
     return [...count.values()].sort((a, b) => b.times - a.times || a.label.localeCompare(b.label, 'pt-BR') || a.id - b.id);
   };
-  const list = (field: 'crews' | 'equipments', category: string): SiengeOption[] => {
-    const used = usage(field);
+  const list = (field: 'crews' | 'equipments', category: string, strict: boolean): SiengeOption[] => {
+    // `strict`: só insumos da categoria, mesmo entre os usados nos diários recentes. A tela do Sienge aceita qualquer
+    // insumo na mão de obra, mas a API não: "O insumo Operador de maquinário não é do tipo esperado" (5502, categoria
+    // OTHER, Tauá, 08/12/2026). Insumo usado que não está no orçamento (categoria desconhecida) também fica de fora.
+    const used = usage(field).filter(item => !strict || byId.get(item.id)?.category === category);
     const usedIds = new Set(used.map(item => item.id));
     const rest = [...byId.entries()]
       .filter(([id, item]) => item.category === category && !usedIds.has(id))
@@ -209,7 +212,9 @@ export function normalizeDailyResources(budget: readonly unknown[], recent: read
     for (const item of all) seen.set(key(item.label), (seen.get(key(item.label)) ?? 0) + 1);
     return all.map(item => ((seen.get(key(item.label)) ?? 0) > 1 ? { id: item.id, label: `${item.label} (cód. ${item.id})` } : item));
   };
-  return { crewTypes: list('crews', 'LABOR'), equipmentTypes: list('equipments', 'EQUIPMENT') };
+  // Equipamento segue como antes (os usados entram mesmo de outra categoria): a equipe do Tauá usa "Perfuratriz para
+  // tirante", que é MATERIAL, e a API aceitou insumo fora de EQUIPMENT no diário de teste nº 151 (7088 Perfuratriz).
+  return { crewTypes: list('crews', 'LABOR', true), equipmentTypes: list('equipments', 'EQUIPMENT', false) };
 }
 
 /** `yyyy-MM-dd` de `days` dias antes de hoje (UTC; a janela é larga, o fuso não muda o resultado). */

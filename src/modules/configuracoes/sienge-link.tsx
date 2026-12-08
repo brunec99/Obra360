@@ -11,7 +11,13 @@ import {
   SIENGE_ACCOUNT_LABEL,
   SIENGE_ACCOUNT_NAME,
   SIENGE_ACCOUNTS,
+  SIENGE_DAILY_MODE,
+  SIENGE_DAILY_MODE_LABEL,
+  SIENGE_DAILY_MODES,
+  isSiengeDailyMode,
+  siengeCrewMode,
   type SiengeAccount,
+  type SiengeDailyMode,
   toSiengeAccount,
 } from '@/domain/sienge-account';
 import { useWorkSettings } from './work-settings';
@@ -35,11 +41,27 @@ const enterprisesUrl = (account: SiengeAccount) =>
  * desfaz, porque ela decide o orçamento de qual empreendimento a obra enxerga.
  *
  * Conta do Sienge (05/12/2026): o administrador escolhe antes de qual Sienge é a obra (ATR ou Dreamis, onde
- * fica o Tauá), e a lista de empreendimentos vem dessa conta. A conta só é gravada junto com um empreendimento. */
+ * fica o Tauá), e a lista de empreendimentos vem dessa conta. A conta só é gravada junto com um empreendimento.
+ *
+ * Mão de obra do Diário de Obra (08/12/2026): com a obra ligada, o administrador escolhe como a mão de obra do diário
+ * vai ao Sienge nesta obra: pelo padrão da conta, por empresa (tipo de equipe) ou por função (insumo de mão de obra
+ * do orçamento). Nasceu do Brizz, que lança os diários no Sienge por insumo, como o Tauá. */
 export function SiengeLink({ workId }: { workId: string }) {
   const context = usePlanning();
   const { toast } = useToast();
-  const { state, siengeBuildingId, siengeAvailable, siengeAccount, siengeAccountAvailable, saveSiengeBuilding } = useWorkSettings(workId);
+  const {
+    state,
+    siengeBuildingId,
+    siengeAvailable,
+    siengeAccount,
+    siengeAccountAvailable,
+    siengeDailyMode,
+    siengeDailyModeAvailable,
+    saveSiengeBuilding,
+    saveSiengeDailyMode,
+  } = useWorkSettings(workId);
+  const [modeBusy, setModeBusy] = useState(false);
+  const [modeError, setModeError] = useState('');
   const [listing, setListing] = useState<Listing>({ status: 'idle' });
   /** A conta escolhida no seletor; nula segue a conta gravada da obra. */
   const [pickedAccount, setPickedAccount] = useState<SiengeAccount | null>(null);
@@ -86,6 +108,24 @@ export function SiengeLink({ workId }: { workId: string }) {
     // Com a lista aberta (ou com erro), ela é relida da conta nova; fechada, o botão já lê da conta escolhida.
     if (listing.status !== 'idle') void loadEnterprises(next);
   };
+  /** O modo da mão de obra em vigor nesta obra: o escolhido ou o padrão da conta gravada. */
+  const crewMode = siengeCrewMode(siengeAccount, siengeDailyMode);
+  const changeMode = async (value: string) => {
+    const next: SiengeDailyMode | null = isSiengeDailyMode(value) ? value : null;
+    setModeBusy(true);
+    setModeError('');
+    try {
+      await saveSiengeDailyMode(next);
+      toast({
+        title: `Diário de Obra: mão de obra ${SIENGE_DAILY_MODE_LABEL[siengeCrewMode(siengeAccount, next)]}${next === null ? ' (padrão da conta)' : ''}.`,
+        tone: 'success',
+      });
+    } catch (cause) {
+      setModeError(cause instanceof Error ? cause.message : 'Não foi possível salvar.');
+    } finally {
+      setModeBusy(false);
+    }
+  };
   const persist = async (value: number | null, target: SiengeAccount, success: string) => {
     setBusy(true);
     setError('');
@@ -122,6 +162,13 @@ export function SiengeLink({ workId }: { workId: string }) {
               <p>
                 No Sienge cada obra costuma ter dois empreendimentos, “(ADM)” e “(ENG)”: o orçamento da obra fica no <strong>ENG</strong>.
               </p>
+              <p>
+                <strong>Mão de obra no Diário de Obra (2.4):</strong> com a obra ligada, o administrador escolhe como a mão de obra do
+                diário vai ao Sienge nesta obra. <strong>Por empresa</strong>: uma linha por empresa da lista de presença, como o tipo de
+                equipe do Sienge (padrão das obras da ATR). <strong>Por função</strong>: uma linha por função, como o insumo de mão de obra
+                do orçamento da obra, somando as empresas (padrão do Tauá, no Sienge da Dreamis; é também como o Brizz lança os diários). O
+                equipamento segue o padrão da conta. As ligações se fazem no diário, em “Ligações com o Sienge”.
+              </p>
               <p>O sistema só lê o Sienge: nada é alterado lá. Só o administrador escolhe ou troca o empreendimento.</p>
             </HelpNote>
           </div>
@@ -148,6 +195,12 @@ export function SiengeLink({ workId }: { workId: string }) {
               <>Esta obra ainda não está ligada ao Sienge: o orçamento entra só por “Colar do orçamento”.</>
             )}
           </p>
+          {siengeBuildingId && state.status === 'ready' && (
+            <p className="mt-1 text-sm text-slate-700">
+              Diário de Obra: a mão de obra vai ao Sienge <strong>{SIENGE_DAILY_MODE_LABEL[crewMode]}</strong>
+              {siengeDailyMode === null ? ' (padrão da conta)' : ''}.
+            </p>
+          )}
 
           {state.status === 'error' && (
             <div className="mt-3">
@@ -269,6 +322,47 @@ export function SiengeLink({ workId }: { workId: string }) {
                 <Callout tone="danger" role="alert">
                   {error}
                 </Callout>
+              )}
+              {siengeBuildingId && (
+                <div className="border-t border-slate-100 pt-3">
+                  <label className="block max-w-xl text-xs font-semibold text-slate-600">
+                    Mão de obra no Diário de Obra (2.4)
+                    <select
+                      className="field mt-1 block w-full"
+                      value={siengeDailyMode ?? ''}
+                      disabled={modeBusy || !siengeDailyModeAvailable}
+                      onChange={event => void changeMode(event.target.value)}
+                    >
+                      <option value="">Padrão da conta: {SIENGE_DAILY_MODE_LABEL[SIENGE_DAILY_MODE[siengeAccount]]}</option>
+                      {SIENGE_DAILY_MODES.map(mode => (
+                        <option key={mode} value={mode}>
+                          {mode === 'type' ? 'Por empresa' : 'Por função'}:{' '}
+                          {SIENGE_DAILY_MODE_LABEL[mode].replace(/^por (empresa|função), /, '')}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {siengeDailyModeAvailable ? (
+                      <>
+                        Por função, cada função da lista de presença vira o insumo de mão de obra do orçamento com o mesmo nome (sem o grupo
+                        “Pessoal /”); as outras o administrador liga no diário, em “Ligações com o Sienge”. O equipamento segue o padrão da
+                        conta.
+                      </>
+                    ) : (
+                      <>
+                        A escolha fica disponível depois da migração <code>0070_sienge_daily_mode.sql</code>.
+                      </>
+                    )}
+                  </p>
+                  {modeError && (
+                    <div className="mt-2">
+                      <Callout tone="danger" role="alert">
+                        {modeError}
+                      </Callout>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           )}

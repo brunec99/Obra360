@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, LoaderCircle, Send, TriangleAlert, X } from 'lucide-react';
 import { DAILY_LIMITS, type DailySupport } from '@/domain/daily-report';
-import { normalizeSiengeUserCode, type SiengeUserCheck } from '@/domain/sienge-daily-report';
+import { normalizeSiengeUserCode, resolveCrewLink, type SiengeUserCheck } from '@/domain/sienge-daily-report';
 import { headcountKey } from '@/domain/headcount';
 import { SIENGE_ACCOUNT_NAME } from '@/domain/sienge-account';
 import { checkSiengeUserCode, errorMessage } from './api';
@@ -434,8 +434,12 @@ export function LinksPanel({
   const unlinkedLocals = support.locals.filter(local => local.siengeSiteId === null).length;
   const resourceMode = support.dailyMode === 'resource';
   const linkOf = (company: string) => support.companyLinks.find(link => link.companyKey === headcountKey(company))?.crewTypeId ?? null;
+  /** Ligação feita à mão a um insumo que não está na lista de mão de obra (08/12/2026): o Sienge recusaria. */
+  const invalidOf = (company: string) => resolveCrewLink(company, support.companyLinks, support.crewTypes, support.dailyMode).invalid;
   const missing =
-    (support.siengeUserCode ? 0 : 1) + unlinkedLocals + (canAdmin ? companies.filter(company => linkOf(company) === null).length : 0);
+    (support.siengeUserCode ? 0 : 1) +
+    unlinkedLocals +
+    (canAdmin ? companies.filter(company => linkOf(company) === null || invalidOf(company) !== null).length : 0);
   return (
     <details className="panel group min-w-0">
       <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-bold text-slate-900 [&::-webkit-details-marker]:hidden">
@@ -551,32 +555,42 @@ export function LinksPanel({
                   : 'Os tipos de equipe do Sienge não foram carregados. Abra o diário com sinal para ligar as empresas.'}
               </Hint>
             ) : (
-              companies.map(company => (
-                <div key={company} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
-                  <span className="min-w-0 truncate text-sm text-slate-700">{company}</span>
-                  <select
-                    className={inputClass}
-                    aria-label={
-                      resourceMode ? `Insumo de mão de obra do Sienge para ${company}` : `Tipo de equipe do Sienge para ${company}`
-                    }
-                    value={linkOf(company) ?? ''}
-                    onChange={event =>
-                      onCommand({ type: 'link_company', company, crewTypeId: event.target.value ? Number(event.target.value) : null })
-                    }
-                  >
-                    <option value="">{resourceMode ? 'Sem insumo' : 'Sem tipo de equipe'}</option>
-                    {support.crewTypes.map(type => (
-                      <option key={type.id} value={type.id}>
-                        {type.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ))
+              companies.map(company => {
+                const invalid = invalidOf(company);
+                return (
+                  <div key={company} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
+                    <span className="min-w-0 truncate text-sm text-slate-700">{company}</span>
+                    <select
+                      className={`${inputClass}${invalid !== null ? ' border-warning-ring bg-warning-soft' : ''}`}
+                      aria-label={
+                        resourceMode ? `Insumo de mão de obra do Sienge para ${company}` : `Tipo de equipe do Sienge para ${company}`
+                      }
+                      value={linkOf(company) ?? ''}
+                      onChange={event =>
+                        onCommand({ type: 'link_company', company, crewTypeId: event.target.value ? Number(event.target.value) : null })
+                      }
+                    >
+                      <option value="">{resourceMode ? 'Sem insumo' : 'Sem tipo de equipe'}</option>
+                      {invalid !== null && <option value={invalid}>Cód. {invalid} (não é mão de obra do orçamento: troque)</option>}
+                      {support.crewTypes.map(type => (
+                        <option key={type.id} value={type.id}>
+                          {type.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })
+            )}
+            {companies.some(company => invalidOf(company) !== null) && (
+              <Hint tone="warning">
+                Função ligada a um insumo que o Sienge não aceita como mão de obra (não é de mão de obra no orçamento da obra, ou saiu
+                dele): o envio fica bloqueado até trocar a ligação.
+              </Hint>
             )}
             <Hint>
               {resourceMode
-                ? `A ligação vale para todas as obras do Sienge da ${SIENGE_ACCOUNT_NAME[support.siengeAccount]}. Nesse Sienge a mão de obra vai por função, somando as empresas; função sem insumo não segue.`
+                ? `A ligação vale para todas as obras do Sienge da ${SIENGE_ACCOUNT_NAME[support.siengeAccount]} que mandam a mão de obra por função. A mão de obra vai por função, somando as empresas, como o insumo de mão de obra do orçamento com o mesmo nome (sem o grupo “Pessoal /”); função sem insumo não segue.`
                 : 'A ligação vale para todas as obras. Empresa sem tipo de equipe não segue na mão de obra do Sienge.'}
             </Hint>
           </div>

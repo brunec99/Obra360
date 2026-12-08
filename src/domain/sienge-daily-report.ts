@@ -79,8 +79,10 @@ export interface SiengeBuildInput {
   crews: DailyCrew[];
   photos: DailyPhoto[];
   support: Pick<DailySupport, 'siengeBuildingId' | 'locals' | 'companyLinks' | 'crewTypes' | 'siengeUserCode'> & {
-    /** Sem ele, `type` (ATR). */
+    /** Modo da mão de obra. Sem ele, `type` (ATR). */
     dailyMode?: SiengeDailyMode;
+    /** Modo do equipamento (08/12/2026). Sem ele, o mesmo da mão de obra, como era. */
+    equipmentMode?: SiengeDailyMode;
   };
 }
 
@@ -113,15 +115,45 @@ export const isDailyOwnCompany = (company: string) => isOwnCompany(company) || /
 export const crewLinkName = (crew: Pick<DailyCrew, 'company' | 'role'>, mode: SiengeDailyMode = 'type') =>
   mode === 'resource' ? crew.role : crew.company;
 
-/** O código do Sienge de uma empresa (modo `type`) ou função (modo `resource`) do histograma: 1º a ligação feita
- * à mão; 2º o tipo de equipe ou insumo cujo nome no Sienge é o mesmo (sem acento, caixa nem espaço sobrando).
- * Sem nenhum dos dois, nulo. */
-export function resolveCrewTypeId(company: string, links: readonly DailyCompanyLink[], crewTypes: readonly SiengeOption[]): number | null {
+/** Grupo do insumo que o orçamento da ATR põe antes do nome ("Pessoal / Carpinteiro", "Pessoal / Servente I"):
+ * sai para a função casar pelo nome. Só esse prefixo: tirar qualquer "grupo / " faria nomes de serviço casarem com
+ * função por acidente. */
+const RESOURCE_GROUP_PREFIX = /^pessoal\s*\/\s*/;
+/** O nome do tipo de equipe ou do insumo como chave de comparação com a empresa ou a função. */
+export const crewOptionKey = (label: string) => headcountKey(label).replace(RESOURCE_GROUP_PREFIX, '');
+
+/** O que a ligação de uma empresa (modo `type`) ou função (modo `resource`) do histograma dá:
+ * - `id`: o código que segue ao Sienge. 1º a ligação feita à mão; 2º o tipo de equipe ou insumo cujo nome no Sienge é
+ *   o mesmo (sem acento, caixa nem espaço sobrando; no insumo, sem o grupo "Pessoal / "). Sem os dois, nulo.
+ * - `invalid`: no modo `resource`, com a lista de insumos carregada, o código ligado à mão que NÃO está nela: é insumo
+ *   que não é de mão de obra (categoria OTHER, como o 5502 "Operador de maquinário" do Tauá, que a API recusou em
+ *   08/12/2026) ou que saiu do orçamento da obra. Aí `id` é nulo e o envio para (`buildSiengeDailyReport`), para o
+ *   administrador trocar a ligação em vez de receber a recusa do Sienge. Lista vazia (Sienge fora) não invalida nada. */
+export function resolveCrewLink(
+  company: string,
+  links: readonly DailyCompanyLink[],
+  crewTypes: readonly SiengeOption[],
+  mode: SiengeDailyMode = 'type',
+): { id: number | null; invalid: number | null } {
   const key = headcountKey(company);
-  if (!key) return null;
+  if (!key) return { id: null, invalid: null };
   const link = links.find(item => item.companyKey === key);
-  if (link) return link.crewTypeId;
-  return crewTypes.find(type => headcountKey(type.label) === key)?.id ?? null;
+  if (link) {
+    if (mode === 'resource' && crewTypes.length > 0 && !crewTypes.some(type => type.id === link.crewTypeId))
+      return { id: null, invalid: link.crewTypeId };
+    return { id: link.crewTypeId, invalid: null };
+  }
+  return { id: crewTypes.find(type => crewOptionKey(type.label) === key)?.id ?? null, invalid: null };
+}
+
+/** O código do Sienge de uma empresa ou função, ou nulo (sem ligação, ou ligação inválida: ver `resolveCrewLink`). */
+export function resolveCrewTypeId(
+  company: string,
+  links: readonly DailyCompanyLink[],
+  crewTypes: readonly SiengeOption[],
+  mode: SiengeDailyMode = 'type',
+): number | null {
+  return resolveCrewLink(company, links, crewTypes, mode).id;
 }
 
 /** Monta o corpo do POST e diz o que impede o envio e o que vai ficar de fora. Campo opcional vazio não
@@ -129,6 +161,7 @@ export function resolveCrewTypeId(company: string, links: readonly DailyCompanyL
 export function buildSiengeDailyReport(input: SiengeBuildInput): SiengeBuildResult {
   const { report, crews, photos, support } = input;
   const mode = support.dailyMode ?? 'type';
+  const equipmentMode = support.equipmentMode ?? mode;
   const blocking: string[] = [];
   const warnings: string[] = [];
   const localById = new Map(support.locals.map(local => [local.id, local]));
@@ -158,13 +191,15 @@ export function buildSiengeDailyReport(input: SiengeBuildInput): SiengeBuildResu
   // mais recentes do Tauá, feitos à mão, nenhum tinha o mesmo insumo duas vezes.
   const crewByType = new Map<number, { quantity: number; own: boolean }>();
   const unlinked = new Map<string, string>();
+  const invalidLinks = new Map<string, { name: string; code: number }>();
   for (const crew of crews) {
     if (!Number.isInteger(crew.quantity) || crew.quantity <= 0) continue;
     const name = crewLinkName(crew, mode);
-    const crewTypeId = resolveCrewTypeId(name, support.companyLinks, support.crewTypes);
+    const { id: crewTypeId, invalid } = resolveCrewLink(name, support.companyLinks, support.crewTypes, mode);
     if (crewTypeId === null) {
       const key = headcountKey(name);
-      if (!unlinked.has(key)) unlinked.set(key, name);
+      if (invalid !== null) invalidLinks.set(key, { name, code: invalid });
+      else if (!unlinked.has(key)) unlinked.set(key, name);
       continue;
     }
     const own = isDailyOwnCompany(crew.company);
@@ -180,6 +215,15 @@ export function buildSiengeDailyReport(input: SiengeBuildInput): SiengeBuildResu
       mode === 'resource'
         ? `${one ? 'Função' : 'Funções'} sem insumo de mão de obra no Sienge (a mão de obra ${one ? 'dela' : 'delas'} não segue): ${names.join(', ')}.`
         : `${one ? 'Empresa' : 'Empresas'} sem tipo de equipe no Sienge (a mão de obra ${one ? 'dela' : 'delas'} não segue): ${names.join(', ')}.`,
+    );
+  }
+  // Ligação a insumo que a API recusaria (não é mão de obra, ou saiu do orçamento): o Sienge devolveria "O insumo X
+  // não é do tipo esperado" e nada entraria. Melhor parar aqui, dizendo qual função e qual código trocar.
+  if (invalidLinks.size) {
+    const items = [...invalidLinks.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+    const one = items.length === 1;
+    blocking.push(
+      `${one ? 'Função ligada a um insumo' : 'Funções ligadas a insumos'} que o Sienge não aceita como mão de obra (não ${one ? 'é' : 'são'} de mão de obra no orçamento da obra, ou ${one ? 'saiu' : 'saíram'} dele): ${items.map(item => `${item.name} → cód. ${item.code}`).join(', ')}. O administrador troca a ligação em "Ligações com o Sienge", seção Funções.`,
     );
   }
 
@@ -236,7 +280,7 @@ export function buildSiengeDailyReport(input: SiengeBuildInput): SiengeBuildResu
     }));
   if (report.equipments.length)
     body.equipments = report.equipments.map(equipment => ({
-      ...(mode === 'resource' ? { resourceId: equipment.typeId } : { equipmentTypeId: equipment.typeId }),
+      ...(equipmentMode === 'resource' ? { resourceId: equipment.typeId } : { equipmentTypeId: equipment.typeId }),
       quantity: equipment.quantity,
       status: SIENGE_EQUIPMENT_STATUS[equipment.status],
     }));

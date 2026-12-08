@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyDailyContent, type DailyCrew, type DailyReport, type SiengeOption } from '../src/domain/daily-report';
-import { buildSiengeDailyReport, crewLinkName, isDailyOwnCompany, resolveCrewTypeId } from '../src/domain/sienge-daily-report';
+import {
+  buildSiengeDailyReport,
+  crewLinkName,
+  crewOptionKey,
+  isDailyOwnCompany,
+  resolveCrewLink,
+  resolveCrewTypeId,
+} from '../src/domain/sienge-daily-report';
+import { siengeCrewMode, siengeEquipmentMode } from '../src/domain/sienge-account';
 import { companiesToLink, crewTotals } from '../src/modules/diario/diary-model';
 import {
   clearDailyReportCache,
@@ -116,6 +124,121 @@ test('a chave da ligação é a função no modo resource e a empresa no type', 
   assert.deepEqual(companiesToLink([{ company: 'ALK', role: 'Carpinteiro', quantity: 1 }], [{ id: 1, label: 'ALK' }]), []);
 });
 
+/* ---------- modo da mão de obra por obra (08/12/2026): Brizz, da ATR, por função ---------- */
+
+/** Insumos de mão de obra do orçamento do Brizz (ATR), como `listDailyResources` devolve: grupo "Pessoal /" no nome e
+ * dois "Carpinteiro" (1637 e 1638), que levam o código. */
+const BRIZZ_LABOR: SiengeOption[] = [
+  { id: 1637, label: 'Pessoal / Carpinteiro (cód. 1637)' },
+  { id: 1638, label: 'Pessoal / Carpinteiro (cód. 1638)' },
+  { id: 1655, label: 'Pessoal / Pedreiro' },
+  { id: 1657, label: 'Pessoal / Servente I' },
+  { id: 1617, label: 'Pessoal / Almoxarife' },
+  { id: 1563, label: 'Serviço de Montagem de Armaduras' },
+];
+const BRIZZ_CREWS: DailyCrew[] = [
+  { company: 'ATR', role: 'Almoxarife', quantity: 1 },
+  { company: 'MADRI', role: 'Pedreiro', quantity: 4 },
+  { company: 'MADRI', role: 'Carpinteiro', quantity: 3 },
+  { company: 'TRENTO', role: 'Servente', quantity: 5 },
+  { company: 'ARGAILHA', role: 'Armador', quantity: 2 },
+];
+
+test('o modo da mão de obra é o da obra; o do equipamento, o da conta', () => {
+  assert.equal(siengeCrewMode('atr', null), 'type');
+  assert.equal(siengeCrewMode('atr', 'resource'), 'resource');
+  assert.equal(siengeCrewMode('dreamis', undefined), 'resource');
+  assert.equal(siengeCrewMode('dreamis', 'type'), 'type');
+  assert.equal(siengeCrewMode('atr', 'insumo'), 'type');
+  assert.equal(siengeEquipmentMode('atr'), 'type');
+  assert.equal(siengeEquipmentMode('dreamis'), 'resource');
+});
+
+test('função casa com o insumo sem o grupo "Pessoal /"; nome repetido continua sem casar sozinho', () => {
+  assert.equal(crewOptionKey('Pessoal / Pedreiro'), 'pedreiro');
+  assert.equal(crewOptionKey('Pedreiro'), 'pedreiro');
+  assert.equal(crewOptionKey('Serviço de Montagem / Armador'), 'servico de montagem / armador');
+  assert.equal(resolveCrewTypeId('Pedreiro', [], BRIZZ_LABOR, 'resource'), 1655);
+  assert.equal(resolveCrewTypeId('Almoxarife', [], BRIZZ_LABOR, 'resource'), 1617);
+  assert.equal(resolveCrewTypeId('Carpinteiro', [], BRIZZ_LABOR, 'resource'), null);
+  assert.equal(resolveCrewTypeId('Servente', [], BRIZZ_LABOR, 'resource'), null);
+  assert.deepEqual(companiesToLink(BRIZZ_CREWS, BRIZZ_LABOR, 'resource'), ['Armador', 'Carpinteiro', 'Servente']);
+});
+
+test('obra da ATR por função: crews com resourceId e equipamento com equipmentTypeId no mesmo diário', () => {
+  const built = buildSiengeDailyReport({
+    report: report({ equipments: [{ id: 'q-1', typeId: 2, typeLabel: 'ESCAVADEIRA', quantity: 1, status: 'in_use' }] }),
+    crews: BRIZZ_CREWS,
+    photos: [],
+    support: {
+      ...support,
+      siengeUserCode: 'WILMAR.ATR',
+      crewTypes: BRIZZ_LABOR,
+      dailyMode: 'resource',
+      equipmentMode: 'type',
+      companyLinks: [
+        { companyKey: 'carpinteiro', company: 'Carpinteiro', crewTypeId: 1637 },
+        { companyKey: 'servente', company: 'Servente', crewTypeId: 1657 },
+        { companyKey: 'armador', company: 'Armador', crewTypeId: 1563 },
+      ],
+    },
+  });
+  assert.deepEqual(built.blocking, []);
+  assert.deepEqual(built.warnings, []);
+  assert.deepEqual(built.body?.crews, [
+    { resourceId: 1617, quantity: 1, assignment: 'DIRECT_LABOR' },
+    { resourceId: 1655, quantity: 4, assignment: 'THIRD_PARTY' },
+    { resourceId: 1637, quantity: 3, assignment: 'THIRD_PARTY' },
+    { resourceId: 1657, quantity: 5, assignment: 'THIRD_PARTY' },
+    { resourceId: 1563, quantity: 2, assignment: 'THIRD_PARTY' },
+  ]);
+  assert.deepEqual(built.body?.equipments, [{ equipmentTypeId: 2, quantity: 1, status: 'IN_USE' }]);
+});
+
+test('ligação a insumo que não está na lista de mão de obra bloqueia o envio e diz qual trocar', () => {
+  // O Tauá em 08/12/2026: "Operador de maquinas" ligado ao 5502 (categoria OTHER), que a API recusou.
+  const links = [
+    { companyKey: 'operador de maquinas', company: 'Operador de maquinas', crewTypeId: 5502 },
+    { companyKey: 'engenheiro civil', company: 'Engenheiro civil', crewTypeId: 9 },
+  ];
+  assert.deepEqual(resolveCrewLink('Operador de maquinas', links, LABOR, 'resource'), { id: null, invalid: 5502 });
+  assert.deepEqual(resolveCrewLink('Engenheiro civil', links, LABOR, 'resource'), { id: 9, invalid: null });
+  // Sem a lista (Sienge fora), a ligação vale como está: não dá para saber se é inválida.
+  assert.deepEqual(resolveCrewLink('Operador de maquinas', links, [], 'resource'), { id: 5502, invalid: null });
+  // No modo `type` a lista de tipos não invalida a ligação (comportamento de antes).
+  assert.deepEqual(resolveCrewLink('Operador de maquinas', links, LABOR, 'type'), { id: 5502, invalid: null });
+  const built = buildSiengeDailyReport({
+    report: report(),
+    crews: [
+      { company: 'CJK ENGENHARIA CIVIL LTDA', role: 'Operador de maquinas', quantity: 1 },
+      { company: 'TECTER', role: 'Operador de maquinas', quantity: 2 },
+      { company: 'DREAMIS ALBERTO FOLLONI SPE', role: 'Engenheiro civil', quantity: 2 },
+      { company: 'DREAMIS ALBERTO FOLLONI SPE', role: 'Topógrafo', quantity: 1 },
+    ],
+    photos: [],
+    support: { ...support, companyLinks: links },
+  });
+  assert.equal(built.body, null);
+  assert.deepEqual(built.blocking, [
+    'Função ligada a um insumo que o Sienge não aceita como mão de obra (não é de mão de obra no orçamento da obra, ou saiu dele): Operador de maquinas → cód. 5502. O administrador troca a ligação em "Ligações com o Sienge", seção Funções.',
+  ]);
+  // A função sem ligação nenhuma continua só aviso.
+  assert.deepEqual(built.warnings, ['Função sem insumo de mão de obra no Sienge (a mão de obra dela não segue): Topógrafo.']);
+  // Trocada a ligação para o insumo de mão de obra (7089, criado pelo usuário em 08/12/2026), segue.
+  const fixed = buildSiengeDailyReport({
+    report: report(),
+    crews: [{ company: 'TECTER', role: 'Operador de maquinas', quantity: 2 }],
+    photos: [],
+    support: {
+      ...support,
+      crewTypes: [...LABOR, { id: 7089, label: 'Operador de maquinário' }],
+      companyLinks: [{ companyKey: 'operador de maquinas', company: 'Operador de maquinas', crewTypeId: 7089 }],
+    },
+  });
+  assert.deepEqual(fixed.blocking, []);
+  assert.deepEqual(fixed.body?.crews, [{ resourceId: 7089, quantity: 2, assignment: 'THIRD_PARTY' }]);
+});
+
 test('a Dreamis é mão de obra direta só no diário', () => {
   assert.ok(isDailyOwnCompany('DREAMIS ALBERTO FOLLONI SPE'));
   assert.ok(isDailyOwnCompany('Dreamis Alberto Folloni SPE Ltda'));
@@ -127,7 +250,7 @@ test('a Dreamis é mão de obra direta só no diário', () => {
 
 /* ---------- lista de insumos do diário ---------- */
 
-test('insumos do diário: os já usados nos diários primeiro, depois a categoria, e nome repetido com o código', () => {
+test('insumos do diário: os já usados nos diários primeiro (na mão de obra, só os LABOR), depois a categoria, e nome repetido com o código', () => {
   const budget = [
     { id: 2, description: 'Pedreiro', category: 'LABOR' },
     { id: 9, description: 'Engenheiro', category: 'LABOR' },
@@ -151,13 +274,15 @@ test('insumos do diário: os já usados nos diários primeiro, depois a categori
     { crews: [{ resourceId: 9 }], equipments: [{ resourceId: 5501 }] },
   ];
   const lists = normalizeDailyResources(budget, recent);
+  // O 5502 "Operador de maquinário" (OTHER) foi usado nos diários feitos à mão, mas a API recusa insumo que não é LABOR
+  // em `crews[]` (Tauá, 08/12/2026): fica fora da lista de mão de obra.
   assert.deepEqual(lists.crewTypes, [
     { id: 9, label: 'Engenheiro' },
-    { id: 5502, label: 'Operador de maquinário' },
     { id: 38, label: 'Ajudante (cód. 38)' },
     { id: 5551, label: 'Ajudante (cód. 5551)' },
     { id: 2, label: 'Pedreiro' },
   ]);
+  // No equipamento os usados entram mesmo de outra categoria (a Perfuratriz é MATERIAL e o Sienge aceitou).
   assert.deepEqual(lists.equipmentTypes, [
     { id: 5501, label: 'Escavadeira PC 200' },
     { id: 5835, label: 'Perfuratriz para tirante' },
@@ -287,10 +412,8 @@ test('insumos do diário: o orçamento inteiro e os últimos diários, uma leitu
   assert.ok(calls[1].url.href.startsWith(`${DREAMIS}/construction-daily-report?`));
   assert.equal(calls[1].url.searchParams.get('buildingId'), '1');
   assert.equal(calls[2].url.href, `${DREAMIS}/construction-daily-report/1/150`);
-  assert.deepEqual(one.crewTypes, [
-    { id: 5502, label: 'Operador de maquinário' },
-    { id: 2, label: 'Pedreiro' },
-  ]);
+  // O 5502 usado no diário recente não está no orçamento como LABOR: fica fora da mão de obra.
+  assert.deepEqual(one.crewTypes, [{ id: 2, label: 'Pedreiro' }]);
   assert.deepEqual(one.equipmentTypes, [{ id: 5501, label: 'Escavadeira PC 200' }]);
   // Da memória.
   await listDailyResources(1, 'dreamis');

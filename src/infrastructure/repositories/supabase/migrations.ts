@@ -403,6 +403,14 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
     critical: false,
   },
   {
+    migration: '0070_sienge_daily_mode',
+    label: 'Diário de Obra: como a mão de obra vai ao Sienge, escolhido por obra (por empresa ou por função)',
+    probe: { kind: 'column', table: 'work_settings', column: 'sienge_daily_mode' },
+    effect:
+      'O Diário de Obra segue no padrão da conta do Sienge de cada obra (ATR por empresa e tipo de equipe; Dreamis por função e insumo); Configurações da obra não deixa escolher o modo.',
+    critical: false,
+  },
+  {
     migration: '0069_stock_entries',
     label: 'Estoque: registro de cada entrada de nota (NF-e) conferida, avisada ou lançada no Sienge (idempotência e auditoria)',
     probe: { kind: 'table', table: 'stock_entries' },

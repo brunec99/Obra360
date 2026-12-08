@@ -3,7 +3,7 @@ import { canAdminDailyReport, canWriteDailyReport } from '@/application/use-case
 import { DAILY_READ_ONLY_MESSAGE, type DailySupport, type SiengeOption } from '@/domain/daily-report';
 import type { User } from '@/domain/entities';
 import { requireModuleAccess } from '@/infrastructure/auth/supabase-server';
-import { SIENGE_ACCOUNT_NAME, SIENGE_DAILY_MODE, type SiengeAccount, type SiengeLink } from '@/domain/sienge-account';
+import { SIENGE_ACCOUNT_NAME, siengeEquipmentMode, type SiengeAccount, type SiengeLink } from '@/domain/sienge-account';
 import { siengeAccountConfigured, siengeNotConfiguredMessage, SiengeError } from '@/infrastructure/integrations/sienge/client';
 import {
   findSiengeUser,
@@ -66,10 +66,13 @@ type SiengeLists = Pick<DailySupport, 'siengeConfigured' | 'eventTypes' | 'crewT
  * `sites` vem nulo e a tela liga o local pelo código.
  *
  * Na Dreamis (modo `resource`, 05/12/2026) os tipos do diário são só os de ocorrência; a mão de obra e o
- * equipamento são insumos do orçamento da obra (`listDailyResources`), que exigem o empreendimento ligado. */
+ * equipamento são insumos do orçamento da obra (`listDailyResources`), que exigem o empreendimento ligado. Desde
+ * 08/12/2026 a mão de obra tem o modo da OBRA (`link.crewMode`: o Brizz, da ATR, vai por insumo) e o equipamento o
+ * da conta: uma obra da ATR por função lê as duas coisas, os insumos do orçamento e os tipos. */
 export async function loadSiengeLists(link: SiengeLink, context: Record<string, unknown> = {}): Promise<SiengeLists> {
-  const { account, buildingId } = link;
-  const mode = SIENGE_DAILY_MODE[account];
+  const { account, buildingId, crewMode } = link;
+  const equipmentMode = siengeEquipmentMode(account);
+  const needsResources = crewMode === 'resource' || equipmentMode === 'resource';
   const empty = { eventTypes: [] as SiengeOption[], crewTypes: [] as SiengeOption[], equipmentTypes: [] as SiengeOption[], sites: null };
   const noUsers: SiengeUser[] = [];
   if (!siengeAccountConfigured(account))
@@ -91,22 +94,28 @@ export async function loadSiengeLists(link: SiengeLink, context: Record<string, 
     listDailyReportTypes(account),
     buildingId === null ? Promise.resolve(null) : listSites(buildingId, account),
     listSiengeUsers(account),
-    mode === 'resource' && buildingId !== null ? listDailyResources(buildingId, account) : Promise.resolve(null),
+    needsResources && buildingId !== null ? listDailyResources(buildingId, account) : Promise.resolve(null),
   ]);
   // A lista de usuários é só sugestão: se falhar, a pessoa digita o código e nada é avisado.
   if (users.status === 'rejected' && !(users.reason instanceof SiengeError)) logRouteError('diario listSiengeUsers', users.reason, context);
   const errors: string[] = [];
-  if (types.status === 'rejected')
-    errors.push(reason(types.reason, mode === 'resource' ? 'os tipos de ocorrência' : 'os tipos de ocorrência, equipe e equipamento'));
-  if (resources.status === 'rejected') errors.push(reason(resources.reason, 'os insumos de mão de obra e equipamento do orçamento'));
+  const typeNames = ['os tipos de ocorrência', crewMode === 'type' ? 'equipe' : '', equipmentMode === 'type' ? 'equipamento' : '']
+    .filter(Boolean)
+    .join(', ')
+    .replace(/, ([^,]+)$/, ' e $1');
+  const resourceNames = [crewMode === 'resource' ? 'mão de obra' : '', equipmentMode === 'resource' ? 'equipamento' : '']
+    .filter(Boolean)
+    .join(' e ');
+  if (types.status === 'rejected') errors.push(reason(types.reason, typeNames));
+  if (resources.status === 'rejected') errors.push(reason(resources.reason, `os insumos de ${resourceNames} do orçamento`));
   if (sites.status === 'rejected') errors.push(reason(sites.reason, 'os locais'));
   if (buildingId === null) errors.push('A obra não está ligada a um empreendimento do Sienge (Configurações da obra).');
   const typeLists = types.status === 'fulfilled' ? types.value : empty;
   const resourceLists = resources.status === 'fulfilled' ? resources.value : null;
   return {
     eventTypes: typeLists.eventTypes,
-    crewTypes: mode === 'resource' ? (resourceLists?.crewTypes ?? []) : typeLists.crewTypes,
-    equipmentTypes: mode === 'resource' ? (resourceLists?.equipmentTypes ?? []) : typeLists.equipmentTypes,
+    crewTypes: crewMode === 'resource' ? (resourceLists?.crewTypes ?? []) : typeLists.crewTypes,
+    equipmentTypes: equipmentMode === 'resource' ? (resourceLists?.equipmentTypes ?? []) : typeLists.equipmentTypes,
     sites: sites.status === 'fulfilled' ? sites.value : null,
     users: users.status === 'fulfilled' ? users.value : noUsers,
     siengeConfigured: true,
@@ -150,7 +159,8 @@ export async function loadDailySupport(
   ]);
   return {
     siengeAccount: link.account,
-    dailyMode: SIENGE_DAILY_MODE[link.account],
+    dailyMode: link.crewMode,
+    equipmentMode: siengeEquipmentMode(link.account),
     siengeBuildingId: link.buildingId,
     ...lists,
     locals,

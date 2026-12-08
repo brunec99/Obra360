@@ -12,7 +12,13 @@ import {
   type DailyReportPlanData,
   type DailySupport,
 } from '../../../domain/daily-report';
-import { DEFAULT_SIENGE_ACCOUNT, toSiengeAccount, type SiengeAccount, type SiengeLink } from '../../../domain/sienge-account';
+import {
+  DEFAULT_SIENGE_ACCOUNT,
+  siengeCrewMode,
+  toSiengeAccount,
+  type SiengeAccount,
+  type SiengeLink,
+} from '../../../domain/sienge-account';
 import { logRouteError } from '../../log';
 import { getServiceClient } from './client';
 
@@ -477,28 +483,31 @@ export async function loadWeekCommitments(workId: string, date: string): Promise
 }
 
 /** A ligação da obra com o Sienge (05/12/2026): de qual conta é a obra (`work_settings.sienge_account`, migração
- * 0067) e o empreendimento ligado (`sienge_building_id`, migração 0057), ou nulo. Sem a coluna da conta (antes da
- * 0067), a obra é da ATR; sem a tabela ou a coluna do empreendimento, a obra conta como não ligada.
- * `work-settings/route.ts` lê as mesmas colunas dentro da rota. */
+ * 0067), o empreendimento ligado (`sienge_building_id`, migração 0057), ou nulo, e o modo da mão de obra do diário
+ * (`sienge_daily_mode`, migração 0070, 08/12/2026; nulo = padrão da conta). Cada coluna que ainda não existe desce um
+ * degrau: sem a 0070 o modo é o da conta; sem a 0067 a obra é da ATR; sem a tabela ou a coluna do empreendimento, a
+ * obra conta como não ligada. `work-settings/route.ts` lê as mesmas colunas dentro da rota. */
 export async function loadSiengeLink(workId: string): Promise<SiengeLink> {
   const db = getServiceClient();
-  const parse = (row: { sienge_building_id?: number | null; sienge_account?: string | null } | null): SiengeLink => {
+  type Row = { sienge_building_id?: number | null; sienge_account?: string | null; sienge_daily_mode?: string | null };
+  const parse = (row: Row | null): SiengeLink => {
     const id = row?.sienge_building_id ?? null;
+    const account = toSiengeAccount(row?.sienge_account);
     return {
-      account: toSiengeAccount(row?.sienge_account),
+      account,
       buildingId: typeof id === 'number' && Number.isInteger(id) && id > 0 ? id : null,
+      crewMode: siengeCrewMode(account, row?.sienge_daily_mode),
     };
   };
-  const full = await db.from('work_settings').select('sienge_building_id, sienge_account').eq('work_id', workId).maybeSingle();
-  if (!full.error) return parse(full.data as { sienge_building_id: number | null; sienge_account: string | null } | null);
-  if (missingTable(full.error.code)) return parse(null);
-  if (!missingColumn(full.error.code)) throw new Error(`Falha ao ler a ligação da obra com o Sienge: ${full.error.message}`);
-  const old = await db.from('work_settings').select('sienge_building_id').eq('work_id', workId).maybeSingle();
-  if (old.error) {
-    if (missingTable(old.error.code) || missingColumn(old.error.code)) return parse(null);
-    throw new Error(`Falha ao ler a ligação da obra com o Sienge: ${old.error.message}`);
+  const tiers = ['sienge_building_id, sienge_account, sienge_daily_mode', 'sienge_building_id, sienge_account', 'sienge_building_id'];
+  for (const [index, select] of tiers.entries()) {
+    const { data, error } = await db.from('work_settings').select(select).eq('work_id', workId).maybeSingle();
+    if (!error) return parse(data as Row | null);
+    if (missingTable(error.code)) return parse(null);
+    if (!missingColumn(error.code)) throw new Error(`Falha ao ler a ligação da obra com o Sienge: ${error.message}`);
+    if (index === tiers.length - 1) return parse(null);
   }
-  return parse(old.data as { sienge_building_id: number | null } | null);
+  return parse(null);
 }
 
 /** Só o empreendimento ligado à obra, sem a conta. Quem chama o Sienge com ele precisa da conta: use

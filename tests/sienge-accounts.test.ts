@@ -41,6 +41,8 @@ type Row = Record<string, unknown>;
 interface Db {
   /** A coluna `work_settings.sienge_account` (migração 0067). */
   accountColumn: boolean;
+  /** A coluna `work_settings.sienge_daily_mode` (migração 0070). */
+  dailyModeColumn: boolean;
   role: string;
   settings: Map<string, Row>;
   works: Record<string, { name: string; code: string }>;
@@ -87,11 +89,14 @@ function supabase(url: URL, method: string, body: unknown): Response {
   }
   if (table === 'work_settings') {
     if (method === 'GET') {
+      if (!db.dailyModeColumn && columns.includes('sienge_daily_mode')) return missingColumn('sienge_daily_mode');
       if (!db.accountColumn && columns.includes('sienge_account')) return missingColumn('sienge_account');
       const row = db.settings.get(eq('work_id'));
       return json(row ? [pick(row, columns)] : []);
     }
     const row = body as Row;
+    if (!db.dailyModeColumn && 'sienge_daily_mode' in row)
+      return json({ code: 'PGRST204', message: 'sienge_daily_mode fora do esquema' }, 400);
     if (!db.accountColumn && 'sienge_account' in row) return json({ code: 'PGRST204', message: 'sienge_account fora do esquema' }, 400);
     db.upserts.push(row);
     db.settings.set(String(row.work_id), { ...db.settings.get(String(row.work_id)), ...row });
@@ -147,6 +152,7 @@ const realEnv = { ...process.env };
 beforeEach(() => {
   db = {
     accountColumn: true,
+    dailyModeColumn: true,
     role: 'admin',
     settings: new Map(),
     works: {
@@ -234,8 +240,67 @@ test('configurações: conta só com empreendimento, conta inválida e só o adm
   assert.equal(db.upserts.length, 0);
 });
 
+const MIGRATION_0070 =
+  'Aplique a migração 0070_sienge_daily_mode.sql no Supabase para escolher como a mão de obra do Diário de Obra vai ao Sienge.';
+
+test('configurações: o modo da mão de obra do diário é gravado por obra e lido de volta; nulo volta ao padrão da conta', async () => {
+  db.settings.set('w-um', { work_id: 'w-um', sienge_building_id: 32, sienge_account: 'atr', sienge_daily_mode: null });
+  const before = await readSettings('w-um');
+  assert.deepEqual([before.body.siengeDailyMode, before.body.siengeDailyModeAvailable], [null, true]);
+  // O Brizz (ATR) passa a mandar a mão de obra por função, como o Tauá.
+  const saved = await saveSettings({ workId: 'w-um', siengeDailyMode: 'resource' });
+  assert.equal(saved.status, 200);
+  assert.deepEqual([saved.body.siengeDailyMode, saved.body.siengeBuildingId, saved.body.siengeAccount], ['resource', 32, 'atr']);
+  assert.deepEqual(pick(db.upserts[0], ['work_id', 'sienge_building_id', 'sienge_account', 'sienge_daily_mode']), {
+    work_id: 'w-um',
+    sienge_building_id: 32,
+    sienge_account: 'atr',
+    sienge_daily_mode: 'resource',
+  });
+  assert.equal((await readSettings('w-um')).body.siengeDailyMode, 'resource');
+  // Salvar a semana 1 ou trocar o empreendimento não mexe no modo.
+  await saveSettings({ workId: 'w-um', weekOneStart: '2026-10-12' });
+  assert.equal(db.upserts[1].sienge_daily_mode, 'resource');
+  await saveSettings({ workId: 'w-um', siengeBuildingId: 33, siengeAccount: 'atr' });
+  assert.equal(db.upserts[2].sienge_daily_mode, 'resource');
+  // Nulo = padrão da conta.
+  const reset = await saveSettings({ workId: 'w-um', siengeDailyMode: null });
+  assert.deepEqual([reset.status, reset.body.siengeDailyMode], [200, null]);
+  assert.equal(db.upserts[3].sienge_daily_mode, null);
+});
+
+test('configurações: modo do diário inválido, só o administrador, e antes da 0070 a escolha pede a migração', async () => {
+  const invalid = await saveSettings({ workId: 'w-um', siengeDailyMode: 'insumo' });
+  assert.deepEqual([invalid.status, invalid.body.error], [400, 'Modo da mão de obra do diário inválido.']);
+  db.role = 'manager';
+  const manager = await saveSettings({ workId: 'w-um', siengeDailyMode: 'resource' });
+  assert.deepEqual([manager.status, manager.body.error], [403, 'Só o administrador escolhe como a mão de obra do diário vai ao Sienge.']);
+  db.role = 'admin';
+  db.dailyModeColumn = false;
+  db.settings.set('w-um', { work_id: 'w-um', sienge_building_id: 32, sienge_account: 'atr' });
+  const read = await readSettings('w-um');
+  assert.deepEqual(
+    [
+      read.status,
+      read.body.siengeDailyMode,
+      read.body.siengeDailyModeAvailable,
+      read.body.siengeAccountAvailable,
+      read.body.siengeBuildingId,
+    ],
+    [200, null, false, true, 32],
+  );
+  const mode = await saveSettings({ workId: 'w-um', siengeDailyMode: 'resource' });
+  assert.deepEqual([mode.status, mode.body.error], [502, MIGRATION_0070]);
+  assert.equal(db.upserts.length, 0);
+  // O resto segue gravando sem a coluna.
+  const building = await saveSettings({ workId: 'w-um', siengeBuildingId: 33, siengeAccount: 'atr' });
+  assert.equal(building.status, 200);
+  assert.equal('sienge_daily_mode' in db.upserts[0], false);
+});
+
 test('configurações antes da 0067: a obra é da ATR, a ATR grava como sempre e a Dreamis pede a migração', async () => {
   db.accountColumn = false;
+  db.dailyModeColumn = false;
   db.settings.set('w-um', { work_id: 'w-um', week_one_start: null, sienge_building_id: 32 });
   const read = await readSettings('w-um');
   assert.equal(read.status, 200);
@@ -314,9 +379,13 @@ test('orçamento: Dreamis sem variáveis no servidor e obra sem ligação', asyn
 });
 
 test('ligação com a FVS e o portal: o código do Sienge só vale na conta ATR', () => {
-  assert.equal(atrSiengeBuildingId({ account: 'atr', buildingId: 1 }), 1);
-  assert.equal(atrSiengeBuildingId({ account: 'dreamis', buildingId: 1 }), null);
-  const tau = { name: 'Tauá', code: 'TAU', siengeBuildingId: atrSiengeBuildingId({ account: 'dreamis', buildingId: 1 }) };
+  assert.equal(atrSiengeBuildingId({ account: 'atr', buildingId: 1, crewMode: 'type' }), 1);
+  assert.equal(atrSiengeBuildingId({ account: 'dreamis', buildingId: 1, crewMode: 'resource' }), null);
+  const tau = {
+    name: 'Tauá',
+    code: 'TAU',
+    siengeBuildingId: atrSiengeBuildingId({ account: 'dreamis', buildingId: 1, crewMode: 'resource' }),
+  };
   assert.equal(matchFvsWork(tau, FVS_WORKS)?.id, 'hub-tau');
 });
 

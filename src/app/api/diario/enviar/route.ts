@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { crewsOfDay, markDailyReportError, markDailyReportSent } from '@/application/use-cases/daily-report-commands';
 import { dailyCrewsBlocking, type DailyPhoto, type DailyReport, type DailySendResult } from '@/domain/daily-report';
-import { SIENGE_DAILY_MODE } from '@/domain/sienge-account';
+import { siengeEquipmentMode } from '@/domain/sienge-account';
 import { buildSiengeDailyReport, describeSiengeUser } from '@/domain/sienge-daily-report';
 import { DAILY_UUID, dailyBody, dailyError, dailyGate, dailyHeaders, dailyText } from '@/infrastructure/daily-report-support';
 import { siengeAccountConfigured, siengeNotConfiguredMessage, SiengeError } from '@/infrastructure/integrations/sienge/client';
@@ -49,7 +49,9 @@ const SENDING = 'Este diário está sendo enviado ou foi alterado por outra pess
  *
  * Desde 05/12/2026 o envio vai ao Sienge da conta da obra (o Tauá, à Dreamis), e a conta fica gravada no diário
  * antes da criação lá: as fotos e a reabertura usam a conta do diário. Na Dreamis a mão de obra e o equipamento
- * vão por insumo do orçamento (`dailyMode` 'resource'). */
+ * vão por insumo do orçamento (`dailyMode` 'resource'). Desde 08/12/2026 o modo da mão de obra é o da OBRA
+ * (`loadSiengeLink().crewMode`, escolhido em Configurações: o Brizz, da ATR, vai por função e insumo) e o do
+ * equipamento continua o da conta (`siengeEquipmentMode`). */
 export async function POST(request: Request) {
   const gate = await dailyGate('write');
   if (gate instanceof NextResponse) return gate;
@@ -75,9 +77,10 @@ export async function POST(request: Request) {
     const crews = crewsOfDay((await loadHeadcountRange(workId, report.date, report.date)).entries, report.date);
     const missingCrews = dailyCrewsBlocking(report.date, crews);
     if (missingCrews) return dailyError(missingCrews, 400, { blocking: [missingCrews] });
-    const { account, buildingId: siengeBuildingId } = await loadSiengeLink(workId);
+    const { account, buildingId: siengeBuildingId, crewMode: dailyMode } = await loadSiengeLink(workId);
     if (!siengeAccountConfigured(account)) return dailyError(siengeNotConfiguredMessage(account), 503);
-    const dailyMode = SIENGE_DAILY_MODE[account];
+    // O modo da mão de obra é o da obra (Configurações, 08/12/2026); o do equipamento, o da conta.
+    const equipmentMode = siengeEquipmentMode(account);
 
     const [locals, companyLinks, siengeUserCode, crewTypes] = await Promise.all([
       loadDailyLocals(workId),
@@ -95,7 +98,7 @@ export async function POST(request: Request) {
       report,
       crews,
       photos,
-      support: { siengeBuildingId, locals, companyLinks, crewTypes, siengeUserCode, dailyMode },
+      support: { siengeBuildingId, locals, companyLinks, crewTypes, siengeUserCode, dailyMode, equipmentMode },
     });
     if (built.blocking.length || !built.body || siengeBuildingId === null)
       return dailyError(built.blocking[0] ?? 'O diário não está pronto para o envio.', 400, { blocking: built.blocking });
