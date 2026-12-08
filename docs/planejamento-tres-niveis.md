@@ -2956,7 +2956,7 @@ Pedido do usuário, logo depois do Blentt e da Mozine: "faz o mesmo para o Brizz
 
 ## Linha de Balanço: início e término da linha de base sempre à vista (08/12/2026)
 
-Pedido do usuário: "No longo prazo, falta colocar o início e término da linha de base. Tanto quando você clica na tarefa e mostra o card dela, quanto naquela tabela." A Tabela e o painel do bloco já tinham essas datas desde 23/11/2026, mas só com uma linha de base escolhida no seletor "Linha de base", e o seletor abre vazio ("nenhuma no gráfico"). Por isso, para quem usa a tela, elas não existiam. V1.22.2, sem migração e sem mudança no servidor.
+Pedido do usuário: "No longo prazo, falta colocar o início e término da linha de base. Tanto quando você clica na tarefa e mostra o card dela, quanto naquela tabela." A Tabela e o painel do bloco já tinham essas datas desde 23/11/2026, mas só com uma linha de base escolhida no seletor "Linha de base", e o seletor abre vazio ("nenhuma no gráfico"). Por isso, para quem usa a tela, elas não existiam. V1.22.2, publicada em produção em 08/12/2026 no commit `4bde3e93baf6` (anterior `6e6d9f91fa38`), sem migração e sem mudança no servidor.
 
 ### O que mudou
 
