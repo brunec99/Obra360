@@ -43,6 +43,13 @@ pendências. O que está marcado como **próxima etapa** não está pronto; o qu
   **entrega vencida**; o Quadro de Restrições chama de **Atrasada** também o card cujo **"começar até" já passou**
   ("começo atrasado"). São dois números diferentes do mesmo quadro. A dica de "Cards vencidos" da aba Obras passa
   a explicar os dois (regra 14).
+- **Aviso da publicação à Giovanna em 09/12/2026 (tarde).** Enviado na mesma conversa de e-mail, com o OK do
+  usuário, depois de a V1.24.1 entrar no ar: o que entrou (aba Compras, "Criar card", "Ligar serviços",
+  Configurações › Pacotes de compra, etiqueta EQP e campo "Pacote de compra" no quadro), que cada pessoa precisa do
+  módulo Compras e das obras liberadas, e os três passos dela: cadastrar os pacotes (ou mandar a lista), ligar os
+  serviços obra a obra confirmando as sugestões, e mandar os nomes de quem precisa de acesso. Avisado também que os
+  cards de material antigos vão pedir o pacote ao abrir, e que a dica de "Cards vencidos" passou a explicar o
+  "começo atrasado". Aguarda a resposta dela.
 
 ## O que a fase 1 entrega, tela a tela
 
@@ -452,7 +459,7 @@ grava e registra "ligou ao pacote de compra X" na conversa; dali em diante o cas
    Essenza, Mozine e Tauá; entre 50 e 70 serviços cada) e feriados cadastrados. **Bioma** ainda não tem Linha de
    Balanço e não entra. Sugestão: o Suprimentos liga com a sugestão automática e o engenheiro da obra confere.
 7. **Acessos**: Giovanna e equipe com todas as obras e os módulos Quadro de Restrições e Compras (a lista de quem
-   foi pedida a ela).
+   foi pedida a ela em 09/12/2026, nos dois e-mails; ainda sem resposta).
 8. **Classificar os cards antigos**: escolher o pacote nos cards MAT ligados a serviço da Linha de Balanço (o
    quadro pede ao abrir) e, onde couber, trocar MAT por EQP.
 
