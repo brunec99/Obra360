@@ -200,8 +200,8 @@ Dois retornos no mesmo dia, 08/12/2026:
   seria o único conflito, e não acontece na prática. Uma ligação de função vale para todas as obras da ATR que
   forem por função: o insumo tem de estar no orçamento da obra, senão a ligação aparece como inválida lá.
 - **Tauá:** as funções "Operador de maquinas" e "Operador" foram religadas ao **7089** pela tela do diário
-  (`sienge_crew_links`, conta dreamis), em 08/12/2026, antes da publicação. A Alice precisa enviar de novo o
-  diário de 08/12.
+  (`sienge_crew_links`, conta dreamis), em 08/12/2026, antes da publicação. O diário que falhou é o de **05/12**
+  (sexta; a Alice tentou em 08/12), ainda rascunho com o erro gravado em `last_error`.
 
 ### Validação e configuração
 
@@ -247,7 +247,11 @@ Dois retornos no mesmo dia, 08/12/2026:
 - E-mail enviado ao Wilmar em 09/12/2026 (conta do usuário): o que mudou, as ligações função → insumo, o Operador
   de propósito sem ligação, o 119 refeito como 120 (responsável BRUNOLS só nesse) e o que fazer quando aparecer
   função nova sem ligação.
-- Falta o reenvio do diário de 08/12 do Tauá pela Alice (religação ao 7089 já feita).
+- **Tauá, conferido em 09/12/2026:** a Alice não reenviou; o diário de 05/12 segue rascunho com o erro. Pela API
+  da tela (`GET /api/diario`), as 9 funções da lista de presença do dia (10 pessoas) resolvem para insumos LABOR
+  válidos da Dreamis (Operador de maquinas → 7089), ou seja, o reenvio passa. O usuário não pode reenviar por ela:
+  o perfil dele não tem usuário do Sienge da Dreamis ligado ("Ligue seu usuário do Sienge" bloqueia o envio).
+  Falta só a Alice clicar em "Enviar ao Sienge" no diário de 05/12.
 
 ## Mão de obra só da lista de presença (04/12/2026)
 
