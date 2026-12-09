@@ -89,7 +89,7 @@ Rascunho no Gmail (não enviado até a publicação da V1.5.1): pede a variável
 
 ### Etapa 1 entregue: painel "NCs da FVS" e "Levar para a semana" (09/12/2026, V1.25.1)
 
-Pedido do usuário em 09/12/2026 ("pode começar a etapa 1"), logo depois do e-mail. Não precisou de nada do lado da FVS: usa a consulta `fvs-consulta-obra360` como está. **migração 0072 criada; só é aplicada no takt-hub com o OK do usuário, antes da publicação.**
+Pedido do usuário em 09/12/2026 ("pode começar a etapa 1"), logo depois do e-mail. Não precisou de nada do lado da FVS: usa a consulta `fvs-consulta-obra360` como está. **Publicada em 09/12/2026 como V1.25.1 (commit `dc802c1f73f4`), com o OK do usuário ("pode aplicar a 0072 e publicar"); a migração 0072 foi aplicada no takt-hub pelo pooler, numa transação, logo antes (coluna, índice parcial e `commit_planning` conferidos no catálogo; a função de produção era idêntica à da 0039). Roteiro do PUBLICAR.md completo: CI e Imagem `success`, sem variável nova, sem mudança de pacote, audit sem alerta alto.**
 
 **Comportamento entregue**
 
@@ -113,4 +113,4 @@ Pedido do usuário em 09/12/2026 ("pode começar a etapa 1"), logo depois do e-m
 
 **Validação (09/12/2026):** `tests/fvs-ncs.test.ts` (7, regras puras), `tests/commands-fvs-nc.test.ts` (7: gravação, duplicada, id inválido, update mantém, payload/leitura, projeção local, Levar ›) e `tests/fvs-ncs-reader.test.ts` (3: leitura, cache/fresh, falhas); `validate:migrations` grava e lê `fvs_nc_id` pela `commit_planning` nova no PostgreSQL isolado; sequência do `ci.yml` (typecheck, lint, prettier, testes, migrações, build, e2e) rodada antes do commit. **Não conferido logado:** a chave da FVS só existe no servidor (nesta máquina a consulta responde 401), e nenhuma obra tem linha ligada ainda.
 
-**Pendências:** aplicar a 0072 no takt-hub antes de publicar (com o OK do usuário); uso real logado numa obra com NCs; contagem de NCs programadas/feitas no Dashboard geral, na aba 0 e no PDF da semana (hoje a linha sai como linha comum, com o "NC 12 ·" no nome); a `consultar_fvs` dizer "programada na semana N" (lê só a FVS); etapa 2 (cadastro único pelo CNPJ) e etapa 3 (`ncs_programadas` para a FVS), que dependem das respostas do Thiago e do Wissner.
+**Pendências:** uso real logado numa obra com NCs (o usuário foi avisado para abrir a 1.3 e testar o painel); contagem de NCs programadas/feitas no Dashboard geral, na aba 0 e no PDF da semana (hoje a linha sai como linha comum, com o "NC 12 ·" no nome); a `consultar_fvs` dizer "programada na semana N" (lê só a FVS); etapa 2 (cadastro único pelo CNPJ) e etapa 3 (`ncs_programadas` para a FVS), que dependem das respostas do Thiago e do Wissner.
