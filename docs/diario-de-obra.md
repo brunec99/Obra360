@@ -228,10 +228,9 @@ Dois retornos no mesmo dia, 08/12/2026:
     Madri inteira (Armador + Encarregado) = "Armaduras" (no Obra 360 o Encarregado da Madri vai como Mestre de
     Obra, por ser por função). O Encarregado tinha sido ligado primeiro ao 1643 Encarregado Obra, insumo que o
     Wilmar nunca usou, e foi trocado.
+  - Trainee de produção civil → 1645 Pessoal / Estagiário de Engenharia (escolha do usuário, 09/12/2026).
   - **Sem ligação, de propósito:** Operador e Operador de maquinas (Argailha), que o Wilmar não lança como mão de
-    obra (a perfuração da Argailha entra pelos equipamentos), e Trainee de produção civil (apareceu só em 08/12;
-    sugestão: 1645 Estagiário de Engenharia ou 5334 Estagiário de Obra I, a confirmar). Aparecem como "não segue"
-    na conferência.
+    obra (a perfuração da Argailha entra pelos equipamentos). Aparecem como "não segue" na conferência.
 - O diário nº 119 do Brizz (08/12/2026, só "ATR") só se corrige por "Excluir do Sienge e reabrir" (administrador)
   e novo envio: não foi feito, porque a exclusão no Sienge é irreversível e fica a critério do usuário.
 - Falta o primeiro envio real do Brizz por função e o reenvio do diário de 08/12 do Tauá pela Alice.
