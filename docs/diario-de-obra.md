@@ -231,9 +231,23 @@ Dois retornos no mesmo dia, 08/12/2026:
   - Trainee de produção civil → 1645 Pessoal / Estagiário de Engenharia (escolha do usuário, 09/12/2026).
   - **Sem ligação, de propósito:** Operador e Operador de maquinas (Argailha), que o Wilmar não lança como mão de
     obra (a perfuração da Argailha entra pelos equipamentos). Aparecem como "não segue" na conferência.
-- O diário nº 119 do Brizz (08/12/2026, só "ATR") só se corrige por "Excluir do Sienge e reabrir" (administrador)
-  e novo envio: não foi feito, porque a exclusão no Sienge é irreversível e fica a critério do usuário.
-- Falta o primeiro envio real do Brizz por função e o reenvio do diário de 08/12 do Tauá pela Alice.
+- **Diário nº 119 do Brizz refeito em 09/12/2026** (a pedido do usuário, pela tela publicada): "Excluir do Sienge e
+  reabrir" tirou o 119 do Sienge e devolveu o rascunho com as 4 fotos pendentes; "Enviar ao Sienge" criou o
+  **nº 120**, o primeiro envio real por função na conta da ATR. Conferido pela API do Sienge (`GET
+  /construction-daily-report/40/120`): 8 linhas de mão de obra por `resourceId` (Pedreiro 1, Carpinteiro 3,
+  Servente I 2, Mestre de Obra 2, Armaduras 2, Estagiário de Engenharia 1, Engenheiro Residente 1, Almoxarife 1 =
+  13 pessoas; o Operador de maquinas da Argailha não foi, como previsto), 3 equipamentos por tipo (bomba de sucção,
+  escavadeira, martelete) e 4 anexos, sem duplicata. Responsável BRUNOLS (quem reenviou).
+- **Foto que falhou no envio:** a 4ª foto (Lastro de brita B15+16, 2 MB no máximo) voltou duas vezes com "Falha na
+  comunicação com o servidor" (a tela enviando e depois "Enviar fotos pendentes"); isso é resposta que não é JSON
+  da API, ou seja, veio do proxy (Cloudflare/servidor da ATR), não do Sienge. A terceira chamada a
+  `POST /api/diario/enviar/foto`, feita direto, entrou em segundos e a foto ficou "No Sienge". Fica como ponto de
+  atenção: se repetir com outras obras, ver o tempo do anexo no proxy (a rota tem `maxDuration` 120 s) e o log do
+  servidor.
+- E-mail enviado ao Wilmar em 09/12/2026 (conta do usuário): o que mudou, as ligações função → insumo, o Operador
+  de propósito sem ligação, o 119 refeito como 120 (responsável BRUNOLS só nesse) e o que fazer quando aparecer
+  função nova sem ligação.
+- Falta o reenvio do diário de 08/12 do Tauá pela Alice (religação ao 7089 já feita).
 
 ## Mão de obra só da lista de presença (04/12/2026)
 
