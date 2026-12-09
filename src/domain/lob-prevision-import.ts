@@ -40,6 +40,7 @@ import {
   type LobService,
   type ServiceFlowDocument,
 } from './lob';
+import { baselineDatesEntry } from './lob-prevision-baseline';
 
 // ─── Leitura do arquivo ─────────────────────────────────────────────────────────
 
@@ -710,11 +711,7 @@ export function buildPrevisionImport(schedule: PrevisionSchedule, options: Previ
       if (!schedule.baseDates) return [{ ...head, start: a.start, durationDays: a.durationDays, finish: activityFinish(a, calendar) }];
       const b = schedule.blocks[index];
       if (!b.baseStart || !b.baseFinish) return [];
-      const start = nextWorkday(b.baseStart, calendar);
-      const last = previousWorkday(b.baseFinish, calendar);
-      const finish = last < start ? start : last;
-      const durationDays = Math.min(LOB_LIMITS.durationDays, Math.max(1, workdaysBetween(start, addDays(finish, 1), calendar)));
-      return [{ ...head, start, durationDays, finish: activityFinish({ start, durationDays }, calendar) }];
+      return [{ ...head, ...baselineDatesEntry(b.baseStart, b.baseFinish, calendar) }];
     }),
   };
 

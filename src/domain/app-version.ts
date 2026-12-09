@@ -41,7 +41,18 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.27.2',
+    date: '2026-12-09',
+    level: 'fix',
+    title: 'Linha de Balanço: IDP do Essenza contra a linha de base ativa do Prevision',
+    changes: [
+      'Essenza, aba 1: o IDP saía 1,00 porque a linha de base gravada na carga de 23/11 era o próprio cronograma do Prevision daquele dia. Entrou a linha de base “Prevision — linha de base ativa (09/12/2026)”, com as datas da linha de base ativa do Prevision em 540 dos 545 blocos, e o IDP passou a 0,82 na medição 1 (23/11). O Prevision mostra 0,80 em 04/12: lá o realizado é o de 04/12 e o peso é o custo de cada atividade; aqui é o custo do pacote repartido pela duração.',
+      'A carga de uma obra pela API do Prevision passa a gravar a linha de base ativa dele (lida pela API REST, a da tela Integrações), e não mais as datas do dia da carga. Atmos, Brizz e Tauá continuam com a linha de base da carga; o mesmo acerto está pronto para elas, a pedido.',
+    ],
+  },
+  {
     version: '1.27.1',
+    commit: '6eb4a53b4d9f',
     date: '2026-12-09',
     level: 'feature',
     title: 'Estoque: a entrada de nota converte a unidade de movimento do Sienge',

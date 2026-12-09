@@ -22,7 +22,10 @@
  * PREVISION_GRAPHQL_TOKEN), sem arquivo: além dos blocos e do avanço, vêm as dependências REAIS (nada
  * é deduzido), a ordem dos locais e as cores dos serviços da tela do Prevision e o calendário dele
  * (dias da semana, feriados e recessos), gravado na obra quando ela ainda não tem calendário próprio.
- * Com --json <arquivo> lê a resposta guardada por --salvar-json em vez de consultar de novo.
+ * Com --json <arquivo> lê a resposta guardada por --salvar-json em vez de consultar de novo. Desde 09/12/2026,
+ * com PREVISION_API_TOKEN (a chave da API REST, a da tela Integrações) no ambiente, a linha de base gravada é a
+ * linha de base ATIVA do Prevision (base_start_at/base_end_at da REST); sem a chave, é o cronograma atual dele.
+ * Para uma obra já carregada, `scripts/import-lob-baseline-prevision.ts` grava só a linha de base.
  * --listar-prevision só mostra as obras do Prevision com os ids.
  *
  * Sem --apply é SIMULAÇÃO: lê o banco e imprime o que entraria. Com --apply grava os locais, os
@@ -53,6 +56,8 @@ import {
   type PrevisionImport,
 } from '../src/domain/lob-prevision-import';
 import { fetchPrevisionGraphqlProject, listPrevisionGraphqlProjects } from '../src/infrastructure/integrations/prevision/graphql';
+import { listActivities } from '../src/infrastructure/integrations/prevision/client';
+import { attachPrevisionBaseline } from '../src/domain/lob-prevision-baseline';
 import { readProgressReportSchedule } from '../src/domain/lob-progress-report-import';
 import type { LobMutation, LobTable } from '../src/application/use-cases/lob-commands';
 import { applyLobMutation, insertFlow, listFlows, loadLob } from '../src/infrastructure/repositories/supabase/lob-repository';
@@ -214,7 +219,7 @@ async function main() {
       console.log('A obra já tem calendário próprio, diferente do Prevision: ele foi mantido, e as durações são contadas por ele.');
   }
   const fromReport = !apiProject && /\.csv$/i.test(file!);
-  const schedule = apiProject
+  let schedule = apiProject
     ? readPrevisionApiSchedule(apiProject, calendar)
     : fromReport
       ? readProgressReportSchedule(
@@ -223,6 +228,21 @@ async function main() {
           current.locals.map(l => l.name),
         )
       : readPrevisionSchedule(parseMspdi(fs.readFileSync(file!, 'utf8')), calendar);
+  if (apiProject) {
+    // A GraphQL não entrega a linha de base ativa do Prevision; a REST (PREVISION_API_TOKEN) entrega
+    // (09/12/2026). Sem a chave, a foto fica com as datas atuais, e o IDP sai contra o próprio cronograma.
+    if (process.env.PREVISION_API_TOKEN) {
+      const rest = await listActivities(apiProject.id);
+      const attached = attachPrevisionBaseline(schedule, rest.rows);
+      schedule = attached.schedule;
+      console.log(
+        `Linha de base ativa do Prevision (REST): ${attached.withBase} blocos com datas, ${attached.without} sem (ficam fora da foto).`,
+      );
+    } else
+      console.log(
+        'PREVISION_API_TOKEN ausente: a linha de base gravada será o cronograma atual do Prevision, não a linha de base ativa dele.',
+      );
+  }
   const sourceName = apiProject ? `API, obra ${apiProject.id}` : fromReport ? 'Avanço Físico-Financeiro' : path.basename(file!);
   const result = buildPrevisionImport(schedule, {
     workId: work.id,

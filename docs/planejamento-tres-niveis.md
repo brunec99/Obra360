@@ -2981,3 +2981,50 @@ Atmos, Brizz, Essenza, Tauá, Blentt e Mozine têm uma linha de base manual cada
 Etapa 1 da proposta enviada ao Thiago e ao Wissner em 09/12/2026 (detalhes, decisões e pendências em [docs/fvs.md](fvs.md#etapa-1-entregue-painel-ncs-da-fvs-e-levar-para-a-semana-09122026-v1251)). Na planilha da semana (1.3), o botão **"NCs da FVS"** abre um painel à direita com as não conformidades abertas da obra na FVS, por empreiteiro; marcar e **"Levar N para a semana W"** cria uma linha por NC, com a empresa na grafia do cadastro da obra, a equipe quando única ou escolhida, o início escolhido (segunda por padrão) e o término no prazo da NC quando cai na semana. A linha guarda o id da NC (`WeeklyCommitment.fvsNcId`, coluna `weekly_commitments.fvs_nc_id`, **migração 0072, aplicada em 09/12/2026**; publicado como V1.25.1, `dc802c1f73f4`) e mostra ao lado do nome a situação lida da FVS; a mesma NC não entra duas vezes na mesma semana, e "Levar ›" leva a ligação junto. O Obra 360 só lê a FVS.
 
 Arquivos: `src/domain/fvs-ncs.ts`, `src/infrastructure/integrations/fvs/ncs.ts`, `src/app/api/curto-prazo/ncs/route.ts`, `src/modules/curto-prazo/use-fvs-ncs.ts`, `fvs-ncs-panel.tsx`, `commitments-overview.tsx`, `commands.ts` (`fvsNcId` no `create_commitment`). Testes: `tests/fvs-ncs.test.ts`, `tests/commands-fvs-nc.test.ts`, `tests/fvs-ncs-reader.test.ts`. Pendências: uso real logado, contagem nos dashboards e no PDF, etapas 2 e 3.
+
+## Longo prazo: linha de base ativa do Prevision e o IDP do Essenza (09/12/2026)
+
+**Pedido do usuário** (09/12/2026), com o dashboard do Essenza no Prevision aberto (IDP 0,80; base 96,99%, previsto 76,19%, realizado 77,93% em 04/12/2026): "o IDP do Essenza no sistema está errado".
+
+### Diagnóstico
+
+- O Obra 360 mostrava IDP **1,00** (79,1% ÷ 79,4% na medição 1, de 23/11, peso por custo). A única linha de base da obra, "Prevision — API, obra 22268 (23/11/2026)", era o **cronograma do Prevision no dia da carga**: a API GraphQL não entrega a linha de base dele (a seção de 23/11 já registrava isso como pendência), então o planejado do IDP era o próprio previsto e o índice saía perto de 1.
+- O Prevision calcula IDP = realizado ÷ base, em que base é o avanço esperado na data pela **linha de base ativa** dele e o peso é o custo de cada atividade. Refeita a conta com os dados da API REST (545 atividades, R$ 24.074.510,20, igual ao valor total da tela): realizado 77,93% (igual), previsto 76,20% (76,19% lá), base 97,48% (96,99% lá; a diferença é a contagem de dias úteis) → 0,80. A conta do Obra 360 está certa; a referência estava errada.
+- A API REST (`GET /construction-schedule/api/v1/project/<id>/activities`, `PREVISION_API_TOKEN`, a mesma chave da tela Integrações, já lida por `listActivities` em `src/infrastructure/integrations/prevision/client.ts`) entrega `base_start_at` e `base_end_at` (e também `base_cost`, `cost`, `base_duration`, `real_start_at`, `real_end_at` e `expected_percentage_completed`). No Essenza, 540 das 545 atividades têm linha de base, 497 com datas diferentes das atuais.
+
+### O que entrou no banco (`takt-hub`, 09/12/2026)
+
+- **Essenza (ESZ)**: linha de base manual **"Prevision — linha de base ativa (09/12/2026)"** (id `8354e0c0-f334-4472-a4b9-afa1561045ed`, 540 blocos), gravada por `scripts/import-lob-baseline-prevision.ts --prevision 22268 --obra ESZ --actor <perfil admin do usuário> --apply`, depois de simulação. Os 5 blocos sem linha de base no Prevision ficam fora da foto e o IDP os conta pelas datas atuais (regra 4 do IDP). Nenhuma outra linha de base, medição, bloco ou custo mudou; a linha de base de 23/11 continua lá, para comparação.
+- Por ser a manual mais recente, a linha nova é a referência do IDP (seletor "Linha de base" vazio): **79,1% ÷ 96,5% = 0,82** na medição 1 (23/11), em vermelho. A diferença para o 0,80 do Prevision vem do realizado (lá, 77,93% em 04/12, com o custo de cada atividade como peso; aqui, 79,1% na medição de 23/11, com o custo do pacote repartido pela duração entre os blocos). Uma medição nova aproxima a data.
+- Reversível: a gaveta "Linhas de base" da tela exclui a linha.
+
+### Simulação das outras obras do Prevision (nada gravado)
+
+A linha de base gravada na carga do Atmos (XML, 11/11) e de Brizz e Tauá (API, 23/11) também é o cronograma do dia da carga. O mesmo script, sem `--apply`, mostrou:
+
+| Obra | Blocos com linha de base no Prevision | IDP hoje | IDP com a linha de base ativa | IDP no Prevision (04/12) |
+| --- | --- | --- | --- | --- |
+| Atmos (29875) | 531 de 605 | 0,98 (medição 3, 02/12) | 0,93 | 0,88 |
+| Brizz (40096) | 272 de 283 | 1,02 (medição 1, 23/11) | 0,96 | 0,96 |
+| Tauá (35062) | 590 de 590 | 1,37 (medição 1, 23/11) | 1,61 | sem custo no Prevision |
+
+Gravar nessas obras depende do usuário (uma linha de base manual nova vira a referência do IDP de cada uma).
+
+### Comportamento entregue (código)
+
+- `src/domain/lob-prevision-baseline.ts` (puro, com testes): `previsionBaselineDates` (datas da linha de base por bloco, serviço × local com os nomes normalizados como no importador; atividade sem as duas datas fica fora; a primeira vence quando o serviço se repete no lote), `baselineDatesEntry` (início no primeiro dia útil, término no último, duração em dias úteis do calendário da obra; a mesma conta do relatório "Avanço Físico-Financeiro", que `buildPrevisionImport` passa a usar), `attachPrevisionBaseline` (põe as datas nos blocos de um `PrevisionSchedule` e liga `baseDates`) e `buildPrevisionBaseline` (linha de base manual para uma obra já carregada, com os blocos sem par listados).
+- `scripts/import-lob-baseline-prevision.ts`: lê a REST, casa bloco a bloco, mostra quantos entram na foto, quantos diferem das datas atuais e o IDP da obra hoje e com a linha nova; recusa obra sem blocos, no teto de linhas de base ou com nome repetido; `--apply` grava uma linha em `lob_baselines` pelo `applyLobMutation` da tela.
+- `scripts/import-lob-prevision.ts --prevision`: com `PREVISION_API_TOKEN` no ambiente, a linha de base da carga passa a ser a ativa do Prevision; sem a chave, avisa que será o cronograma atual.
+- Manual da Claudia (seção `longo-prazo-idp-custos`): a regra do planejado diz qual linha de base é a referência do IDP do Essenza (a seção da Linha de Balanço estava no limite de tamanho). Versão V1.27.2 em `src/domain/app-version.ts`.
+
+### Validações
+
+- `tests/lob-prevision-baseline.test.ts` (4 testes: datas por bloco, conversão para dias úteis, carga pela API, obra já carregada com o IDP passando a sair pela linha de base) e as suítes do importador.
+- Simulação e gravação do Essenza pelo próprio script, com o IDP antes (1,00) e depois (0,82); a conta reproduz os números do dashboard do Prevision a partir da REST.
+- Não conferido: a aba 1 do Essenza numa sessão logada.
+
+### Pendências
+
+- Atmos, Brizz e Tauá: gravar a linha de base ativa, se o usuário pedir (tabela acima).
+- Medição nova no Essenza, para o IDP sair na data de hoje (a última medição fechada é a M1, de 23/11).
+- A REST traz datas reais, custo por atividade e % esperado: podem alimentar as datas reais dos blocos e um peso por bloco (hoje o custo é por pacote, repartido pela duração), e levar o realizado para o número do Prevision.
