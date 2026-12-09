@@ -335,7 +335,7 @@ Pedido do usuário: há obras que não têm TST o tempo todo, e o engenheiro pre
 - Justificativa obrigatória também no modo de campo e para o admin (a regra está no planejador de comandos, que vale para todos os caminhos).
 - Recebem os TSTs da obra, como o aviso de não conformidade do checklist; quem reabriu fica de fora. Engenheiros não recebem (o pedido falou em "TST").
 - Guardar só a última justificativa e a contagem, em colunas do próprio apontamento, e não uma tabela de histórico: o e-mail guarda cada reabertura e o pedido não falou em histórico.
-- Migração com colunas opcionais e repositório que só grava as colunas novas quando o apontamento já foi reaberto: o código funciona com ou sem a 0073 aplicada (sem ela, a reabertura grava mas a justificativa não fica no banco; a checagem de migrações aponta `0073_safety_reopen`).
+- Migração só com acréscimos (colunas com valor padrão ou nulas) e repositório que só grava as colunas novas quando o apontamento foi reaberto: sem a 0073, lançar, editar e finalizar seguem normais e a leitura não muda, mas **"Reabrir" falha** (o banco recusa as colunas novas) e a checagem de migrações aponta `0073_safety_reopen`. Por isso a 0073 vai ao `takt-hub` antes da publicação.
 - Versão B (V1.26.1): funcionalidade nova (campo, colunas e e-mail).
 
 ### Arquivos
