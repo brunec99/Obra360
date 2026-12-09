@@ -7,7 +7,7 @@ import { resolvePeriod, type PeriodContext } from '../src/modules/dashboard/peri
 import { aggregatePortfolio, KPIS_SHOWN, SAFETY_TYPES_SHOWN } from '../src/modules/dashboard/portfolio/aggregate';
 import { parsePortfolioParams } from '../src/modules/dashboard/portfolio/params';
 import { buildSafetyBlock } from '../src/modules/dashboard/portfolio/safety';
-import { deathHint, safetyTypeSlices } from '../src/modules/dashboard/portfolio/safety-charts';
+import { deathAverageHint, deathHint, safetyTypeSlices } from '../src/modules/dashboard/portfolio/safety-charts';
 import type {
   PortfolioCellStatus,
   PortfolioRow,
@@ -215,15 +215,23 @@ test('risco de morte somando as obras: o mais antigo entre todas, a obra dele e 
   assert.deepEqual([death.open, death.works, death.oldestOpenDays, death.oldestWork?.name, death.resolved], [3, 2, 19, 'Mirante', 4]);
   assert.equal(death.averageDaysToResolve, (2 * 1 + 6 * 3) / 4);
   assert.equal(deathHint(death), 'o mais antigo há 19 dias (MRT) · em 2 obras');
-  // Sem nenhum aberto: o cartão conta quanto tempo levaram os finalizados; sem nada, só "nenhum aberto".
+  // O cartão da média (09/12/2026) diz quantos finalizados entraram na conta; o valor é a média ponderada acima.
+  assert.equal(deathAverageHint(death), 'dos 4 finalizados no período');
+  // Sem nenhum aberto: o cartão conta quantos foram finalizados (a média fica no cartão dela); sem nada, só "nenhum aberto".
   const clean = aggregatePortfolio({
     period: october,
     rows: [row(horizonte, safety({ death: { open: 0, resolved: 2, averageDaysToResolve: 3.5 } }))],
     shown: ONLY_SAFETY,
   }).totals.safety.death;
   assert.equal(clean.oldestOpenDays, undefined);
-  assert.equal(deathHint(clean), 'nenhum aberto · 2 finalizados no período, em 3,5 dias em média');
-  assert.equal(deathHint(aggregatePortfolio({ period: october, rows: rows(), shown: ONLY_SAFETY }).totals.safety.death), 'nenhum aberto');
+  assert.equal(deathHint(clean), 'nenhum aberto · 2 finalizados no período');
+  assert.equal(clean.averageDaysToResolve, 3.5);
+  assert.equal(deathAverageHint(clean), 'dos 2 finalizados no período');
+  assert.equal(deathAverageHint({ resolved: 1 }), 'do único finalizado no período');
+  const none = aggregatePortfolio({ period: october, rows: rows(), shown: ONLY_SAFETY }).totals.safety.death;
+  assert.equal(deathHint(none), 'nenhum aberto');
+  assert.equal(none.averageDaysToResolve, undefined);
+  assert.equal(deathAverageHint(none), 'nenhum finalizado no período');
 });
 
 test('pizza por tipo: até 6 tipos cabem inteiros; com mais, os 5 maiores e "Outros" com os tipos juntados', () => {

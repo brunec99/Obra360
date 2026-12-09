@@ -41,6 +41,16 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.23.3',
+    date: '2026-12-09',
+    level: 'fix',
+    title: 'Dashboard geral: média de dias para resolver os apontamentos com risco de morte',
+    changes: [
+      'Dashboard geral, quadro 3.1 Segurança do trabalho: sétimo cartão “Média de dias para resolver risco de morte”, com a média de dias entre o apontamento e a correção dos apontamentos de consequência “Morte” finalizados no período, somando as obras (cada obra pesa pelos finalizados dela). Embaixo, quantos finalizados entraram na conta; “—” quando nenhum foi finalizado no período. Antes esse número só aparecia na tabela por obra e, quando não havia nenhum em aberto, na linha de baixo do cartão “Risco de morte em aberto”.',
+      'O mesmo número sai na folha de segurança do PDF do Dashboard geral, no texto que a Claudia lê de cada obra e no e-mail de sábado (coluna “Risco de morte em aberto”, com os finalizados na semana e a média de dias).',
+    ],
+  },
+  {
     version: '1.23.2',
     date: '2026-12-09',
     level: 'fix',
@@ -50,6 +60,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Dashboard da obra (aba 0), quadro 3.2: “N vencidos hoje” abre a aba 3.2 e cada item de “Vencidos hoje” abre o preenchimento.',
       'Aba 3.2: o endereço aceita ?preencher=<equipamento>&checklist=<modelo>. Se o checklist já foi feito hoje, se a pessoa está em modo de consulta ou se ele não existe mais, a tela avisa e fica em “Checklists de hoje”. O PDF dos dashboards não muda.',
     ],
+    commit: 'a371712627e1',
   },
   {
     version: '1.23.1',

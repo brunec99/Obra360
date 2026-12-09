@@ -174,6 +174,12 @@ function safetyText(row: PortfolioRow, compact: boolean): string {
   // Risco de morte em aberto no sábado final (23/11/2026): só aparece quando existe, com a idade do mais antigo.
   if (s.death.open)
     parts.push(`risco de morte em aberto ${int(s.death.open)} (o mais antigo há ${plural(s.death.oldestOpenDays ?? 0, 'dia', 'dias')})`);
+  // Média de dias para resolver os apontamentos com risco de morte finalizados no período (09/12/2026, cartão novo
+  // do quadro): só na versão completa, como o tempo médio geral.
+  if (!compact && s.death.resolved && s.death.averageDaysToResolve !== undefined)
+    parts.push(
+      `risco de morte finalizados ${int(s.death.resolved)} (tempo médio ${plural(Math.round(s.death.averageDaysToResolve), 'dia', 'dias')})`,
+    );
   return parts.join(', ');
 }
 

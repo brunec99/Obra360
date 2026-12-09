@@ -71,7 +71,9 @@ recomendações. As regras 12 a 20 de 12/11 continuam valendo onde o modelo novo
   de `longTerm`, sem IDP. A diferença tem uma casa decimal e decide "atrás" na célula, no cartão e na frase; por isso
   o cartão pode diferir do Dashboard geral, que conta pelo longo prazo com número inteiro.
 - **"Graves em aberto"** virou **"Risco de morte em aberto"** (`death.open`, com "mais antigo há N dias"): o sistema
-  não guarda as graves (Morte + Severa) em aberto, só as feitas no período.
+  não guarda as graves (Morte + Severa) em aberto, só as feitas no período. Desde 09/12/2026 o detalhe traz também
+  os finalizados na semana com a média de dias que levaram ("2 finalizados em 3,5 dias em média"), o número do
+  cartão novo do Dashboard geral; com aberto e finalizados na mesma semana, os dois detalhes vêm separados por " · ".
 - **Tons:** médio prazo com 1 ou 2 atrasadas em âmbar, 3 ou mais em vermelho; produtividade abaixo de 50% medido em
   âmbar; "não apurou" e "sem programação" neutros, como no modelo.
 - **"4 sem."** soma as 4 últimas semanas apuradas da série, com a semana do relatório; com menos, o rótulo diz

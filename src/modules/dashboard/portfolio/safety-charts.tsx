@@ -10,7 +10,8 @@ import type { PortfolioRow, PortfolioSafetyDeath, PortfolioSafetyTypes, Portfoli
 /** O quadro "3.1 Segurança do trabalho" do Dashboard geral, redesenhado em 23/11/2026 a pedido da equipe de SST
  * ("não está muito claro e didático"; "colunas e gráfico de pizza"; "os dias de risco de morte no geral e não
  * somente no campo da obra"). No lugar das três listas de barras com os números numa linha só de texto:
- * 1. seis cartões com o nome de cada número por extenso, o último deles "Risco de morte em aberto";
+ * 1. sete cartões com o nome de cada número por extenso, os dois últimos "Risco de morte em aberto" e, desde
+ *    09/12/2026 (pedido do usuário), "Média de dias para resolver risco de morte";
  * 2. colunas de feitos × finalizados por obra, com o valor em cima de cada coluna;
  * 3. duas pizzas (a rosca da aba 3.1) dos feitos no período, somando as obras: por consequência e por tipo;
  * 4. uma tabela por obra, com título em cada coluna, a linha "Todas as obras" e o risco de morte de cada obra.
@@ -26,19 +27,26 @@ const days = (value: number) => plural(value, 'dia', 'dias');
 const average = (value: number | undefined) => (value === undefined ? '—' : oneDecimal(value));
 
 /** A linha de baixo do cartão "Risco de morte em aberto": com aberto, há quanto tempo o mais antigo espera e em
- * que obra; sem nenhum, quanto tempo levaram os finalizados no período. */
+ * que obra; sem nenhum, quantos foram finalizados no período (a média de dias deles ganhou cartão próprio em
+ * 09/12/2026 e saiu daqui, para o mesmo número não aparecer duas vezes lado a lado). */
 export function deathHint(death: SafetyTotals['death']): string {
   if (death.open) {
     const oldest = death.oldestOpenDays ?? 0;
     const where = death.oldestWork ? ` (${death.oldestWork.code || death.oldestWork.name})` : '';
     return `o mais antigo ${oldest === 0 ? 'aberto hoje' : `há ${days(oldest)}`}${where} · em ${plural(death.works, 'obra', 'obras')}`;
   }
-  if (death.resolved)
-    return `nenhum aberto · ${plural(death.resolved, 'finalizado', 'finalizados')} no período, em ${average(death.averageDaysToResolve)} dias em média`;
+  if (death.resolved) return `nenhum aberto · ${plural(death.resolved, 'finalizado', 'finalizados')} no período`;
   return 'nenhum aberto';
 }
 
-/** Os seis números do quadro, somando as obras, cada um com o nome por extenso e de onde vem. */
+/** A linha de baixo do cartão "Média de dias para resolver risco de morte" (09/12/2026, pedido do usuário):
+ * quantos finalizados no período entraram na média; sem nenhum, o valor do cartão fica "—". */
+export function deathAverageHint(death: Pick<PortfolioSafetyDeath, 'resolved'>): string {
+  if (!death.resolved) return 'nenhum finalizado no período';
+  return death.resolved === 1 ? 'do único finalizado no período' : `dos ${death.resolved} finalizados no período`;
+}
+
+/** Os sete números do quadro, somando as obras, cada um com o nome por extenso e de onde vem. */
 export function SafetyKpis({ total, end }: { total: SafetyTotals; end: string }) {
   const diff = total.open - total.openAtStart;
   const death = total.death;
@@ -90,6 +98,13 @@ export function SafetyKpis({ total, end }: { total: SafetyTotals; end: string })
         </div>
         <div className={`v ${death.open ? 't-bad' : 't-good'}`}>{death.open}</div>
         <div className="h">{deathHint(death)}</div>
+      </div>
+      <div className="dsh-kpi">
+        <div className="l">
+          <span>Média de dias para resolver risco de morte</span>
+        </div>
+        <div className="v">{average(death.averageDaysToResolve)}</div>
+        <div className="h">{deathAverageHint(death)}</div>
       </div>
     </div>
   );

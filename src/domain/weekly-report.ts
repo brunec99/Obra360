@@ -38,7 +38,8 @@ import type { PortfolioRow, PortfolioShort } from '../modules/dashboard/portfoli
  * - Médio prazo: 1 ou 2 tarefas atrasadas em âmbar, 3 ou mais em vermelho.
  * - Produtividade: parcela medida abaixo de 50% em âmbar.
  * - Graves: o Dashboard geral não tem "Morte + Severa em aberto" (os graves dele são os feitos no período); a
- *   coluna é "Risco de morte em aberto" (`death.open`), com o aberto mais antigo.
+ *   coluna é "Risco de morte em aberto" (`death.open`), com o aberto mais antigo e, desde 09/12/2026, os
+ *   finalizados na semana com a média de dias que levaram (o cartão novo do Dashboard geral).
  * - Efetivo médio: sem seta (mais gente não é melhor nem pior) e sem pico (o pico de cada obra cai em dia
  *   diferente; somá-los não seria o pico do total).
  * - Terminalidade e segurança: a seta compara com o em aberto na véspera da semana (`openAtStart`).
@@ -631,16 +632,22 @@ const safetyFlowColumn: Column = {
     return block ? filled(`${formatInt(block.opened)} / ${formatInt(block.resolved)}`) : empty();
   },
 };
+/** Dias com até uma casa ("3,5", "4"), para a média de dias para resolver o risco de morte. */
+const formatDays = (value: number) => value.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 1 });
 const deathColumn: Column = {
   label: 'Risco de morte em aberto',
   fill: work => {
     const death = work.row?.safety?.death;
     if (!death) return empty();
+    const detail = [
+      death.open > 0 && death.oldestOpenDays !== undefined ? `mais antigo há ${count(death.oldestOpenDays, 'dia', 'dias')}` : '',
+      death.resolved > 0 && death.averageDaysToResolve !== undefined
+        ? `${count(death.resolved, 'finalizado', 'finalizados')} em ${formatDays(death.averageDaysToResolve)} ${death.averageDaysToResolve === 1 ? 'dia' : 'dias'} em média`
+        : '',
+    ].filter(Boolean);
     return filled(formatInt(death.open), {
       tone: death.open > 0 ? 'bad' : undefined,
-      ...(death.open > 0 && death.oldestOpenDays !== undefined
-        ? { detail: `mais antigo há ${count(death.oldestOpenDays, 'dia', 'dias')}` }
-        : {}),
+      ...(detail.length ? { detail: detail.join(' · ') } : {}),
     });
   },
 };

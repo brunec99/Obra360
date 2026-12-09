@@ -113,7 +113,15 @@ const medium = (late: number, finishVariance?: number): PortfolioMedium =>
 const restrictions = (overdue: number, open: number): RestrictionsBlock => ({ overdue, open }) as RestrictionsBlock;
 const terminality = (open: number, openAtStart: number, resolved: number, percentLabel: string): PortfolioTerminality =>
   ({ open, openAtStart, resolved, percentLabel }) as PortfolioTerminality;
-const safety = (open: number, openAtStart: number, openOver7: number, opened: number, resolved: number, deathOpen = 0): PortfolioSafety =>
+const safety = (
+  open: number,
+  openAtStart: number,
+  openOver7: number,
+  opened: number,
+  resolved: number,
+  deathOpen = 0,
+  deathResolved: { resolved: number; averageDaysToResolve: number } = { resolved: 0, averageDaysToResolve: 0 },
+): PortfolioSafety =>
   ({
     open,
     openAtStart,
@@ -122,7 +130,12 @@ const safety = (open: number, openAtStart: number, openOver7: number, opened: nu
     resolved,
     byConsequence: [],
     byType: [],
-    death: { open: deathOpen, resolved: 0, ...(deathOpen ? { oldestOpenDays: 12 } : {}) },
+    death: {
+      open: deathOpen,
+      resolved: deathResolved.resolved,
+      ...(deathResolved.resolved ? { averageDaysToResolve: deathResolved.averageDaysToResolve } : {}),
+      ...(deathOpen ? { oldestOpenDays: 12 } : {}),
+    },
   }) as PortfolioSafety;
 const checklist = (runsInPeriod: number, runsWithNonConformity: number, pending = 0): ChecklistBlock =>
   ({ runsInPeriod, runsWithNonConformity, pending }) as ChecklistBlock;
@@ -192,7 +205,7 @@ function currentWeek(): WeeklyReportWeek {
           },
         ],
       }),
-      safety: safety(4, 3, 0, 6, 7),
+      safety: safety(4, 3, 0, 6, 7, 0, { resolved: 2, averageDaysToResolve: 3.5 }),
       checklist: checklist(8, 1),
     }),
     row(TAU, {
@@ -517,6 +530,8 @@ test('seção SST: em aberto, feitos/finalizados, risco de morte e checklists', 
     { main: '18 inspeções', detail: '1 com não conformidade · 1 pendente hoje', detailTone: 'bad' },
   ]);
   assert.deepEqual(cells(sst, 'Essenza')?.[3], { main: '—' });
+  // Risco de morte sem aberto, com finalizados na semana: a média de dias deles (cartão novo de 09/12/2026).
+  assert.deepEqual(cells(sst, 'Brizz')?.[2], { main: '0', detail: '2 finalizados em 3,5 dias em média' });
   assert.deepEqual(sst.footnotes, ['Sem apontamento nem checklist: Bioma, Tauá.']);
 });
 

@@ -16,7 +16,9 @@
  *   uma linha quando a área do conteúdo tem 1000 px ou mais, quatro por linha abaixo e dois no celular; no
  *   papel, sete colunas;
  * - Segurança do trabalho (aba 6, quadro redesenhado em 23/11/2026): `.pf-sst-box` contêiner do quadro,
- *   `.pf-sst-kpis` os seis cartões (tela e PDF; `.death` o do risco de morte com aberto), `.pf-sst-cols` os três
+ *   `.pf-sst-kpis` os sete cartões (tela e PDF; sete por linha a partir de 1000 px de quadro, o que inclui a folha
+ *   do PDF, quatro por linha a partir de 560 px e dois no celular; `.death` o do risco de morte com aberto; o sétimo,
+ *   a média de dias para resolver o risco de morte, entrou em 09/12/2026), `.pf-sst-cols` os três
  *   gráficos (três colunas a partir de 1100 px de quadro, as colunas em cima e as duas pizzas embaixo a partir
  *   de 760 px, um por linha abaixo disso), `.pf-cols`/`.pf-col` as colunas de feitos × finalizados por obra,
  *   `.pf-pie` a pizza com a legenda, `table.pf-sstt` a tabela por obra (sobre `pf-cmp`; `.sep` a divisa dos
@@ -170,8 +172,8 @@ table.pf-pil .pf-state { font-size: 10px; padding: 0 7px; vertical-align: 1px; }
   .pf-sst-cols > .dsh-blk:nth-child(1) { grid-column: auto; }
 }
 .pf-sst-box .pf-sst-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; }
-@container (min-width: 560px) { .pf-sst-box .pf-sst-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@container (min-width: 1100px) { .pf-sst-box .pf-sst-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@container (min-width: 560px) { .pf-sst-box .pf-sst-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container (min-width: 1000px) { .pf-sst-box .pf-sst-kpis { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
 .pf-sst-box .dsh-kpi { border-radius: 10px; padding: 10px 12px 11px; background: #fff; }
 .pf-sst-box .dsh-kpi.main { background: #f3f8fe; }
 .pf-sst-box .dsh-kpi .l { font-size: 10px; }
@@ -267,6 +269,10 @@ table.pf-pil .pf-state { font-size: 10px; padding: 0 7px; vertical-align: 1px; }
 .dsh-paper .pf-rowx .dsh-tag { font-size: 8.5px; padding: 0 5px; }
 .pf-sst-kpis .dsh-kpi .v.t-bad { color: #be123c; }
 .pf-sst-kpis .dsh-kpi .v.t-good { color: #047857; }
+.dsh-paper .pf-sst-kpis { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 7px; }
+.dsh-paper .pf-sst-kpis .dsh-kpi { padding: 5px 8px 6px; }
+.dsh-paper .pf-sst-kpis .dsh-kpi .l { font-size: 8px; }
+.dsh-paper .pf-sst-kpis .dsh-kpi .v { font-size: 20px; }
 .dsh-paper .pf-sst-kpis .dsh-kpi .v .dl { font-size: 11px; font-weight: 700; }
 .dsh-paper .pf-sst-row { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr); flex: none; }
 .dsh-paper .pf-col { grid-template-rows: 112px auto; }
