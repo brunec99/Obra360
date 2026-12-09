@@ -147,7 +147,7 @@ Quem não é TST abre a mesma janela com o título "Apontamento", tudo travado, 
   {
     id: 'seguranca-finalizar-reabrir',
     title: 'Finalizar, reabrir e excluir apontamento de segurança',
-    summary: 'Finalizar exige foto da correção e data; reabrir; excluir apaga com as fotos.',
+    summary: 'Finalizar exige foto da correção e data; reabrir exige justificativa e avisa os TSTs por e-mail; excluir apaga com as fotos.',
     keywords: [
       'finalizar',
       'finalizar apontamento',
@@ -155,6 +155,9 @@ Quem não é TST abre a mesma janela com o título "Apontamento", tudo travado, 
       'dar baixa no apontamento',
       'data de correção',
       'reabrir apontamento',
+      'justificativa da reabertura',
+      'apontamento reaberto',
+      'e-mail de reabertura',
       'excluir apontamento',
       'apagar apontamento',
       'fechar apontamento',
@@ -191,7 +194,14 @@ Regras que valem sempre, também no modo de campo:
 
 ## Reabrir: a correção não ficou boa
 
-Nos finalizados, "Finalizar" dá lugar a "Reabrir". A confirmação "Reabrir o apontamento?" avisa que a data de correção e o "como foi corrigido" são apagados e que o apontamento volta para os abertos; as fotos ficam, inclusive as da correção, como histórico. Aviso: "Apontamento reaberto." Os "Dias para resolver" voltam a contar desde a data do apontamento. Para finalizar de novo basta uma nova data: a foto da correção que ficou já atende à exigência (junte outra se o serviço foi refeito). No modo de campo, "Reabrir" é imediato, sem confirmação, e funciona sem sinal.
+Nos finalizados, "Finalizar" dá lugar a "Reabrir". Desde 09/12/2026 (pedido da equipe de SST), reabrir **exige justificativa**: "Reabrir" abre a janela "Reabrir apontamento", com a descrição, as datas do apontamento e da finalização, o risco e o "Como foi corrigido", e o campo obrigatório "Justificativa da reabertura" (até 1.000 caracteres). O botão "Reabrir apontamento" fica apagado até haver texto ("Escreva a justificativa para reabrir."). A janela avisa que a data de correção e o "como foi corrigido" são apagados e que as fotos da correção continuam salvas. Aviso: "Apontamento reaberto. Os TSTs da obra recebem a justificativa por e-mail."
+
+O que acontece ao reabrir:
+
+- O apontamento volta para os abertos e os "Dias para resolver" voltam a contar desde a data do apontamento. Para finalizar de novo basta uma nova data: a foto da correção que ficou já atende à exigência (junte outra se o serviço foi refeito).
+- Ficam gravados no apontamento a justificativa, quando, quem reabriu e quantas vezes ele já foi reaberto. Na janela do apontamento aparece a caixa âmbar "Reaberto em dd/mm/aaaa hh:mm por Fulano" (ou "Última reabertura", depois de finalizado de novo; "· reaberto N vezes" a partir da segunda) com a justificativa. Na lista, o "Aberto" ganha a marca "reaberto" (passe o mouse para ler a justificativa); no celular e no PDF, a linha "Reaberto: …".
+- **E-mail aos TSTs**: os TSTs da obra (marcados como TST, com a obra liberada) recebem "Apontamento de segurança reaberto: Tipo (Local) · Obra", com a justificativa em destaque, o risco, a data do apontamento, quando tinha sido finalizado e por quem, quando e por quem foi reaberto, a descrição, o "como tinha sido corrigido" e o botão "Abrir o apontamento", que abre a aba 3.1 já com o apontamento aberto. Quem reabriu não recebe. Se a obra não tem TST marcado, ninguém recebe. Uma falha no e-mail não desfaz a reabertura.
+- Sem justificativa o servidor recusa: "Escreva a justificativa da reabertura." (mais de 1.000 caracteres: "A justificativa da reabertura passa de 1000 caracteres.").
 
 Use "Reabrir" quando o risco voltou ou a correção foi recusada na vistoria seguinte.
 
@@ -428,7 +438,7 @@ O aparelho guarda também se você é TST, do momento em que a obra foi baixada.
 - "Novo apontamento" (botão redondo no canto): "Tipo de apontamento" (obrigatório quando há tipo ativo), "Risco: consequência" e "Risco: probabilidade" (obrigatórios), "Descrição" (obrigatória, até 1.000 caracteres), "Local" (os locais já usados na obra aparecem em botões; começa com o local filtrado, se houver), "Data do apontamento" (hoje; não aceita futuro) e "Foto do apontamento (obrigatória)", pelo botão "Câmera", já reduzida no aparelho. **No campo a foto é exigida**: "Lançar apontamento" fica apagado sem ela (no computador ela é opcional).
 - "Foto", no cartão de um apontamento aberto, junta mais fotos do apontamento ("Guardar").
 - "Finalizar": "Data de correção" (começa em hoje; não aceita futuro nem antes do apontamento), "Como foi corrigido" (opcional) e "Foto da correção (obrigatória)" ("Mais fotos da correção (opcional)" quando já há uma); "Finalizar apontamento" fica apagado sem a foto.
-- "Reabrir", nos finalizados: volta o apontamento para "Abertos" na hora, sem confirmação; a data e o texto da correção saem, as fotos ficam.
+- "Reabrir", nos finalizados: abre "Reabrir apontamento" com a "Justificativa da reabertura" (obrigatória, desde 09/12/2026); ao guardar, o apontamento volta para "Abertos" na hora, a data e o texto da correção saem, as fotos ficam e o cartão mostra "Reaberto: …". O e-mail aos TSTs sai quando a fila sobe ao servidor. Um "Reabrir" que ficou na fila de antes dessa mudança, sem justificativa, aparece em "O servidor recusou uma alteração" com "Escreva a justificativa da reabertura.": descarte e reabra de novo.
 - Limite de 10 fotos por apontamento, somando apontamento e correção. Enquanto o apontamento está aberto, o campo aceita até 9 fotos do apontamento e guarda a 10ª vaga para a foto da correção ("Limite de 9 fotos do apontamento: a última vaga fica para a foto da correção."), como o computador.
 
 As regras do servidor valem no aparelho: data futura, finalizar sem foto da correção e mais de 10 fotos são recusados na hora, com a mesma mensagem.

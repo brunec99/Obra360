@@ -184,7 +184,7 @@ test('liberação "Concluir apontamentos": finaliza sem ser TST, e só isso', ()
     },
     { type: 'update_items', workId: W, itemIds: [ITEM], location: 'Térreo' },
     { type: 'delete_photo', photoId: PHOTO(1) },
-    { type: 'reopen_item', itemId: NEW_ITEM },
+    { type: 'reopen_item', itemId: NEW_ITEM, reason: 'Voltou' },
     { type: 'delete_item', itemId: ITEM },
   ];
   for (const command of denied) assert.throws(() => assertResolveOnlyCommand(d, command), /só para concluir/, command.type);
@@ -471,13 +471,36 @@ test('finalizar grava "como foi corrigido" (opcional, até o limite) e reabrir l
   );
   rejects(d, { type: 'resolve_item', itemId: ITEM, correctedOn: '2026-10-25', resolutionNote: 5 as unknown as string }, /inválida/);
   d.items = [done];
-  const m = run(d, { type: 'reopen_item', itemId: ITEM });
+  const m = run(d, { type: 'reopen_item', itemId: ITEM, reason: '  Guarda-corpo retirado de novo.\r\nConferir amanhã.  ' });
   const r = m.update.items[0];
   assert.equal(r.status, 'open');
   for (const key of ['correctedOn', 'resolvedAt', 'resolvedBy', 'resolutionNote']) assert.equal(key in r, false, key);
+  // Justificativa obrigatória (pedido da Renata, 09/12/2026): grava quem, quando, por quê e quantas vezes.
+  assert.equal(r.reopenReason, 'Guarda-corpo retirado de novo.\nConferir amanhã.');
+  assert.equal(r.reopenedBy, 'tst-1');
+  assert.equal(r.reopenedAt, NOW);
+  assert.equal(r.reopenCount, 1);
   assert.deepEqual(touched(m), ['~items']);
   assert.deepEqual(m.removeFiles, []);
-  rejects(data(), { type: 'reopen_item', itemId: ITEM }, 'O apontamento já está aberto.');
+  rejects(data(), { type: 'reopen_item', itemId: ITEM, reason: 'x' }, 'O apontamento já está aberto.');
+});
+
+test('reabrir exige justificativa e conta as reaberturas', () => {
+  const d = resolved();
+  rejects(d, { type: 'reopen_item', itemId: ITEM } as unknown as SafetyCommand, 'Escreva a justificativa da reabertura.');
+  rejects(d, { type: 'reopen_item', itemId: ITEM, reason: 5 as unknown as string }, 'Justificativa da reabertura inválida.');
+  rejects(d, { type: 'reopen_item', itemId: ITEM, reason: '   \n ' }, 'Escreva a justificativa da reabertura.');
+  rejects(d, { type: 'reopen_item', itemId: ITEM, reason: 'x'.repeat(SAFETY_LIMITS.maxReopenReason + 1) }, /passa de 1000/);
+  assert.equal(
+    run(d, { type: 'reopen_item', itemId: ITEM, reason: 'x'.repeat(SAFETY_LIMITS.maxReopenReason) }).update.items[0].reopenCount,
+    1,
+  );
+  // Segunda reabertura: a conta sobe e a justificativa nova substitui a anterior.
+  d.items = [{ ...d.items.find(i => i.id === ITEM)!, reopenCount: 2, reopenReason: 'Antiga', reopenedBy: 'tst-2' }];
+  const again = run(d, { type: 'reopen_item', itemId: ITEM, reason: 'Nova' }, { actorId: 'tst-3' }).update.items[0];
+  assert.equal(again.reopenCount, 3);
+  assert.equal(again.reopenReason, 'Nova');
+  assert.equal(again.reopenedBy, 'tst-3');
 });
 
 test('apagar apontamento apaga a linha (fotos em cascata) e devolve todos os arquivos das fotos', () => {
@@ -499,7 +522,7 @@ test('apagar apontamento apaga a linha (fotos em cascata) e devolve todos os arq
 test('o planejador não altera os dados recebidos', () => {
   const d = resolved();
   const before = JSON.stringify(d);
-  run(d, { type: 'reopen_item', itemId: ITEM });
+  run(d, { type: 'reopen_item', itemId: ITEM, reason: 'Voltou' });
   run(d, updateItem({ description: 'Outra' }));
   run(d, { type: 'reorder_types', typeIds: ['t2', 't1'] });
   run(d, { type: 'update_items', workId: W, itemIds: [ITEM], typeId: null });
@@ -524,7 +547,7 @@ test('alvo do comando: lista única de tipos, a obra direto ou o registro cuja o
   assert.deepEqual(safetyCommandTarget(updateItem()), { table: 'items', id: ITEM });
   assert.deepEqual(safetyCommandTarget(addPhoto(5)), { table: 'items', id: ITEM });
   assert.deepEqual(safetyCommandTarget({ type: 'resolve_item', itemId: ITEM, correctedOn: '2026-10-25' }), { table: 'items', id: ITEM });
-  assert.deepEqual(safetyCommandTarget({ type: 'reopen_item', itemId: ITEM }), { table: 'items', id: ITEM });
+  assert.deepEqual(safetyCommandTarget({ type: 'reopen_item', itemId: ITEM, reason: 'x' }), { table: 'items', id: ITEM });
   assert.deepEqual(safetyCommandTarget({ type: 'delete_photo', photoId: PHOTO(1) }), { table: 'photos', id: PHOTO(1) });
   assert.throws(() => safetyCommandTarget({ type: 'delete_item', itemId: '' }), { message: 'Apontamento não informado.' });
   assert.throws(() => safetyCommandTarget({ type: 'delete_photo', photoId: '' }), { message: 'Foto não informada.' });

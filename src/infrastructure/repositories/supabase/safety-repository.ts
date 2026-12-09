@@ -88,6 +88,11 @@ type ItemRow = {
   created_by: string;
   created_at: string;
   updated_at: string;
+  /** Migração 0073: ausentes sem ela e, na gravação, só em apontamento já reaberto. */
+  reopen_count?: number;
+  reopened_at?: string | null;
+  reopened_by?: string | null;
+  reopen_reason?: string | null;
 };
 type PhotoRow = {
   id: string;
@@ -124,6 +129,11 @@ export const safetyFromRow = {
     ...optional('resolvedAt', r.resolved_at),
     ...optional('resolvedBy', r.resolved_by),
     ...optional('resolutionNote', r.resolution_note || null),
+    // Reabertura (0073): sem a migração as colunas não vêm no `select('*')` e o apontamento sai sem elas.
+    ...(r.reopen_count ? { reopenCount: r.reopen_count } : {}),
+    ...optional('reopenedAt', r.reopened_at),
+    ...optional('reopenedBy', r.reopened_by),
+    ...optional('reopenReason', r.reopen_reason || null),
     origin: r.origin,
     createdBy: r.created_by,
     ...stamps(r),
@@ -172,6 +182,17 @@ export const safetyToRow = {
     created_by: i.createdBy,
     created_at: i.createdAt,
     updated_at: i.updatedAt,
+    // As colunas da reabertura (0073) só entram em apontamento já reaberto: o resto das gravações (o insert em
+    // lote da importação, a edição, a finalização) continua igual com ou sem a migração, e o que já está no banco
+    // não muda, porque o registro carregado traz os valores e nenhum comando os apaga.
+    ...(i.reopenCount
+      ? {
+          reopen_count: i.reopenCount,
+          reopened_at: i.reopenedAt ?? null,
+          reopened_by: i.reopenedBy ?? null,
+          reopen_reason: i.reopenReason ?? null,
+        }
+      : {}),
   }),
   // url/thumbUrl são só da resposta; nunca vão ao banco.
   photos: (p: SafetyPhoto): PhotoRow => ({

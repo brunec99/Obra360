@@ -21,6 +21,9 @@ import {
   SafetyUnavailableError,
   withSignedUrls,
 } from '@/infrastructure/repositories/supabase/safety-repository';
+import { findWorkLabel } from '@/infrastructure/repositories/supabase/checklist-repository';
+import { notifySafetyReopen } from '@/infrastructure/email/safety-reopen';
+import { publicOrigin } from '@/infrastructure/public-origin';
 import { commandContext } from '@/infrastructure/clock';
 import { logRouteError } from '@/infrastructure/log';
 
@@ -28,7 +31,7 @@ export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'no-store' };
 const responseError = (error: string, status: number) => NextResponse.json({ error }, { status, headers });
 
-/** Um comando da aba 6 por requisição. `?workId=` é a obra aberta na tela: é a obra que volta na resposta
+/** Um comando da aba 6 por requisição. Reabrir exige justificativa e avisa os TSTs da obra por e-mail (09/12/2026). `?workId=` é a obra aberta na tela: é a obra que volta na resposta
  * e, nos comandos de tipo (lista única, sem obra), a que serve de conferência de acesso. Só quem é TST
  * ou admin grava (`canWriteSafety`); quem tem a liberação "Concluir apontamentos" (`canResolveSafety`) só
  * envia a foto da correção e finaliza apontamento em aberto (`assertResolveOnlyCommand`). Aplica as regras (`planSafetyCommand`) sobre os dados atuais,
@@ -83,6 +86,25 @@ export async function POST(request: NextRequest) {
       if (!photo || !(await photoFilesExist(photo))) return responseError('Envie a foto antes de registrá-la.', 400);
     }
     await applyMutation(mutation);
+    // Reabertura (09/12/2026, pedido da equipe de SST): a justificativa já está gravada; avisa por e-mail os TSTs da
+    // obra, menos quem reabriu. O aviso nunca derruba o comando (falha vira log).
+    if (command.type === 'reopen_item') {
+      const reopened = mutation.update.items[0];
+      const before = current.items.find(item => item.id === reopened?.id);
+      if (reopened && before) {
+        const work = await findWorkLabel(workId).catch(() => null);
+        await notifySafetyReopen({
+          item: reopened,
+          previous: before,
+          workName: work?.name ?? '',
+          typeName: current.types.find(type => type.id === reopened.typeId)?.name ?? '',
+          actorId: profile.id,
+          actorName: profile.name,
+          origin: publicOrigin(request.headers, request.nextUrl.origin, process.env.PUBLIC_SITE_URL),
+          route: 'POST /api/seguranca/commands',
+        });
+      }
+    }
     const [fresh, inspectors] = await Promise.all([loadSafety(workId).then(withSignedUrls), listInspectors(workId)]);
     return NextResponse.json(
       { available: true, canEdit: canWriteSafety(profile), canResolve: canResolveSafety(profile), inspectors, ...fresh },

@@ -530,7 +530,19 @@ Feita em 06/11/2026, antes do commit:
 
 **Validação (09/12/2026).** Testes: `deathHint` e `deathAverageHint` em `tests/dashboard-portfolio-safety.test.ts`, o detalhe da coluna do e-mail em `tests/weekly-report.test.ts`; `npm test` inteiro (2.426), tipos, lint, Prettier, build e fumaça no navegador passaram. Em imagem, com os componentes reais e o estilo real (react-dom/server + Chromium): os sete cartões em 1240, 1000, 900, 600 e 390 px de quadro (sete, quatro, quatro, quatro e dois por linha) e a folha inteira de segurança do PDF com oito obras de exemplo, antes e depois: com seis cartões a tabela terminava a 707 px dos 732 da folha (rodapé a 716); com sete sem compactar passava a 717, encostando no rodapé; com os cartões compactados no papel voltou a 707. A página logada e o PDF real **não** foram abertos.
 
-**Pendências.** Uso real logado e PDF real (conferir a folha de segurança com as obras de verdade); a aba 0 segue sem o risco de morte.
+**Pendências.** Uso real logado e PDF real (conferir a folha de segurança com as obras de verdade); a aba 0 segue sem o risco de morte (*atualizado em 09/12/2026:* resolvido, ver abaixo).
+
+### Risco de morte na aba 0 (09/12/2026)
+
+**Pedido** do usuário, logo depois do cartão acima: "adicione também na aba 0 o risco de morte". Publicado como **V1.26.1**, junto da reabertura com justificativa ([Segurança do trabalho](seguranca-trabalho.md#09122026--reabrir-com-justificativa-e-e-mail-aos-tsts)).
+
+**O que mudou.** O quadro "3.1 Segurança do trabalho" do Dashboard da obra (`SafetyPanel` em `src/modules/dashboard/extras/panels.tsx`) ganhou dois mini-cartões, embaixo da barra "Por consequência": **"Risco de morte em aberto em dd/mm"** (no fim do período, vermelho quando há algum; linha de baixo "nenhum aberto", "aberto hoje", "há N dias" ou "o mais antigo há N dias") e **"Risco de morte: dias para resolver"** (média dos finalizados no período, uma casa decimal; "—" e "nenhum finalizado no período" sem nenhum). Os números vêm de `data.death`, o mesmo cálculo do Dashboard geral para uma obra só; nenhuma regra mudou, sem migração e sem rota nova. Helpers `deathOpenHint` e `deathAverageHint` exportados.
+
+**Por que embaixo da barra e não junto dos outros mini-cartões:** no PDF da aba 0 o quadro fica numa célula de uma folha 2 × 2 e o primeiro bloco (quatro mini-cartões) não comporta mais uma linha; com os dois cartões no bloco "Por consequência" os três blocos ficaram com 30, 31 e 142 px livres embaixo, conferidos em imagem (react-dom/server + Chromium) na tela e na folha simulada.
+
+**Diferença possível para o cartão da aba 3.1:** o cartão da aba 0 segue o período do dashboard (semanas inteiras até o sábado final); o da aba 3.1 segue o período da própria aba (calendário, "Tudo" por padrão). O manual da Claudia (`dashboard.ts`) explica.
+
+**Validação.** `tests/dashboard-extras-panels.test.ts` (render com nenhum aberto, dois abertos e média de três finalizados; os dois helpers); tipos, lint e Prettier. A tela logada e o PDF real não foram abertos.
 
 ---
 

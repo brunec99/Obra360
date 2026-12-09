@@ -411,6 +411,13 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
     critical: false,
   },
   {
+    migration: '0073_safety_reopen',
+    label: 'Segurança do trabalho: justificativa da reabertura do apontamento (quando, quem, por quê e quantas vezes)',
+    probe: { kind: 'column', table: 'safety_items', column: 'reopen_reason' },
+    effect: 'Reabrir um apontamento da aba 3.1 falha ao gravar; lançar, editar, finalizar e excluir seguem normais.',
+    critical: false,
+  },
+  {
     migration: '0072_commitment_fvs_nc',
     label: 'Curto prazo: a linha guarda a NC da FVS que programa (painel "NCs da FVS")',
     probe: { kind: 'column', table: 'weekly_commitments', column: 'fvs_nc_id' },

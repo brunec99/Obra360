@@ -435,6 +435,17 @@ test('segurança: local sem acento e com "°"/"º" equivalentes, consequência c
   assert.match(sDetail(note)[0], /finalizado em 05\/11\/2026: Rodapé instalado/);
 });
 
+test('segurança: o reaberto mostra a justificativa; o finalizado de novo, quantas vezes voltou', () => {
+  const data = withNames(safety());
+  // s2 reaberto às 23h de Brasília do dia 07/11 (02h UTC do dia 08): o dia é o de Brasília.
+  data.items[1] = { ...data.items[1], reopenCount: 1, reopenedAt: '2026-11-08T02:00:00.000Z', reopenReason: 'Linha de vida solta de novo' };
+  data.items[3] = { ...data.items[3], reopenCount: 2, reopenReason: 'Rodapé arrancado' };
+  const open = safetyReport(sOne(data), { tipo: 'linha de vida' }, TODAY);
+  assert.match(sDetail(open)[0], /aberto \(reaberto em 07\/11\/2026: Linha de vida solta de novo\)/);
+  const done = safetyReport(sOne(data), { busca: 'rodape', status: 'finalizados' }, TODAY);
+  assert.match(sDetail(done)[0], /finalizado em 05\/11\/2026: Rodapé instalado \(reaberto 2x antes\)/);
+});
+
 test('segurança: agrupar por mês (do mais recente) e por TST, e período pela data do apontamento', () => {
   const months = safetyReport(sOne(), { agrupar_por: 'mes', status: 'todos' }, TODAY);
   assert.match(

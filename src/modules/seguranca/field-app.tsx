@@ -565,6 +565,7 @@ function WorkScreen({
   const [creating, setCreating] = useState(false);
   const [resolving, setResolving] = useState<SafetyItem | null>(null);
   const [adding, setAdding] = useState<SafetyItem | null>(null);
+  const [reopening, setReopening] = useState<SafetyItem | null>(null);
   const canEdit = pkg.canEdit;
   const canResolve = canEdit || pkg.canResolve === true;
 
@@ -706,12 +707,7 @@ function WorkScreen({
             canResolve={canResolve}
             onResolve={() => setResolving(item)}
             onAddPhoto={() => setAdding(item)}
-            onReopen={() =>
-              void act(
-                current => enqueue(current, { kind: 'command', command: { type: 'reopen_item', itemId: item.id } }),
-                'Apontamento reaberto.',
-              )
-            }
+            onReopen={() => setReopening(item)}
           />
         ))}
       </ul>
@@ -760,6 +756,7 @@ function WorkScreen({
       {creating && <NewItemSheet view={view} initialLocation={initialLocation} onClose={() => setCreating(false)} act={act} />}
       {resolving && <ResolveSheet item={resolving} view={view} onClose={() => setResolving(null)} act={act} />}
       {adding && <AddPhotoSheet item={adding} view={view} onClose={() => setAdding(null)} act={act} />}
+      {reopening && <ReopenSheet item={reopening} onClose={() => setReopening(null)} act={act} />}
     </>
   );
 }
@@ -833,6 +830,9 @@ function ItemCard({
         <p className="mt-1 whitespace-pre-wrap rounded-lg bg-emerald-50 px-2 py-1 text-xs text-emerald-900">
           Correção: {item.resolutionNote}
         </p>
+      )}
+      {item.status === 'open' && item.reopenReason && (
+        <p className="mt-1 whitespace-pre-wrap rounded-lg bg-amber-50 px-2 py-1 text-xs text-amber-900">Reaberto: {item.reopenReason}</p>
       )}
       <p className="mt-1 text-xs text-slate-500">
         Apontado em {dateLabel(item.observedOn)}
@@ -1338,6 +1338,54 @@ function ResolveSheet({ item, view, onClose, act }: { item: SafetyItem; view: Lo
           className="mt-5 w-full rounded-xl bg-emerald-700 py-3.5 text-base font-semibold text-white disabled:opacity-50"
         >
           {saving ? 'Guardando…' : 'Finalizar apontamento'}
+        </button>
+      </form>
+    </Sheet>
+  );
+}
+
+/** Reabrir no modo de campo (09/12/2026): a justificativa é obrigatória e entra na fila do aparelho com o
+ * comando; quando a fila sobe, o servidor grava e manda o e-mail aos TSTs da obra. */
+function ReopenSheet({ item, onClose, act }: { item: SafetyItem; onClose: () => void; act: Act }) {
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const trimmed = reason.trim();
+  return (
+    <Sheet title="Reabrir apontamento" onClose={onClose}>
+      <p className="text-sm text-slate-700">{item.description}</p>
+      <form
+        onSubmit={async e => {
+          e.preventDefault();
+          if (saving || !trimmed) return;
+          setSaving(true);
+          const ok = await act(
+            current => enqueue(current, { kind: 'command', command: { type: 'reopen_item', itemId: item.id, reason: trimmed } }),
+            'Apontamento reaberto.',
+          );
+          setSaving(false);
+          if (ok) onClose();
+        }}
+      >
+        <label className={`mt-3 ${labelClass}`}>
+          Justificativa da reabertura <span className="font-normal text-slate-500">(obrigatória)</span>
+          <textarea
+            required
+            maxLength={SAFETY_LIMITS.maxReopenReason}
+            className="mt-1 min-h-24 w-full rounded-xl border border-slate-300 p-3 text-base"
+            value={reason}
+            onChange={e => setReason(e.target.value)}
+            placeholder="Por que a correção não ficou boa"
+          />
+        </label>
+        <p className="mt-2 text-xs text-slate-500">
+          Vai por e-mail aos TSTs da obra. A data de correção e o “como foi corrigido” são apagados; as fotos ficam.
+        </p>
+        <button
+          type="submit"
+          disabled={saving || !trimmed}
+          className="mt-5 w-full rounded-xl bg-primary py-3.5 text-base font-semibold text-white disabled:opacity-50"
+        >
+          {saving ? 'Guardando…' : 'Reabrir apontamento'}
         </button>
       </form>
     </Sheet>

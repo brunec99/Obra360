@@ -1099,10 +1099,31 @@ export function DailyPanel({ data, variant, ctx }: { data: DailyBlock; variant: 
 }
 
 // ─── 3.1 · Segurança do trabalho ────────────────────────────────────────────────────────────────────
+/** A linha de baixo do "Risco de morte em aberto" da aba 0: há quantos dias o mais antigo espera (até o sábado
+ * final, ou até hoje no período em andamento), como no Dashboard geral. */
+export function deathOpenHint(death: PortfolioSafety['death']): string {
+  if (!death.open) return 'nenhum aberto';
+  const oldest = death.oldestOpenDays ?? 0;
+  const age = oldest === 0 ? 'aberto hoje' : `há ${plural(oldest, 'dia', 'dias')}`;
+  return death.open === 1 ? age : `o mais antigo ${age}`;
+}
+
+/** A linha de baixo de "Risco de morte: dias para resolver": quantos finalizados no período entraram na média. */
+export function deathAverageHint(death: PortfolioSafety['death'], periodIn: string): string {
+  if (!death.resolved) return `nenhum finalizado ${periodIn}`;
+  return death.resolved === 1 ? `média do único finalizado ${periodIn}` : `média dos ${death.resolved} finalizados ${periodIn}`;
+}
+
+/** Desde 09/12/2026 (pedido do usuário, a partir do e-mail da equipe de SST) o bloco "Por consequência" traz, embaixo
+ * da barra, o risco de morte da obra, com os mesmos números do Dashboard geral: em aberto no sábado final, com a
+ * idade do mais antigo, e a média de dias para resolver os finalizados no período (`death`, de `buildSafetyBlock`).
+ * Fica ali, e não no primeiro bloco, porque no PDF o quadro divide a folha com outros três e o primeiro bloco não
+ * comporta mais uma linha de cartões. */
 export function SafetyPanel({ data, variant, ctx }: { data: PortfolioSafety; variant: Variant; ctx: ExtrasPanelContext }) {
   const paper = variant === 'paper';
   const refDay = dayMonth(ctx.end);
   const diff = data.open - data.openAtStart;
+  const death = data.death;
   const made = data.byConsequence.reduce((sum, value) => sum + value, 0);
   const types = data.byType.slice(0, paper ? 4 : 6);
   return (
@@ -1153,6 +1174,19 @@ export function SafetyPanel({ data, variant, ctx }: { data: PortfolioSafety; var
         ) : (
           <p className="dsh-empty">Nenhum apontamento feito {ctx.periodIn}.</p>
         )}
+        <div className={`dsh-mini${paper ? ' compact' : ''}`} style={{ marginTop: paper ? 6 : 10 }}>
+          <Mini
+            label={`Risco de morte em aberto em ${refDay}`}
+            value={death.open}
+            tone={death.open > 0 ? 'bad' : 'good'}
+            hint={deathOpenHint(death)}
+          />
+          <Mini
+            label="Risco de morte: dias para resolver"
+            value={death.averageDaysToResolve === undefined ? '—' : oneDecimal(death.averageDaysToResolve)}
+            hint={deathAverageHint(death, ctx.periodIn)}
+          />
+        </div>
       </Block>
       <Block title="Por tipo" desc={`Os tipos com mais apontamentos feitos ${ctx.periodIn}.`}>
         {types.length ? (

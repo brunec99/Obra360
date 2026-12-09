@@ -302,6 +302,11 @@ const text = (value: unknown) => (typeof value === 'string' ? value.trim() : typ
 const keyOf = (value: string) => nameKey(value.replace(/[°˚º]/g, 'º'));
 const tokensOf = (key: string) => key.split(/[^a-z0-9]+/).filter(Boolean);
 const dmy = (date: string) => `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)}`;
+/** Dia (dd/mm/aaaa) de um instante, no fuso de Brasília. */
+const brasiliaDay = (iso: string) =>
+  Number.isNaN(Date.parse(iso))
+    ? ''
+    : new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short' }).format(new Date(iso));
 const dm = (date: string) => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
 /** Uma linha só, sem "|" (o separador das colunas), cortada com "…". */
 function clip(value: string, max: number) {
@@ -991,7 +996,13 @@ function safetyRows(entry: ModuleReportEntry<SafetyData>, workIndex: number, tod
     const month = item.observedOn.slice(0, 7);
     const days = safetyDays(item, today);
     const note = item.resolutionNote ? `: ${clip(item.resolutionNote, NOTE_CHARS)}` : '';
-    const situation = open ? 'aberto' : `finalizado${item.correctedOn ? ` em ${dmy(item.correctedOn)}` : ''}${note}`;
+    // Reaberto com justificativa (09/12/2026): o aberto diz por que voltou; o finalizado de novo, quantas vezes.
+    const reopened = item.reopenReason
+      ? open
+        ? ` (reaberto${item.reopenedAt ? ` em ${brasiliaDay(item.reopenedAt)}` : ''}: ${clip(item.reopenReason, NOTE_CHARS)})`
+        : ` (reaberto ${item.reopenCount ?? 1}x antes)`
+      : '';
+    const situation = (open ? 'aberto' : `finalizado${item.correctedOn ? ` em ${dmy(item.correctedOn)}` : ''}${note}`) + reopened;
     return {
       workIndex,
       workName: entry.workName,

@@ -41,6 +41,17 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.26.1',
+    date: '2026-12-09',
+    level: 'feature',
+    title: 'Segurança do trabalho: reabrir pede justificativa e avisa os TSTs por e-mail; risco de morte na aba 0',
+    changes: [
+      'Segurança do trabalho (3.1): “Reabrir” um apontamento finalizado agora pede a justificativa da reabertura, obrigatória, no computador e no modo de campo. Ela fica gravada no apontamento com a data, a hora, quem reabriu e quantas vezes ele já voltou, e aparece na janela do apontamento, na lista, no cartão do celular e no PDF.',
+      'Os TSTs da obra recebem um e-mail com a justificativa, o risco, quando o apontamento tinha sido finalizado e por quem, e o botão “Abrir o apontamento”, que abre a aba 3.1 já no apontamento. Quem reabriu não recebe.',
+      'Dashboard da obra (aba 0), quadro 3.1: dois cartões novos de risco de morte, “Risco de morte em aberto” no fim do período e “Risco de morte: dias para resolver” (média dos finalizados no período). Saem também no PDF.',
+    ],
+  },
+  {
     version: '1.25.1',
     date: '2026-12-09',
     level: 'feature',
@@ -50,6 +61,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'A linha que veio de uma NC mostra a situação lida da FVS: aberta, resolvida (com a data), encerrada por concessão ou cancelada. Resolvida sugere o Sim, mas quem aponta é a obra; quem encerra a NC é a FVS, com foto e assinatura. A mesma NC não entra duas vezes na mesma semana; “Levar ›” leva a ligação junto para a semana seguinte.',
       'Só leitura da FVS: o Obra 360 não grava nada nela. NC sem empreiteiro na FVS aparece num grupo à parte e não pode ser levada; empreiteiro fora de “Empreiteiros e equipes” da obra é avisado.',
     ],
+    commit: 'dc802c1f73f4',
   },
   {
     version: '1.24.1',

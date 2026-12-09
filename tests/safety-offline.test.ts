@@ -145,7 +145,13 @@ test('liberação "Concluir apontamentos": no aparelho, só a foto da correção
   assert.throws(() => checkOperation(resolver, [], issue.operation, now), /só para concluir/);
   assert.throws(() => checkOperation({ ...resolver, data: data() }, [], createItem.operation, now), /só para concluir/);
   assert.throws(
-    () => checkOperation(resolver, [correction, resolve], { kind: 'command', command: { type: 'reopen_item', itemId: ITEM } }, now),
+    () =>
+      checkOperation(
+        resolver,
+        [correction, resolve],
+        { kind: 'command', command: { type: 'reopen_item', itemId: ITEM, reason: 'Voltou' } },
+        now,
+      ),
     /só para concluir/,
   );
 });
@@ -161,7 +167,10 @@ test('o apontamento lançado no campo tem de ser da obra baixada', () => {
 });
 
 test('operação que já não vale não derruba as outras: vai para a lista de recusadas', () => {
-  const orphan = queued({ kind: 'command', command: { type: 'reopen_item', itemId: '44444444-4444-4444-8444-444444444444' } });
+  const orphan = queued({
+    kind: 'command',
+    command: { type: 'reopen_item', itemId: '44444444-4444-4444-8444-444444444444', reason: 'Voltou' },
+  });
   const view = localView(pkg(), [orphan, createItem], now);
   assert.equal(view.rejected.length, 1);
   assert.equal(view.rejected[0].operation.id, orphan.id);
@@ -188,12 +197,19 @@ test('reabrir no campo devolve o apontamento finalizado à lista de abertos, sem
     (d, q) => applyMutationToData(d, planSafetyCommand(d, operationCommand(W, q.operation), context)),
     data(),
   );
-  const reopen = queued({ kind: 'command', command: { type: 'reopen_item', itemId: ITEM } });
+  const reopen = queued({ kind: 'command', command: { type: 'reopen_item', itemId: ITEM, reason: 'Guarda-corpo retirado.' } });
   const view = localView(pkg(resolved), [reopen], now);
   assert.equal(view.data.items[0].status, 'open');
   assert.equal(view.data.items[0].correctedOn, undefined);
   assert.equal(view.data.items[0].resolutionNote, undefined);
+  assert.equal(view.data.items[0].reopenReason, 'Guarda-corpo retirado.');
   assert.equal(view.data.photos.length, 1, 'as fotos ficam ao reabrir');
+  // Comando antigo na fila (de antes da justificativa obrigatória): vai para as recusadas, com o motivo.
+  const legacy = queued({ kind: 'command', command: { type: 'reopen_item', itemId: ITEM } as never });
+  const old = localView(pkg(resolved), [legacy], now);
+  assert.equal(old.data.items[0].status, 'resolved');
+  assert.equal(old.rejected.length, 1);
+  assert.match(old.rejected[0].message, /justificativa/i);
 });
 
 test('aplicar a mutação apaga, atualiza e insere sem tocar a entrada', () => {

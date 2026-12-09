@@ -23,7 +23,7 @@ import { useToast } from '@/modules/layout/toast';
 import { PhotoGrid, PhotoInput, type PendingPhoto } from '@/modules/terminalidade/photo-input';
 import { PhotoViewer } from '@/modules/terminalidade/photo-viewer';
 import { refreshPhotos } from '@/modules/terminalidade/photo-refresh';
-import { formatDate } from '@/shared/format';
+import { formatDate, formatTimestamp } from '@/shared/format';
 import { isSafetyConflict, uploadPendingSafetyPhotos, type SafetyView } from './api';
 
 /** Campos editáveis de um apontamento, como estão no formulário (vazio = ainda não escolhido). */
@@ -470,6 +470,18 @@ export function SafetyItemDialog(props: {
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
               <p className="text-xs font-semibold text-slate-600">Como foi corrigido</p>
               <p className="mt-1 whitespace-pre-wrap text-sm text-slate-800">{live.resolutionNote}</p>
+            </div>
+          )}
+          {live?.reopenReason && (
+            // Justificativa da reabertura (09/12/2026): fica gravada mesmo depois de finalizar de novo.
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+              <p className="text-xs font-semibold text-amber-900">
+                {resolved ? 'Última reabertura' : 'Reaberto'}
+                {live.reopenedAt ? ` em ${formatTimestamp(live.reopenedAt)}` : ''}
+                {live.reopenedBy ? ` por ${personName(live.reopenedBy)}` : ''}
+                {(live.reopenCount ?? 0) > 1 ? ` · reaberto ${live.reopenCount} vezes` : ''}
+              </p>
+              <p className="mt-1 whitespace-pre-wrap text-sm text-slate-800">{live.reopenReason}</p>
             </div>
           )}
 

@@ -382,6 +382,7 @@ function ItemRow({
           <span className="tp-open">{days ? `Aberto há ${nounCount(days, 'dia', 'dias')}` : 'Aberto hoje'}</span>
         )}
         {resolved && item.resolutionNote && <div className="tp-note">Correção: {item.resolutionNote}</div>}
+        {!resolved && item.reopenReason && <div className="tp-note">Reaberto: {item.reopenReason}</div>}
       </td>
       {photos && (
         <>

@@ -317,6 +317,48 @@ Pedido do usuário: há obras que não têm TST o tempo todo, e o engenheiro pre
 - Um pacote do modo de campo baixado antes desta versão não traz `canResolve`: a pessoa precisa atualizar a obra no aparelho, com sinal, depois de receber a liberação.
 - Envio de foto abandonado por quem só conclui também vira arquivo órfão no bucket (herdado).
 
+## 09/12/2026 — Reabrir com justificativa e e-mail aos TSTs
+
+**Pedido** (e-mail da responsável de SST de 09/12/2026, na conversa sobre o Dashboard geral): "Quando reabrir o apontamento incluir a justificativa da reabertura e comunicar ao TST via email". O usuário mandou "veja/responda o email da renata". Não houve modelo de UX antes: é um campo obrigatório numa ação que já existe, mais um aviso por e-mail no formato dos que já saem (embargo do checklist).
+
+### Comportamento entregue (implementado; publicado como V1.26.1)
+
+- **Computador (aba 3.1):** "Reabrir" (na coluna "Ações" e no cartão do celular) abre a janela "Reabrir apontamento" (`src/modules/seguranca/reopen-dialog.tsx`) no lugar da confirmação simples: descrição, datas do apontamento e da finalização, risco e "Como foi corrigido", e o campo **"Justificativa da reabertura"**, obrigatório, até 1.000 caracteres. O botão fica apagado sem texto ("Escreva a justificativa para reabrir."). Um 409 avisa e fecha, como na janela de finalizar.
+- **Modo de campo:** "Reabrir" abre a folha "Reabrir apontamento" com o mesmo campo; o comando entra na fila do aparelho com a justificativa. Um "Reabrir" que ficou na fila de antes desta versão, sem justificativa, vai para "O servidor recusou uma alteração" com "Escreva a justificativa da reabertura." (a fila reaplica as regras), e a pessoa descarta e reabre de novo.
+- **Gravado no apontamento:** `reopen_count` (quantas vezes), `reopened_at`, `reopened_by` e `reopen_reason` (a última justificativa). Continuam valendo a data e o "como foi corrigido" apagados e as fotos mantidas. A justificativa fica mesmo depois de finalizar de novo.
+- **Onde aparece:** janela do apontamento (caixa âmbar "Reaberto em dd/mm/aaaa hh:mm por Fulano", ou "Última reabertura" depois de finalizado de novo, "· reaberto N vezes" a partir da segunda); lista (marca "reaberto" sob o "Aberto", com a justificativa na dica e para leitor de tela); cartão do celular, do computador e do campo ("Reaberto: …"); PDF da lista ("Reaberto: …" na situação); relatório da Claudia (`aberto (reaberto em dd/mm/aaaa: …)` ou `finalizado … (reaberto Nx antes)`).
+- **E-mail aos TSTs** (`src/infrastructure/email/safety-reopen.ts`, chamado em `POST /api/seguranca/commands` depois de gravar): para os TSTs da obra (`listInspectors`: `tst = true` e a obra liberada), menos quem reabriu. Assunto "Apontamento de segurança reaberto: Tipo (Local) · Obra"; corpo com a justificativa em destaque, obra, tipo, local, risco, data do apontamento, "Tinha sido finalizado" (data e quem), "Reaberto" (data e hora de Brasília, quem), "Reaberto ao todo" a partir da segunda vez, a descrição, "Como tinha sido corrigido", o botão "Abrir o apontamento" (`/obras/{obra}/seguranca?apontamento={id}`) e "Enviado para". Vai pela fila do Takt Hub (`takt.email_enqueue`, modelo `obra360.html`, payload `{ html, text }`, até 60.000 bytes), um por pessoa, com chave `obra360.seguranca_reaberta:{apontamento}:{N}:{pessoa}` (reenvio não duplica; a reabertura seguinte avisa de novo). O endereço vem do Supabase Auth. Falha no e-mail vira log (sem endereço nem texto) e não desfaz a reabertura. Nada muda no Takt Hub.
+- **Link direto:** a aba 3.1 lê `?apontamento=<id>` e abre o apontamento (só leitura para quem não grava). Apontamento excluído ou de outra obra mostra "Apontamento não encontrado".
+
+### Decisões (minhas, Claude, não revistas antes pelo usuário)
+
+- Justificativa obrigatória também no modo de campo e para o admin (a regra está no planejador de comandos, que vale para todos os caminhos).
+- Recebem os TSTs da obra, como o aviso de não conformidade do checklist; quem reabriu fica de fora. Engenheiros não recebem (o pedido falou em "TST").
+- Guardar só a última justificativa e a contagem, em colunas do próprio apontamento, e não uma tabela de histórico: o e-mail guarda cada reabertura e o pedido não falou em histórico.
+- Migração com colunas opcionais e repositório que só grava as colunas novas quando o apontamento já foi reaberto: o código funciona com ou sem a 0073 aplicada (sem ela, a reabertura grava mas a justificativa não fica no banco; a checagem de migrações aponta `0073_safety_reopen`).
+- Versão B (V1.26.1): funcionalidade nova (campo, colunas e e-mail).
+
+### Arquivos
+
+| O quê | Onde |
+| --- | --- |
+| Migração (colunas `reopen_count`, `reopened_at`, `reopened_by`, `reopen_reason`) | `supabase/migrations/0073_safety_reopen.sql`, checagem em `src/infrastructure/repositories/supabase/migrations.ts` |
+| Tipo e comando (`reopen_item` com `reason`, `maxReopenReason`) | `src/domain/safety.ts`, `src/application/use-cases/safety-commands.ts` |
+| Leitura e gravação | `src/infrastructure/repositories/supabase/safety-repository.ts` |
+| E-mail e envio | `src/infrastructure/email/safety-reopen.ts`, `src/app/api/seguranca/commands/route.ts` |
+| Telas | `src/modules/seguranca/reopen-dialog.tsx`, `safety-overview.tsx` (diálogo, marca e link), `item-dialog.tsx`, `field-app.tsx` (`ReopenSheet`), `print-list.tsx` |
+| Claudia | `src/application/use-cases/agent-module-reports.ts`, manual `src/modules/agente/manual/seguranca.ts` |
+| Testes | `tests/safety-commands.test.ts`, `tests/safety-offline.test.ts`, `tests/safety-reopen-email.test.ts`, `tests/agent-module-reports.test.ts` |
+
+### Validação (09/12/2026)
+
+Testes novos: reabrir exige justificativa (falta, tipo errado, só espaços, acima de 1.000), grava quem, quando, por quê e a contagem, e a segunda reabertura soma; fila do campo com e sem justificativa; e-mail (assunto, corpo, hora de Brasília, escape de HTML, limites da fila com textos no máximo e 60 destinatários, link recusado com origem estranha, destinatários sem quem reabriu, chave por reabertura); relatório da Claudia. A tela logada, o e-mail real e o modo de campo num celular **não** foram conferidos.
+
+### Pendências
+
+- Primeira reabertura real e conferir o e-mail na caixa de um TST.
+- Obra sem TST marcado não avisa ninguém (conferir as marcações com a equipe de SST).
+
 ## Pendências
 
 - **Planilha e sistema ao mesmo tempo:** enquanto os TSTs lançarem nas duas, rodar a importação de novo traz só as linhas novas e as finalizações novas da planilha; o que for editado no sistema não volta para a planilha, e uma linha editada na planilha depois da importação (descrição, local, tipo ou data) vira apontamento novo.
@@ -326,6 +368,6 @@ Pedido do usuário: há obras que não têm TST o tempo todo, e o engenheiro pre
 - **Resposta grande:** cada comando devolve a obra inteira com as URLs de todas as fotos. Com 1.200 apontamentos isso pesa no dado móvel do campo; uma resposta curta fica como melhoria.
 - **Achados no navegador, não corrigidos:** no modo de campo, com alterações na fila, a faixa amarela aumenta o cabeçalho e a barra de situação fica meio escondida embaixo dele ao rolar (o modo de campo da aba 5 tem o mesmo código); no diálogo, a mensagem "Escolha o tipo de apontamento." continua na tela depois de escolher o tipo, até salvar de novo (como na aba 5); na edição em lote, "Aplicar" desabilitado com "Trocar por…" e local vazio não diz por quê; campos só de leitura não têm aparência de desabilitados.
 - **Herdado da aba 5:** arquivo de envio abandonado vira órfão no bucket; sem trava de edição simultânea (vale a última gravação).
-- **Dashboard:** o quadro da aba 6 no **Dashboard geral** foi implementado em 06/11/2026 (ver "Na comparação entre obras: Dashboard geral (06/11/2026)", acima, e [Dashboard](dashboard.md#segurança-do-trabalho-no-dashboard-geral-06112026)). A **aba 0** de cada obra continua **sem** o quadro de segurança: é a próxima etapa, se o usuário pedir (regra 2 do modelo de 06/11/2026).
+- **Dashboard:** *atualizado em 09/12/2026:* a aba 0 tem o quadro 3.1 desde os dashboards completos de 12/11/2026, e em 09/12/2026 ganhou os dois cartões de risco de morte ([Dashboard](dashboard.md#risco-de-morte-na-aba-0-09122026)). Texto original: o quadro da aba 6 no **Dashboard geral** foi implementado em 06/11/2026 (ver "Na comparação entre obras: Dashboard geral (06/11/2026)", acima, e [Dashboard](dashboard.md#segurança-do-trabalho-no-dashboard-geral-06112026)). A **aba 0** de cada obra continua **sem** o quadro de segurança: é a próxima etapa, se o usuário pedir (regra 2 do modelo de 06/11/2026).
 - **Período, não testado logado:** o seletor de 10/11/2026 (escala e período, como na aba 0) foi conferido por testes e em navegador simulado, sem tela logada em produção. Guardar o período escolhido (no navegador ou na URL) e atalhos como "últimos 3 meses" ficaram de fora (não pedidos).
 - **Ajustes de 10/11/2026:** falta o uso real logado pelos TSTs e confirmar com a equipe de SST a leitura do cartão "Risco de morte em aberto" (ver "10/11/2026 — Ajustes pedidos pela equipe de SST").

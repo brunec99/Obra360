@@ -53,6 +53,12 @@ export interface SafetyItem extends Stamped {
   resolvedBy?: SafetyId;
   /** "Como foi corrigido": texto opcional de quem finalizou. Some ao reabrir. */
   resolutionNote?: string;
+  /** Reabertura (09/12/2026, pedido da equipe de SST; migração 0073): quantas vezes o apontamento foi reaberto e a
+   * última reabertura, com a justificativa obrigatória. Ficam depois de finalizar de novo: são o histórico. */
+  reopenCount?: number;
+  reopenedAt?: string;
+  reopenedBy?: SafetyId;
+  reopenReason?: string;
   origin: SafetyOrigin;
   createdBy: SafetyId;
 }
@@ -104,6 +110,7 @@ export const SAFETY_LIMITS = {
   maxPhotosPerItem: 10,
   maxDescription: 1000,
   maxResolutionNote: 1000,
+  maxReopenReason: 1000,
   maxLocation: 120,
   maxName: 80,
   maxBulkItems: 500,
@@ -171,7 +178,8 @@ export type SafetyCommand =
     }
   | { type: 'delete_photo'; photoId: SafetyId }
   | { type: 'resolve_item'; itemId: SafetyId; correctedOn: string; resolutionNote?: string }
-  | { type: 'reopen_item'; itemId: SafetyId }
+  /** `reason`: a justificativa da reabertura, obrigatória desde 09/12/2026 (vai no e-mail aos TSTs da obra). */
+  | { type: 'reopen_item'; itemId: SafetyId; reason: string }
   | { type: 'delete_item'; itemId: SafetyId };
 
 export const SAFETY_BUCKET = 'seguranca';

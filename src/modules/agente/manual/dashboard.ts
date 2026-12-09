@@ -392,6 +392,8 @@ O orçamento apropriado nos pacotes da Linha de Balanço: % físico real × plan
 
 O mesmo quadro do Dashboard geral, para esta obra: apontamentos feitos e finalizados no período, tempo médio para resolver, em aberto no sábado final, abertos há mais de 7 dias, e os feitos por consequência e por tipo.
 
+Desde 09/12/2026, embaixo da barra "Por consequência", dois cartões do **risco de morte** (consequência "Morte"), com os números do Dashboard geral para esta obra: **Risco de morte em aberto** (no sábado final; embaixo, há quantos dias espera o mais antigo) e **Risco de morte: dias para resolver** (média dos finalizados no período; "—" sem nenhum). Saem também no PDF. Podem diferir do cartão da aba 3.1, que conta até hoje e segue os filtros daquela tela.
+
 ## Checklist de equipamentos (aba 3.2)
 
 Equipamentos ativos, checklists em dia sobre os devidos **hoje** (o diário de hoje, o semanal desta semana e o mensal deste mês) e a lista dos vencidos. Os vencidos são sempre os de hoje, mesmo olhando um período antigo; inspeções e não conformidades são as do período. Desde 09/12/2026 (pedido da equipe de SST), na tela "N vencidos hoje" abre a aba 3.2 em Checklists de hoje e cada item de "Vencidos hoje" abre o preenchimento daquele checklist; no PDF é só texto.`,

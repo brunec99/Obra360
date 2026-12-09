@@ -30,6 +30,8 @@ import {
   ProductionPanel,
   RestrictionsPanel,
   SafetyPanel,
+  deathAverageHint,
+  deathOpenHint,
   SCREEN_ROWS,
   type ExtrasPanelContext,
 } from '../src/modules/dashboard/extras/panels';
@@ -339,6 +341,18 @@ test('os seis quadros renderizam na tela e no papel, com os números de exemplo'
     assert.match(sst, /4 há mais de 7 dias/);
     assert.match(sst, /5,2 dias em média/);
     assert.match(sst, /Trabalho em altura/);
+    // Risco de morte (09/12/2026): sem nenhum, "nenhum aberto" e a média em "—".
+    assert.match(sst, /Risco de morte em aberto em 31\/10.*nenhum aberto/s);
+    assert.match(sst, /Risco de morte: dias para resolver.*—.*nenhum finalizado na semana/s);
+    const death = render(
+      createElement(SafetyPanel, {
+        data: { ...safety, death: { open: 2, oldestOpenDays: 32, resolved: 3, averageDaysToResolve: 13 / 3 } },
+        variant,
+        ctx,
+      }),
+    );
+    assert.match(death, /o mais antigo há 32 dias/);
+    assert.match(death, /4,3.*média dos 3 finalizados na semana/s);
 
     const equipment = render(createElement(ChecklistPanel, { data: checklist, variant, ctx }));
     assert.match(equipment, /17\/21/);
@@ -738,4 +752,14 @@ test('2.4 sem ocorrência nem equipamento no período: a faixa some e o quadro d
   assert.doesNotMatch(html, /Ocorrências por tipo|Equipamentos por tipo/);
   assert.match(html, /Nenhuma ocorrência nem equipamento nos diários na semana/);
   assert.match(html, /nenhuma na semana/);
+});
+
+test('aba 0, risco de morte: a idade do mais antigo e quantos finalizados entram na média (09/12/2026)', () => {
+  assert.equal(deathOpenHint({ open: 0, resolved: 0 }), 'nenhum aberto');
+  assert.equal(deathOpenHint({ open: 1, oldestOpenDays: 0, resolved: 0 }), 'aberto hoje');
+  assert.equal(deathOpenHint({ open: 1, oldestOpenDays: 1, resolved: 0 }), 'há 1 dia');
+  assert.equal(deathOpenHint({ open: 3, oldestOpenDays: 12, resolved: 0 }), 'o mais antigo há 12 dias');
+  assert.equal(deathAverageHint({ open: 0, resolved: 0 }, 'no mês'), 'nenhum finalizado no mês');
+  assert.equal(deathAverageHint({ open: 0, resolved: 1, averageDaysToResolve: 2 }, 'na semana'), 'média do único finalizado na semana');
+  assert.equal(deathAverageHint({ open: 0, resolved: 4, averageDaysToResolve: 2 }, 'no trimestre'), 'média dos 4 finalizados no trimestre');
 });

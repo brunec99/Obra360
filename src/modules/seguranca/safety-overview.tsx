@@ -1,5 +1,6 @@
 'use client';
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { Suspense, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   ArrowDown,
   ArrowUp,
@@ -36,7 +37,7 @@ import { TabHeader } from '@/modules/layout/tab-header';
 import { HelpNote } from '@/modules/layout/help-note';
 import { useToast } from '@/modules/layout/toast';
 import { useConfirm } from '@/modules/layout/confirm';
-import { formatDate } from '@/shared/format';
+import { formatDate, formatTimestamp } from '@/shared/format';
 import { compareText } from '@/modules/curto-prazo/sheet-view';
 import { DonutRing, donutColor, sharePercent } from '@/modules/terminalidade/donut-chart';
 import { PhotoViewer } from '@/modules/terminalidade/photo-viewer';
@@ -44,6 +45,7 @@ import { refreshPhotos } from '@/modules/terminalidade/photo-refresh';
 import { isSafetyConflict, useSafety } from './api';
 import { SafetyItemDialog } from './item-dialog';
 import { SafetyResolveDialog } from './resolve-dialog';
+import { SafetyReopenDialog } from './reopen-dialog';
 import { SafetyBulkEditDialog } from './bulk-edit-dialog';
 import { SafetyTypesDialog } from './types-dialog';
 import { SafetyPrintDialog } from './print-dialog';
@@ -106,7 +108,12 @@ import {
  * página; "Finalizar" verde e sempre à vista na borda direita da tabela, e também no diálogo do apontamento. */
 
 type DialogState =
-  { kind: 'new' } | { kind: 'edit'; itemId: string } | { kind: 'resolve'; itemId: string } | { kind: 'bulk' } | { kind: 'types' };
+  | { kind: 'new' }
+  | { kind: 'edit'; itemId: string }
+  | { kind: 'resolve'; itemId: string }
+  | { kind: 'reopen'; itemId: string }
+  | { kind: 'bulk' }
+  | { kind: 'types' };
 /** A obra pode ter mais de 1.200 apontamentos (quase todos histórico finalizado): a lista desenha de 100 em 100. */
 const PAGE = 100;
 const SITUATIONS: { value: SafetySituation; label: string }[] = [
@@ -142,13 +149,44 @@ const CONSEQUENCE_TONE: Record<SafetyConsequence, string> = {
   'Autuação/Multa': 'bg-violet-100 text-violet-800 ring-violet-200',
 };
 
+/** A página da aba. O `Suspense` é o que o Next pede para `useSearchParams`: o e-mail de reabertura (09/12/2026)
+ * traz `?apontamento=<id>`, que abre o apontamento. */
 export function SafetyOverview({ workId }: { workId: string }) {
+  return (
+    <Suspense fallback={<LoadState rows={8} />}>
+      <SafetyPage workId={workId} />
+    </Suspense>
+  );
+}
+
+function SafetyPage({ workId }: { workId: string }) {
   const context = usePlanning();
   const { state, reload, execute } = useSafety(workId);
   const { toast } = useToast();
   const confirm = useConfirm();
   const [filters, setFilters] = useState<SafetyFilters>(DEFAULT_FILTERS);
-  const [dialog, setDialog] = useState<DialogState>();
+  const [picked, setPicked] = useState<DialogState>();
+  // Link direto (`?apontamento=<id>`, do e-mail de reabertura): o apontamento abre no diálogo dele (valor derivado,
+  // sem efeito) até a pessoa abrir ou fechar qualquer diálogo. Se não está na obra (excluído), avisa uma vez.
+  const linkedId = useSearchParams().get('apontamento');
+  const [linkDone, setLinkDone] = useState(false);
+  const linkedItem = state.status === 'ready' && linkedId ? state.data.items.find(i => i.id === linkedId) : undefined;
+  const dialog: DialogState | undefined = picked ?? (linkedItem && !linkDone ? { kind: 'edit', itemId: linkedItem.id } : undefined);
+  const setDialog = (next: DialogState | undefined) => {
+    setLinkDone(true);
+    setPicked(next);
+  };
+  const linkWarned = useRef(false);
+  useEffect(() => {
+    if (linkWarned.current || !linkedId || state.status !== 'ready') return;
+    linkWarned.current = true;
+    if (!state.data.items.some(i => i.id === linkedId))
+      toast({
+        title: 'Apontamento não encontrado',
+        description: 'O link pedia um apontamento que foi excluído ou é de outra obra.',
+        tone: 'info',
+      });
+  }, [linkedId, state, toast]);
   const [viewer, setViewer] = useState<{ photos: SafetyPhoto[]; start: number }>();
   const [busy, setBusy] = useState('');
   const [retrying, setRetrying] = useState(false);
@@ -196,7 +234,8 @@ export function SafetyOverview({ workId }: { workId: string }) {
             </p>
             <p>
               O apontamento só é finalizado com a foto da correção e a data. “Dias para resolver” conta do apontamento até a correção; nos
-              abertos, até hoje. Se a correção não ficou boa, “Reabrir” devolve o apontamento para os abertos.
+              abertos, até hoje. Se a correção não ficou boa, “Reabrir” devolve o apontamento para os abertos, com uma justificativa
+              obrigatória que vai por e-mail aos TSTs da obra.
             </p>
             <p>Os tipos de apontamento são os mesmos em todas as obras, para comparar as obras mês a mês.</p>
           </>
@@ -404,14 +443,8 @@ export function SafetyOverview({ workId }: { workId: string }) {
       setBusy('');
     }
   };
-  const reopen = async (item: SafetyItem) => {
-    const ok = await confirm({
-      title: 'Reabrir o apontamento?',
-      description: `“${short(item.description)}”: a data de correção (${item.correctedOn ? formatDate(item.correctedOn) : '—'}) e o “como foi corrigido” são apagados e o apontamento volta para os abertos. As fotos ficam.`,
-      confirmLabel: 'Reabrir',
-    });
-    if (ok) await run(item, { type: 'reopen_item', itemId: item.id }, 'Apontamento reaberto.');
-  };
+  /** Reabrir pede a justificativa (vai por e-mail aos TSTs da obra): diálogo próprio desde 09/12/2026. */
+  const reopen = (item: SafetyItem) => setDialog({ kind: 'reopen', itemId: item.id });
   const remove = async (item: SafetyItem) => {
     const ok = await confirm({
       title: 'Excluir o apontamento?',
@@ -782,10 +815,22 @@ export function SafetyOverview({ workId }: { workId: string }) {
                       </td>
                       <td
                         className="px-2 py-1.5 text-center"
-                        title={item.resolutionNote ? `Como foi corrigido: ${item.resolutionNote}` : undefined}
+                        title={
+                          item.resolutionNote
+                            ? `Como foi corrigido: ${item.resolutionNote}`
+                            : item.status === 'open' && item.reopenReason
+                              ? `Reaberto: ${item.reopenReason}`
+                              : undefined
+                        }
                       >
                         <SituationChip resolved={item.status === 'resolved'} />
+                        {item.status === 'open' && item.reopenReason && (
+                          <span className="mt-0.5 block text-[10px] font-semibold text-amber-700">reaberto</span>
+                        )}
                         {item.resolutionNote && <span className="sr-only">. Como foi corrigido: {item.resolutionNote}</span>}
+                        {item.status === 'open' && item.reopenReason && (
+                          <span className="sr-only">. Justificativa: {item.reopenReason}</span>
+                        )}
                       </td>
                       {canResolve && (
                         <td className={`${stickyBg} px-2 py-1 ${STICKY_ACTIONS}`} onClick={stop}>
@@ -942,6 +987,11 @@ export function SafetyOverview({ workId }: { workId: string }) {
                           Correção: {item.resolutionNote}
                         </p>
                       )}
+                      {!resolved && item.reopenReason && (
+                        <p className="mt-0.5 line-clamp-2 text-xs text-amber-800" title={item.reopenReason}>
+                          Reaberto{item.reopenedAt ? ` em ${formatTimestamp(item.reopenedAt)}` : ''}: {item.reopenReason}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <div className="mt-3 flex gap-2">
@@ -1067,6 +1117,9 @@ export function SafetyOverview({ workId }: { workId: string }) {
           execute={guardedExecute}
           onClose={closeDialog}
         />
+      )}
+      {dialog?.kind === 'reopen' && editing && canEdit && (
+        <SafetyReopenDialog item={editing} execute={guardedExecute} onClose={closeDialog} />
       )}
       {dialog?.kind === 'bulk' && canEdit && selection.length > 0 && (
         <SafetyBulkEditDialog

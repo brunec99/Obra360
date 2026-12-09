@@ -377,10 +377,26 @@ export function planSafetyCommand(data: SafetyData, command: SafetyCommand, ctx:
     case 'reopen_item': {
       const item = find(data.items, command.itemId, 'Apontamento não encontrado.');
       if (item.status !== 'resolved') fail('O apontamento já está aberto.');
+      // Justificativa obrigatória (09/12/2026, pedido da equipe de SST): fica no apontamento e vai no e-mail aos
+      // TSTs da obra (a rota envia depois de gravar).
+      if (command.reason !== undefined && command.reason !== null && typeof command.reason !== 'string')
+        fail('Justificativa da reabertura inválida.');
+      const reason = text(command.reason).replace(/\r\n?/g, '\n');
+      if (!reason) fail('Escreva a justificativa da reabertura.');
+      if (reason.length > SAFETY_LIMITS.maxReopenReason)
+        fail(`A justificativa da reabertura passa de ${SAFETY_LIMITS.maxReopenReason} caracteres.`);
       // A data, quem finalizou e "como foi corrigido" saem com a finalização; as fotos ficam. Aqui a
       // coluna `resolution_note` nasceu com a tabela (0040), então o repositório sempre grava o nulo e
       // a chave pode sair de vez (na aba 5 ela fica vazia por causa da migração 0034, posterior).
-      const reopened: SafetyItem = { ...item, status: 'open', updatedAt: now };
+      const reopened: SafetyItem = {
+        ...item,
+        status: 'open',
+        reopenCount: (item.reopenCount ?? 0) + 1,
+        reopenedAt: now,
+        reopenedBy: actorId,
+        reopenReason: reason,
+        updatedAt: now,
+      };
       delete reopened.correctedOn;
       delete reopened.resolvedAt;
       delete reopened.resolvedBy;
