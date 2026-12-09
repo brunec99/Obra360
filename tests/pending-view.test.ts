@@ -1,12 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { PendingCard, PendingChecklistItem, PendingMessage, PendingPerson } from '../src/domain/pending-board';
+import type {
+  PendingCard,
+  PendingChecklistItem,
+  PendingMessage,
+  PendingPackage,
+  PendingPerson,
+  PendingServicePackage,
+} from '../src/domain/pending-board';
 import {
   NO_FILTERS,
+  NO_PACKAGE_FILTER,
   applyItemDone,
   applyMove,
   applyMention,
+  boardQuery,
   canDeleteCard,
+  cardPackageName,
   cardsByStatus,
   dayMonth,
   dueDateEditable,
@@ -14,6 +24,7 @@ import {
   extractMentions,
   filterCards,
   filterOrigins,
+  filtersFromQuery,
   hasFilters,
   initials,
   isSamePlace,
@@ -21,14 +32,20 @@ import {
   mentionQuery,
   messageCount,
   messagesOf,
+  needsPackageChoice,
   openItemCount,
   originLabel,
+  packageChoices,
+  packageOptions,
+  packageRequired,
   personName,
   progressPercent,
   signalChip,
   splitMentions,
   stampDay,
   stampLabel,
+  suggestedLeadTime,
+  suggestedPackageIds,
   summarizeSignals,
   tagFilterLabel,
   tagOptions,
@@ -97,14 +114,133 @@ test('filtros por responsável e origem', () => {
     ['a', 'b', 'c'],
   );
   assert.deepEqual(
-    filterCards(cards, { responsibleId: 'joao', origin: '', tags: [] }).map(c => c.id),
+    filterCards(cards, { ...NO_FILTERS, responsibleId: 'joao' }).map(c => c.id),
     ['b'],
   );
   assert.deepEqual(
-    filterCards(cards, { responsibleId: 'ana', origin: 'medio_prazo', tags: [] }).map(c => c.id),
+    filterCards(cards, { ...NO_FILTERS, responsibleId: 'ana', origin: 'medio_prazo' }).map(c => c.id),
     ['c'],
   );
-  assert.equal(hasFilters({ responsibleId: '', origin: 'manual', tags: [] }), true);
+  assert.equal(hasFilters({ ...NO_FILTERS, origin: 'manual' }), true);
+});
+
+// Pacotes de compra (09/12/2026, central de compras): dois MAT (um inativo) e um EQP.
+const PACKAGES: PendingPackage[] = [
+  { id: 'pk-aco', name: 'Aço CA-50', tag: 'mat', leadTimeDays: 25, active: true },
+  { id: 'pk-grua', name: 'Grua / cremalheira', tag: 'eqp', leadTimeDays: 60, active: true },
+  { id: 'pk-velho', name: 'Pacote inativo', tag: 'mat', leadTimeDays: 10, active: false },
+];
+const SERVICE_PACKAGES: PendingServicePackage[] = [
+  { serviceId: 's1', packageId: 'pk-grua', leadTimeDays: 45 },
+  { serviceId: 's1', packageId: 'pk-aco' },
+  { serviceId: 's2', packageId: 'pk-velho' },
+];
+
+test('filtro por pacote: um pacote, "Sem pacote", e as opções pelos cards da obra', () => {
+  const cards = [
+    card('a', { tag: 'mat', packageId: 'pk-aco' }),
+    card('b', { tag: 'eqp', packageId: 'pk-grua', responsibleId: 'joao' }),
+    card('c', { tag: 'mat', packageId: 'pk-sumiu' }),
+    card('d', { tag: 'mo' }),
+  ];
+  const only = (packageId: string) => filterCards(cards, { ...NO_FILTERS, packageId }).map(c => c.id);
+  assert.deepEqual(only(''), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(only('pk-aco'), ['a']);
+  assert.deepEqual(only(NO_PACKAGE_FILTER), ['d']);
+  assert.equal(hasFilters({ ...NO_FILTERS, packageId: 'pk-aco' }), true);
+  // Soma com os outros filtros.
+  assert.deepEqual(
+    filterCards(cards, { ...NO_FILTERS, responsibleId: 'joao', packageId: 'pk-grua' }).map(c => c.id),
+    ['b'],
+  );
+  // Opções: pelo nome, com a contagem pelos outros filtros; o pacote que saiu do cadastro vira "pacote excluído".
+  assert.deepEqual(packageOptions(cards, PACKAGES, NO_FILTERS), [
+    { id: 'pk-aco', name: 'Aço CA-50', count: 1 },
+    { id: 'pk-grua', name: 'Grua / cremalheira', count: 1 },
+    { id: 'pk-sumiu', name: 'pacote excluído', count: 1 },
+    { id: NO_PACKAGE_FILTER, name: 'Sem pacote', count: 1 },
+  ]);
+  assert.deepEqual(
+    packageOptions(cards, PACKAGES, { ...NO_FILTERS, responsibleId: 'joao' }).map(o => o.count),
+    [0, 1, 0, 0],
+  );
+  // Sem card sem pacote, "Sem pacote" só aparece se estiver marcado.
+  const all = cards.slice(0, 3);
+  assert.deepEqual(
+    packageOptions(all, PACKAGES, NO_FILTERS).map(o => o.id),
+    ['pk-aco', 'pk-grua', 'pk-sumiu'],
+  );
+  assert.deepEqual(
+    packageOptions(all, PACKAGES, { ...NO_FILTERS, packageId: NO_PACKAGE_FILTER }).map(o => o.id),
+    ['pk-aco', 'pk-grua', 'pk-sumiu', NO_PACKAGE_FILTER],
+  );
+  assert.equal(cardPackageName(cards[0], PACKAGES), 'Aço CA-50');
+  assert.equal(cardPackageName(cards[2], PACKAGES), 'pacote excluído');
+  assert.equal(cardPackageName(cards[3], PACKAGES), undefined);
+  // Sem a migração (sem `packages`), o card com pacote ainda mostra algo.
+  assert.equal(cardPackageName(cards[0], undefined), 'pacote excluído');
+});
+
+test('filtros na barra de endereço: ida e volta, ignorando o que não vale', () => {
+  const filters = { responsibleId: 'ana', origin: 'longo_prazo' as const, tags: ['mat', 'none'] as const, packageId: 'pk-aco' };
+  assert.equal(boardQuery(filters), 'responsavel=ana&origem=longo_prazo&etiqueta=mat%2Cnone&pacote=pk-aco');
+  assert.equal(boardQuery(NO_FILTERS), '');
+  assert.equal(boardQuery(NO_FILTERS, 'c1'), 'card=c1');
+  assert.deepEqual(filtersFromQuery(`?${boardQuery(filters, 'c1')}`), filters);
+  assert.deepEqual(filtersFromQuery(''), NO_FILTERS);
+  // Origem desconhecida sai; etiqueta inválida sai, as válidas voltam na ordem do quadro e sem repetir.
+  assert.deepEqual(filtersFromQuery('origem=xpto&etiqueta=none,zz,mat,eqp,mat'), { ...NO_FILTERS, tags: ['mat', 'eqp', 'none'] });
+});
+
+test('pacote: a regra do comando espelhada na tela (obrigatório só no MAT/EQP ligado a serviço, com pacote ativo)', () => {
+  assert.equal(packageRequired('longo_prazo', 'mat', PACKAGES), true);
+  assert.equal(packageRequired('longo_prazo', 'eqp', PACKAGES), true);
+  assert.equal(packageRequired('longo_prazo', 'mo', PACKAGES), false);
+  assert.equal(packageRequired('medio_prazo', 'mat', PACKAGES), false);
+  assert.equal(packageRequired('manual', 'eqp', PACKAGES), false);
+  assert.equal(packageRequired('longo_prazo', undefined, PACKAGES), false);
+  // Só pacote inativo da etiqueta, ou sem a migração: não obriga.
+  assert.equal(packageRequired('longo_prazo', 'mat', [PACKAGES[2]]), false);
+  assert.equal(packageRequired('longo_prazo', 'mat', undefined), false);
+  // O card antigo que precisa escolher.
+  assert.equal(needsPackageChoice(card('a', { origin: 'longo_prazo', tag: 'mat' }), PACKAGES), true);
+  assert.equal(needsPackageChoice(card('a', { origin: 'longo_prazo', tag: 'mat', packageId: 'pk-aco' }), PACKAGES), false);
+  assert.equal(needsPackageChoice(card('a', { origin: 'manual', tag: 'mat' }), PACKAGES), false);
+});
+
+test('pacote: escolhas por etiqueta, sugestão do serviço e lead time sugerido', () => {
+  assert.deepEqual(
+    packageChoices(PACKAGES, 'mat').map(p => p.id),
+    ['pk-aco'],
+  );
+  assert.deepEqual(
+    packageChoices(PACKAGES, 'eqp').map(p => p.id),
+    ['pk-grua'],
+  );
+  // O pacote gravado continua na lista mesmo inativo ou de outra etiqueta.
+  assert.deepEqual(
+    packageChoices(PACKAGES, 'mat', 'pk-velho').map(p => p.id),
+    ['pk-aco', 'pk-velho'],
+  );
+  assert.deepEqual(
+    packageChoices(PACKAGES, 'mo', 'pk-aco').map(p => p.id),
+    ['pk-aco'],
+  );
+  assert.deepEqual(packageChoices(PACKAGES, 'mo'), []);
+  assert.deepEqual(packageChoices(undefined, 'mat'), []);
+  // Sugestão: os pacotes ligados ao serviço com a etiqueta do card, só entre os escolhíveis.
+  assert.deepEqual(suggestedPackageIds(SERVICE_PACKAGES, 's1', 'eqp', PACKAGES), ['pk-grua']);
+  assert.deepEqual(suggestedPackageIds(SERVICE_PACKAGES, 's1', 'mat', PACKAGES), ['pk-aco']);
+  assert.deepEqual(suggestedPackageIds(SERVICE_PACKAGES, 's2', 'mat', PACKAGES), []);
+  assert.deepEqual(suggestedPackageIds(SERVICE_PACKAGES, 's1', 'mo', PACKAGES), []);
+  assert.deepEqual(suggestedPackageIds(SERVICE_PACKAGES, undefined, 'mat', PACKAGES), []);
+  assert.deepEqual(suggestedPackageIds(undefined, 's1', 'mat', PACKAGES), []);
+  // Lead time: o da ligação do serviço, senão o padrão do pacote.
+  assert.equal(suggestedLeadTime('pk-grua', 's1', PACKAGES, SERVICE_PACKAGES), 45);
+  assert.equal(suggestedLeadTime('pk-aco', 's1', PACKAGES, SERVICE_PACKAGES), 25);
+  assert.equal(suggestedLeadTime('pk-grua', 's2', PACKAGES, SERVICE_PACKAGES), 60);
+  assert.equal(suggestedLeadTime('pk-grua', undefined, PACKAGES, SERVICE_PACKAGES), 60);
+  assert.equal(suggestedLeadTime('pk-sumiu', 's1', PACKAGES, SERVICE_PACKAGES), undefined);
 });
 
 test('filtro por etiqueta: várias ao mesmo tempo, "Sem etiqueta" para os cards antigos', () => {
@@ -122,7 +258,7 @@ test('filtro por etiqueta: várias ao mesmo tempo, "Sem etiqueta" para os cards 
   assert.equal(hasFilters({ ...NO_FILTERS, tags: ['mo'] }), true);
   // Etiqueta soma com os outros filtros.
   assert.deepEqual(
-    filterCards(cards, { responsibleId: 'ana', origin: '', tags: ['mo', 'metodo'] }).map(c => c.id),
+    filterCards(cards, { ...NO_FILTERS, responsibleId: 'ana', tags: ['mo', 'metodo'] }).map(c => c.id),
     ['metodo'],
   );
   // Marcar e desmarcar mantém a ordem do quadro.
@@ -133,10 +269,11 @@ test('filtro por etiqueta: várias ao mesmo tempo, "Sem etiqueta" para os cards 
   assert.equal(tagFilterLabel('none'), 'Sem etiqueta');
 });
 
-test('opções do filtro de etiqueta: as quatro sempre, contadas pelos outros filtros; "Sem etiqueta" só se houver', () => {
+test('opções do filtro de etiqueta: as cinco sempre, contadas pelos outros filtros; "Sem etiqueta" só se houver', () => {
   const cards = [card('a', { tag: 'mat' }), card('b', { tag: 'mat', responsibleId: 'joao' }), card('c')];
   assert.deepEqual(tagOptions(cards, NO_FILTERS), [
     { tag: 'mat', count: 2 },
+    { tag: 'eqp', count: 0 },
     { tag: 'mo', count: 0 },
     { tag: 'sst', count: 0 },
     { tag: 'metodo', count: 0 },
@@ -144,18 +281,24 @@ test('opções do filtro de etiqueta: as quatro sempre, contadas pelos outros fi
   ]);
   // A própria etiqueta marcada não zera as outras; o responsável, sim.
   assert.deepEqual(
-    tagOptions(cards, { responsibleId: 'joao', origin: '', tags: ['mat'] }).map(o => o.count),
+    tagOptions(cards, { ...NO_FILTERS, responsibleId: 'joao', tags: ['mat'] }).map(o => o.count),
+    [1, 0, 0, 0, 0, 0],
+  );
+  // O filtro de pacote (09/12/2026) também conta.
+  const withPackages = [card('a', { tag: 'mat', packageId: 'pk-aco' }), card('b', { tag: 'eqp' })];
+  assert.deepEqual(
+    tagOptions(withPackages, { ...NO_FILTERS, packageId: 'pk-aco' }).map(o => o.count),
     [1, 0, 0, 0, 0],
   );
   const tagged = [card('a', { tag: 'sst' })];
   assert.deepEqual(
     tagOptions(tagged, NO_FILTERS).map(o => o.tag),
-    ['mat', 'mo', 'sst', 'metodo'],
+    ['mat', 'eqp', 'mo', 'sst', 'metodo'],
   );
   // Marcada e já sem card antigo: continua à vista para dar para desmarcar.
   assert.deepEqual(
     tagOptions(tagged, { ...NO_FILTERS, tags: ['none'] }).map(o => o.tag),
-    ['mat', 'mo', 'sst', 'metodo', 'none'],
+    ['mat', 'eqp', 'mo', 'sst', 'metodo', 'none'],
   );
 });
 

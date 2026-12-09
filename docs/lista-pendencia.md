@@ -232,3 +232,91 @@ Claudia: `src/application/use-cases/agent-restriction-tools.ts`, `src/infrastruc
 - Classificar os 56 cards antigos "Sem etiqueta" (o filtro ajuda a achá-los).
 - Confirmar com o usuário: uma etiqueta por card (e não várias) e equipamento dentro de MAT.
 
+## Etiqueta EQP e pacote de compra no card (09/12/2026)
+
+Regra 12 do modelo "Central de compras · fase 1", aprovado em 09/12/2026 ([Central de compras](central-compras.md)).
+Resolve a dúvida deixada em 01/12 ("equipamento dentro de MAT"): **equipamento comprado ou locado passa a ter
+etiqueta própria, EQP** (decisão 1 do modelo). **Contrato, regras, banco, rotas, formulário, card aberto, chip e
+filtro do quadro implementados nesta versão (V1.24.1), conferidos por tipos, lint e testes, sem uso real logado;
+a migração `0071_purchase_packages.sql` vai ao `takt-hub` antes da publicação (situação em
+[Central de compras](central-compras.md#situação-09122026)).**
+
+### Comportamento
+
+1. **Cinco etiquetas:** MAT, **EQP**, MO, SST e Método (`PENDING_TAGS`, nessa ordem). EQP tem cor própria no chip
+   (fúcsia, `TAG_TONE`/`TAG_SOLID` em `parts.tsx`), longe das de MAT e MO, e o nome por extenso "Equipamento". A
+   mensagem da etiqueta obrigatória passou a "Escolha a etiqueta: MAT, EQP, MO, SST ou Método." Os quadros por
+   etiqueta dos dashboards, do PDF, do panorama da Claudia e do relatório semanal saem com as cinco (EQP zerada
+   onde não há card).
+2. **Campo "Pacote de compra"** (`PendingCard.packageId` → `purchase_packages.id`). **Obrigatório** quando a
+   etiqueta é MAT ou EQP, a origem é um **serviço da Linha de Balanço** e existe pacote **ativo** dessa etiqueta
+   cadastrado; **opcional** nos demais (avulso, médio prazo, Gantt de legalização, MO/SST/Método). Sem pacote
+   cadastrado, ou sem a 0071, o quadro segue como antes. O pacote precisa existir e ter a etiqueta do card; pacote
+   inativo pode ser escolhido quando existe (o card antigo pode estar nele). Mensagens: "Escolha o pacote de
+   compra: restrição de material ou equipamento ligada a um serviço da Linha de Balanço precisa de um.", "Pacote
+   de compra não encontrado. Recarregue a página.", "O pacote X é EQP: a etiqueta do card precisa ser a mesma.".
+3. **No formulário "Nova pendência" (`create-pending-dialog.tsx`):** o campo "Pacote de compra" aparece abaixo
+   da etiqueta quando ela é MAT ou EQP e há pacote ativo da etiqueta; a lista traz os ativos da etiqueta, com os
+   ligados ao serviço escolhido primeiro e marcados " · sugerido pelo serviço"; quando o serviço tem um só pacote
+   da etiqueta, ele já vem escolhido. Obrigatório (asterisco e a mesma mensagem do servidor) exatamente quando a
+   regra do comando exige. Ao escolher o pacote, o **lead time é sugerido** (o da ligação serviço × pacote, senão
+   o padrão do pacote) só se o campo está vazio ou veio de sugestão anterior, com a dica "Sugerido pelo pacote X;
+   pode ajustar". O pacote escolhido pela pessoa fica enquanto casa com a etiqueta; o automático dá lugar à
+   sugestão nova ao trocar o serviço ou a etiqueta. "Criar card" na aba Compras do Dashboard geral usa um diálogo
+   próprio (`src/modules/dashboard/compras/purchase-card-dialog.tsx`) com título editável, etiqueta, pacote,
+   origem Longo prazo, lead time, entrega e começar até travados e só o responsável a escolher; grava pelo mesmo
+   `create_card`.
+4. **No card aberto:** trocar, ligar ou tirar o pacote grava na hora com linha na conversa ("ligou ao pacote de
+   compra X", "trocou o pacote de compra de A para B", "tirou o pacote de compra A"). `update_card` com
+   `packageId: null` tira, menos no card em que ele é obrigatório. **Mudar a etiqueta** de um card com pacote de
+   outra etiqueta é recusado ("Este card tem o pacote X (MAT): troque ou tire o pacote junto com a etiqueta.");
+   etiqueta e pacote no mesmo comando passam, com duas linhas na conversa. Card MO ligado a serviço que vira MAT,
+   com pacote MAT cadastrado, precisa escolher o pacote.
+5. **Cards antigos (sem pacote):** continuam valendo. No card MAT ou EQP ligado a serviço da Linha de Balanço, o
+   card aberto mostra "Pacote de compra: escolha um", com a sugestão do pacote ligado ao serviço (conforme o
+   modelo); a primeira escolha grava ("ligou ao pacote de compra X"). Na aba Compras, o card antigo casa com a
+   compra pelo serviço e pela etiqueta enquanto é o único (ver [Cruzamento com o
+   quadro](central-compras.md#cruzamento-com-o-quadro-regra-7)).
+6. **Chip do pacote no card e filtro "Pacote"** no topo do quadro, ao lado de Responsável, Origem e Etiqueta
+   (opções: os pacotes presentes nos cards da obra e "Sem pacote"; "pacote excluído" para o que saiu do cadastro).
+   O card antigo MAT/EQP de origem Longo prazo sem pacote mostra a linha âmbar "Pacote de compra: escolha um no
+   card." e, aberto, o botão que aplica o pacote sugerido pelo serviço. No card aberto a troca de etiqueta para
+   MAT/EQP com pacote cadastrado pede o pacote no mesmo envio; sair de MAT/EQP com pacote confirma e tira o pacote.
+   **Todos os filtros do quadro passaram a ficar no endereço** (`responsavel`, `origem`, `etiqueta` separadas por
+   vírgula, `pacote`, além do `card` que já existia): o link copiado abre o quadro filtrado. Nada muda na conversa,
+   nas menções nem nas checklists.
+7. **Painel do bloco da Linha de Balanço (1.1):** seção "Pacotes de compra" com cada pacote ligado ao serviço, o
+   lead time, o "começar até" e o card (coluna ou "sem card" com "Criar card"), mais "+ Ligar outro pacote"; a
+   lista "Restrições do serviço" continua igual e o card criado pela compra aparece nela como os outros (conforme
+   o modelo aprovado). A data usa o início do primeiro bloco do serviço, não o do bloco clicado.
+
+### Contrato
+
+- `GET /api/pendencias?workId=` e a resposta de cada comando trazem **`packages`** (os pacotes **ativos** e os
+  que algum card da obra usa: `id`, `name`, `tag`, `leadTimeDays`, `active`) e **`servicePackages`** (as ligações
+  serviço × pacote desta obra: `serviceId`, `packageId`, `leadTimeDays?`), para o formulário sugerir pacote e lead
+  time. Os dois ficam **ausentes** sem a migração 0071 ou se a leitura falhar (`loadBoardPackages`, em
+  `purchases-repository.ts`, nunca derruba o quadro; a falha vai para o log).
+- `create_card` aceita `packageId?: string`; `update_card` aceita `packageId?: string | null`. A validação
+  (`validPackage`, em `pending-commands.ts`) recebe os pacotes pelo contexto (`PendingContext.packages`), que a rota
+  monta por `loadBoardPackages`; contexto sem pacotes = banco sem a 0071, e o quadro segue como antes.
+- Banco: `pending_cards.package_id` (→ `purchase_packages`, `on delete set null`) e `pending_cards_tag_check`
+  refeito com `eqp`. O repositório grava `package_id` em toda gravação de card, então **sem a 0071 qualquer
+  gravação responde** "Aplique as migrações 0064_pending_card_tag.sql e 0071_purchase_packages.sql no Supabase
+  para gravar a etiqueta e o pacote de compra das restrições." (a leitura segue). Por isso a 0071 vai ao banco
+  **antes** da publicação, como a 0064.
+
+### Validação (09/12/2026)
+
+Testes novos em `tests/pending-commands.test.ts` (seção "Pacote de compra no card"): obrigatório só no MAT/EQP
+ligado à Linha de Balanço com pacote ativo cadastrado; sem cadastro o quadro segue como antes; pacote precisa
+existir e ter a etiqueta do card; `update_card` liga, troca e tira com as linhas da conversa; mudar a etiqueta com
+pacote de outra etiqueta. `tests/pending-view.test.ts` e os testes dos dashboards e do relatório semanal
+ajustados à quinta etiqueta. Nada rodou contra o banco real e nenhuma tela foi aberta nesta etapa.
+
+### Pendências
+
+- Aplicar a 0071 no `takt-hub` antes de publicar; publicar como V1.24.1; QA logado (criar card com pacote pela aba
+  Compras e pelo quadro, trocar o pacote de um card antigo, filtrar por pacote).
+- Classificar os cards antigos: escolher o pacote nos MAT ligados a serviço e, onde couber, trocar MAT por EQP.
+- O lead time do card continua independente da ligação serviço × pacote: editar um não muda o outro.

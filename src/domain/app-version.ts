@@ -41,6 +41,20 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.24.1',
+    date: '2026-12-09',
+    level: 'feature',
+    title: 'Central de compras: aba Compras no Dashboard geral, pacotes de compra e etiqueta EQP no Quadro de Restrições',
+    changes: [
+      'Dashboard geral → Compras (módulo novo “Compras”, liberado por pessoa): as compras previstas de todas as obras liberadas, calculadas na hora a partir da Linha de Balanço. Cada linha é um serviço ligado a um pacote de compra, com a data de “começar até” (véspera útil do início do serviço menos o lead time, em dias úteis no calendário da obra, a mesma conta do quadro), o status (Atrasada, Urgente até 30 dias, Próximos 90 dias, Programada, Em andamento, Concluída), o card do Quadro de Restrições e o responsável. Cartões no topo filtram a lista; filtros por obra, pacote, etiqueta, status, responsável e busca; bloco “Por pacote” com o que se repete em mais de uma obra.',
+      '“Criar card” na própria aba abre o formulário do quadro já preenchido (título “Comprar: pacote · serviço”, etiqueta, pacote, serviço, lead time, entrega e começar até); só o responsável fica para escolher. O card entra na aba 1.4 da obra como qualquer outro.',
+      'Configurações → Pacotes de compra: cadastro único para todas as obras (nome, etiqueta MAT ou EQP, lead time padrão em dias úteis, palavras para a sugestão, ativo), mantido por quem tem o módulo Compras e pelo administrador.',
+      '“Ligar serviços”, na aba Compras e no painel do bloco da Linha de Balanço (1.1): cada serviço recebe um ou mais pacotes, com lead time próprio quando precisar, ou a marca “não precisa de compra”. O sistema sugere o pacote pelas palavras cadastradas e por um serviço de mesmo nome já ligado em outra obra; a sugestão só vira ligação quando alguém confirma. Ligar, trocar e desligar entram no histórico da obra.',
+      'Quadro de Restrições (1.4): etiqueta EQP (equipamento comprado ou locado), além de MAT, MO, SST e Método; campo “Pacote de compra” no card, obrigatório quando a etiqueta é MAT ou EQP e a origem é um serviço da Linha de Balanço (se já há pacote cadastrado dessa etiqueta), opcional nos demais; ao escolher o pacote, o lead time é sugerido. Chip do pacote no card e filtro Pacote no quadro. Na aba Obras do Dashboard geral, a dica de “Cards vencidos” passa a dizer também os de “começo atrasado”, o número que o quadro chama de Atrasada.',
+      'Dashboard geral em PDF ganha a folha “Compras previstas” para quem tem o módulo; o relatório semanal de sábado cita as compras atrasadas e sem card; a Claudia ganha a ferramenta “listar_compras_previstas” e o manual da central de compras.',
+    ],
+  },
+  {
     version: '1.23.3',
     date: '2026-12-09',
     level: 'fix',
@@ -49,6 +63,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Dashboard geral, quadro 3.1 Segurança do trabalho: sétimo cartão “Média de dias para resolver risco de morte”, com a média de dias entre o apontamento e a correção dos apontamentos de consequência “Morte” finalizados no período, somando as obras (cada obra pesa pelos finalizados dela). Embaixo, quantos finalizados entraram na conta; “—” quando nenhum foi finalizado no período. Antes esse número só aparecia na tabela por obra e, quando não havia nenhum em aberto, na linha de baixo do cartão “Risco de morte em aberto”.',
       'O mesmo número sai na folha de segurança do PDF do Dashboard geral, no texto que a Claudia lê de cada obra e no e-mail de sábado (coluna “Risco de morte em aberto”, com os finalizados na semana e a média de dias).',
     ],
+    commit: '402425a25716',
   },
   {
     version: '1.23.2',

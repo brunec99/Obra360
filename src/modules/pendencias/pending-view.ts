@@ -7,6 +7,8 @@ import {
   PENDING_TAG_LABELS,
   checklistProgress,
   isClosed,
+  isPendingTag,
+  isPurchaseCardTag,
   pendingSignal,
   startBy,
   workdaysUntil,
@@ -15,7 +17,9 @@ import {
   type PendingData,
   type PendingMessage,
   type PendingOrigin,
+  type PendingPackage,
   type PendingPerson,
+  type PendingServicePackage,
   type PendingSignal,
   type PendingStatus,
   type PendingTag,
@@ -23,8 +27,9 @@ import {
 import type { LocalDate } from '@/domain/long-term-plan';
 
 /** Regras de tela da lista de pendência (aba 2, 10/11/2026), sem React: filtros, ordem das colunas, o
- * texto do sinal de prazo, o movimento otimista do card e as menções da conversa. As regras de prazo em
- * si (dias úteis, "começar até", sinal) ficam no contrato, `@/domain/pending-board`. */
+ * texto do sinal de prazo, o movimento otimista do card, as menções da conversa e, desde 09/12/2026, o
+ * pacote de compra do card (central de compras). As regras de prazo em si (dias úteis, "começar até",
+ * sinal) ficam no contrato, `@/domain/pending-board`. */
 
 // ─── Datas ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -54,31 +59,43 @@ export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 
 
 // ─── Filtros e colunas ──────────────────────────────────────────────────────────────────────────
 
-/** Uma opção do filtro de etiqueta: as quatro etiquetas e `none`, o card antigo sem etiqueta. */
+/** Uma opção do filtro de etiqueta: as cinco etiquetas e `none`, o card antigo sem etiqueta. */
 export type TagFilter = PendingTag | 'none';
 export const tagOf = (card: Pick<PendingCard, 'tag'>): TagFilter => card.tag ?? 'none';
 export const tagFilterLabel = (tag: TagFilter) => (tag === 'none' ? NO_TAG_LABEL : PENDING_TAG_LABELS[tag]);
+const isTagFilter = (value: string): value is TagFilter => value === 'none' || isPendingTag(value);
+
+/** Valor do filtro de pacote (09/12/2026) para os cards sem pacote. Os ids de pacote são UUIDs: não colide. */
+export const NO_PACKAGE_FILTER = 'none';
+export const NO_PACKAGE_LABEL = 'Sem pacote';
 
 /** Vazio = todos. `tags` (01/12/2026) aceita várias: o card passa quando a etiqueta dele está entre as
- * marcadas. */
+ * marcadas. `packageId` (09/12/2026, central de compras): um pacote de compra, ou `NO_PACKAGE_FILTER` para
+ * os cards sem pacote. */
 export interface PendingFilters {
   responsibleId: string;
   origin: PendingOrigin | '';
   tags: readonly TagFilter[];
+  packageId: string;
 }
-export const NO_FILTERS: PendingFilters = { responsibleId: '', origin: '', tags: [] };
-export const hasFilters = (filters: PendingFilters) => !!filters.responsibleId || !!filters.origin || filters.tags.length > 0;
+export const NO_FILTERS: PendingFilters = { responsibleId: '', origin: '', tags: [], packageId: '' };
+export const hasFilters = (filters: PendingFilters) =>
+  !!filters.responsibleId || !!filters.origin || filters.tags.length > 0 || !!filters.packageId;
+
+const passesPackage = (card: Pick<PendingCard, 'packageId'>, packageId: string) =>
+  !packageId || (packageId === NO_PACKAGE_FILTER ? !card.packageId : card.packageId === packageId);
 
 export function filterCards(cards: readonly PendingCard[], filters: PendingFilters): PendingCard[] {
   return cards.filter(
     card =>
       (!filters.responsibleId || card.responsibleId === filters.responsibleId) &&
       (!filters.origin || card.origin === filters.origin) &&
-      (!filters.tags.length || filters.tags.includes(tagOf(card))),
+      (!filters.tags.length || filters.tags.includes(tagOf(card))) &&
+      passesPackage(card, filters.packageId),
   );
 }
 
-/** Marca ou desmarca uma etiqueta do filtro, mantendo a ordem do quadro (MAT, MO, SST, Método, Sem
+/** Marca ou desmarca uma etiqueta do filtro, mantendo a ordem do quadro (MAT, EQP, MO, SST, Método, Sem
  * etiqueta). */
 export function toggleTag(tags: readonly TagFilter[], tag: TagFilter): TagFilter[] {
   const next = new Set(tags);
@@ -87,15 +104,130 @@ export function toggleTag(tags: readonly TagFilter[], tag: TagFilter): TagFilter
   return [...PENDING_TAGS, 'none' as const].filter(t => next.has(t));
 }
 
-/** As opções do filtro de etiqueta, com quantos cards de cada uma passam pelos OUTROS filtros (responsável
- * e origem). As quatro etiquetas aparecem sempre; "Sem etiqueta" só enquanto houver card antigo sem ela, ou
- * se estiver marcada (para dar para desmarcar). */
+/** As opções do filtro de etiqueta, com quantos cards de cada uma passam pelos OUTROS filtros (responsável,
+ * origem e pacote). As cinco etiquetas aparecem sempre; "Sem etiqueta" só enquanto houver card antigo sem
+ * ela, ou se estiver marcada (para dar para desmarcar). */
 export function tagOptions(cards: readonly PendingCard[], filters: PendingFilters): { tag: TagFilter; count: number }[] {
   const pool = filterCards(cards, { ...filters, tags: [] });
   const count = (tag: TagFilter) => pool.filter(card => tagOf(card) === tag).length;
   const options: { tag: TagFilter; count: number }[] = PENDING_TAGS.map(tag => ({ tag, count: count(tag) }));
   if (cards.some(card => !card.tag) || filters.tags.includes('none')) options.push({ tag: 'none', count: count('none') });
   return options;
+}
+
+/** Nome do pacote de compra de um card; `undefined` sem pacote. Pacote que saiu do cadastro (a resposta traz
+ * só os ativos e os usados por algum card da obra) aparece como "pacote excluído", o mesmo texto do histórico. */
+export const PACKAGE_MISSING_LABEL = 'pacote excluído';
+export function cardPackageName(card: Pick<PendingCard, 'packageId'>, packages: readonly PendingPackage[] | undefined): string | undefined {
+  if (!card.packageId) return undefined;
+  return packages?.find(p => p.id === card.packageId)?.name ?? PACKAGE_MISSING_LABEL;
+}
+
+/** As opções do filtro de pacote (09/12/2026): os pacotes presentes nos cards da obra, pelo nome, com quantos
+ * cards de cada um passam pelos OUTROS filtros; "Sem pacote" entra enquanto houver card sem pacote, ou se
+ * estiver marcado. Pacote de card que saiu do cadastro aparece como "pacote excluído". */
+export function packageOptions(
+  cards: readonly PendingCard[],
+  packages: readonly PendingPackage[] | undefined,
+  filters: PendingFilters,
+): { id: string; name: string; count: number }[] {
+  const pool = filterCards(cards, { ...filters, packageId: '' });
+  const ids = [...new Set(cards.flatMap(card => (card.packageId ? [card.packageId] : [])))];
+  const options = ids
+    .map(id => ({
+      id,
+      name: cardPackageName({ packageId: id }, packages) ?? PACKAGE_MISSING_LABEL,
+      count: pool.filter(c => c.packageId === id).length,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR') || a.id.localeCompare(b.id));
+  if (cards.some(card => !card.packageId) || filters.packageId === NO_PACKAGE_FILTER)
+    options.push({ id: NO_PACKAGE_FILTER, name: NO_PACKAGE_LABEL, count: pool.filter(c => !c.packageId).length });
+  return options;
+}
+
+/** Os filtros na barra de endereço (09/12/2026, como a aba Compras do Dashboard geral): `responsavel`,
+ * `origem`, `etiqueta` (várias, separadas por vírgula) e `pacote`, mais o `card` aberto, que já existia (é o
+ * link do e-mail). Devolve a query sem o "?"; vazia quando não há nada a guardar. */
+export function boardQuery(filters: PendingFilters, cardId?: string): string {
+  const params = new URLSearchParams();
+  if (cardId) params.set('card', cardId);
+  if (filters.responsibleId) params.set('responsavel', filters.responsibleId);
+  if (filters.origin) params.set('origem', filters.origin);
+  if (filters.tags.length) params.set('etiqueta', filters.tags.join(','));
+  if (filters.packageId) params.set('pacote', filters.packageId);
+  return params.toString();
+}
+/** O caminho inverso: lê a query (com ou sem "?") e ignora o que não é um valor válido. */
+export function filtersFromQuery(query: string): PendingFilters {
+  const params = new URLSearchParams(query.startsWith('?') ? query.slice(1) : query);
+  const origin = params.get('origem') ?? '';
+  const tags = (params.get('etiqueta') ?? '').split(',').filter(isTagFilter);
+  return {
+    responsibleId: params.get('responsavel') ?? '',
+    origin: (PENDING_ORIGINS as readonly string[]).includes(origin) ? (origin as PendingOrigin) : '',
+    // Na ordem do quadro e sem repetição, como `toggleTag` deixa.
+    tags: [...PENDING_TAGS, 'none' as const].filter(t => tags.includes(t)),
+    packageId: params.get('pacote') ?? '',
+  };
+}
+
+// ─── Pacote de compra do card (09/12/2026, central de compras, regra 12) ────────────────────────
+
+/** Mensagem da tela quando falta o pacote: a mesma do comando (`validPackage`), para a pessoa ler uma só. */
+export const PACKAGE_REQUIRED_MESSAGE =
+  'Escolha o pacote de compra: restrição de material ou equipamento ligada a um serviço da Linha de Balanço precisa de um.';
+
+/** A regra do comando (`validPackage` em pending-commands.ts), espelhada na tela: o pacote é obrigatório
+ * quando a origem é um serviço da Linha de Balanço, a etiqueta é MAT ou EQP e existe pacote ATIVO dessa
+ * etiqueta cadastrado. Sem `packages` (banco sem a migração 0071) nunca é. */
+export const packageRequired = (origin: PendingOrigin, tag: PendingTag | undefined, packages: readonly PendingPackage[] | undefined) =>
+  origin === 'longo_prazo' && isPurchaseCardTag(tag) && !!packages?.some(p => p.active && p.tag === tag);
+
+/** O card antigo que ainda precisa de pacote: sem pacote, e a regra o exige. É o que o card destaca
+ * ("Pacote de compra: escolha um"). */
+export const needsPackageChoice = (
+  card: Pick<PendingCard, 'origin' | 'tag' | 'packageId'>,
+  packages: readonly PendingPackage[] | undefined,
+) => !card.packageId && packageRequired(card.origin, card.tag, packages);
+
+/** Os pacotes que um card com esta etiqueta pode escolher: os ativos da etiqueta, pelo nome, mais o já
+ * gravado (`current`) quando ficou inativo ou é de outra etiqueta, para o seletor continuar mostrando o que
+ * está no card. Etiqueta sem pacote (MO, SST, Método) ou sem etiqueta: só o atual, se houver. */
+export function packageChoices(
+  packages: readonly PendingPackage[] | undefined,
+  tag: PendingTag | undefined,
+  current?: string,
+): PendingPackage[] {
+  if (!packages) return [];
+  const list = packages.filter(p => (p.active && isPurchaseCardTag(tag) && p.tag === tag) || p.id === current);
+  return list.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR') || a.id.localeCompare(b.id));
+}
+
+/** Os pacotes ligados ao serviço da Linha de Balanço (`serviceId`) com esta etiqueta: a sugestão do
+ * formulário e do card antigo. Só os que estão entre as escolhas possíveis. */
+export function suggestedPackageIds(
+  servicePackages: readonly PendingServicePackage[] | undefined,
+  serviceId: string | undefined,
+  tag: PendingTag | undefined,
+  packages: readonly PendingPackage[] | undefined,
+): string[] {
+  if (!servicePackages || !serviceId || !isPurchaseCardTag(tag)) return [];
+  const allowed = new Set(packageChoices(packages, tag).map(p => p.id));
+  return [...new Set(servicePackages.filter(l => l.serviceId === serviceId && allowed.has(l.packageId)).map(l => l.packageId))];
+}
+
+/** Lead time sugerido ao escolher o pacote: o da ligação do serviço com o pacote, senão o padrão do pacote.
+ * `undefined` quando o pacote não está na lista. */
+export function suggestedLeadTime(
+  packageId: string,
+  serviceId: string | undefined,
+  packages: readonly PendingPackage[] | undefined,
+  servicePackages: readonly PendingServicePackage[] | undefined,
+): number | undefined {
+  const pkg = packages?.find(p => p.id === packageId);
+  if (!pkg) return undefined;
+  const link = serviceId ? servicePackages?.find(l => l.serviceId === serviceId && l.packageId === packageId) : undefined;
+  return link?.leadTimeDays ?? pkg.leadTimeDays;
 }
 
 const byPosition = (a: PendingCard, b: PendingCard) =>

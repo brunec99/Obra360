@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildWeeklyReport, diaryCell, formatPp, weeklyPdfLink } from '../src/domain/weekly-report';
+import { buildWeeklyReport, diaryCell, formatPp, purchasesByWork, weeklyPdfLink } from '../src/domain/weekly-report';
+import { renderWeeklyReport } from '../src/domain/weekly-report-render';
+import type { PurchaseRow, PurchasesPortfolioResponse } from '../src/domain/purchases';
 import { buildWeeklySummary, type WeeklyLine, type WeeklyWorkInput } from '../src/domain/weekly-summary';
 import type {
   DiaryWeek,
@@ -610,7 +612,7 @@ test('coluna sem dado em nenhuma obra some (regra 3)', () => {
 
 test('etiquetas da restrição (01/12/2026): a célula lista as etiquetas com card aberto, e a atenção as dos vencidos', () => {
   const tag = (label: string, open: number, overdue: number) => ({
-    tag: ({ MAT: 'mat', MO: 'mo', SST: 'sst', Método: 'metodo' } as const)[label as 'MAT'] ?? null,
+    tag: ({ MAT: 'mat', EQP: 'eqp', MO: 'mo', SST: 'sst', Método: 'metodo' } as const)[label as 'MAT'] ?? null,
     label,
     open,
     overdue,
@@ -739,4 +741,141 @@ test('formatos e link do PDF (só https)', () => {
   assert.equal(weeklyPdfLink('', WEEK), undefined);
   assert.equal(weeklyPdfLink(undefined, WEEK), undefined);
   assert.equal(weeklyPdfLink('não é endereço', WEEK), undefined);
+});
+
+// ─── Compras previstas (central de compras, 09/12/2026, regra 14 do modelo) ─────────────────────────
+
+const purchaseRow = (over: Partial<PurchaseRow> & Pick<PurchaseRow, 'key' | 'workId' | 'status'>): PurchaseRow => ({
+  workCode: 'TAU',
+  workName: 'Tauá',
+  serviceId: 's1',
+  serviceName: 'Estrutura: torre',
+  packageId: 'aco',
+  packageName: 'Aço CA-50',
+  tag: 'mat',
+  leadTimeDays: 10,
+  leadTimeOverridden: false,
+  start: '2027-01-11',
+  dueDate: '2027-01-08',
+  startBy: '2026-12-23',
+  started: false,
+  ...over,
+});
+const purchaseCard = (status: 'todo' | 'doing' | 'done') => ({
+  id: `c-${status}`,
+  title: 'Comprar: Aço CA-50 · Estrutura: torre',
+  status,
+  responsibleId: 'u1',
+  responsibleName: 'Carla M.',
+  dueDate: '2027-01-08',
+  leadTimeDays: 10,
+  matchedBy: 'package' as const,
+});
+const PURCHASE_ROWS: PurchaseRow[] = [
+  // Tauá: duas atrasadas sem card, uma urgente com card em andamento, uma concluída e um serviço iniciado (fora da conta).
+  purchaseRow({ key: 'tau:s1:aco', workId: 'tau', status: 'atrasada', startBy: '2026-11-20', start: '2026-12-07', dueDate: '2026-12-04' }),
+  purchaseRow({
+    key: 'tau:s2:grua',
+    workId: 'tau',
+    status: 'atrasada',
+    packageId: 'grua',
+    packageName: 'Grua',
+    tag: 'eqp',
+    startBy: '2026-11-25',
+  }),
+  purchaseRow({ key: 'tau:s3:aco', workId: 'tau', status: 'andamento', card: purchaseCard('doing') }),
+  purchaseRow({ key: 'tau:s4:aco', workId: 'tau', status: 'concluida', card: purchaseCard('done') }),
+  purchaseRow({ key: 'tau:s5:aco', workId: 'tau', status: 'iniciado', started: true }),
+  // Brizz: uma programada com card, dentro dos 12 meses.
+  purchaseRow({
+    key: 'brz:s1:aco',
+    workId: 'brz',
+    workCode: 'BRZ',
+    workName: 'Brizz',
+    status: 'programada',
+    start: '2027-06-07',
+    startBy: '2027-05-20',
+    card: purchaseCard('todo'),
+  }),
+];
+const purchasesResponse = (rows: PurchaseRow[] = PURCHASE_ROWS): PurchasesPortfolioResponse => ({
+  available: true,
+  today: '2026-11-28',
+  works: [
+    { workId: 'tau', code: 'TAU', name: 'Tauá', lobAvailable: true, servicesTotal: 5, servicesUnlinked: 1, canCreateCards: false },
+    { workId: 'brz', code: 'BRZ', name: 'Brizz', lobAvailable: true, servicesTotal: 3, servicesUnlinked: 0, canCreateCards: false },
+    { workId: 'bio', code: 'BIO', name: 'Bioma', lobAvailable: false, servicesTotal: 0, servicesUnlinked: 0, canCreateCards: false },
+  ],
+  packages: [],
+  rows,
+  people: {},
+  canEdit: false,
+  failedWorks: [],
+});
+
+test('compras previstas por obra: só as obras com compra na conta, em ordem de nome; sem leitura ou sem a migração, nada', () => {
+  const list = purchasesByWork(purchasesResponse());
+  assert.deepEqual(
+    list.map(item => [item.name, item.summary.late, item.summary.withoutCard, item.summary.urgent, item.summary.planned]),
+    [
+      ['Brizz', 0, 0, 0, 1],
+      ['Tauá', 2, 2, 0, 3],
+    ],
+  );
+  // Concluída e serviço iniciado não contam em nada (regra 8), mas saem no rodapé da aba.
+  assert.equal(list[1].summary.done, 1);
+  assert.equal(list[1].summary.started, 1);
+  assert.deepEqual(purchasesByWork(undefined), []);
+  assert.deepEqual(purchasesByWork({ available: false, message: 'sem migração' }), []);
+});
+
+test('seção "Compras previstas": uma linha por obra, tons nos números, total no rodapé e a legenda; fora sem compra', () => {
+  const report = buildWeeklyReport(sources({ purchases: purchasesResponse() }));
+  const compras = section(report.sections, 'compras')!;
+  assert.equal(compras.title, 'Compras previstas');
+  assert.equal(compras.note, 'retrato de hoje, pela Linha de Balanço');
+  assert.deepEqual(compras.columns, ['Atrasadas', 'Sem card', 'Urgentes', 'Previstas · 12 meses']);
+  assert.deepEqual(
+    compras.rows.map(row => row.work),
+    ['Brizz', 'Tauá'],
+  );
+  assert.deepEqual(cells(compras, 'Tauá'), [{ main: '2', tone: 'bad' }, { main: '2', tone: 'warn' }, { main: '0' }, { main: '3' }]);
+  assert.deepEqual(cells(compras, 'Brizz'), [{ main: '0' }, { main: '0' }, { main: '0' }, { main: '1' }]);
+  assert.equal(compras.footnotes[0], 'Total: 2 atrasadas, 2 sem card, 0 urgentes e 4 previstas nos próximos 12 meses.');
+  assert.match(compras.footnotes[1], /^Atrasada: "começar até" passou/);
+  // Vem depois das entradas de nota e antes da SST (ordem do e-mail).
+  const keys = report.sections.map(item => item.key);
+  assert.ok(keys.indexOf('compras') > keys.indexOf('controles'));
+  assert.ok(keys.indexOf('compras') < keys.indexOf('sst'));
+  // Ponto de atenção: atrasadas e sem card, com a obra.
+  assert.ok(
+    report.attention.includes('Compras previstas: 2 atrasadas (Tauá); 2 sem card no Quadro de Restrições (Tauá).'),
+    report.attention.join('\n'),
+  );
+  // Sem leitura (ou sem a migração 0071) a parte some do e-mail, sem mexer no resto.
+  for (const purchases of [undefined, { available: false as const, message: 'Aplique a migração 0071.' }]) {
+    const without = buildWeeklyReport(sources({ purchases }));
+    assert.equal(section(without.sections, 'compras'), undefined);
+    assert.ok(!without.attention.some(item => item.startsWith('Compras previstas')));
+  }
+  // Uma obra só com compra: sem o total; nada atrasado nem sem card: sem ponto de atenção.
+  const one = buildWeeklyReport(sources({ purchases: purchasesResponse([PURCHASE_ROWS[5]]) }));
+  const only = section(one.sections, 'compras')!;
+  assert.deepEqual(
+    only.rows.map(row => row.work),
+    ['Brizz'],
+  );
+  assert.equal(only.footnotes.length, 1);
+  assert.ok(!one.attention.some(item => item.startsWith('Compras previstas')));
+});
+
+test('e-mail: a seção de compras sai inteira junto com as outras cinco (seis tabelas)', () => {
+  const report = buildWeeklyReport(sources({ purchases: purchasesResponse() }));
+  const email = renderWeeklyReport(report);
+  assert.match(email.text, /COMPRAS PREVISTAS \(retrato de hoje, pela Linha de Balanço\)/);
+  assert.match(email.text, /- Tauá: Atrasadas: 2; Sem card: 2; Urgentes: 0; Previstas · 12 meses: 3/);
+  assert.match(email.html, /Compras previstas/);
+  // A última tabela (uso do sistema) continua no e-mail: o teto de tabelas subiu para seis.
+  const uso = section(report.sections, 'uso');
+  if (uso) assert.ok(email.text.includes(uso.title.toUpperCase()));
 });

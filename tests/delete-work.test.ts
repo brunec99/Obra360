@@ -169,6 +169,16 @@ async function seedWork(db: PGlite, required: Map<string, Columns>, p: string, c
   // 0044: itens de custo (um apropriado ao pacote, um solto) saem pela cascata de work_id.
   await insert('lob_cost_items', { id: `${p}-cost1`, work_id: w, service_id: `${p}-lsvc`, description: 'Concreto', amount: 1500.5 });
   await insert('lob_cost_items', { id: `${p}-cost2`, work_id: w, service_id: null, description: 'Administração', amount: 0 });
+  // 0071: o pacote de compra é cadastro da empresa (fica; o id sem o prefixo não entra na pegada da obra) e a ligação
+  // serviço × pacote sai pela cascata de work_id.
+  await insert('purchase_packages', { id: `pacote-${p}`, name: `Pacote ${code}`, tag: 'mat', created_by: 'u1', updated_by: 'u1' });
+  await insert('lob_service_packages', {
+    id: `${p}-lsp`,
+    work_id: w,
+    service_id: `${p}-lsvc`,
+    package_id: `pacote-${p}`,
+    created_by: 'u1',
+  });
   // 0056: o calendário de dias úteis da Linha de Balanço (uma linha por obra) sai pela cascata de work_id.
   await insert('lob_calendars', { work_id: w, weekdays: '{1,2,3,4,5,6}', holidays: '{2026-12-25}', updated_by: 'u1' });
   // 0040: a segurança do trabalho cai com a obra pelo `on delete cascade` de work_id (delete_work não as cita).

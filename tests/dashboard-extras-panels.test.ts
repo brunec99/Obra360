@@ -179,6 +179,7 @@ const restrictions: RestrictionsBlock = {
   ],
   byTag: [
     { tag: 'mat', label: 'MAT', open: 10, overdue: 2 },
+    { tag: 'eqp', label: 'EQP', open: 0, overdue: 0 },
     { tag: 'mo', label: 'MO', open: 6, overdue: 1 },
     { tag: 'sst', label: 'SST', open: 0, overdue: 0 },
     { tag: 'metodo', label: 'Método', open: 4, overdue: 0 },
@@ -306,7 +307,7 @@ test('os seis quadros renderizam na tela e no papel, com os números de exemplo'
     assert.match(kanban, /12 a fazer · 8 fazendo · 3 pausado/);
     assert.match(kanban, /Carla \(2 vencidos\)/);
     assert.match(kanban, /Concluídos na semana/);
-    // Etiquetas (01/12/2026): as quatro sempre, SST mesmo zerada, e "Sem etiqueta" quando houver.
+    // Etiquetas (01/12/2026): todas sempre (cinco desde a EQP de 09/12/2026), SST mesmo zerada, e "Sem etiqueta" quando houver.
     assert.match(kanban, /Em aberto por etiqueta/);
     if (variant === 'screen') {
       assert.match(kanban, /MAT \(2 vencidos\)<\/span><span class="num">10</);

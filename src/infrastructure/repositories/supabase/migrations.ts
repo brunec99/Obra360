@@ -411,6 +411,14 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
     critical: false,
   },
   {
+    migration: '0071_purchase_packages',
+    label: 'Central de compras: pacotes de compra, ligação serviço × pacote e pacote no card do quadro (etiqueta EQP)',
+    probe: { kind: 'table', table: 'purchase_packages' },
+    effect:
+      'A aba Compras do Dashboard geral e o cadastro de pacotes ficam indisponíveis; o Quadro de Restrições abre, mas não cria nem edita card. O resto segue normal.',
+    critical: false,
+  },
+  {
     migration: '0069_stock_entries',
     label: 'Estoque: registro de cada entrada de nota (NF-e) conferida, avisada ou lançada no Sienge (idempotência e auditoria)',
     probe: { kind: 'table', table: 'stock_entries' },

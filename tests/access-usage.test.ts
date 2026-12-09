@@ -41,6 +41,9 @@ test('o endereço diz a tela e a obra; impressão e rotas desconhecidas não con
   assert.deepEqual(screenOfPath('/obras/w-1/estoque'), { screen: 'estoque', workId: 'w-1', field: false });
   assert.equal(screenOfPath('/campo/estoque', 'w-2'), null);
   assert.deepEqual(screenOfPath('/dashboard/estoque'), { screen: 'dashboard-geral', workId: null, field: false });
+  // 09/12/2026: a aba Compras conta no módulo `compras`, para a aba Acessos medir quem usa a central de compras.
+  assert.deepEqual(screenOfPath('/dashboard/compras'), { screen: 'compras', workId: null, field: false });
+  assert.deepEqual(screenOfPath('/dashboard/compras/?obra=x'), { screen: 'compras', workId: null, field: false });
   assert.deepEqual(screenOfPath('/campo/seguranca', 'x y'), { screen: 'seguranca', workId: null, field: true });
   for (const path of [
     '/',

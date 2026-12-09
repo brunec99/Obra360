@@ -10,6 +10,7 @@ import { steps as diario } from './pages/diario';
 import { steps as dividas } from './pages/dividas';
 import { steps as estoque } from './pages/estoque';
 import { steps as estoqueGeral } from './pages/estoque-geral';
+import { steps as comprasGeral } from './pages/compras-geral';
 import { steps as federacao } from './pages/federacao';
 import { steps as ifc } from './pages/ifc';
 import { steps as longoPrazo } from './pages/longo-prazo';
@@ -52,6 +53,7 @@ export type TourKey =
   | 'diario'
   | 'estoque'
   | 'estoqueGeral'
+  | 'comprasGeral'
   | 'checklist'
   | 'planejamento'
   | 'restricoes'
@@ -96,6 +98,7 @@ const pages: Record<TourKey, TourStep[]> = {
   diario,
   estoque,
   estoqueGeral,
+  comprasGeral,
   checklist,
   planejamento,
   restricoes,
@@ -120,6 +123,8 @@ export function resolveTourKey(pathname: string): TourKey | null {
   if (pathname === '/dashboard/acessos') return 'acessos';
   // 30/11/2026: aba Estoque do Dashboard geral (para quem tem o módulo Estoque).
   if (pathname === '/dashboard/estoque') return 'estoqueGeral';
+  // 09/12/2026: aba Compras do Dashboard geral (para quem tem o módulo Compras).
+  if (pathname === '/dashboard/compras') return 'comprasGeral';
   if (pathname === '/dashboard') return 'dashboardGeral';
   if (/^\/obras\/[^/]+\/dashboard$/.test(pathname)) return 'dashboard';
   if (/^\/obras\/[^/]+\/longo-prazo$/.test(pathname)) return 'longoPrazo';

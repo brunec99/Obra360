@@ -816,3 +816,46 @@ Decisões: o link do "N vencidos" vai à aba, e não a um checklist, porque a ob
 
 - Uso real logado por quem pediu (a responsável de SST): o link sai do Dashboard geral e cai no formulário da obra certa.
 - O comparativo das obras (coluna "Vencidos" do checklist) e o quadro "Prazo · Custo · Qualidade · SST" continuam abrindo a aba 0 da obra, como as outras colunas.
+
+---
+
+# Aba "Compras" no Dashboard geral (09/12/2026)
+
+Central de compras, fase 1, pedida pelo Suprimentos (proposta da Giovanna de Brida Santi, 08/12/2026) e aprovada
+pelo usuário em 09/12/2026 no modelo "Central de compras · fase 1". **Barra de abas, leitura, tela, folha do PDF e dica
+implementadas nesta versão (V1.24.1), conferidas por tipos, lint e testes, sem uso real logado; a migração
+`0071_purchase_packages.sql` vai ao `takt-hub` antes da publicação.** Regras, banco, rotas, cálculo e
+pendências em [Central de compras](central-compras.md).
+
+- **Abas:** Obras, Estoque, **Compras** (`/dashboard/compras`) e Acessos, nessa ordem
+  (`src/modules/dashboard/dashboard-tabs.tsx`). "Compras" aparece para quem tem o módulo `compras` (administrador
+  e quem desenvolve sempre têm); "Estoque" segue do módulo `estoque` e "Acessos" só do admin. Quem não tem
+  nenhuma das três vê a tela sem abas, como antes.
+- **O que a aba mostra** (`src/modules/dashboard/compras/`, detalhes tela a tela em [Central de compras](central-compras.md#o-que-a-fase-1-entrega-tela-a-tela)): as compras previstas de todas as obras ativas liberadas à
+  pessoa, lidas de `GET /api/compras/geral` numa leitura só, como a aba Estoque: cartões Previstas (12 meses),
+  Atrasadas, Urgentes (30 dias) e Sem card, que filtram a lista; filtros de obra, pacote, etiqueta (MAT, EQP),
+  status, responsável e busca, guardados na URL; tabela ordenada por "começar até"; bloco "Por pacote" (pacotes
+  com compra prevista em mais de uma obra); "Ligar serviços" por obra; "Criar card" na linha sem card, que abre o
+  formulário do Quadro de Restrições já preenchido e grava pela rota do quadro (exige o módulo Quadro de
+  Restrições). Sem a 0071 a aba diz "indisponível" e o resto do Dashboard geral segue.
+- **Dica de "Cards vencidos" na aba Obras (regra 14):** a coluna conta os cards com a **entrega vencida**; o
+  Quadro de Restrições chama de Atrasada também o card cujo **"começar até" já passou** ("começo atrasado"). A
+  dica da célula e a do total (`startOverdueTitle` em `portfolio-charts.tsx`) dizem "N com o começo atrasado
+  (ainda em A fazer, com o "começar até" passado e a entrega não; o quadro soma esses aos vencidos no que chama de
+  Atrasada)", e o cartão "Cards vencidos" da aba 0, do Dashboard geral e da Claudia (`extras.ts`) ganha "· N com
+  o começo atrasado (Atrasada no quadro)" quando N > 0, para a aba e o quadro não parecerem em desacordo (foi o
+  que o Suprimentos leu como erro). O bloco do quadro já tinha os dois (`overdue` e começo atrasado,
+  excludentes); a conta não mudou.
+- **Etiqueta EQP nos quadros por etiqueta:** o bloco do Quadro de Restrições (`byTag`), a aba 0, o Dashboard
+  geral, os PDFs, o panorama da Claudia e o relatório semanal saem com as **cinco** etiquetas (MAT, EQP, MO, SST,
+  Método), EQP zerada onde não há card; testes ajustados em `tests/dashboard-extras-blocks.test.ts`,
+  `tests/dashboard-extras-panels.test.ts` e `tests/dashboard-portfolio-extras.test.ts`.
+- **PDF do Dashboard geral (regra 14, `src/modules/dashboard/portfolio/purchases-print.tsx`):** folha **"Compras
+  previstas"** logo depois da do Quadro de Restrições/Linha de Balanço, só para quem tem o módulo `compras`, com a
+  migração aplicada e alguma compra visível (`usePurchasesForPrint` lê `GET /api/compras/geral` junto com o
+  resto; 403 e `available: false` só omitem a folha). Quatro cartões (Previstas · 12 meses, Atrasadas, Urgentes,
+  Sem card), tabela Começar até | Status | Obra | Pacote | Serviço | Lead time | Card | Responsável limitada a 12
+  compras com "E mais N compras previstas (T no total) na aba Compras…", e o bloco "Por pacote" limitado a 5
+  pacotes; a faixa diz "N de M obras com compra prevista · retrato de hoje, dd/mm/aaaa".
+- **Aba Acessos:** o uso da aba Compras conta à parte, como a tela "Compras (Dashboard geral)" (`/dashboard/compras`, `src/domain/access-usage.ts`), do mesmo jeito que a aba Estoque.
+- **Não validado:** nenhuma tela aberta no navegador nem PDF gerado nesta etapa; uso real logado pendente.

@@ -1,4 +1,5 @@
 import type { LocalDate } from './entities';
+import type { PurchasesPortfolioResponse } from './purchases';
 import type { StockEntrySummary } from './stock-entry';
 import type { WeeklyCell, WeeklySummary } from './weekly-summary';
 import type { WorkdayCoverage } from '../modules/dashboard/extras/types';
@@ -85,6 +86,10 @@ export interface WeeklyReportSources {
   /** A semana anterior, para as setas dos cartões (regra 6); ausente se a leitura falhou (cartões sem seta). */
   previous?: WeeklyReportWeek;
   usage?: UsageWeek;
+  /** Compras previstas de todas as obras ativas (central de compras, 09/12/2026, regra 14 do modelo): a resposta de
+   * `readPurchasesPortfolio`, um retrato de hoje (a compra nasce da Linha de Balanço na hora, não há semana). Ausente
+   * quando a leitura falhou; `available: false` sem a migração 0071. Nos dois casos a parte de compras some do e-mail. */
+  purchases?: PurchasesPortfolioResponse;
 }
 
 // ─── Relatório pronto para desenhar ─────────────────────────────────────────────────────────────────
@@ -120,11 +125,12 @@ export interface ReportRoutineRow {
 }
 
 /** Uma tabela por grupo do menu (regra 4): Prazo, Controles de obra, SST e Uso do sistema e, desde 07/12/2026, as
- * Entradas de nota do Estoque (2.5), logo depois dos Controles de obra (só as obras com entrada na semana). Até 4
- * colunas de indicadores além da obra. Obra sem nenhum dado na seção fica fora de `rows` e entra em `footnotes`
- * ("Sem dado de prazo: Bioma, Sonatta."), assim como a legalização, que só algumas obras têm. */
+ * Entradas de nota do Estoque (2.5), logo depois dos Controles de obra (só as obras com entrada na semana); desde
+ * 09/12/2026, as Compras previstas (central de compras, regra 14), depois das entradas (só as obras com compra prevista,
+ * retrato de hoje). Até 4 colunas de indicadores além da obra. Obra sem nenhum dado na seção fica fora de `rows` e
+ * entra em `footnotes` ("Sem dado de prazo: Bioma, Sonatta."), assim como a legalização, que só algumas obras têm. */
 export interface ReportSection {
-  key: 'prazo' | 'controles' | 'entradas' | 'sst' | 'uso';
+  key: 'prazo' | 'controles' | 'entradas' | 'compras' | 'sst' | 'uso';
   title: string;
   /** Texto pequeno à direita do título ("fluxo na semana, retrato no sábado"). */
   note?: string;

@@ -375,7 +375,7 @@ O painel "Histórico" lista o que foi registrado no vagão e nas suas atividades
 
 O "Quadro de Restrições" é a **aba 1.4**, no grupo "1 · Prazo" do menu da obra, com item próprio. Até 12/11/2026 ele se chamava "Lista de pendência" e era a segunda visão da antiga aba 2, "Planejamento de vagão e lista de pendência"; hoje é uma tela separada do Planejamento de vagão, e o seletor entre os dois deixou de existir. O endereço é /obras/{obraId}/restricoes; o antigo (/obras/{obraId}/vagoes?visao=pendencias) redireciona para ele, e "?card=<id>" continua abrindo o card, então os links dos e-mails antigos seguem funcionando.
 
-É um quadro de cards (Kanban) com tudo o que precisa ser resolvido para a obra andar: cada card (ou pendência) tem título, etiqueta (MAT, MO, SST ou Método), responsável, data de entrega, tempo de execução, conversa e checklists. Ele substitui, desde 10/11/2026, o antigo "Módulo de restrições" do longo prazo.
+É um quadro de cards (Kanban) com tudo o que precisa ser resolvido para a obra andar: cada card (ou pendência) tem título, etiqueta (MAT, EQP, MO, SST ou Método), responsável, data de entrega, tempo de execução, conversa e checklists; o card MAT ou EQP ligado a um serviço da Linha de Balanço tem também o pacote de compra (desde 09/12/2026). Ele substitui, desde 10/11/2026, o antigo "Módulo de restrições" do longo prazo.
 
 O card **não trava vagão**. Ele é acompanhamento e cobrança. O que bloqueia a execução, a terminalidade e a liberação de um vagão continua sendo a **restrição** e a **pendência do vagão**, registradas no detalhe do vagão (veja "Critérios de terminalidade, pendências e restrições do vagão"). São coisas diferentes, apesar do nome parecido: o card do Quadro de Restrições não é a restrição do vagão.
 
@@ -411,9 +411,9 @@ Cards em "Concluído" e "Cancelado" não têm sinal de prazo.
 2. **Numa tarefa do médio prazo** (aba 1.2): selecione a tarefa e use "Criar pendência" na barra de ferramentas do cronograma, ou o mesmo botão no rodapé de "Informações da tarefa".
 3. **Num serviço do longo prazo** (aba 1.1, visão "Linha de Balanço"): clique num bloco do serviço e use "Criar pendência do serviço" no painel do bloco.
 
-Em todas as formas, e também pela Claudia, o card só é criado com a **etiqueta** escolhida: MAT, MO, SST ou Método (veja a seção "Etiqueta das restrições e filtro por etiqueta").
+Em todas as formas, e também pela Claudia, o card só é criado com a **etiqueta** escolhida: MAT, EQP, MO, SST ou Método (veja a seção "Etiqueta das restrições, pacote de compra no card e filtros"). Desde 09/12/2026 há uma quarta porta para o card de compra: o botão **"Criar card"** da aba Compras do Dashboard geral e da seção "Pacotes de compra" do painel do bloco (aba 1.1), que abre este formulário já preenchido com o título "Comprar: pacote · serviço", a etiqueta, o pacote, o serviço e o lead time (seções da tela "Compras").
 
-Nos cards criados pelo médio ou pelo longo prazo você informa só o título, a etiqueta, o tempo de execução e o responsável. A **entrega é o dia útil anterior ao início** da tarefa (ou ao primeiro início do serviço na obra) e **acompanha a reprogramação**: se a tarefa ou o serviço mudar de data, a entrega do card muda junto, sem ninguém editar. Nesses cards a data não é digitada. Se a tarefa ou o serviço de origem for excluído, o card fica com a última data conhecida.
+Nos cards criados pelo médio ou pelo longo prazo você informa só o título, a etiqueta, o tempo de execução e o responsável. No card **MAT ou EQP ligado a um serviço da Linha de Balanço**, desde 09/12/2026, há ainda o campo **"Pacote de compra"**, obrigatório quando existe pacote cadastrado dessa etiqueta: o formulário sugere o pacote ligado ao serviço (ou os pacotes, quando há mais de um), e o **tempo de execução vem sugerido** pelo lead time da ligação, podendo ser trocado. Sem pacote cadastrado da etiqueta, o campo não aparece e o card nasce como antes. A **entrega é o dia útil anterior ao início** da tarefa (ou ao primeiro início do serviço na obra) e **acompanha a reprogramação**: se a tarefa ou o serviço mudar de data, a entrega do card muda junto, sem ninguém editar. Nesses cards a data não é digitada. Se a tarefa ou o serviço de origem for excluído, o card fica com a última data conhecida.
 
 O formulário abre em "Tarefa do médio prazo" para a restrição nascer ligada ao cronograma; se a obra não tem tarefas no cronograma do mês, abre em "Serviço do longo prazo", e sem nenhum dos dois, em "Sem ligação". Qualquer pessoa com o quadro pode criar card avulso.
 
@@ -437,7 +437,7 @@ Um card pode ter várias checklists, cada uma com título e itens que se marcam 
 
 ## Criar pela Claudia
 
-Desde 24/11/2026 dá para pedir à Claudia, na conversa aberta em qualquer tela da obra (curto, médio ou longo prazo), que cadastre uma restrição: ela consulta o quadro antes, avisa se já existe card em aberto igual ou parecido (e não cria outro sem você confirmar que é outra restrição) e monta uma proposta com o botão "Aplicar". O card nasce em "A fazer", avulso ou ligado a uma tarefa do plano do mês ou a um serviço da Linha de Balanço, com o mesmo e-mail ao responsável. Desde 01/12/2026 ela também pede a **etiqueta**: escolhe pelo que você contou quando é evidente (compra de material é MAT, por exemplo) e, se não for, pergunta antes de propor; a etiqueta aparece no começo de cada linha da proposta ("[MAT] …"). Ela só cria: mover, editar, comentar e concluir continuam aqui no quadro.
+Desde 24/11/2026 dá para pedir à Claudia, na conversa aberta em qualquer tela da obra (curto, médio ou longo prazo), que cadastre uma restrição: ela consulta o quadro antes, avisa se já existe card em aberto igual ou parecido (e não cria outro sem você confirmar que é outra restrição) e monta uma proposta com o botão "Aplicar". O card nasce em "A fazer", avulso ou ligado a uma tarefa do plano do mês ou a um serviço da Linha de Balanço, com o mesmo e-mail ao responsável. Desde 01/12/2026 ela também pede a **etiqueta**: escolhe pelo que você contou quando é evidente (compra de material é MAT, locação de grua é EQP, por exemplo) e, se não for, pergunta antes de propor; a etiqueta aparece no começo de cada linha da proposta ("[MAT] …"). Desde 09/12/2026, na restrição MAT ou EQP ligada a um serviço da Linha de Balanço, ela escolhe também o **pacote de compra**: usa o único pacote ligado ao serviço (e sugere o lead time dele) ou, quando há vários ou nenhum ligado, pergunta qual, entre os cadastrados; a linha da proposta mostra o pacote. Ela só cria: mover, editar, comentar e concluir continuam aqui no quadro.
 
 ## Quem pode excluir
 
@@ -449,9 +449,9 @@ Desde 12/11/2026 o Quadro de Restrições é um **módulo próprio**, liberado p
   },
   {
     id: 'restricoes-etiqueta-filtro',
-    title: 'Etiqueta das restrições (MAT, MO, SST, Método) e filtro por etiqueta',
+    title: 'Etiqueta das restrições (MAT, EQP, MO, SST, Método), pacote de compra no card e filtros por etiqueta e pacote',
     summary:
-      'Quadro de Restrições (1.4): etiqueta obrigatória MAT, MO, SST ou Método, chip no card, troca no card aberto e filtro "Etiqueta".',
+      'Quadro de Restrições (1.4): etiqueta obrigatória (MAT, EQP, MO, SST, Método), chip e troca no card, campo "Pacote de compra" no MAT/EQP da LOB e filtro Pacote.',
     keywords: [
       'etiqueta',
       'etiquetas',
@@ -463,39 +463,56 @@ Desde 12/11/2026 o Quadro de Restrições é um **módulo próprio**, liberado p
       'trocar a etiqueta',
       'tipo de restrição',
       'restrição de material',
+      'restrição de equipamento',
       'restrição de mão de obra',
       'restrição de segurança',
       'restrição de método',
       'mat',
+      'eqp',
       'método',
+      'pacote de compra no card',
+      'filtro por pacote',
+      'chip do pacote',
+      'lead time sugerido',
     ],
     screen: 'restricoes',
     body: `## Etiqueta: o tipo da restrição (desde 01/12/2026)
 
 Toda restrição do "Quadro de Restrições" (aba 1.4) tem **uma etiqueta**, obrigatória, que diz de que tipo ela é:
 
-- **MAT** — material: compra, entrega, especificação, amostra; também equipamento a comprar ou locar.
+- **MAT** — material: compra, entrega, especificação, amostra de material.
+- **EQP** — equipamento comprado ou locado: grua, cremalheira, elevador de obra, plataforma, betoneira, andaime (desde 09/12/2026; antes, equipamento contava como MAT, e os cards antigos de equipamento continuam MAT até alguém trocar).
 - **MO** — mão de obra: contratação, equipe, empreiteiro, efetivo.
 - **SST** — segurança do trabalho: liberação de segurança, EPC, treinamento, NR, documentação de SST.
 - **Método** — método ou processo: projeto, definição técnica ou do cliente, sequência, procedimento, liberação de frente.
 
+MAT e EQP são as duas etiquetas **de compra**: são elas que a central de compras (aba Compras do Dashboard geral) acompanha, e são as únicas que levam pacote de compra.
+
 ## Ao criar
 
-A etiqueta é escolhida num dos quatro botões (MAT, MO, SST, Método) em todo lugar onde se cria uma restrição: o formulário **"+ Nova pendência"** do quadro e os botões **"Criar pendência"** do médio prazo (aba 1.2), **"Criar pendência do serviço"** da Linha de Balanço (aba 1.1) e **"Criar pendência"** do Gantt de legalização (aba 1.1). Nenhuma vem marcada: sem escolher, o card não é criado. A Claudia também pede a etiqueta quando cadastra restrições pelo chat; se o relato não deixar claro o tipo, ela pergunta.
+A etiqueta é escolhida num dos cinco botões (MAT, EQP, MO, SST, Método) em todo lugar onde se cria uma restrição: o formulário **"+ Nova pendência"** do quadro e os botões **"Criar pendência"** do médio prazo (aba 1.2), **"Criar pendência do serviço"** da Linha de Balanço (aba 1.1), **"Criar pendência"** do Gantt de legalização (aba 1.1) e, desde 09/12/2026, **"Criar card"** da aba Compras e do painel do bloco, que já vem com a etiqueta do pacote. Nos demais, nenhuma vem marcada: sem escolher, o card não é criado. A Claudia também pede a etiqueta quando cadastra restrições pelo chat; se o relato não deixar claro o tipo, ela pergunta.
+
+## Pacote de compra no card (desde 09/12/2026)
+
+No card **MAT ou EQP** cuja origem é um **serviço da Linha de Balanço** ("Serviço do longo prazo" no "Ligar a", o botão da aba 1.1 ou o "Criar card" da central de compras), o formulário tem o campo **"Pacote de compra"**, com os pacotes **ativos** daquela etiqueta cadastrados em Configurações → Pacotes de compra. Ele é **obrigatório** quando existe pacote cadastrado da etiqueta; quando não existe nenhum, não aparece. O formulário já sugere o pacote ligado ao serviço (ou lista os pacotes, quando o serviço tem mais de um) e preenche o **tempo de execução** com o lead time da ligação (**lead time sugerido**), que pode ser trocado antes de gravar. Card avulso ou ligado a tarefa do médio prazo não tem pacote, mesmo sendo MAT ou EQP; e trocar a etiqueta de um card com pacote para MO, SST ou Método tira o pacote.
+
+É por esse campo que a aba Compras reconhece o card da compra: card com o mesmo serviço e o mesmo pacote. Um card MAT antigo, sem pacote, casa com a compra quando é o único do serviço com a etiqueta; ao abri-lo, o campo pede a escolha.
 
 ## No card
 
-A etiqueta aparece como um **chip** no card, com uma cor para cada tipo; passe o mouse para ver o nome por extenso. A cor diz o tipo, não a urgência: a urgência continua no sinal de prazo (vermelho, amarelo, verde).
+A etiqueta aparece como um **chip** no card, com uma cor para cada tipo; passe o mouse para ver o nome por extenso. A cor diz o tipo, não a urgência: a urgência continua no sinal de prazo (vermelho, amarelo, verde). O card com pacote de compra mostra um segundo **chip com o nome do pacote**, ao lado da etiqueta.
 
-No **card aberto** dá para **trocar** a etiqueta, clicando em outra. A troca fica no histórico da conversa ("mudou a etiqueta de MAT para Método"). **Não dá para tirar** a etiqueta: a restrição sempre tem uma.
+No **card aberto** dá para **trocar** a etiqueta, clicando em outra, e trocar o pacote de compra. A troca fica no histórico da conversa ("mudou a etiqueta de MAT para Método", "mudou o pacote de compra de Concreto usinado para Aço CA-50"). **Não dá para tirar** a etiqueta: a restrição sempre tem uma.
 
-## Filtro "Etiqueta"
+## Filtros "Etiqueta" e "Pacote"
 
-No topo do quadro, junto dos filtros "Responsável" e "Origem", o filtro **"Etiqueta"** tem um botão para MAT, MO, SST e Método, cada um com quantos cards daquela etiqueta passam pelos outros filtros.
+No topo do quadro, junto dos filtros "Responsável" e "Origem", o filtro **"Etiqueta"** tem um botão para MAT, EQP, MO, SST e Método, cada um com quantos cards daquela etiqueta passam pelos outros filtros.
 
 - Clique para ligar e clique de novo para desligar. Dá para ligar **várias ao mesmo tempo** (MAT e MO, por exemplo): aparecem os cards de qualquer uma delas.
 - Com nenhuma ligada, aparecem todas.
 - "Limpar filtros" desliga as etiquetas junto com os outros filtros.
+
+Desde 09/12/2026 há também o filtro **"Pacote"**, que só aparece quando o quadro da obra tem algum card com pacote de compra: escolha um pacote para ver só os cards dele (o filtro "Etiqueta" continua valendo junto). "Limpar filtros" também o desliga.
 
 ## Cards "Sem etiqueta"
 

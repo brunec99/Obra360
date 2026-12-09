@@ -5,8 +5,10 @@ import {
   PENDING_LIMITS,
   PENDING_STATUSES,
   PENDING_STATUS_LABELS,
+  PENDING_TAG_LABELS,
   checklistProgress,
   isPendingStatus,
+  isPurchaseCardTag,
   startBy,
   statusNeedsReason,
   type PendingCard,
@@ -14,6 +16,7 @@ import {
   type PendingChecklistItem,
   type PendingCommand,
   type PendingStatus,
+  type PendingTag,
 } from '@/domain/pending-board';
 import type { LocalDate } from '@/domain/long-term-plan';
 import { Callout } from '@/modules/planejamento/ui';
@@ -21,17 +24,24 @@ import { useConfirm } from '@/modules/layout/confirm';
 import { formatDate } from '@/shared/format';
 import { errorText, type PendingExecute, type PendingView } from './api';
 import { MentionInput, MentionText } from './mention-input';
-import { Avatar, Modal, OriginChip, ProgressBar, SignalChip, TagPicker } from './parts';
+import { Avatar, Modal, OriginChip, PackageChip, ProgressBar, SignalChip, TagPicker } from './parts';
 import {
+  PACKAGE_MISSING_LABEL,
+  PACKAGE_REQUIRED_MESSAGE,
   applyItemDone,
   canDeleteCard,
+  cardPackageName,
   dueDateEditable,
   extractMentions,
   isLinked,
   messagesOf,
+  needsPackageChoice,
+  packageChoices,
+  packageRequired,
   plural,
   sortPeople,
   stampLabel,
+  suggestedPackageIds,
 } from './pending-view';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -332,6 +342,9 @@ export function PendingCardDialog({
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   const [chatError, setChatError] = useState('');
+  /** Troca de etiqueta que precisa do pacote junto (09/12/2026, central de compras): a etiqueta nova e o
+   * pacote em escolha; os dois vão num só `update_card`, como o comando exige. */
+  const [tagChange, setTagChange] = useState<{ tag: PendingTag; packageId: string }>();
   const thread = useRef<HTMLDivElement>(null);
 
   const checklists = data.checklists.filter(c => c.cardId === card.id).sort(byOrder);
@@ -340,6 +353,18 @@ export function PendingCardDialog({
   const people = sortPeople(data.people);
   const linked = isLinked(card);
   const service = card.origin === 'longo_prazo';
+
+  // ── Pacote de compra (09/12/2026, regra 12) ──
+  const packages = data.packages;
+  const currentPackage = card.packageId ? packages?.find(p => p.id === card.packageId) : undefined;
+  const packageName = cardPackageName(card, packages);
+  const packageNeeded = packageRequired(card.origin, card.tag, packages);
+  const needsPackage = needsPackageChoice(card, packages);
+  const choices = packageChoices(packages, card.tag, card.packageId);
+  const suggestions = suggestedPackageIds(data.servicePackages, card.sourceId, card.tag, packages);
+  // O seletor aparece com o cadastro presente, no card de compra (ou no que ainda carrega um pacote).
+  const showPackage = !!packages && (isPurchaseCardTag(card.tag) || !!card.packageId) && (choices.length > 0 || !!card.packageId);
+  const nameOfPackage = (id: string) => packages?.find(p => p.id === id)?.name ?? PACKAGE_MISSING_LABEL;
 
   // A conversa abre e acompanha no fim, onde está a mensagem mais nova.
   useEffect(() => {
@@ -359,6 +384,64 @@ export function PendingCardDialog({
   };
   const update = (fields: Omit<Extract<PendingCommand, { type: 'update_card' }>, 'type' | 'cardId'>) =>
     run({ type: 'update_card', cardId: card.id, ...fields });
+  /** O card como fica depois de trocar etiqueta e/ou pacote, antes de o servidor responder. */
+  const patchCard =
+    (patch: { tag?: PendingTag; packageId?: string | null }) =>
+    (view: PendingView): PendingView => ({
+      ...view,
+      cards: view.cards.map(c => {
+        if (c.id !== card.id) return c;
+        const next = { ...c, ...(patch.tag ? { tag: patch.tag } : {}) };
+        if (patch.packageId === null) delete next.packageId;
+        else if (patch.packageId) next.packageId = patch.packageId;
+        return next;
+      }),
+    });
+  /** Troca, liga ou tira (`''`) o pacote de compra; a regra do obrigatório é do servidor, que recusa `null`
+   * no card MAT ou EQP ligado a serviço quando há pacote cadastrado (a tela já esconde essa opção). */
+  const setPackage = (value: string) => {
+    const packageId = value || null;
+    if ((packageId ?? undefined) === card.packageId) return;
+    void run({ type: 'update_card', cardId: card.id, packageId }, patchCard({ packageId }));
+  };
+  /** Mudar a etiqueta (01/12/2026; desde 09/12/2026 com o pacote de compra junto, quando preciso): se o
+   * pacote do card serve para a etiqueta nova, ou não há pacote e a regra não exige, grava só a etiqueta.
+   * Indo para MAT ou EQP com pacote cadastrado, abre a escolha do pacote da etiqueta nova (os dois gravam
+   * num envio só). Saindo de MAT ou EQP com pacote, pergunta e tira o pacote junto. */
+  const changeTag = (next: PendingTag) => {
+    setError('');
+    const keeps = currentPackage ? currentPackage.tag === next : !packageRequired(card.origin, next, packages);
+    if (keeps) {
+      setTagChange(undefined);
+      void run({ type: 'update_card', cardId: card.id, tag: next }, patchCard({ tag: next }));
+      return;
+    }
+    if (isPurchaseCardTag(next) && packageChoices(packages, next).length) {
+      const ids = suggestedPackageIds(data.servicePackages, card.sourceId, next, packages);
+      setTagChange({ tag: next, packageId: ids.length === 1 ? ids[0] : '' });
+      return;
+    }
+    void dropPackageWithTag(next);
+  };
+  const dropPackageWithTag = async (next: PendingTag) => {
+    setTagChange(undefined);
+    const ok = await confirm({
+      title: `Mudar a etiqueta para ${PENDING_TAG_LABELS[next]}?`,
+      description: `O pacote de compra ${packageName ?? ''} não é ${PENDING_TAG_LABELS[next]}: sai do card junto com a troca.`,
+      confirmLabel: 'Trocar e tirar o pacote',
+    });
+    if (ok) await run({ type: 'update_card', cardId: card.id, tag: next, packageId: null }, patchCard({ tag: next, packageId: null }));
+  };
+  const saveTagChange = async () => {
+    if (!tagChange) return;
+    if (!tagChange.packageId && packageRequired(card.origin, tagChange.tag, packages)) return setError(PACKAGE_REQUIRED_MESSAGE);
+    const packageId = tagChange.packageId || null;
+    const ok = await run(
+      { type: 'update_card', cardId: card.id, tag: tagChange.tag, packageId },
+      patchCard({ tag: tagChange.tag, packageId }),
+    );
+    if (ok) setTagChange(undefined);
+  };
   /** Trocar o responsável pede confirmação (16/11/2026): o campo gravava na hora, e um toque errado passava
    * a tarefa para outra pessoa, com e-mail. O campo segue mostrando o responsável gravado enquanto a
    * pergunta está aberta; cancelar não muda nada. Qualquer pessoa do quadro troca (decisão do gerente, no
@@ -443,6 +526,7 @@ export function PendingCardDialog({
               </select>
             </label>
             <OriginChip card={card} />
+            <PackageChip name={packageName} />
             <SignalChip card={card} today={today} />
           </div>
           <button type="button" className="button-ghost" onClick={onClose}>
@@ -474,20 +558,94 @@ export function PendingCardDialog({
               }}
             />
             {/* Etiqueta (01/12/2026): troca com um toque e grava na hora; não há "nenhuma". O card antigo,
-                sem etiqueta, pede a escolha aqui. */}
+                sem etiqueta, pede a escolha aqui. Com pacote de compra em jogo (09/12/2026), a troca pode
+                pedir o pacote da etiqueta nova no mesmo envio (`tagChange`). */}
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold text-slate-600">Etiqueta</span>
-              <TagPicker
-                value={card.tag}
-                onChange={tag =>
-                  void run({ type: 'update_card', cardId: card.id, tag }, view => ({
-                    ...view,
-                    cards: view.cards.map(c => (c.id === card.id ? { ...c, tag } : c)),
-                  }))
-                }
-              />
-              {!card.tag && <span className="text-xs text-amber-800">Card criado antes da etiqueta: escolha uma.</span>}
+              <TagPicker value={tagChange?.tag ?? card.tag} onChange={changeTag} />
+              {!card.tag && !tagChange && <span className="text-xs text-amber-800">Card criado antes da etiqueta: escolha uma.</span>}
             </div>
+            {tagChange && (
+              <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                <p>
+                  Para mudar a etiqueta {card.tag ? `de ${PENDING_TAG_LABELS[card.tag]} ` : ''}para {PENDING_TAG_LABELS[tagChange.tag]}
+                  {currentPackage
+                    ? `, o pacote ${currentPackage.name} (${PENDING_TAG_LABELS[currentPackage.tag]}) precisa ser trocado:`
+                    : ','}{' '}
+                  escolha o pacote de compra {PENDING_TAG_LABELS[tagChange.tag]}
+                  {packageRequired(card.origin, tagChange.tag, packages) ? '' : ' (ou nenhum)'}. Etiqueta e pacote gravam juntos.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    className="field w-auto py-1.5"
+                    aria-label={`Pacote de compra ${PENDING_TAG_LABELS[tagChange.tag]}`}
+                    value={tagChange.packageId}
+                    onChange={event => setTagChange({ ...tagChange, packageId: event.target.value })}
+                  >
+                    <option value="">{packageRequired(card.origin, tagChange.tag, packages) ? 'Escolha…' : 'Sem pacote'}</option>
+                    {packageChoices(packages, tagChange.tag).map(pkg => (
+                      <option key={pkg.id} value={pkg.id}>
+                        {pkg.name}
+                        {suggestedPackageIds(data.servicePackages, card.sourceId, tagChange.tag, packages).includes(pkg.id)
+                          ? ' · sugerido pelo serviço'
+                          : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="button" className="button py-1.5" onClick={() => void saveTagChange()}>
+                    Gravar etiqueta e pacote
+                  </button>
+                  <button type="button" className="button-ghost py-1.5" onClick={() => setTagChange(undefined)}>
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            )}
+            {/* Pacote de compra (09/12/2026, regra 12): troca e grava na hora. Tirar só quando a regra deixa; o
+                card antigo de material ou equipamento ligado a serviço destaca que falta escolher um, com a
+                sugestão do serviço (regra 7). */}
+            {!tagChange && showPackage && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-slate-600">Pacote de compra</span>
+                <select
+                  className="field w-auto py-1.5"
+                  aria-label="Pacote de compra"
+                  value={card.packageId ?? ''}
+                  onChange={event => setPackage(event.target.value)}
+                >
+                  {(!packageNeeded || !card.packageId) && <option value="">{packageNeeded ? 'Escolha…' : 'Sem pacote'}</option>}
+                  {choices.map(pkg => (
+                    <option key={pkg.id} value={pkg.id}>
+                      {pkg.name}
+                      {pkg.tag !== card.tag ? ` (${PENDING_TAG_LABELS[pkg.tag]})` : ''}
+                      {!pkg.active ? ' (inativo)' : ''}
+                      {suggestions.includes(pkg.id) ? ' · sugerido pelo serviço' : ''}
+                    </option>
+                  ))}
+                  {card.packageId && !currentPackage && <option value={card.packageId}>{PACKAGE_MISSING_LABEL}</option>}
+                </select>
+                {needsPackage && (
+                  <span className="text-xs font-semibold text-amber-800">
+                    Pacote de compra: escolha um
+                    {suggestions.length > 0 && (
+                      <>
+                        {' '}
+                        · sugerido{' '}
+                        {suggestions.map((id, index) => (
+                          <span key={id}>
+                            {index > 0 && ', '}
+                            <button type="button" className="underline" onClick={() => setPackage(id)} title="Usar este pacote">
+                              “{nameOfPackage(id)}”
+                            </button>
+                          </span>
+                        ))}
+                      </>
+                    )}
+                    .
+                  </span>
+                )}
+              </div>
+            )}
             {statusNeedsReason(card.status) && card.statusReason && (
               <p className="break-words rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
                 <span className="font-semibold text-slate-700">Motivo {card.status === 'cancelled' ? 'do cancelamento' : 'da pausa'}:</span>{' '}

@@ -1,6 +1,14 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PendingCommand, PendingData, PendingPerson, PendingResponse, PendingSourceOptions } from '@/domain/pending-board';
+import type {
+  PendingCommand,
+  PendingData,
+  PendingPackage,
+  PendingPerson,
+  PendingResponse,
+  PendingServicePackage,
+  PendingSourceOptions,
+} from '@/domain/pending-board';
 
 /** Cliente da lista de pendência (aba 2, 10/11/2026). Mesmo desenho das abas 5 e 6: leitura e gravação
  * próprias, fora do snapshot do planejamento — GET /api/pendencias e POST /api/pendencias/commands, que
@@ -12,6 +20,11 @@ export interface PendingView extends PendingData {
   /** Quem está logado é admin (pode excluir qualquer card). */
   admin: boolean;
   actorId: string;
+  /** Pacotes de compra (09/12/2026, central de compras): os ativos e os usados por algum card da obra. Ausente
+   * quando o banco ainda não tem a migração 0071: aí o quadro fica como antes, sem pacote. */
+  packages?: PendingPackage[];
+  /** Pacotes ligados aos serviços da Linha de Balanço desta obra (sugestão no formulário e no card). */
+  servicePackages?: PendingServicePackage[];
 }
 
 export type PendingState =
@@ -61,8 +74,21 @@ export const errorText = (cause: unknown, fallback: string) => (cause instanceof
 
 const toState = (response: PendingResponse): PendingState => {
   if (!response.available) return { status: 'unavailable' };
-  const { cards, checklists, items, messages, people, admin, actorId } = response;
-  return { status: 'ready', data: { cards, checklists, items, messages, people, admin, actorId } };
+  const { cards, checklists, items, messages, people, admin, actorId, packages, servicePackages } = response;
+  return {
+    status: 'ready',
+    data: {
+      cards,
+      checklists,
+      items,
+      messages,
+      people,
+      admin,
+      actorId,
+      ...(packages ? { packages } : {}),
+      ...(servicePackages ? { servicePackages } : {}),
+    },
+  };
 };
 
 /** A conversa é de várias pessoas: ao voltar para a aba do navegador com leitura mais velha que isto, a

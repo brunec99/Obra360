@@ -6,9 +6,11 @@ import { KpiCards, Text } from '../dashboard-overview';
 import { dayMonth, pct, plural, PORTFOLIO_MODULES, type PortfolioModule } from '../model';
 import { GROUPING_NOUN, scaleLabel } from '../period';
 import type { PortfolioParams } from './params';
+import type { PurchasesPortfolioResponse } from '@/domain/purchases';
 import type { PortfolioData, PortfolioReady, PortfolioRow } from './types';
-import { usePortfolio } from './use-portfolio-data';
+import { usePortfolio, usePurchasesForPrint } from './use-portfolio-data';
 import { PORTFOLIO_STYLE } from './portfolio-styles';
+import { PurchasesSheet, purchasesAside, purchasesPrintView } from './purchases-print';
 import {
   CausesPareto,
   ComparisonTable,
@@ -102,7 +104,9 @@ import {
  * empresas, funções, serviços medidos, empreiteiros, serviços a medir, ocorrências e equipamentos) e continua em
  * quantas folhas precisar, sem cortar nada (`flowSheets`, no fim do arquivo). Desde 01/12/2026 (etiqueta da
  * restrição) cada obra do Quadro de Restrições tem a linha "Por etiqueta", e com mais de `RESTRICTIONS_SIDE_MAX` obras
- * o quadro sai em folha própria, com as obras em duas colunas. Saem só as folhas dos quadros presentes. Abre numa aba própria com escala,
+ * o quadro sai em folha própria, com as obras em duas colunas. Desde 09/12/2026 (central de compras, regra 14) a folha
+ * "COMPRAS PREVISTAS" sai depois da do Quadro de Restrições para quem tem o módulo Compras (`purchases-print.tsx`). Saem
+ * só as folhas dos quadros presentes. Abre numa aba própria com escala,
  * período, obras e quadros na URL (os mesmos parâmetros da tela) e chama a impressão do navegador quando os dados
  * chegam, ou passado o limite de espera. */
 
@@ -212,13 +216,15 @@ export function PortfolioPrint({ params }: { params: PortfolioParams }) {
     modules: params.modules,
     companies: params.companies,
   });
+  // Compras previstas (09/12/2026): lidas junto com o resto; quem não tem o módulo recebe "ausente" e fica sem a folha.
+  const purchases = usePurchasesForPrint();
   const printed = useRef(false);
   const [expired, setExpired] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setExpired(true), SOURCES_TIMEOUT_MS);
     return () => clearTimeout(timer);
   }, []);
-  const ready = state.status === 'ready' && (expired || state.loading.length === 0);
+  const ready = state.status === 'ready' && (expired || (state.loading.length === 0 && purchases.status !== 'loading'));
   const title = state.status === 'ready' ? `Dashboard geral - ${state.data.period.label}` : 'Dashboard geral';
   useEffect(() => {
     if (!ready || printed.current) return;
@@ -239,11 +245,21 @@ export function PortfolioPrint({ params }: { params: PortfolioParams }) {
       </div>
     );
   if (state.status !== 'ready' || !ready) return <p className="p-6 text-sm text-slate-500">Preparando o PDF…</p>;
-  return <PortfolioSheets ready={state} params={params} />;
+  return <PortfolioSheets ready={state} params={params} purchases={purchases.status === 'ready' ? purchases.data : undefined} />;
 }
 
-/** As folhas do PDF, já com os dados prontos (exportada para os testes conferirem o que sai no papel). */
-export function PortfolioSheets({ ready, params }: { ready: PortfolioReady; params: PortfolioParams }) {
+/** As folhas do PDF, já com os dados prontos (exportada para os testes conferirem o que sai no papel). `purchases` é a
+ * resposta de `GET /api/compras/geral` para a folha "Compras previstas" (09/12/2026); ausente = sem o módulo Compras
+ * ou leitura falhou, e a folha não sai. */
+export function PortfolioSheets({
+  ready,
+  params,
+  purchases,
+}: {
+  ready: PortfolioReady;
+  params: PortfolioParams;
+  purchases?: PurchasesPortfolioResponse;
+}) {
   const { data, works, access } = ready;
   const period = data.period;
   const end = dayMonth(period.end);
@@ -291,8 +307,8 @@ export function PortfolioSheets({ ready, params }: { ready: PortfolioReady; para
     shown('curto-prazo') && data.totals.short.percent !== undefined ? `consolidado ${pct(data.totals.short.percent)}` : undefined;
 
   // As folhas presentes, na ordem: resumo; prazo · custo · qualidade · SST (01/12/2026, com o quadro do custo);
-  // curto prazo; longo prazo e vagões; restrições e balanço; médio prazo e terminalidade; controles de obra e SST;
-  // segurança.
+  // curto prazo; longo prazo e vagões; restrições e balanço; compras previstas (09/12/2026, só com o módulo Compras);
+  // médio prazo e terminalidade; controles de obra e SST; segurança.
   const sheets: { title: string; aside?: string; body: ReactNode }[] = [];
   sheets.push({
     title: 'RESUMO E COMPARATIVO DAS OBRAS',
@@ -438,8 +454,8 @@ export function PortfolioSheets({ ready, params }: { ready: PortfolioReady; para
       <div className="dsh-panel">
         <h3>Quadro de Restrições · cards em aberto por coluna</h3>
         <p className="dsh-desc">
-          Vencido = passou da entrega; pausado conta como aberto. Embaixo, o fluxo do período e os abertos por etiqueta (MAT material, MO
-          mão de obra, SST segurança do trabalho; venc. = vencidos).
+          Vencido = passou da entrega; pausado conta como aberto. Embaixo, o fluxo do período e os abertos por etiqueta (MAT material, EQP
+          equipamento, MO mão de obra, SST segurança do trabalho; venc. = vencidos).
         </p>
         <RestrictionRows rows={data.rows} total={data.totals.restrictions} columns={split ? 2 : 1} />
         <NoDataNote module="restricoes" data={data} />
@@ -485,6 +501,12 @@ export function PortfolioSheets({ ready, params }: { ready: PortfolioReady; para
         ),
       });
   }
+  // Compras previstas (central de compras, 09/12/2026, regra 14 do modelo): logo depois do Quadro de Restrições e da
+  // Linha de Balanço, de onde a compra nasce. Só para quem tem o módulo Compras (a rota responde 403 aos demais e
+  // `purchases` não vem), com a migração 0071 (`available`) e com alguma compra visível; senão a folha não sai.
+  const purchasesView = purchases ? purchasesPrintView(purchases) : undefined;
+  if (purchasesView && purchasesView.visibleTotal > 0)
+    sheets.push({ title: 'COMPRAS PREVISTAS', aside: purchasesAside(purchasesView), body: <PurchasesSheet view={purchasesView} /> });
   if (shown('medio-prazo') || shown('terminalidade')) {
     const both = shown('medio-prazo') && shown('terminalidade');
     sheets.push({

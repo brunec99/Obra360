@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import type { LocalDate } from '@/domain/entities';
+import type { PurchasesPortfolioResponse } from '@/domain/purchases';
 import { ppcSeries } from '@/domain/rules';
 import { startOfWeek } from '@/domain/validation';
 import { hasSectionAccess } from '@/application/module-access';
@@ -52,7 +53,7 @@ import type { PortfolioInput, PortfolioRow, PortfolioSourcesResponse, PortfolioS
  * escolhidas (a última semana antes da atual em que alguma obra tem todas as linhas com Status); sem nenhuma,
  * no mês da semana atual. */
 
-type Fetched<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'absent' } | { status: 'ready'; data: T };
+export type Fetched<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'absent' } | { status: 'ready'; data: T };
 
 /** Uma leitura por URL, só quando `enabled` (cópia do `useFetched` da aba 0): 403 vira "ausente", as demais
  * falhas viram erro com a mensagem da rota. O resultado guarda a URL que o produziu. */
@@ -101,6 +102,22 @@ const parseExtras = (body: unknown): Fetched<DashboardExtrasResponse> => {
 };
 
 const listText = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} e ${items.at(-1)}`);
+
+const PURCHASES_URL = '/api/compras/geral';
+const parsePurchases = (body: unknown): Fetched<PurchasesPortfolioResponse> => {
+  const response = body as PurchasesPortfolioResponse;
+  return response && typeof response.available === 'boolean'
+    ? { status: 'ready', data: response }
+    : { status: 'error', message: 'Resposta inesperada do servidor.' };
+};
+
+/** As compras previstas para a folha "Compras previstas" do PDF do Dashboard geral (central de compras, 09/12/2026,
+ * regra 14 do modelo): uma leitura de `GET /api/compras/geral`, feita junto com as outras do PDF. 403 (a pessoa não
+ * tem o módulo Compras) vira "ausente" e a folha não sai; `available: false` (sem a migração 0071) chega como resposta
+ * pronta e a folha também não sai; erro de rede idem, sem derrubar o resto do PDF. */
+export function usePurchasesForPrint(enabled = true): Fetched<PurchasesPortfolioResponse> {
+  return useFetched(PURCHASES_URL, enabled, parsePurchases);
+}
 
 export function usePortfolio(input: PortfolioInput): PortfolioState {
   const context = usePlanning();

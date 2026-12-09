@@ -2,6 +2,14 @@ import type { LocalDate } from './entities';
 import { planDurationText } from './lob-agent-summary';
 import { formatIdp } from './lob-performance';
 import { NO_TAG_LABEL, PENDING_TAG_LABELS, PENDING_TAGS, type PendingTag } from './pending-board';
+import {
+  PURCHASE_HORIZON_MONTHS,
+  PURCHASE_URGENT_DAYS,
+  summarizePurchases,
+  type PurchaseRow,
+  type PurchasesPortfolioResponse,
+  type PurchaseSummary,
+} from './purchases';
 import { formatStockMoney } from './stock';
 import { addDays, startOfWeek } from './validation';
 import { joinList, PLAN_OK_PERCENT, PLAN_PARTIAL_PERCENT, type WeeklyCell, type WeeklyRow, type WeeklyVerdict } from './weekly-summary';
@@ -789,7 +797,88 @@ function usageSection(usage: UsageWeek, names: ReadonlyMap<string, string>): Rep
   };
 }
 
-function sectionsOf(list: readonly WorkContext[], usage: UsageWeek | undefined): ReportSection[] {
+// ─── Compras previstas (central de compras, 09/12/2026, regra 14) ────────────────────────────────────
+
+/** Uma obra com compra prevista: os quatro números dos cartões da aba Compras (`summarizePurchases`) sobre as linhas
+ * dela. */
+export interface PurchasesWorkSummary {
+  workId: string;
+  name: string;
+  summary: PurchaseSummary;
+}
+
+/** As compras previstas por obra, só das obras com alguma compra que entra na conta (prevista nos próximos 12 meses,
+ * atrasada, urgente ou sem card), em ordem de nome. Retrato de hoje: a compra nasce da Linha de Balanço na hora, não há
+ * semana. Sem a leitura ou sem a migração (`available: false`), vazio. Puro. */
+export function purchasesByWork(purchases: PurchasesPortfolioResponse | undefined): PurchasesWorkSummary[] {
+  if (!purchases?.available) return [];
+  const rowsByWork = new Map<string, PurchaseRow[]>();
+  for (const row of purchases.rows) {
+    const own = rowsByWork.get(row.workId);
+    if (own) own.push(row);
+    else rowsByWork.set(row.workId, [row]);
+  }
+  return purchases.works
+    .map(work => ({
+      workId: work.workId,
+      name: work.name,
+      summary: summarizePurchases(rowsByWork.get(work.workId) ?? [], purchases.today),
+    }))
+    .filter(item => item.summary.planned || item.summary.late || item.summary.urgent || item.summary.withoutCard)
+    .sort((a, b) => byName(a.name, b.name));
+}
+
+/** A seção "Compras previstas": uma linha por obra com compra prevista (atrasadas, sem card, urgentes e previstas nos
+ * próximos 12 meses) e, com duas ou mais, o total. Sem nenhuma obra com compra (ou sem a leitura), a seção fica fora. */
+function purchasesSection(purchases: PurchasesPortfolioResponse | undefined): ReportSection | undefined {
+  const list = purchasesByWork(purchases);
+  if (!list.length) return undefined;
+  const cell = (value: number, tone?: ReportTone): ReportCell => ({ main: formatInt(value), ...(value && tone ? { tone } : {}) });
+  const footnotes: string[] = [];
+  if (list.length > 1) {
+    const total = (pick: (summary: PurchaseSummary) => number) => sum(list, item => pick(item.summary));
+    footnotes.push(
+      `Total: ${count(
+        total(s => s.late),
+        'atrasada',
+        'atrasadas',
+      )}, ${formatInt(total(s => s.withoutCard))} sem card, ${count(
+        total(s => s.urgent),
+        'urgente',
+        'urgentes',
+      )} e ${count(
+        total(s => s.planned),
+        'prevista',
+        'previstas',
+      )} nos próximos ${PURCHASE_HORIZON_MONTHS} meses.`,
+    );
+  }
+  footnotes.push(
+    `Atrasada: "começar até" passou sem card ou com card em A fazer, ou entrega vencida com card aberto; urgente: começar até em ${PURCHASE_URGENT_DAYS} dias; sem card: sem card no Quadro de Restrições. Concluídas e serviços já iniciados ficam fora.`,
+  );
+  return {
+    key: 'compras',
+    title: 'Compras previstas',
+    note: 'retrato de hoje, pela Linha de Balanço',
+    columns: ['Atrasadas', 'Sem card', 'Urgentes', `Previstas · ${PURCHASE_HORIZON_MONTHS} meses`],
+    rows: list.map(item => ({
+      work: item.name,
+      cells: [
+        cell(item.summary.late, 'bad'),
+        cell(item.summary.withoutCard, 'warn'),
+        cell(item.summary.urgent, 'warn'),
+        cell(item.summary.planned),
+      ],
+    })),
+    footnotes,
+  };
+}
+
+function sectionsOf(
+  list: readonly WorkContext[],
+  usage: UsageWeek | undefined,
+  purchases: PurchasesPortfolioResponse | undefined,
+): ReportSection[] {
   const legalization = legalizationNote(list);
   const sections = [
     sectionOf(
@@ -806,6 +895,7 @@ function sectionsOf(list: readonly WorkContext[], usage: UsageWeek | undefined):
       'Sem dado de controles',
     ),
     entriesSection(list),
+    purchasesSection(purchases),
     sectionOf(
       { key: 'sst', title: '3 · SST' },
       [safetyOpenColumn, safetyFlowColumn, deathColumn, checklistColumn],
@@ -888,6 +978,26 @@ function attentionOf(list: readonly WorkContext[], sources: WeeklyReportSources,
         ? `${label}, ${total === 1 ? 'da' : 'todas da'} obra ${overdue[0].name}.`
         : `${label}; ${overdue[0].name} tem ${formatInt(overdue[0].count)}.`,
     );
+  }
+
+  // 4b. Compras previstas atrasadas e sem card, somando as obras (central de compras, 09/12/2026, regra 14).
+  const purchases = purchasesByWork(sources.purchases);
+  const latePurchases = ranked(purchases.map(item => ({ name: item.name, count: item.summary.late })));
+  const withoutCard = ranked(purchases.map(item => ({ name: item.name, count: item.summary.withoutCard })));
+  if (latePurchases.length || withoutCard.length) {
+    const parts = [
+      latePurchases.length
+        ? `${count(
+            sum(latePurchases, item => item.count),
+            'atrasada',
+            'atrasadas',
+          )} ${byWorkList(latePurchases)}`
+        : '',
+      withoutCard.length
+        ? `${formatInt(sum(withoutCard, item => item.count))} sem card no Quadro de Restrições ${byWorkList(withoutCard)}`
+        : '',
+    ].filter(Boolean);
+    out.push(`Compras previstas: ${parts.join('; ')}.`);
   }
 
   // 5. Segurança aberta há mais de 7 dias e risco de morte em aberto.
@@ -1066,7 +1176,7 @@ export function buildWeeklyReport(sources: WeeklyReportSources): WeeklyReport {
     sentence: sentenceOf(range, list, now, before),
     cards: cardsOf(now, before),
     routine,
-    sections: sectionsOf(list, sources.usage),
+    sections: sectionsOf(list, sources.usage, sources.purchases),
     attention: attentionOf(list, sources, now),
   };
 }

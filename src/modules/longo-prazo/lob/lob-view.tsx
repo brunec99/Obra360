@@ -82,6 +82,7 @@ import { CRITICAL_COLOR, ZOOM_SCALE_MAX, ZOOM_SCALE_MIN, ZOOM_SCALE_STEP, signed
 import { LobTable } from './lob-table';
 import { LobActivityPanel } from './lob-activity-panel';
 import { useServiceRestrictions } from './service-restrictions';
+import { useServicePackages } from './service-packages';
 import { LobLocalsPanel } from './lob-locals-panel';
 import { LobLaunchDialog } from './lob-launch-dialog';
 import { LobBaselinesPanel } from './lob-baselines-panel';
@@ -638,6 +639,9 @@ function LobViewInner({ workId }: { workId: string }) {
   const canPend = hasSectionAccess('restricoes', { developer, modules });
   // Restrições de cada serviço, para o painel do bloco (24/11/2026): cards do quadro ligados a serviços.
   const restrictions = useServiceRestrictions(workId, canPend);
+  // Pacotes de compra de cada serviço, para o painel do bloco (09/12/2026, central de compras). Quem abre a
+  // Linha de Balanço tem o módulo Longo prazo, que a rota aceita; sem a migração 0071 a seção não aparece.
+  const purchases = useServicePackages(workId, true);
   const [pending, setPending] = useState<PendingSource>();
 
   const ready = context.state === 'ready' ? context : undefined;
@@ -1747,6 +1751,7 @@ function LobViewInner({ workId }: { workId: string }) {
             onSelect={setSelectedId}
             onCreatePending={canPend ? createPending : undefined}
             restrictions={canPend ? restrictions.state : undefined}
+            purchases={purchases}
             onEditPackage={onEditPackage}
             workId={workId}
           />
@@ -2198,6 +2203,7 @@ function LobViewInner({ workId }: { workId: string }) {
             onSelect={setSelectedId}
             onCreatePending={canPend ? createPending : undefined}
             restrictions={canPend ? restrictions.state : undefined}
+            purchases={purchases}
             onEditPackage={onEditPackage}
             workId={workId}
           />

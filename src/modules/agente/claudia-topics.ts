@@ -157,8 +157,9 @@ export function screenFromPath(pathname: string | null | undefined): string | un
   const section = /^\/obras\/[^/?#]+\/([^/?#]+)/.exec(path)?.[1];
   if (section !== undefined) return WORK_SECTIONS.has(section) ? section : undefined;
   if (/^\/obras\/?$/.test(path)) return 'obras';
-  // As abas do Dashboard geral (Obras, Acessos desde 15/11/2026 e Estoque desde 30/11/2026) são a mesma tela do manual.
-  if (/^\/dashboard(?:\/(?:acessos|estoque))?\/?$/.test(path)) return 'dashboard-geral';
+  // As abas do Dashboard geral (Obras, Acessos desde 15/11/2026, Estoque desde 30/11/2026 e Compras desde 09/12/2026) são a
+  // mesma tela do manual; a aba Compras tem seções próprias (screen "compras"), achadas pelo tema.
+  if (/^\/dashboard(?:\/(?:acessos|estoque|compras))?\/?$/.test(path)) return 'dashboard-geral';
   if (/^\/configuracoes(?:\/|$)/.test(path)) return 'configuracoes-gerais';
   return undefined;
 }

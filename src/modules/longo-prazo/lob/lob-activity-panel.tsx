@@ -24,6 +24,7 @@ import { formatDate, formatTimestamp } from '@/shared/format';
 import { DEVIATION_COLORS, deviationText, predecessorChoices } from './lob-model';
 import { PredecessorPicker } from './predecessor-picker';
 import { ServiceRestrictions, type ServiceRestrictionsState } from './service-restrictions';
+import { ServicePackages, type ServicePackagesHook } from './service-packages';
 
 /** Painel "Atividade selecionada" (acima do gráfico desde 11/11/2026, a pedido do usuário; antes era lateral) da Linha de Balanço (modelo de 04/11/2026, tela 1): tudo o
  * que um bloco tem se edita aqui, campo a campo, e cada campo grava sozinho ao sair ou no Enter.
@@ -139,6 +140,7 @@ export function LobActivityPanel({
   onCreatePending,
   onEditPackage,
   restrictions,
+  purchases,
   workId,
 }: {
   activity: LobActivity;
@@ -161,6 +163,9 @@ export function LobActivityPanel({
   /** Cards do Quadro de Restrições ligados a serviços (24/11/2026). Ausente para quem não tem o quadro
    * liberado: aí a lista não aparece. */
   restrictions?: ServiceRestrictionsState;
+  /** Pacotes de compra do serviço (09/12/2026, central de compras): leitura e gravação em /api/compras/servicos.
+   * Ausente, ou sem a migração 0071 / sem acesso, a seção não aparece. */
+  purchases?: ServicePackagesHook;
   workId: string;
 }) {
   const { toast } = useToast();
@@ -396,6 +401,9 @@ export function LobActivityPanel({
             </dd>
           </dl>
           <p className="mt-1 text-[11px] text-slate-400">Equipe e unidade valem para o serviço inteiro, em todos os locais.</p>
+          {purchases && service && (
+            <ServicePackages purchases={purchases} serviceId={service.id} readOnly={readOnly} today={today} titleClassName={sectionTitle} />
+          )}
           {restrictions && service && (
             <ServiceRestrictions
               state={restrictions}

@@ -13,6 +13,7 @@ import {
 import { MODULES } from '../src/application/module-access';
 import { NON_FULFILLMENT_CAUSES } from '../src/domain/entities';
 import { STOCK_ENTRY_NOTICE_PERMISSION, STOCK_ENTRY_STATUS_LABEL } from '../src/domain/stock-entry';
+import { PURCHASE_STATUS_LABELS } from '../src/domain/purchases';
 import { AGENT_TOOL_SPECS, runAgentTool, type ToolContext } from '../src/application/use-cases/agent-tools';
 import { AGENT } from '../src/modules/agente/agent-identity';
 import { screenBlock } from '../src/infrastructure/agent/chat';
@@ -88,7 +89,8 @@ test('toda tela do sistema tem ao menos uma seção do manual, e o índice lista
   // 20000 para 20500 em 02/12/2026: a seção das Informações do projeto (data de início) no médio prazo.
   // 20500 para 21000 em 03/12/2026: as seções de atualizar pelo fluxo e de imprimir a Linha de Balanço.
   // 21000 para 21500 em 07/12/2026: as seções da entrada de nota e da visão Entradas do Estoque (2.5).
-  assert.ok(index.length <= 21500, `índice grande demais: ${index.length} caracteres`);
+  // 21500 para 22000 em 09/12/2026: a tela da central de compras (aba Compras do Dashboard geral), com três seções.
+  assert.ok(index.length <= 22000, `índice grande demais: ${index.length} caracteres`);
 });
 
 test('busca pelo id exato e pelo id dentro da frase devolve só aquela seção', () => {
@@ -200,6 +202,48 @@ test('o manual do estoque explica a entrada de nota: situações, aviso ao Supri
   const first = (query: string) => findManualSections(query)[0]?.id;
   assert.equal(first('como dou entrada na nota fiscal pelo código de barras da DANFE?'), 'estoque-entrada-nota');
   assert.equal(first('o que significa falha no lançamento na visão entradas?'), 'estoque-entradas');
+});
+
+test('central de compras (09/12/2026): tela "compras" com três seções, e as telas vizinhas sabem do pacote de compra e da etiqueta EQP', () => {
+  const compras = MANUAL_SECTIONS.filter(s => s.screen === 'compras');
+  assert.deepEqual(
+    compras.map(s => s.id),
+    ['compras-visao-geral', 'compras-lista-cards-e-por-pacote', 'compras-pacotes-e-ligar-servicos'],
+  );
+  assert.ok(SCREEN_LABEL.compras.includes('Compras') && SCREEN_LABEL.compras.includes('Dashboard geral'));
+  const all = compras.map(s => s.body).join('\n');
+  for (const piece of [
+    '"Ligar serviços"',
+    'começar até',
+    'EQP',
+    'Pacotes de compra',
+    '"Não precisa de compra"',
+    'Por pacote',
+    '"Criar card"',
+    'módulo **"Compras"**',
+    'dias úteis',
+    'Fora da fase 1',
+  ])
+    assert.ok(all.includes(piece), `tela compras sem "${piece}"`);
+  // Todo status da compra está explicado com o rótulo da tela.
+  for (const label of Object.values(PURCHASE_STATUS_LABELS)) assert.ok(all.includes(`**${label}**`), `status fora do manual: ${label}`);
+  // As telas que mudaram com a central de compras.
+  const etiqueta = manualSectionById('restricoes-etiqueta-filtro')!.body;
+  assert.ok(etiqueta.includes('**EQP**') && etiqueta.includes('"Pacote de compra"') && etiqueta.includes('filtro **"Pacote"**'));
+  assert.ok(manualSectionById('vagoes-lista-de-pendencia')!.body.includes('"Pacote de compra"'));
+  assert.ok(manualSectionById('longo-prazo-bloco-linhas-restricoes-detalhes')!.body.includes('## Pacotes de compra no painel'));
+  assert.ok(manualSectionById('dashboard-geral-visao-geral')!.body.includes('**"Compras"**'));
+  assert.ok(manualSectionById('dashboard-geral-controles-e-sst')!.body.includes('começo atrasado'));
+  assert.ok(manualSectionById('dashboard-geral-pdf')!.body.includes('**Compras previstas**'));
+  assert.ok(manualSectionById('resumo-semanal-email')!.body.includes('**compras previstas**'));
+  assert.ok(manualSectionById('agente-claudia-geral')!.body.includes('**compras previstas**'));
+  assert.ok(manualSectionById('acesso-perfis-modulos')!.body.includes('módulo **"Compras"**'));
+  assert.ok(manualSectionById('configuracoes-usuarios-acessos')!.body.includes('Compras (desde 09/12/2026'));
+  // A busca pelo tema cai na tela Compras.
+  const first = (query: string) => findManualSections(query)[0];
+  assert.equal(first('o que o suprimentos precisa comprar e até quando começar a compra?')?.screen, 'compras');
+  assert.equal(first('como cadastro um pacote de compra e ligo os serviços?')?.id, 'compras-pacotes-e-ligar-servicos');
+  assert.equal(first('como crio o card da compra pela aba compras?')?.id, 'compras-lista-cards-e-por-pacote');
 });
 
 test('screenBlock descreve a tela conhecida e ignora a desconhecida', () => {

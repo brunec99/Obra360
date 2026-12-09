@@ -129,6 +129,30 @@ seção é `'entradas'`. As contas puras estão em `src/domain/stock-entry-repor
 `weekly-report-sources.ts` (`listStockEntriesForWorks`). O limite de seções de Controles de obra passou de 4 para 5,
 porque a nova não cabia. Não validado com e-mail real.
 
+## Compras previstas no resumo (09/12/2026)
+
+Regra 14 do modelo "Central de compras · fase 1", aprovado em 09/12/2026 ([Central de compras](central-compras.md)):
+**o relatório de sábado cita as compras atrasadas e sem card**. A leitura é a mesma da aba "Compras" do Dashboard
+geral (`readPurchasesPortfolio`, em `src/infrastructure/repositories/supabase/purchases-portfolio.ts`): uma compra
+prevista é um serviço da Linha de Balanço ligado a um pacote de compra; "começar até" = véspera útil do início do
+primeiro bloco menos o lead time, em dias úteis no calendário da obra; **atrasada** = começar até já passou sem
+card (ou com card em A fazer) ou entrega vencida com card aberto; **sem card** = sem card no Quadro de Restrições
+(ou só com card cancelado). Concluídas e serviços já iniciados ficam de fora. **Como ficou (`src/domain/weekly-report.ts`,
+`purchasesSection` e `purchasesByWork`):** seção **"Compras previstas"** (nota "retrato de hoje, pela Linha de
+Balanço"), uma linha por obra com compra, colunas Atrasadas | Sem card | Urgentes | Previstas · 12 meses, tons
+de alerta nas duas primeiras, rodapé "Total: …" com duas ou mais obras e a legenda curta dos status; entra em
+`sectionsOf` depois das entradas de nota e antes da SST. Ponto de atenção 4b, logo após as restrições vencidas:
+"Compras previstas: N atrasadas (Obra…); M sem card no Quadro de Restrições (Obra…)." (só quando há atrasada ou
+sem card). O teto de tabelas do e-mail subiu de 5 para 6 (`weekly-report-render.ts`), para a seção não expulsar
+a de uso do sistema. A leitura entra em `composeWeeklyReportSources` (`src/infrastructure/email/weekly-report-sources.ts`)
+junto com as outras fontes, com `canCreateCards` e `canEdit` falsos; falha de leitura vira ausente. Sem a
+migração 0071 (`available: false`) ou sem leitura, a seção e o ponto de atenção somem, sem derrubar o resto, como
+as outras seções opcionais. Testes em `tests/weekly-report.test.ts`.
+
+A célula "Restrições" e o ponto de atenção das vencidas passaram a conhecer a quinta etiqueta, **EQP**
+(`tests/weekly-report.test.ts` e `tests/weekly-summary.test.ts`); onde não há card EQP ela sai zerada ou some, pela
+regra que já valia para as outras.
+
 ## Incidente: o envio de sábado nunca ligou (corrigido em 01/12/2026, publicado na V1.7.1)
 
 **O que se viu.** Em 01/12/2026 o usuário avisou que os e-mails automáticos tinham parado. Na fila

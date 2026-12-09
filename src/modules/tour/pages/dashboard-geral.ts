@@ -10,8 +10,9 @@ import type { TourStep } from '../tours';
  * Desde 01/12/2026 (pedidos "todo dado no Dashboard geral" e "prazo, custo, qualidade e SST"): o quadro dos pilares
  * (`geral-pilares`), o custo (`geral-custo`), o Diário de Obra (`geral-diario`) e a terminalidade num grupo próprio,
  * Qualidade (`geral-qualidade`); os quadros ficam sob os cabeçalhos Prazo, Custo, Controles de obra, Qualidade e SST.
- * Desde 15/11/2026 o admin vê duas abas no topo, Obras (esta página) e Acessos (tour próprio, `pages/acessos.ts`);
- * o alvo `acessos-abas` é o mesmo nos dois tours e, para quem não é admin, não existe e o passo é pulado.
+ * Desde 15/11/2026 há abas no topo: Obras (esta página), Estoque (30/11, módulo Estoque), Compras (09/12/2026, módulo
+ * Compras, tour próprio em `pages/compras-geral.ts`) e Acessos (só admin, tour próprio, `pages/acessos.ts`); o alvo
+ * `acessos-abas` é o mesmo nos tours e, para quem só tem a aba Obras, não existe e o passo é pulado.
  * A página só lê: nenhum passo descreve edição. Passo cujo alvo não está na tela (quadro escondido, módulo sem
  * acesso, celular) é pulado sozinho. A assistente de IA não abre aqui, então o passo comum dela é pulado. */
 export const steps: TourStep[] = [
@@ -26,8 +27,8 @@ export const steps: TourStep[] = [
   },
   {
     target: 'acessos-abas',
-    title: 'Obras e Acessos',
-    body: 'Só para administradores, duas abas no topo. “Obras” é esta comparação das obras. “Acessos” mostra quem entrou no Obra 360, em quais módulos e por quanto tempo. Para os demais, as abas não aparecem e a página é só a comparação das obras.',
+    title: 'As abas do Dashboard geral',
+    body: '“Obras” é esta comparação das obras. “Estoque” (módulo Estoque) põe o almoxarifado das obras lado a lado. “Compras” (módulo Compras) lista as compras previstas de todas as obras pela Linha de Balanço, com o card do Quadro de Restrições de cada uma. “Acessos” (só administradores) mostra quem entrou no Obra 360, em quais módulos e por quanto tempo. Quem só tem a aba Obras não vê as abas.',
   },
   {
     target: 'geral-ajuda',

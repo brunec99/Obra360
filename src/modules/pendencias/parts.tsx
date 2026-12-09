@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, type ReactNode } from 'react';
+import { Package } from 'lucide-react';
 import {
   NO_TAG_LABEL,
   PENDING_TAGS,
@@ -11,7 +12,12 @@ import {
 } from '@/domain/pending-board';
 import type { LocalDate } from '@/domain/long-term-plan';
 import { workPath } from '@/shared/format';
-import { initials, isLinked, originLabel, progressPercent, signalChip } from './pending-view';
+import { PACKAGE_MISSING_LABEL, initials, isLinked, originLabel, progressPercent, signalChip } from './pending-view';
+
+/** "MAT, EQP, MO, SST ou Método": a lista das etiquetas nos textos de ajuda e de erro, na ordem do quadro. */
+export const TAG_LIST_TEXT = `${PENDING_TAGS.slice(0, -1)
+  .map(tag => PENDING_TAG_LABELS[tag])
+  .join(', ')} ou ${PENDING_TAG_LABELS[PENDING_TAGS[PENDING_TAGS.length - 1]]}`;
 
 /** Peças pequenas da lista de pendência, usadas no quadro, no card aberto e no formulário de criação. */
 
@@ -57,6 +63,8 @@ export function OriginChip({ card }: { card: PendingCard }) {
  * o tipo da restrição, não a urgência. O texto sempre acompanha a cor. */
 export const TAG_TONE: Record<PendingTag, string> = {
   mat: 'bg-sky-50 text-sky-800 ring-sky-200',
+  // 09/12/2026 (central de compras): equipamento, cor própria, longe das de MAT e MO.
+  eqp: 'bg-fuchsia-50 text-fuchsia-800 ring-fuchsia-200',
   mo: 'bg-violet-50 text-violet-800 ring-violet-200',
   sst: 'bg-orange-50 text-orange-800 ring-orange-200',
   metodo: 'bg-teal-50 text-teal-800 ring-teal-200',
@@ -64,6 +72,7 @@ export const TAG_TONE: Record<PendingTag, string> = {
 /** A mesma cor, cheia: o botão escolhido no seletor e o ligado no filtro (texto branco com contraste AA). */
 export const TAG_SOLID: Record<PendingTag, string> = {
   mat: 'bg-sky-700 text-white ring-sky-700',
+  eqp: 'bg-fuchsia-700 text-white ring-fuchsia-700',
   mo: 'bg-violet-700 text-white ring-violet-700',
   sst: 'bg-orange-700 text-white ring-orange-700',
   metodo: 'bg-teal-700 text-white ring-teal-700',
@@ -74,7 +83,7 @@ const NO_TAG_TONE = 'bg-white italic text-slate-500 ring-slate-300';
 export function TagChip({ tag }: { tag?: PendingTag }) {
   if (!tag)
     return (
-      <Chip tone={NO_TAG_TONE} title="Card criado antes da etiqueta: abra o card e escolha MAT, MO, SST ou Método">
+      <Chip tone={NO_TAG_TONE} title={`Card criado antes da etiqueta: abra o card e escolha ${TAG_LIST_TEXT}`}>
         {NO_TAG_LABEL}
       </Chip>
     );
@@ -85,7 +94,25 @@ export function TagChip({ tag }: { tag?: PendingTag }) {
   );
 }
 
-/** Escolha da etiqueta (uma das quatro), no formulário de criação e no card aberto. Sem valor, nenhuma
+/** Pacote de compra do card (09/12/2026, central de compras, regra 12): chip neutro ao lado da etiqueta, com
+ * o nome do pacote; o que saiu do cadastro aparece como "pacote excluído". Sem pacote, nada. */
+export function PackageChip({ name }: { name?: string }) {
+  if (!name) return null;
+  const missing = name === PACKAGE_MISSING_LABEL;
+  return (
+    <Chip
+      tone={missing ? 'bg-white italic text-slate-500 ring-slate-300' : 'bg-slate-100 text-slate-700 ring-slate-300'}
+      title={missing ? 'O pacote de compra deste card saiu do cadastro' : `Pacote de compra: ${name}`}
+    >
+      {/* O Chip embrulha o conteúdo num único span truncado: o ícone vai em linha, com respiro à direita. */}
+      <Package size={11} aria-hidden className="mr-1 inline align-[-1px]" />
+      <span className="sr-only">Pacote de compra: </span>
+      {name}
+    </Chip>
+  );
+}
+
+/** Escolha da etiqueta (uma das cinco), no formulário de criação e no card aberto. Sem valor, nenhuma
  * fica marcada: no formulário a pessoa precisa escolher; no card antigo, a primeira escolha grava. */
 export function TagPicker({
   value,

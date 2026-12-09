@@ -835,10 +835,15 @@ Com o custo de todos os pacotes com blocos apropriado, o avanço físico, o prev
   },
   {
     id: 'longo-prazo-bloco-linhas-restricoes-detalhes',
-    title: 'Linha de Balanço: datas da linha de base, linhas vermelhas do bloco, restrições do serviço e janela de detalhes',
+    title:
+      'Linha de Balanço: datas da linha de base, linhas vermelhas do bloco, restrições e pacotes de compra do serviço e janela de detalhes',
     summary:
-      'Datas da linha de base na Tabela e no painel; linhas vermelhas do que prende o bloco, restrições do serviço; dois cliques abrem os detalhes.',
+      'Datas da linha de base na Tabela e no painel; linhas vermelhas do que prende o bloco, restrições e pacotes de compra do serviço; dois cliques abrem os detalhes.',
     keywords: [
+      'pacotes de compra no painel',
+      'pacote de compra do serviço',
+      'ligar outro pacote',
+      'criar card da compra no bloco',
       'linhas vermelhas',
       'linha vermelha fina',
       'o que prende o bloco',
@@ -864,11 +869,15 @@ Desde 24/11/2026, ao clicar num bloco da visão "Linha de Balanço", o gráfico 
 
 ## Restrições do serviço no painel
 
-No painel do bloco, abaixo de equipe e unidade, a lista **"Restrições do serviço (N em aberto)"** mostra os cards do Quadro de Restrições (aba 1.4) ligados ao serviço do bloco: título, etiqueta (MAT, MO, SST, Método ou "Sem etiqueta", desde 01/12/2026), sinal de prazo ("Atrasada…", "Começa em…"), coluna, data de entrega, "começar até", responsável, motivo da pausa e o começo da descrição. Clicar no título abre o card no quadro. As concluídas e canceladas ficam em "Ver N já concluídas ou canceladas". As restrições são do **serviço inteiro**, em todos os locais, como o botão "Criar pendência do serviço", e a lista atualiza quando um card é criado por ele ou pela Claudia. Restrições avulsas ou ligadas a tarefas do médio prazo não aparecem aqui: estão no quadro. A lista só existe para quem tem o Quadro de Restrições liberado.
+No painel do bloco, abaixo de equipe e unidade, a lista **"Restrições do serviço (N em aberto)"** mostra os cards do Quadro de Restrições (aba 1.4) ligados ao serviço do bloco: título, etiqueta (MAT, EQP, MO, SST, Método ou "Sem etiqueta", desde 01/12/2026; EQP desde 09/12/2026) e, no card de compra, o pacote, sinal de prazo ("Atrasada…", "Começa em…"), coluna, data de entrega, "começar até", responsável, motivo da pausa e o começo da descrição. Clicar no título abre o card no quadro. As concluídas e canceladas ficam em "Ver N já concluídas ou canceladas". As restrições são do **serviço inteiro**, em todos os locais, como o botão "Criar pendência do serviço", e a lista atualiza quando um card é criado por ele ou pela Claudia. Restrições avulsas ou ligadas a tarefas do médio prazo não aparecem aqui: estão no quadro. A lista só existe para quem tem o Quadro de Restrições liberado.
+
+## Pacotes de compra no painel (desde 09/12/2026)
+
+Logo abaixo das restrições, a seção **"Pacotes de compra"** do painel do bloco mostra, para quem tem o módulo Compras ou edita a Linha de Balanço, os pacotes de compra ligados ao **serviço** do bloco (a ligação é do serviço inteiro na obra, não do pavimento): o nome do pacote com a etiqueta (MAT ou EQP), o lead time em dias úteis, o **"começar até"** da compra (a véspera útil do início do primeiro bloco do serviço menos o lead time, no calendário da obra) e o card do Quadro de Restrições dessa compra, ou **"sem card"** com o botão **"Criar card"**, que abre o formulário do quadro já preenchido ("Comprar: pacote · serviço", etiqueta, pacote, serviço, lead time). O botão **"+ Ligar outro pacote"** liga mais um pacote ao serviço, com o lead time próprio, e o "x" de cada linha desliga; as duas ações entram no histórico da Linha de Balanço. Quem tem só o papel consulta vê a seção sem os botões. Serviço marcado "Não precisa de compra" (na tela "Ligar serviços" da aba Compras) mostra essa marca no lugar dos pacotes. O que se vê aqui é o mesmo da aba Compras do Dashboard geral, uma obra e um serviço por vez (seções da tela "Compras").
 
 ## Dois cliques: janela de detalhes
 
-Dois cliques num bloco abrem os **detalhes numa janela**, como o duplo clique numa tarefa do médio prazo: é o mesmo painel (datas, duração, dependências, equipe, unidade, restrições do serviço, situação, fotos da medição e excluir), com os mesmos campos editáveis para quem edita. Esc, o "X" ou um clique fora fecham. O painel acima do gráfico continua aparecendo com um clique.`,
+Dois cliques num bloco abrem os **detalhes numa janela**, como o duplo clique numa tarefa do médio prazo: é o mesmo painel (datas, duração, dependências, equipe, unidade, restrições e pacotes de compra do serviço, situação, fotos da medição e excluir), com os mesmos campos editáveis para quem edita. Esc, o "X" ou um clique fora fecham. O painel acima do gráfico continua aparecendo com um clique.`,
   },
   {
     id: 'longo-prazo-lob-pacote',
@@ -1118,7 +1127,7 @@ O que for trazido é salvo sozinho em seguida, como qualquer alteração do cron
 Como no médio prazo: a grade abre bloqueada ("Liberar edição"), cada alteração é salva sozinha (sem revisão nem motivo, desde 17/11/2026), um lembrete aparece enquanto não houver linha de base e "Definir linha de base" congela as datas gravadas, só quando você clicar.
 
 ## Criar pendência a partir de uma linha
-Desde 19/11/2026, "Criar pendência", na barra de ferramentas do Gantt (ao lado de "Informações") e no rodapé de "Informações da tarefa", cria um card no "Quadro de Restrições" (aba 1.4) ligado à linha selecionada, como no médio prazo e na Linha de Balanço. Você informa só o título, a etiqueta (MAT, MO, SST ou Método, obrigatória), o tempo de execução em dias úteis e o responsável: a entrega é o dia útil anterior ao início da linha e acompanha a reprogramação (mudou a data da linha, muda a entrega do card). As anotações da linha entram na descrição do card criado sem descrição. Funciona com a grade bloqueada e não altera o cronograma.
+Desde 19/11/2026, "Criar pendência", na barra de ferramentas do Gantt (ao lado de "Informações") e no rodapé de "Informações da tarefa", cria um card no "Quadro de Restrições" (aba 1.4) ligado à linha selecionada, como no médio prazo e na Linha de Balanço. Você informa só o título, a etiqueta (MAT, EQP, MO, SST ou Método, obrigatória), o tempo de execução em dias úteis e o responsável: a entrega é o dia útil anterior ao início da linha e acompanha a reprogramação (mudou a data da linha, muda a entrega do card). As anotações da linha entram na descrição do card criado sem descrição. Funciona com a grade bloqueada e não altera o cronograma.
 
 O botão fica desabilitado, com o motivo ao passar o mouse, em tarefa-resumo e em linha nova ou com alteração ainda não salva ("Espere o cronograma salvar antes de criar a pendência"). Só aparece para quem tem o Quadro de Restrições (aba 1.4) liberado; o perfil não muda isso. No quadro, o card aparece com a origem "Gantt de legalização · nome da linha" e entra no filtro de origem "Médio prazo" (as duas origens são tarefas de cronograma). Se a linha for excluída do Gantt, o card fica com a última data gravada e avisa. No formulário "+ Nova pendência" do próprio quadro, a lista "Ligar a" ainda não oferece as linhas do Gantt de legalização: crie pelo botão do Gantt.
 

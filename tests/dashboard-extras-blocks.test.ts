@@ -449,6 +449,7 @@ test('restrições: abertos, vencidos, começo atrasado e o fluxo do período', 
   // Nenhum card com etiqueta: as quatro aparecem zeradas e "Sem etiqueta" leva todos os abertos.
   assert.deepEqual(block.byTag, [
     { tag: 'mat', label: 'MAT', open: 0, overdue: 0 },
+    { tag: 'eqp', label: 'EQP', open: 0, overdue: 0 },
     { tag: 'mo', label: 'MO', open: 0, overdue: 0 },
     { tag: 'sst', label: 'SST', open: 0, overdue: 0 },
     { tag: 'metodo', label: 'Método', open: 0, overdue: 0 },
@@ -456,7 +457,8 @@ test('restrições: abertos, vencidos, começo atrasado e o fluxo do período', 
   ]);
 });
 
-test('restrições: abertos e vencidos por etiqueta, as quatro sempre e "Sem etiqueta" só quando houver', () => {
+// 09/12/2026 (central de compras, regra 12): a etiqueta EQP entrou entre MAT e MO, e a quebra passou a ter cinco sempre.
+test('restrições: abertos e vencidos por etiqueta, as cinco sempre e "Sem etiqueta" só quando houver', () => {
   const cards = [
     card('a', { tag: 'mat', dueDate: '2026-11-12' }), // MAT vencido
     card('b', { tag: 'mat', status: 'paused', statusReason: 'aguardando' }), // MAT aberto
@@ -470,6 +472,7 @@ test('restrições: abertos e vencidos por etiqueta, as quatro sempre e "Sem eti
   assert.equal(block.overdue, 3);
   assert.deepEqual(block.byTag, [
     { tag: 'mat', label: 'MAT', open: 2, overdue: 1 },
+    { tag: 'eqp', label: 'EQP', open: 0, overdue: 0 },
     { tag: 'mo', label: 'MO', open: 1, overdue: 1 },
     { tag: 'sst', label: 'SST', open: 1, overdue: 1 },
     { tag: 'metodo', label: 'Método', open: 0, overdue: 0 },
@@ -492,7 +495,7 @@ test('restrições: abertos e vencidos por etiqueta, as quatro sempre e "Sem eti
   assert.deepEqual(mixed.byTag.at(-1), { tag: null, label: 'Sem etiqueta', open: 2, overdue: 1 });
   assert.deepEqual(
     mixed.byTag.map(item => item.label),
-    ['MAT', 'MO', 'SST', 'Método', 'Sem etiqueta'],
+    ['MAT', 'EQP', 'MO', 'SST', 'Método', 'Sem etiqueta'],
   );
 });
 

@@ -125,6 +125,7 @@ const MODEL: WeeklyWorkInput[] = [
         byResponsible: [],
         byTag: [
           { tag: 'mat', label: 'MAT', open: 6, overdue: 4 },
+          { tag: 'eqp', label: 'EQP', open: 0, overdue: 0 },
           { tag: 'mo', label: 'MO', open: 3, overdue: 2 },
           { tag: 'sst', label: 'SST', open: 0, overdue: 0 },
           { tag: 'metodo', label: 'Método', open: 3, overdue: 1 },

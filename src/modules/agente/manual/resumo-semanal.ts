@@ -4,7 +4,8 @@ import type { ManualSection } from './types';
  * fora de hora e como saber se saiu. Escrito a partir das regras 12 a 20 do modelo de 12/11/2026 e das 13 regras do
  * modelo "Relatório semanal do Obra 360" (01/12/2026), que trouxe todos os indicadores; descreve só o que está
  * implementado. O bloco "Entradas de nota" vem da regra 15 do modelo "Entrada de nota" (07/12/2026), com as contas de
- * `summarizeStockEntries` (domain/stock-entry.ts). */
+ * `summarizeStockEntries` (domain/stock-entry.ts). As compras atrasadas e sem card (09/12/2026) vêm da regra 14 do modelo
+ * "Central de compras · fase 1". */
 export const sections: ManualSection[] = [
   {
     id: 'resumo-semanal-email',
@@ -33,6 +34,7 @@ export const sections: ManualSection[] = [
       'overview da semana',
       'e-mail não chegou',
       'resumo não saiu',
+      'compras atrasadas no e-mail',
     ],
     screen: 'dashboard-geral',
     body: `## O que é o relatório semanal
@@ -49,11 +51,11 @@ Todo **sábado, às 08:00** (horário de Brasília), o sistema manda um e-mail c
 1. A **frase de abertura**, com os números dos cartões.
 2. **Oito cartões**: obras que cumpriram tudo, PPC das obras (somando as linhas das obras apuradas), obras com o físico atrás do planejado, restrições vencidas, pendências de terminalidade em aberto, apontamentos de segurança em aberto, checklists com não conformidade e efetivo médio. Cada cartão tem uma seta contra a semana anterior: verde quando melhorou, vermelha quando piorou (para restrições, terminalidade e segurança, cair é melhorar).
 3. **Quem cumpriu a semana**: planejamento, histograma, produtividade e Diário de Obra de cada obra, com um selo e o detalhe embaixo.
-4. **1 · Prazo**: curto prazo (PPC da semana, das 4 últimas semanas e a causa principal), físico da Linha de Balanço (medido contra planejado, em pontos percentuais, com o IDP), médio prazo (tarefas atrasadas e variação contra a linha de base em dias úteis) e Quadro de Restrições (vencidas e em aberto; desde 01/12/2026, também as etiquetas com card em aberto, como "MAT 5 (2 vencidas), Método 7": MAT = material, MO = mão de obra, SST = segurança do trabalho; as etiquetas sem nenhum card aberto ficam de fora para caber na célula). Embaixo, a legalização das obras que têm o Gantt de legalização.
+4. **1 · Prazo**: curto prazo (PPC da semana, das 4 últimas semanas e a causa principal), físico da Linha de Balanço (medido contra planejado, em pontos percentuais, com o IDP), médio prazo (tarefas atrasadas e variação contra a linha de base em dias úteis) e Quadro de Restrições (vencidas e em aberto; desde 01/12/2026, também as etiquetas com card em aberto, como "MAT 5 (2 vencidas), Método 7": MAT = material, EQP = equipamento, MO = mão de obra, SST = segurança do trabalho; as etiquetas sem nenhum card aberto ficam de fora para caber na célula). Embaixo, a legalização das obras que têm o Gantt de legalização. Desde 09/12/2026, vem também a linha das **compras previstas** (central de compras, aba Compras do Dashboard geral): quantas compras estão **atrasadas** (o "começar até" passou sem card ou com o card parado em "A fazer") e quantas estão **sem card**, por obra, para o Suprimentos e a engenharia saberem o que precisa de card já.
 5. **2 · Controles de obra**: terminalidade (em aberto e resolvidas), histograma (efetivo médio por dia, pico e parcela de empreiteiro), produtividade (parcela medida e o serviço com mais homens-dia) e estoque (saídas lançadas no Sienge e itens abaixo do mínimo, quando a posição do Sienge foi lida). Desde 07/12/2026 vem também o bloco **"Entradas de nota"** da semana, por obra: notas lançadas no Sienge pela entrada de nota da aba 2.5, divergentes, falhas no lançamento, a média de dias entre a emissão da nota e a entrada e os fornecedores com divergência (a mesma nota avisada várias vezes conta uma). Ele sai do registro do Obra 360, e não do Sienge: aparece mesmo quando a posição do estoque não pôde ser lida.
 6. **3 · SST**: apontamentos de segurança em aberto (e os abertos há mais de 7 dias), feitos e finalizados na semana, graves em aberto e checklists de equipamento (inspeções, não conformidades e pendentes).
 7. **Uso do sistema**: as obras com mais horas no sistema na semana, quantas pessoas entraram e as telas mais usadas, mais as conversas e o gasto da Claudia.
-8. Até **8 pontos de atenção**, nesta ordem: pior PPC abaixo de 80% com a causa principal, obras sem apuração, físico mais atrasado, restrições vencidas (com as etiquetas dos vencidos, somando as obras), segurança aberta há mais de 7 dias e graves, checklists com não conformidade, falta de diário e estoque abaixo do mínimo.
+8. Até **8 pontos de atenção**, nesta ordem: pior PPC abaixo de 80% com a causa principal, obras sem apuração, físico mais atrasado, restrições vencidas (com as etiquetas dos vencidos, somando as obras), segurança aberta há mais de 7 dias e graves, checklists com não conformidade, falta de diário, estoque abaixo do mínimo e, desde 09/12/2026, compras atrasadas ou sem card.
 9. Os botões **Abrir o Dashboard geral nesta semana** e **Abrir o PDF da semana** (os dois pedem login).
 
 Obra sem nenhum dado numa seção não entra na tabela; aparece embaixo, em "Sem dado de…". Vagões e FVS não entram.

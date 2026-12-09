@@ -100,14 +100,14 @@ const production = (entries: number, measured: number, launched: number, over: P
   notes: 0,
   ...over,
 });
-/** Abertos e vencidos por etiqueta, na ordem do bloco: as quatro sempre, "Sem etiqueta" só quando passada. */
+/** Abertos e vencidos por etiqueta, na ordem do bloco: as cinco sempre, "Sem etiqueta" só quando passada. */
 const tags = (
-  counts: Partial<Record<'mat' | 'mo' | 'sst' | 'metodo', [number, number]>>,
+  counts: Partial<Record<'mat' | 'eqp' | 'mo' | 'sst' | 'metodo', [number, number]>>,
   untagged?: [number, number],
 ): RestrictionsBlock['byTag'] => [
-  ...(['mat', 'mo', 'sst', 'metodo'] as const).map(tag => ({
+  ...(['mat', 'eqp', 'mo', 'sst', 'metodo'] as const).map(tag => ({
     tag,
-    label: { mat: 'MAT', mo: 'MO', sst: 'SST', metodo: 'Método' }[tag],
+    label: { mat: 'MAT', eqp: 'EQP', mo: 'MO', sst: 'SST', metodo: 'Método' }[tag],
     open: counts[tag]?.[0] ?? 0,
     overdue: counts[tag]?.[1] ?? 0,
   })),
@@ -370,7 +370,7 @@ test('totais: efetivo somado, dias lançados Σ/Σ, parcela medida ponderada pel
   assert.equal(Math.round(t.production.measuredShare! * 100), 61);
   assert.equal(t.production.entries, 296);
   assert.deepEqual([t.restrictions.open, t.restrictions.overdue, t.restrictions.overdueWorks], [49, 12, 3]);
-  // Etiquetas (01/12/2026): somadas entre as obras, as quatro sempre e "Sem etiqueta" porque Horizonte tem; cada
+  // Etiquetas (01/12/2026): somadas entre as obras, as cinco sempre e "Sem etiqueta" porque Horizonte tem; cada
   // etiqueta com as obras que têm card aberto nela, da que tem mais vencidos para a que tem menos.
   assert.deepEqual(
     t.restrictions.byTag.map(item => [
@@ -381,6 +381,7 @@ test('totais: efetivo somado, dias lançados Σ/Σ, parcela medida ponderada pel
     ]),
     [
       ['MAT', 30, 9, ['AUR 7/15', 'HRZ 2/10', 'MRT 0/5']],
+      ['EQP', 0, 0, []],
       ['MO', 6, 1, ['HRZ 1/6']],
       ['SST', 6, 1, ['JRD 1/6']],
       ['Método', 4, 0, ['HRZ 0/4']],
@@ -397,10 +398,10 @@ test('totais: efetivo somado, dias lançados Σ/Σ, parcela medida ponderada pel
   );
   assert.deepEqual(
     restrictionTagsOf(tagged).map(item => item.label),
-    ['MAT', 'MO', 'SST', 'Método'],
+    ['MAT', 'EQP', 'MO', 'SST', 'Método'],
   );
   assert.deepEqual(restrictionTagsOf(rows().map(r => ({ ...r, restrictions: undefined }))), []);
-  // Bloco antigo (sem a quebra) não soma, mas as quatro etiquetas aparecem zeradas.
+  // Bloco antigo (sem a quebra) não soma, mas as cinco etiquetas aparecem zeradas.
   const old = rows().map(r => ({
     ...r,
     ...(r.restrictions ? { restrictions: { ...r.restrictions, byTag: undefined } as unknown as RestrictionsBlock } : {}),
@@ -409,6 +410,7 @@ test('totais: efetivo somado, dias lançados Σ/Σ, parcela medida ponderada pel
     restrictionTagsOf(old).map(item => [item.label, item.open]),
     [
       ['MAT', 0],
+      ['EQP', 0],
       ['MO', 0],
       ['SST', 0],
       ['Método', 0],
@@ -708,8 +710,16 @@ test('servidor (Claudia): composePortfolio com a resposta da rota dos quadros no
   assert.match(one, /empresas com mais homens-dia: Alfa Estruturas 440 Hd \(média de 22 nos dias em que esteve\)/);
   assert.match(one, /faltam hoje \(1 de 4\): Betoneira 02 — Diário · Betoneira diário/);
   assert.match(one, /por coluna: A fazer 21, Fazendo 1, Pausado 1/);
-  assert.match(one, /por etiqueta, em aberto \(vencidos\): MAT 23 \(4\); MO 0 \(0\); SST 0 \(0\); Método 0 \(0\)/);
-  assert.ok(GLOBAL_TOOL_SPECS.find(spec => spec.name === 'panorama_obras')!.description.includes('por etiqueta (MAT, MO, SST, Método)'));
+  // 09/12/2026 (central de compras, regra 12): EQP entrou nas etiquetas, entre MAT e MO, na ordem de PENDING_TAGS.
+  assert.match(one, /por etiqueta, em aberto \(vencidos\): MAT 23 \(4\); EQP 0 \(0\); MO 0 \(0\); SST 0 \(0\); Método 0 \(0\)/);
+  assert.match(one, /MAT = material, EQP = equipamento comprado ou locado, MO = mão de obra/);
+  // A dica de "Cards vencidos" diz também os "começo atrasado" (regra 14 do modelo da central de compras).
+  assert.match(one, /Cards vencidos: 4 — Em 1 de 1 obra · 23 em aberto, em 07\/11 · 3 com o começo atrasado \(Atrasada no quadro\)/);
+  // A descrição da ferramenta pode citar as etiquetas com ou sem EQP (o texto da Claudia é de outra frente de trabalho).
+  assert.match(
+    GLOBAL_TOOL_SPECS.find(spec => spec.name === 'panorama_obras')!.description,
+    /por etiqueta \(MAT, (EQP, )?MO, SST, Método\)/,
+  );
   assert.doesNotMatch(one, /R\$/);
   assert.ok(GLOBAL_TOOL_SPECS.find(spec => spec.name === 'panorama_obras')!.description.includes(`Com até ${DETAIL_MAX_WORKS} obras`));
   const four = portfolioText({ ...composed, rows: [first, first, first, first] });

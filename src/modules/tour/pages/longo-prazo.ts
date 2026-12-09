@@ -97,7 +97,7 @@ export const steps: TourStep[] = [
   {
     target: 'longo-lob-criar-pendencia',
     title: 'Criar pendência do serviço',
-    body: 'Cria um card no Quadro de Restrições (aba 1.4) ligado ao serviço do bloco selecionado. Você informa só o título, o tempo de execução em dias úteis e o responsável: a entrega é o dia útil anterior ao primeiro início do serviço na obra e acompanha a reprogramação. Só aparece para quem tem a aba 1.4 liberada.',
+    body: 'Cria um card no Quadro de Restrições (aba 1.4) ligado ao serviço do bloco selecionado. Você informa só o título, a etiqueta, o tempo de execução em dias úteis e o responsável: a entrega é o dia útil anterior ao primeiro início do serviço na obra e acompanha a reprogramação. Em MAT ou EQP o card leva o pacote de compra do serviço. Só aparece para quem tem a aba 1.4 liberada. Logo acima, a seção "Pacotes de compra" do painel mostra os pacotes ligados ao serviço, o lead time e a data de começar a compra, com as sugestões para confirmar e a marca "não precisa de compra" (central de compras, aba Compras do Dashboard geral).',
   },
   {
     target: 'longo-lob-desfazer',

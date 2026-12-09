@@ -94,6 +94,7 @@ test('contexto: tela e obra vêm do endereço, com as chaves do manual', () => {
   assert.equal(screenFromPath('/obras'), 'obras');
   assert.equal(screenFromPath('/obras/'), 'obras');
   assert.equal(screenFromPath('/dashboard'), 'dashboard-geral');
+  assert.equal(screenFromPath('/dashboard/compras'), 'dashboard-geral');
   assert.equal(screenFromPath('/configuracoes'), 'configuracoes-gerais');
   assert.equal(screenFromPath('/configuracoes/agente'), 'configuracoes-gerais');
   assert.equal(screenFromPath('/login'), undefined);

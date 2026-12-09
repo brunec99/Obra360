@@ -32,6 +32,8 @@ export interface AccessScreen {
 export const ACCESS_SCREENS: readonly AccessScreen[] = [
   { key: 'obras', label: 'Lista de obras', group: 'dash', outside: true },
   { key: 'dashboard-geral', label: 'Dashboard geral', group: 'dash', outside: true },
+  // 09/12/2026: a aba Compras do Dashboard geral é liberada pelo módulo `compras`; conta à parte para a aba Acessos medir o módulo.
+  { key: 'compras', label: 'Compras (Dashboard geral)', group: 'dash', outside: true },
   { key: 'dashboard', number: '0', label: 'Dashboard da obra', group: 'dash' },
   { key: 'longo-prazo', number: '1.1', label: 'Longo prazo', group: 'prazo' },
   { key: 'vagoes', number: '1.1', label: 'Vagões', group: 'prazo' },
@@ -102,6 +104,7 @@ export function screenOfPath(path: string, fieldWorkId?: string | null): AccessT
   if (typeof path !== 'string' || path.length > 400) return null;
   const clean = path.split(/[?#]/)[0].replace(/\/+$/, '') || '/';
   if (clean === '/obras') return { screen: 'obras', workId: null, field: false };
+  if (clean === '/dashboard/compras') return { screen: 'compras', workId: null, field: false };
   if (clean === '/dashboard' || clean.startsWith('/dashboard/')) return { screen: 'dashboard-geral', workId: null, field: false };
   if (clean === '/configuracoes/agente') return { screen: 'agente', workId: null, field: false };
   if (clean === '/configuracoes' || clean.startsWith('/configuracoes/'))

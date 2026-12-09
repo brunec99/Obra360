@@ -26,13 +26,18 @@ import { Chip, SIGNAL_TONE, TAG_SOLID, TAG_TONE, pendingPath } from './parts';
 import {
   NO_FILTERS,
   applyMove,
+  boardQuery,
+  cardPackageName,
   cardsByStatus,
   filterCards,
   filterOrigins,
+  filtersFromQuery,
   hasFilters,
   isSamePlace,
   messageCount,
+  needsPackageChoice,
   openItemCount,
+  packageOptions,
   personName,
   plural,
   sortPeople,
@@ -116,7 +121,12 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
   const { state, reload, refresh, execute } = usePending(workId);
   const { toast } = useToast();
   const confirm = useConfirm();
-  const [filters, setFilters] = useState<PendingFilters>(NO_FILTERS);
+  // Os filtros vivem na barra de endereço (09/12/2026, como a aba Compras do Dashboard geral): ao abrir, a
+  // tela lê o que o link trouxe; o `?card=` dos e-mails continua valendo. No servidor não há endereço: começa
+  // sem filtro, e a tela de carregamento não depende deles (sem diferença na hidratação).
+  const [filters, setFilters] = useState<PendingFilters>(() =>
+    typeof window === 'undefined' ? NO_FILTERS : filtersFromQuery(window.location.search),
+  );
   const [openId, setOpenId] = useState(initialCardId);
   const [creating, setCreating] = useState(false);
   const [retrying, setRetrying] = useState(false);
@@ -124,6 +134,15 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
   const [drop, setDrop] = useState<MoveTarget>();
   const [reasonFor, setReasonFor] = useState<{ cardId: string; target: MoveTarget }>();
   const [boardRef, boardHeight] = useFitHeight();
+  /** Endereço com os filtros e o card aberto, sem recarregar nem empilhar histórico. */
+  const syncUrl = (next: PendingFilters, cardId: string | undefined) => {
+    const query = boardQuery(next, cardId);
+    window.history.replaceState(null, '', `${pendingPath(workId)}${query ? `?${query}` : ''}`);
+  };
+  const changeFilters = (next: PendingFilters) => {
+    setFilters(next);
+    syncUrl(next, openId);
+  };
 
   if (context.state !== 'ready') return <LoadState error={context.state === 'error'} />;
   const { planning } = context;
@@ -156,9 +175,15 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
             serviço e muda junto com ele. “Sem ligação” cria um card avulso, com a data digitada.
           </p>
           <p>
-            Toda restrição tem uma etiqueta, escolhida ao criar: MAT (material), MO (mão de obra), SST (segurança do trabalho) ou Método.
-            Ela aparece no card e se troca no card aberto. O filtro “Etiqueta” mostra só as marcadas (dá para marcar várias); os cards
-            criados antes da etiqueta aparecem como “Sem etiqueta” até alguém escolher uma.
+            Toda restrição tem uma etiqueta, escolhida ao criar: MAT (material), EQP (equipamento comprado ou locado), MO (mão de obra), SST
+            (segurança do trabalho) ou Método. Ela aparece no card e se troca no card aberto. O filtro “Etiqueta” mostra só as marcadas (dá
+            para marcar várias); os cards criados antes da etiqueta aparecem como “Sem etiqueta” até alguém escolher uma.
+          </p>
+          <p>
+            Restrição de material ou equipamento pode levar um pacote de compra (cadastro de Configurações → Pacotes de compra). Ligada a um
+            serviço da Linha de Balanço, o pacote é obrigatório quando há pacote cadastrado da etiqueta: é ele que casa o card com a compra
+            prevista na aba Compras do Dashboard geral. O filtro “Pacote” mostra os cards de um pacote, ou os sem pacote. Os filtros ficam
+            no endereço da página: o link copiado abre o quadro já filtrado.
           </p>
           <p>
             Trocar o responsável pede confirmação antes de gravar. Cada coluna rola os próprios cards; o cabeçalho e os filtros ficam
@@ -226,10 +251,10 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
   const openCard = openId ? data.cards.find(c => c.id === openId) : undefined;
   const reasonCard = reasonFor ? data.cards.find(c => c.id === reasonFor.cardId) : undefined;
 
-  // O endereço acompanha o card aberto, para o link copiado da barra abrir no mesmo card.
+  // O endereço acompanha o card aberto (e os filtros), para o link copiado da barra abrir no mesmo card.
   const show = (cardId: string | undefined) => {
     setOpenId(cardId);
-    window.history.replaceState(null, '', pendingPath(workId, cardId));
+    syncUrl(filters, cardId);
   };
 
   const move = (card: PendingCard, target: MoveTarget, reason?: string) =>
@@ -305,7 +330,7 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
               <select
                 className="field w-auto py-1.5"
                 value={filters.responsibleId}
-                onChange={event => setFilters({ ...filters, responsibleId: event.target.value })}
+                onChange={event => changeFilters({ ...filters, responsibleId: event.target.value })}
               >
                 <option value="">Todos</option>
                 {people.map(person => (
@@ -320,7 +345,7 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
               <select
                 className="field w-auto py-1.5"
                 value={filters.origin}
-                onChange={event => setFilters({ ...filters, origin: event.target.value as PendingOrigin | '' })}
+                onChange={event => changeFilters({ ...filters, origin: event.target.value as PendingOrigin | '' })}
               >
                 <option value="">Todas</option>
                 {filterOrigins(data.cards).map(origin => (
@@ -342,7 +367,7 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
                     type="button"
                     aria-pressed={on}
                     title={tag === 'none' ? 'Cards criados antes da etiqueta' : PENDING_TAG_NAMES[tag]}
-                    onClick={() => setFilters({ ...filters, tags: toggleTag(filters.tags, tag) })}
+                    onClick={() => changeFilters({ ...filters, tags: toggleTag(filters.tags, tag) })}
                     // Desligado, a cor clara do chip do card; ligado, a mesma cor cheia.
                     className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset transition hover:brightness-95 ${
                       tag === 'none'
@@ -360,8 +385,27 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
                 );
               })}
             </div>
+            {/* Pacote de compra (09/12/2026, central de compras): só com a migração 0071 (`packages` na resposta).
+                As opções são os pacotes presentes nos cards da obra e "Sem pacote". */}
+            {data.packages && (
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                Pacote
+                <select
+                  className="field w-auto py-1.5"
+                  value={filters.packageId}
+                  onChange={event => changeFilters({ ...filters, packageId: event.target.value })}
+                >
+                  <option value="">Todos</option>
+                  {packageOptions(data.cards, data.packages, filters).map(option => (
+                    <option key={option.id} value={option.id}>
+                      {option.name} ({option.count})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {hasFilters(filters) && (
-              <button type="button" className="text-link text-xs" onClick={() => setFilters(NO_FILTERS)}>
+              <button type="button" className="text-link text-xs" onClick={() => changeFilters(NO_FILTERS)}>
                 Limpar filtros
               </button>
             )}
@@ -443,6 +487,8 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
                         card={card}
                         today={today}
                         responsible={nameOf(card.responsibleId)}
+                        packageName={cardPackageName(card, data.packages)}
+                        needsPackage={needsPackageChoice(card, data.packages)}
                         progress={checklistProgress(data.items, card.id)}
                         messages={messageCount(data.messages, card.id)}
                         selected={card.id === openId}

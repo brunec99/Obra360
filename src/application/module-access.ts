@@ -32,6 +32,8 @@ export const RESTRICTED_SECTIONS = [
   'produtividade',
   'diario',
   'estoque',
+  // 09/12/2026: a central de compras (aba "Compras" do Dashboard geral); não é tela da obra, mas a liberação é a mesma.
+  'compras',
   'seguranca',
   'checklist',
   'federacao',
@@ -57,6 +59,8 @@ export const RESTRICTED_API_PREFIXES = [
   '/api/diario',
   // 30/11/2026. A folha de etiquetas (`/imprimir/estoque/<obra>`) segue a mesma liberação, pela regra das folhas.
   '/api/estoque',
+  // 09/12/2026. A aba Compras do Dashboard geral; `/api/compras/servicos` também é de quem tem o longo prazo (painel do bloco).
+  '/api/compras',
   // 12/11/2026. `/api/seguranca/campo` (modo de campo, fora do proxy) e `/api/checklist/arquivos` vão junto.
   // O link do operador do checklist fica em `/api/publico/`, fora do proxy, e não depende de módulo.
   '/api/seguranca',
@@ -151,6 +155,14 @@ export const MODULES: readonly ModuleInfo[] = [
     permission: true,
     notice: true,
   },
+  // 09/12/2026: a central de compras (aba "Compras" do Dashboard geral, proposta do Suprimentos): compras previstas de todas
+  // as obras liberadas à pessoa, cadastro dos pacotes de compra e ligação serviço × pacote. Não é tela da obra.
+  {
+    section: 'compras',
+    label: 'Compras',
+    hint: 'Central de compras no Dashboard geral: compras previstas pela Linha de Balanço, pacotes e ligações',
+    group: 'Planejamento',
+  },
   // Liberado por pessoa desde 12/11/2026; TST e admins registram, o cadastro é do admin. O QR do operador não passa por aqui.
   { section: 'checklist', label: 'Checklist de equipamentos', hint: 'Inspeção diária, semanal e mensal', group: 'Planejamento' },
   // 01/12/2026: o engenheiro da obra que recebe, junto com os TSTs, o e-mail de embargo quando um item do checklist é
@@ -180,7 +192,8 @@ export const grantableSection = (section: string) => isRestrictedSection(section
 
 /** APIs de cada módulo: quem tem o módulo liberado usa a API dele. */
 const SECTION_APIS: Record<string, readonly string[]> = {
-  'longo-prazo': ['/api/long-term-plan', '/api/lob', '/api/prevision'],
+  // 09/12/2026: a ligação serviço × pacote de compra também se faz no painel do bloco da Linha de Balanço.
+  'longo-prazo': ['/api/long-term-plan', '/api/lob', '/api/prevision', '/api/compras/servicos'],
   vagoes: ['/api/history'],
   // 12/11/2026: o Kanban tem módulo próprio; até então ia com `vagoes`.
   restricoes: ['/api/pendencias'],
@@ -191,6 +204,7 @@ const SECTION_APIS: Record<string, readonly string[]> = {
   produtividade: ['/api/produtividade'],
   diario: ['/api/diario'],
   estoque: ['/api/estoque'],
+  compras: ['/api/compras'],
   seguranca: ['/api/seguranca'],
   checklist: ['/api/checklist'],
   federacao: ['/api/ifc'],

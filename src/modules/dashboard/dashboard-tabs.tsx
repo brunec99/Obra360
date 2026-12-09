@@ -2,20 +2,24 @@ import Link from 'next/link';
 import { hasSectionAccess, type ModuleAccess } from '@/application/module-access';
 
 /** As abas do Dashboard geral além de "Obras", na ordem em que aparecem. */
-export type DashboardExtraTab = 'acessos' | 'estoque';
+export type DashboardExtraTab = 'acessos' | 'estoque' | 'compras';
 export type DashboardTab = 'obras' | DashboardExtraTab;
 
 const TABS: { key: DashboardTab; href: string; label: string; badge?: string }[] = [
   { key: 'obras', href: '/dashboard', label: 'Obras' },
   { key: 'estoque', href: '/dashboard/estoque', label: 'Estoque' },
+  // 09/12/2026 (central de compras, regra 1 do modelo): entre Estoque e Acessos.
+  { key: 'compras', href: '/dashboard/compras', label: 'Compras' },
   { key: 'acessos', href: '/dashboard/acessos', label: 'Acessos', badge: 'admin' },
 ];
 
 /** Quais abas a pessoa vê, decididas uma a uma (30/11/2026): "Acessos" segue só do admin; "Estoque" é de quem tem
- * o módulo `estoque` liberado (admin e quem desenvolve sempre têm). Lista vazia = a barra não é desenhada. */
+ * o módulo `estoque` liberado e "Compras" (09/12/2026), de quem tem o módulo `compras` (admin e quem desenvolve
+ * sempre têm). Lista vazia = a barra não é desenhada. */
 export function dashboardTabsFor(access: ModuleAccess & { profile?: { role?: string } | null }): DashboardExtraTab[] {
   const tabs: DashboardExtraTab[] = [];
   if (hasSectionAccess('estoque', access)) tabs.push('estoque');
+  if (hasSectionAccess('compras', access)) tabs.push('compras');
   if (access.profile?.role === 'admin') tabs.push('acessos');
   return tabs;
 }

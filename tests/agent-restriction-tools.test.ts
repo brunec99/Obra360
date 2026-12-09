@@ -18,7 +18,8 @@ import { PENDING_TAGS, type PendingCard, type PendingCommand } from '../src/doma
 import { TODAY, WORK, fixture } from './fixtures/agent-planning';
 
 /** Restrições pelo chat da Claudia (24/11/2026): listar o quadro, propor cards e não duplicar. Desde
- * 01/12/2026, com a etiqueta (MAT, MO, SST ou Método) obrigatória na proposta e mostrada e filtrada na lista. */
+ * 01/12/2026, com a etiqueta (MAT, MO, SST ou Método) obrigatória na proposta e mostrada e filtrada na lista. Desde
+ * 09/12/2026 (central de compras), com a etiqueta EQP e o pacote de compra na restrição MAT/EQP ligada à Linha de Balanço. */
 
 const card = (id: string, title: string, over: Partial<PendingCard> = {}): PendingCard => ({
   id,
@@ -97,7 +98,14 @@ test('especificações: etiqueta obrigatória em propor_restricoes e filtro opci
   const item = propose.properties.itens.items!;
   assert.deepEqual(item.required, ['titulo', 'etiqueta']);
   assert.deepEqual(item.properties.etiqueta.enum, [...PENDING_TAGS]);
-  for (const word of ['mat = material', 'mo = mão de obra', 'sst = segurança do trabalho', 'metodo = método', 'pergunte'])
+  for (const word of [
+    'mat = material',
+    'eqp = equipamento',
+    'mo = mão de obra',
+    'sst = segurança do trabalho',
+    'metodo = método',
+    'pergunte',
+  ])
     assert.ok(item.properties.etiqueta.description!.includes(word), `descrição da etiqueta sem "${word}"`);
   assert.ok(RESTRICTION_TOOL_SPECS[1].description.includes('etiqueta obrigatória'));
   assert.deepEqual(list.properties.etiqueta.enum, [...PENDING_TAGS, NO_TAG_FILTER]);
@@ -122,7 +130,7 @@ test('listar_restricoes: só os abertos por padrão, com apelido, coluna, origem
   assert.ok(!out.error);
   assert.ok(
     out.result.startsWith(
-      'Quadro de Restrições: 4 cards, 3 em aberto (por etiqueta: MAT 1, MO 0, SST 0, Método 1, sem etiqueta 1). Abaixo, os em aberto.',
+      'Quadro de Restrições: 4 cards, 3 em aberto (por etiqueta: MAT 1, EQP 0, MO 0, SST 0, Método 1, sem etiqueta 1). Abaixo, os em aberto.',
     ),
   );
   assert.ok(out.result.includes('apelido | título | etiqueta | coluna | origem | entrega | começar até | responsável | sinal'));
@@ -184,11 +192,14 @@ test('listar_restricoes com etiqueta: só os da etiqueta, "sem" para os antigos,
     rows(label.result).map(r => r.slice(0, 10)),
     ['r:aaaa1111'],
   );
-  const wrong = await runRestrictionTool('listar_restricoes', { etiqueta: 'equipamento' }, ctx());
+  // 09/12/2026: "equipamento" passou a ser a etiqueta EQP; a inválida agora é outra palavra.
+  const eqp = await runRestrictionTool('listar_restricoes', { etiqueta: 'equipamento' }, ctx());
+  assert.ok(!eqp.error && eqp.result.includes('EQP'));
+  const wrong = await runRestrictionTool('listar_restricoes', { etiqueta: 'ferramenta' }, ctx());
   assert.ok(
     wrong.error &&
-      wrong.result.includes('Etiqueta "equipamento" inválida') &&
-      wrong.result.endsWith('use mat (MAT), mo (MO), sst (SST), metodo (Método) ou sem (sem etiqueta).'),
+      wrong.result.includes('Etiqueta "ferramenta" inválida') &&
+      wrong.result.endsWith('use mat (MAT), eqp (EQP), mo (MO), sst (SST), metodo (Método) ou sem (sem etiqueta).'),
   );
 });
 
@@ -270,7 +281,9 @@ test('propor_restricoes: etiqueta obrigatória; sem ela ou inválida fica de for
     {
       itens: [
         { titulo: 'Comprar bloco cerâmico', entrega: '2026-12-11' },
+        // 09/12/2026: "equipamento" é a etiqueta EQP (antes contava como inválida).
         { titulo: 'Locar plataforma elevatória', etiqueta: 'equipamento', entrega: '2026-12-11' },
+        { titulo: 'Pintar a fachada', etiqueta: 'pintura', entrega: '2026-12-11' },
         { titulo: 'Treinar equipe em NR-35', etiqueta: 'SST', entrega: '2026-12-11' },
         { titulo: 'Definir sequência da fachada', etiqueta: 'Método', entrega: '2026-12-11' },
         { titulo: 'Mobilizar equipe de gesso', etiqueta: 'mão de obra', entrega: '2026-12-11' },
@@ -282,18 +295,24 @@ test('propor_restricoes: etiqueta obrigatória; sem ela ou inválida fica de for
   assert.deepEqual(
     created(p.pendingCommands).map(c => [c.title, c.tag]),
     [
+      ['Locar plataforma elevatória', 'eqp'],
       ['Treinar equipe em NR-35', 'sst'],
       ['Definir sequência da fachada', 'metodo'],
       ['Mobilizar equipe de gesso', 'mo'],
     ],
   );
   assert.deepEqual(p.skipped, [
-    '"Comprar bloco cerâmico": falta a etiqueta (MAT, MO, SST ou Método); pergunte à pessoa qual é, se o relato não deixar claro',
-    '"Locar plataforma elevatória": etiqueta "equipamento" inválida (use mat (MAT), mo (MO), sst (SST) ou metodo (Método))',
+    '"Comprar bloco cerâmico": falta a etiqueta (MAT, EQP, MO, SST ou Método); pergunte à pessoa qual é, se o relato não deixar claro',
+    '"Pintar a fachada": etiqueta "pintura" inválida (use mat (MAT), eqp (EQP), mo (MO), sst (SST) ou metodo (Método))',
   ]);
   assert.deepEqual(
     p.lines.map(line => line.slice(0, line.indexOf(':'))),
-    ['[SST] Treinar equipe em NR-35', '[Método] Definir sequência da fachada', '[MO] Mobilizar equipe de gesso'],
+    [
+      '[EQP] Locar plataforma elevatória',
+      '[SST] Treinar equipe em NR-35',
+      '[Método] Definir sequência da fachada',
+      '[MO] Mobilizar equipe de gesso',
+    ],
   );
   assert.ok(out.result.includes('- [SST] Treinar equipe em NR-35: entrega 11/12/2026, responsável Paula Planejadora'));
   assert.ok(out.result.includes('Ficaram de fora: "Comprar bloco cerâmico": falta a etiqueta'));
@@ -317,6 +336,101 @@ test('propor_restricoes: etiqueta obrigatória; sem ela ou inválida fica de for
     });
     assert.equal(mutation.insert.cards[0].tag, command.type === 'create_card' ? command.tag : undefined);
   }
+});
+
+test('propor_restricoes com pacote de compra (09/12/2026): o único ligado vale sozinho e sugere o lead time; vários ou nenhum pedem "pacote"; a lista mostra o pacote', async () => {
+  const packages = [
+    { id: 'pk-conc', name: 'Concreto usinado', tag: 'mat' as const, leadTimeDays: 20, active: true },
+    { id: 'pk-aco', name: 'Aço CA-50', tag: 'mat' as const, leadTimeDays: 15, active: true },
+    { id: 'pk-grua', name: 'Grua / cremalheira', tag: 'eqp' as const, leadTimeDays: 60, active: true },
+    { id: 'pk-old', name: 'Pacote inativo', tag: 'mat' as const, leadTimeDays: 5, active: false },
+  ];
+  const servicePackages = [
+    { serviceId: 's-fach', packageId: 'pk-aco', leadTimeDays: 12 },
+    { serviceId: 's-alv', packageId: 'pk-conc' },
+    { serviceId: 's-alv', packageId: 'pk-aco' },
+  ];
+  const data = snapshot({
+    packages,
+    servicePackages,
+    cards: [
+      ...snapshot().cards,
+      card('eeee5555-0000', 'Pedido do aço CA-50 da fachada', {
+        origin: 'longo_prazo',
+        sourceId: 's-fach',
+        sourceLabel: 'Fachada',
+        tag: 'mat',
+        packageId: 'pk-aco',
+      }),
+    ],
+  });
+  const load: RestrictionLoad = { ok: true, value: data };
+  const out = await runRestrictionTool(
+    'propor_restricoes',
+    {
+      itens: [
+        // Um pacote ligado ao serviço: entra sem perguntar, com o lead time da ligação (12, e não os 15 do pacote).
+        { titulo: 'Fechar contrato de ACM', etiqueta: 'mat', servico: 'fachada' },
+        // Pacote pelo nome, sem acento nem caixa; a ligação não ajustou o lead time, então vale o padrão do pacote.
+        { titulo: 'Comprar concreto da alvenaria', etiqueta: 'mat', servico: 'alvenaria', pacote: 'CONCRETO usinado' },
+        // Dois pacotes ligados e nenhum informado: fica de fora com as opções.
+        { titulo: 'Comprar vergalhões da alvenaria', etiqueta: 'mat', servico: 'alvenaria', tempo_execucao: 7 },
+        // Nenhum pacote ligado, mas há pacote EQP cadastrado: fica de fora pedindo o pacote.
+        { titulo: 'Locar grua para instalações', etiqueta: 'eqp', servico: 'instalações elétricas' },
+        // Pacote de outra etiqueta.
+        { titulo: 'Comprar fios', etiqueta: 'mat', servico: 'instalações hidráulicas', pacote: 'grua' },
+        // Pacote numa restrição que não é de compra.
+        { titulo: 'Contratar eletricista', etiqueta: 'mo', servico: 'instalações elétricas', pacote: 'aço' },
+        // Avulsa MAT: sem pacote, como antes.
+        { titulo: 'Comprar areia avulsa', etiqueta: 'mat', entrega: '2026-12-15' },
+      ],
+    },
+    ctx(load),
+  );
+  const p = out.proposal!;
+  assert.deepEqual(
+    created(p.pendingCommands).map(c => [c.title, c.packageId, c.leadTimeDays]),
+    [
+      ['Fechar contrato de ACM', 'pk-aco', 12],
+      ['Comprar concreto da alvenaria', 'pk-conc', 20],
+      ['Comprar areia avulsa', undefined, 0],
+    ],
+  );
+  assert.ok(p.lines[0].includes(' · pacote de compra "Aço CA-50"') && p.lines[0].includes('12 dias úteis'));
+  assert.ok(p.lines[1].includes(' · pacote de compra "Concreto usinado"'));
+  assert.ok(!p.lines[2].includes('pacote de compra'));
+  assert.equal(p.skipped.length, 4);
+  const skipped = (title: string) => p.skipped.find(s => s.startsWith(`"${title}": `)) ?? '';
+  assert.ok(
+    skipped('Comprar vergalhões da alvenaria').includes('Concreto usinado') &&
+      skipped('Comprar vergalhões da alvenaria').includes('Aço CA-50'),
+  );
+  assert.ok(skipped('Comprar vergalhões da alvenaria').includes('informe em "pacote"'));
+  assert.ok(
+    skipped('Locar grua para instalações').includes('precisa do pacote de compra') &&
+      skipped('Locar grua para instalações').includes('Grua / cremalheira'),
+  );
+  assert.ok(skipped('Comprar fios').includes('o pacote "Grua / cremalheira" é EQP, e a restrição é MAT'));
+  assert.equal(skipped('Contratar eletricista'), '"Contratar eletricista": pacote de compra só vale na restrição MAT ou EQP (esta é MO)');
+  // O comando com pacote passa pelo planejador do quadro, que exige o pacote na MAT ligada à Linha de Balanço.
+  const command = created(p.pendingCommands)[0];
+  const mutation = planPendingCommand({ cards: data.cards, checklists: [], items: [], messages: [] }, command, {
+    actorId: 'u-planner',
+    now: '2026-11-24T12:00:00.000Z',
+    today: '2026-11-24',
+    newId: () => `id-${++seq}`,
+    admin: false,
+    people: data.people,
+    source: { label: 'Fachada', start: '2027-01-11' },
+    packages,
+  });
+  assert.equal(mutation.insert.cards[0].packageId, 'pk-aco');
+  // A lista mostra o pacote depois da etiqueta e aceita o filtro eqp.
+  const list = await runRestrictionTool('listar_restricoes', {}, ctx(load));
+  assert.ok(list.result.includes('r:eeee5555 | Pedido do aço CA-50 da fachada | MAT · Aço CA-50 |'));
+  assert.ok(list.result.includes('r:bbbb2222 | Comprar esquadrias de alumínio da torre 2 | MAT |'));
+  const onlyEqp = await runRestrictionTool('listar_restricoes', { etiqueta: 'eqp' }, ctx(load));
+  assert.ok(!onlyEqp.error);
 });
 
 test('propor_restricoes: título igual a card em aberto nunca entra; parecido só com confirmação', async () => {

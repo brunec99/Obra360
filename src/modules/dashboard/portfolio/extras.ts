@@ -660,9 +660,13 @@ export function extraKpisOf(totals: PortfolioTotals, period: DashboardPeriod, sh
       module: 'restricoes',
       label: 'Cards vencidos',
       value: int(t.overdue),
-      hint: t.overdue
-        ? `Em ${int(t.overdueWorks)} de ${plural(t.works, 'obra', 'obras')} · ${int(t.open)} em aberto, em ${dayMonth(period.end)}`
-        : `Nenhum vencido ${t.works === 1 ? 'na obra' : `nas ${int(t.works)} obras`} · ${int(t.open)} em aberto`,
+      // 09/12/2026 (central de compras, regra 14): a dica diz também os "começo atrasado" (card em A fazer com o
+      // "começar até" passado e a entrega não), que o quadro soma aos vencidos no que chama de Atrasada.
+      hint: `${
+        t.overdue
+          ? `Em ${int(t.overdueWorks)} de ${plural(t.works, 'obra', 'obras')} · ${int(t.open)} em aberto, em ${dayMonth(period.end)}`
+          : `Nenhum vencido ${t.works === 1 ? 'na obra' : `nas ${int(t.works)} obras`} · ${int(t.open)} em aberto`
+      }${t.startOverdue ? ` · ${int(t.startOverdue)} com o começo atrasado (Atrasada no quadro)` : ''}`,
       tone: t.overdue ? 'bad' : 'good',
     });
   }

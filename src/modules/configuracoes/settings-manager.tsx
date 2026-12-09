@@ -8,6 +8,7 @@ import { formatTimestamp } from '@/shared/format';
 import type { Command } from '@/application/use-cases/commands';
 import { ACCESS_DOMAINS_LABEL, isExternalEmail } from '@/application/access-request';
 import type { User } from '@/domain/entities';
+import { PurchasePackages } from './purchase-packages';
 import { UsersTable } from './users-table';
 import { VersionHistory } from './version-history';
 import { USER_TYPE_LABELS, USER_TYPE_ORDER, typeToProfile, type UserType } from './user-list';
@@ -409,11 +410,18 @@ export function SettingsManager() {
   if (c.state !== 'ready') return <LoadState error={c.state === 'error'} />;
   const { data } = c.planning;
   const actor = data.users.find(u => u.id === c.actorId);
+  // 09/12/2026 (central de compras, regra 2 do modelo): quem tem o módulo Compras sem ser admin cadastra os pacotes
+  // de compra aqui. A seção decide sozinha pela rota (`/api/compras/pacotes`): se ela nega, fica o aviso de sempre.
   if (actor?.role !== 'admin')
     return (
-      <div data-tour="config-restrito" className="panel p-6">
-        <Empty>Acesso restrito a administradores.</Empty>
-      </div>
+      <PurchasePackages
+        quiet
+        fallback={
+          <div data-tour="config-restrito" className="panel p-6">
+            <Empty>Acesso restrito a administradores.</Empty>
+          </div>
+        }
+      />
     );
 
   return (
@@ -486,6 +494,9 @@ export function SettingsManager() {
           }}
         />
       </section>
+
+      {/* Cadastro único dos pacotes de compra (central de compras, 09/12/2026): a seção só aparece para quem a rota aceita. */}
+      <PurchasePackages />
 
       <DatabaseHealth />
 

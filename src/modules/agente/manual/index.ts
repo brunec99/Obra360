@@ -17,6 +17,7 @@ import { sections as checklist } from './checklist';
 import { sections as produtividade } from './produtividade';
 import { sections as diario } from './diario';
 import { sections as estoque } from './estoque';
+import { sections as compras } from './compras';
 import { sections as fvs } from './fvs';
 import { sections as apoioBim } from './apoio-bim';
 import { sections as agente } from './agente';
@@ -33,6 +34,8 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
   ...acessoConfiguracoes,
   ...dashboard,
   ...dashboardGeral,
+  // 09/12/2026: a aba Compras do Dashboard geral (central de compras, fase 1) tem tela própria no manual.
+  ...compras,
   ...resumoSemanal,
   ...acessos,
   ...longoPrazo,
@@ -58,6 +61,8 @@ export const SCREEN_LABEL: Readonly<Record<string, string>> = {
   'configuracoes-gerais': 'Configurações do sistema, só admin (/configuracoes)',
   dashboard: 'Aba 0 · Dashboard da obra',
   'dashboard-geral': 'Dashboard geral (todas as obras)',
+  // 09/12/2026: a central de compras (fase 1) é a aba Compras do Dashboard geral, liberada pelo módulo Compras.
+  compras: 'Compras (aba do Dashboard geral; central de compras, módulo Compras)',
   // 12/11/2026: numeração do menu em grupos (1 Prazo, 2 Controles de obra, 3 SST). O vagão não tem número.
   'longo-prazo': 'Aba 1.1 · Cronograma de longo prazo',
   vagoes: 'Planejamento de vagão (abre pela aba 1.1; antiga aba 2)',

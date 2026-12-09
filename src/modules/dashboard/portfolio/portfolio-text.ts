@@ -572,7 +572,8 @@ function compose(data: PortfolioData & PortfolioTextExtras, compact: boolean, wo
   if (shown.includes('restricoes') && tags.length) {
     out.push('');
     out.push(
-      `Cards em aberto por etiqueta no Quadro de Restrições, somando as obras (MAT = material, MO = mão de obra, SST = segurança do trabalho; Sem etiqueta = card anterior à etiqueta obrigatória)${compact ? '' : '; por obra, vencidos / abertos'}:`,
+      // 09/12/2026 (central de compras, regra 12): EQP entrou nas etiquetas; a lista vem de PENDING_TAGS, na ordem do quadro.
+      `Cards em aberto por etiqueta no Quadro de Restrições, somando as obras (MAT = material, EQP = equipamento comprado ou locado, MO = mão de obra, SST = segurança do trabalho; Sem etiqueta = card anterior à etiqueta obrigatória)${compact ? '' : '; por obra, vencidos / abertos'}:`,
     );
     for (const row of tags)
       out.push(

@@ -79,6 +79,11 @@ const tagsTitle = (tags: readonly { label: string; open: number; overdue: number
         .map(item => `${item.label} ${int(item.open)}${item.overdue ? ` (${plural(item.overdue, 'vencido', 'vencidos')})` : ''}`)
         .join(' · ')}`
     : '';
+/** A dica de "Cards vencidos" diz também os "começo atrasado" (09/12/2026, central de compras, regra 14 do modelo): o
+ * card ainda em A fazer cujo "começar até" já passou, com a entrega ainda não vencida. O Quadro de Restrições soma esses
+ * aos vencidos no número que chama de "Atrasada"; aqui os dois saem separados. */
+export const startOverdueTitle = (count: number) =>
+  `${int(count)} com o começo atrasado (ainda em A fazer, com o "começar até" passado e a entrega não; o quadro soma esses aos vencidos no que chama de Atrasada)`;
 /** "5,2": uma casa decimal, como a aba 6 mostra a média de dias. */
 export const oneDecimal = (value: number) => value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
@@ -761,7 +766,7 @@ const COLUMNS: Column[] = [
         <>
           <span
             className={`v ${r.overdue ? 't-bad' : 't-good'}`}
-            title={`Cards em aberto com a entrega vencida em ${dm(r.asOf)}\n${int(r.startOverdue)} com o começo atrasado · ${int(
+            title={`Cards em aberto com a entrega vencida em ${dm(r.asOf)}\n${startOverdueTitle(r.startOverdue)} · ${int(
               r.doneInPeriod,
             )} concluídos no período${tagsTitle(r.byTag)}`}
           >
@@ -775,7 +780,10 @@ const COLUMNS: Column[] = [
       const t = data.totals.restrictions;
       if (!t.works) return '—';
       return (
-        <span className={t.overdue ? 't-bad' : 't-good'} title={`Em ${plural(t.overdueWorks, 'obra', 'obras')}${tagsTitle(t.byTag)}`}>
+        <span
+          className={t.overdue ? 't-bad' : 't-good'}
+          title={`Em ${plural(t.overdueWorks, 'obra', 'obras')}\n${startOverdueTitle(t.startOverdue)}${tagsTitle(t.byTag)}`}
+        >
           {int(t.overdue)}
           <span className="s t-mut">de {int(t.open)} abertos</span>
         </span>

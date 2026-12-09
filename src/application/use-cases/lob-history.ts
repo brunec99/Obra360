@@ -127,14 +127,21 @@ export interface LobHistoryChanges {
   links: { added: number; removed: number; updated: number };
   /** Os números que o comando devolve à tela (`LobMutation.summary`), quando houver. */
   summary?: Record<string, number>;
+  /** Pacotes de compra do serviço antes e depois (`set_service_packages`, central de compras, 09/12/2026),
+   * pelos nomes, e se o serviço ficou marcado "não precisa de compra". */
+  purchase?: { from: string[]; to: string[]; noPurchase: boolean };
 }
+
+/** Ação registrada: um comando da Linha de Balanço ou a ligação serviço × pacote de compra (09/12/2026), que
+ * não é comando da Linha de Balanço mas entra no mesmo histórico da obra (regra 17 da central de compras). */
+export type LobHistoryAction = LobCommand['type'] | 'set_service_packages';
 
 export interface LobHistoryRecord {
   id: string;
   /** A obra. */
   entityId: string;
   entityType: 'lob';
-  action: LobCommand['type'];
+  action: LobHistoryAction;
   authorId: string;
   occurredAt: string;
   changes: LobHistoryChanges;
@@ -771,6 +778,20 @@ export function describeLobHistory(record: LobHistoryRecord, names: LobHistoryNa
       }
       case 'revert_service_edit':
         return `Desfez a edição d${thePackage(c.serviceId)}${details([blocksPart(blocks), linksLabel(c.links)])}.`;
+      case 'set_service_packages': {
+        // Central de compras (09/12/2026, regra 17): pacotes de compra do serviço antes e depois, pelos nomes.
+        const p = c.purchase && typeof c.purchase === 'object' ? c.purchase : undefined;
+        const list = (value: unknown) => (Array.isArray(value) ? value.filter((n): n is string => typeof n === 'string') : []);
+        const from = list(p?.from);
+        const to = list(p?.to);
+        const service = serviceName(c.serviceId, c.name);
+        const target = service ? `do serviço ${service}` : 'do serviço excluído';
+        if (p?.noPurchase)
+          return `Marcou que ${service ? `o serviço ${service}` : 'o serviço excluído'} não precisa de compra${from.length ? ` (saiu: ${from.join(', ')})` : ''}.`;
+        if (!to.length) return `Desligou os pacotes de compra ${target}${from.length ? ` (${from.join(', ')})` : ''}.`;
+        if (!from.length) return `Ligou ${target} ${to.length === 1 ? 'o pacote de compra' : 'os pacotes de compra'} ${to.join(', ')}.`;
+        return `Trocou os pacotes de compra ${target}: de ${from.join(', ')} para ${to.join(', ')}.`;
+      }
       default:
         return `Alterou a Linha de Balanço${details([blocksPart(blocks)])}.`;
     }

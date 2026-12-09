@@ -26,6 +26,7 @@
 | aba 8, produtividade | 2.3 | `produtividade` |
 | (não existia; criado em 24/11/2026) Diário de Obra | 2.4 | `diario` |
 | (não existia; criado em 30/11/2026) Estoque | 2.5 | `estoque` |
+| (não existia; criado em 09/12/2026) Compras, central de compras | sem número: aba "Compras" do Dashboard geral, não é tela da obra | `compras` |
 | aba 6, segurança do trabalho | 3.1 | `seguranca` |
 | aba 9, checklist de equipamentos | 3.2 | `checklist` |
 
@@ -57,3 +58,16 @@ O grupo **2 · Controles de obra** ganhou o item **2.4 · Diário de Obra** (`/o
 ## Atualização de 30/11/2026: item 2.5, Estoque
 
 O grupo **2 · Controles de obra** ganhou o item **2.5 · Estoque** (`/obras/{obraId}/estoque`, sem modo de campo), liberado por pessoa desde o nascimento: `estoque` em `RESTRICTED_SECTIONS`, `/api/estoque` nas APIs restritas e coluna "Estoque" em Configurações → Usuários → Módulos, entre Diário de Obra e Checklist de equipamentos. A folha de etiquetas (`/imprimir/estoque/{obraId}`) segue a mesma liberação, e a aba "Estoque" do Dashboard geral (`/dashboard/estoque`) aparece para quem tem o módulo. Nenhuma migração de liberação: o módulo nasce sem ninguém marcado, fora os administradores. Publicado em 30/11/2026 (`9e9bf3c`), com a migração do módulo (`0061_stock.sql`) aplicada. No mesmo dia o rumo foi corrigido (a posição do estoque vem sempre do Sienge; bipagem desligada): esse código ainda não foi publicado e a migração `0062_stock_sienge_resource.sql` foi criada, não aplicada. Ver [Estoque](estoque.md).
+
+## Atualização de 09/12/2026: módulo Compras (central de compras, não é tela da obra)
+
+A grade de Configurações → Usuários → Módulos ganhou a coluna **"Compras"** (`compras` em `RESTRICTED_SECTIONS`,
+`/api/compras` nas APIs restritas; dica "Central de compras no Dashboard geral: compras previstas pela Linha de
+Balanço, pacotes e ligações"), entre "Aviso de divergência de nota" e "Checklist de equipamentos". **Não é tela da
+obra**: o menu da obra não mudou; quem tem o módulo vê a aba **"Compras" do Dashboard geral** (`/dashboard/compras`,
+entre Estoque e Acessos) e edita o cadastro de pacotes de compra em Configurações. `/api/compras/servicos` também é
+de quem tem o **Longo prazo**, porque a ligação serviço × pacote se faz no painel do bloco da 1.1 (quem é do papel
+consulta só lê). Criar card pela aba exige o módulo Quadro de Restrições. Nenhuma migração de liberação: o módulo
+nasce sem ninguém marcado, fora os administradores. **Código na branch `central-compras`, sem commit nem
+publicação; a migração do módulo (`0071_purchase_packages.sql`) foi criada em 09/12/2026 e ainda não aplicada.**
+Ver [Central de compras](central-compras.md).

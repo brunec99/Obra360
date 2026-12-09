@@ -29,6 +29,7 @@ import { getServiceClient } from '../repositories/supabase/client';
 import { readDashboardExtras } from '../repositories/supabase/dashboard-extras';
 import { SupabasePlanningRepository } from '../repositories/supabase/planning-repository';
 import { mapLimited, readPortfolioSources } from '../repositories/supabase/portfolio-sources';
+import { readPurchasesPortfolio } from '../repositories/supabase/purchases-portfolio';
 import { listStockEntriesForWorks, StockEntryUnavailableError } from '../repositories/supabase/stock-entry-repository';
 import { composeWeeklySummary } from './weekly-summary';
 
@@ -596,12 +597,19 @@ export async function composeWeeklyReportSources(input: {
   const currentRange = weekRange(week, today);
   const previousRange = weekRange(previousWeek, today);
 
-  const [base, diary, stock, usage, entries] = await Promise.all([
+  const [base, diary, stock, usage, entries, purchases] = await Promise.all([
     loadPortfolioBase(workIds, today, actorId),
     loadDiary(client, workIds, previousRange.start, currentRange.end),
     loadStock(client, workIds, currentRange.end),
     loadUsage(client, workIds, currentRange),
     readStockEntries(workIds, previousRange.start),
+    // Compras previstas (central de compras, 09/12/2026, regra 14 do modelo): retrato de hoje pela Linha de Balanço.
+    // Sem a migração 0071 vem `available: false` e o domínio omite a seção; falha de leitura vira ausente e o
+    // resto do e-mail sai.
+    readPurchasesPortfolio({ workIds, actorId, canCreateCards: false, canEdit: false, label: LABEL }).catch((cause: unknown) => {
+      logRouteError(LABEL, cause, { part: 'compras' });
+      return undefined;
+    }),
   ]);
   const entriesOf = (range: ExtrasRange) => (entries ? { entries: stockEntryWeeks(workIds, entries, range) } : {});
 
@@ -648,5 +656,5 @@ export async function composeWeeklyReportSources(input: {
     stock: stockOf(stock, workIds, currentRange, await positions),
     ...entriesOf(currentRange),
   };
-  return { week, today, current, ...(previous ? { previous } : {}), ...(usage ? { usage } : {}) };
+  return { week, today, current, ...(previous ? { previous } : {}), ...(usage ? { usage } : {}), ...(purchases ? { purchases } : {}) };
 }

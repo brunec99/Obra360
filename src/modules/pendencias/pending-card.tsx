@@ -10,16 +10,19 @@ import {
   type PendingStatus,
 } from '@/domain/pending-board';
 import type { LocalDate } from '@/domain/long-term-plan';
-import { Avatar, OriginChip, ProgressBar, SignalChip, TagChip } from './parts';
+import { Avatar, OriginChip, PackageChip, ProgressBar, SignalChip, TagChip } from './parts';
 import { dueLabel } from './pending-view';
 
-/** A face do card no quadro (modelo aprovado): título, etiqueta (01/12/2026), origem, sinal de prazo, motivo da pausa ou do
- * cancelamento, barra das checklists e o rodapé com a entrega, o total marcado, as mensagens e o
- * responsável. Arrasta-se o card inteiro; o menu "⋮" move sem arrastar (teclado e celular). */
+/** A face do card no quadro (modelo aprovado): título, etiqueta (01/12/2026), pacote de compra (09/12/2026), origem,
+ * sinal de prazo, motivo da pausa ou do cancelamento, barra das checklists e o rodapé com a entrega, o total
+ * marcado, as mensagens e o responsável. Arrasta-se o card inteiro; o menu "⋮" move sem arrastar (teclado e
+ * celular). */
 export function PendingCardFace({
   card,
   today,
   responsible,
+  packageName,
+  needsPackage = false,
   progress,
   messages,
   selected,
@@ -33,6 +36,11 @@ export function PendingCardFace({
   card: PendingCard;
   today: LocalDate;
   responsible: string;
+  /** Nome do pacote de compra do card (ou "pacote excluído"); ausente = sem pacote. */
+  packageName?: string;
+  /** Card antigo de material ou equipamento ligado a serviço da Linha de Balanço, ainda sem pacote (regra 7 da
+   * central de compras): o quadro destaca que falta escolher um. */
+  needsPackage?: boolean;
   progress: { done: number; total: number };
   messages: number;
   selected: boolean;
@@ -90,12 +98,14 @@ export function PendingCardFace({
       </div>
       <div className="flex flex-wrap gap-1">
         <TagChip tag={card.tag} />
+        <PackageChip name={packageName} />
         <OriginChip card={card} />
         <SignalChip card={card} today={today} />
       </div>
       {statusNeedsReason(card.status) && card.statusReason && (
         <p className="break-words text-xs leading-5 text-slate-500">Motivo: {card.statusReason}</p>
       )}
+      {needsPackage && <p className="text-xs font-semibold leading-5 text-amber-800">Pacote de compra: escolha um no card.</p>}
       {progress.total > 0 && <ProgressBar done={progress.done} total={progress.total} label="Itens marcados das checklists" />}
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs tabular-nums text-slate-500">
         <span className="whitespace-nowrap" title="Entrega e tempo de execução em dias úteis">
