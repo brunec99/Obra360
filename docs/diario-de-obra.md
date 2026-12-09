@@ -218,13 +218,20 @@ Dois retornos no mesmo dia, 08/12/2026:
   - O diário de 08/12 abriu com a seção **Funções** e os 415 insumos de mão de obra do orçamento do Brizz (ATR), lidos
     pelo `listDailyResources` na conta ATR, com os tipos de equipamento da ATR nos equipamentos.
   - Ligações gravadas (`sienge_crew_links`, conta atr, pelo comando `link_company`): Carpinteiro → 1637 Pessoal /
-    Carpinteiro; Servente e Ajudante / Servente → 1657 Pessoal / Servente I; Mestre → 1652 Pessoal / Mestre de Obra;
-    Encarregado → 1643 Pessoal / Encarregado Obra; Engenheiro e Engenheiro civil → 1644 Pessoal / Engenheiro
-    Residente; Armador → 1563 Serviço de Montagem de Armaduras para Estacas e Fundações (o que o Wilmar usa).
+    Carpinteiro; Servente e Ajudante / Servente → 1657 Pessoal / Servente I; Mestre e Encarregado → 1652 Pessoal / Mestre de Obra;
+    Engenheiro e Engenheiro civil → 1644 Pessoal / Engenheiro Residente; Armador → 1563 Serviço de Montagem de
+    Armaduras para Estacas e Fundações; Meio oficial → 1657 Servente I; Técnico em Edf → 1653 Pessoal / Mestre Geral.
     Pedreiro → 1655 e Almoxarife → 1617 casam sozinhos pelo nome sem o grupo.
-  - **Sem ligação, a confirmar com o usuário** (sem insumo evidente no orçamento): Trainee de produção civil,
-    Técnico em Edf, Meio oficial / Meio Oficial, Operador e Operador de maquinas (Argailha). Aparecem como "não
-    segue" na conferência até a ligação.
+  - As ligações seguem os 11 diários feitos à mão pelo Wilmar (nº 107 a 117, 23/11 a 04/12) comparados com a lista
+    de presença dos mesmos dias: Trento Servente + Meio Oficial = "Servente I" (3 de 4 dias batem), o Mestre /
+    Encarregado da Trento = "Mestre de Obra" (terceiro), o Técnico em Edf da ATR = "Mestre Geral" (próprio), a
+    Madri inteira (Armador + Encarregado) = "Armaduras" (no Obra 360 o Encarregado da Madri vai como Mestre de
+    Obra, por ser por função). O Encarregado tinha sido ligado primeiro ao 1643 Encarregado Obra, insumo que o
+    Wilmar nunca usou, e foi trocado.
+  - **Sem ligação, de propósito:** Operador e Operador de maquinas (Argailha), que o Wilmar não lança como mão de
+    obra (a perfuração da Argailha entra pelos equipamentos), e Trainee de produção civil (apareceu só em 08/12;
+    sugestão: 1645 Estagiário de Engenharia ou 5334 Estagiário de Obra I, a confirmar). Aparecem como "não segue"
+    na conferência.
 - O diário nº 119 do Brizz (08/12/2026, só "ATR") só se corrige por "Excluir do Sienge e reabrir" (administrador)
   e novo envio: não foi feito, porque a exclusão no Sienge é irreversível e fica a critério do usuário.
 - Falta o primeiro envio real do Brizz por função e o reenvio do diário de 08/12 do Tauá pela Alice.
