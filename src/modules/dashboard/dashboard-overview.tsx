@@ -253,7 +253,9 @@ function panelBody(key: keyof DashboardPanels, panels: DashboardPanels, workId: 
     case 'safety':
       return panels.safety.status === 'ready' ? <SafetyPanel data={panels.safety.data} variant="screen" ctx={ctx} /> : null;
     case 'checklist':
-      return panels.checklist.status === 'ready' ? <ChecklistPanel data={panels.checklist.data} variant="screen" ctx={ctx} /> : null;
+      return panels.checklist.status === 'ready' ? (
+        <ChecklistPanel data={panels.checklist.data} variant="screen" ctx={ctx} workId={workId} />
+      ) : null;
     case 'longTerm':
       return panels.longTerm.status === 'ready' ? <LongTermPanel data={panels.longTerm.data} variant="screen" workId={workId} /> : null;
     case 'wagons':

@@ -1,5 +1,6 @@
 'use client';
-import { useEffect, useState, type FormEvent } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   ArrowDown,
   ArrowUp,
@@ -23,6 +24,7 @@ import {
   FREQUENCY_LABEL,
   FREQUENCY_OPTION_LABEL,
   SKIP_PERIOD,
+  awaitsRun,
   checklistBoard,
   checklistKey,
   checklistPublicPath,
@@ -859,14 +861,27 @@ function ModelEditor({
   );
 }
 
+/** A página da aba. O `Suspense` é o que o Next pede para `useSearchParams` (o checklist a preencher pode vir em
+ * `?preencher=<equipamento>&checklist=<modelo>`, dos dashboards). */
 export function ChecklistOverview({ workId }: { workId: string }) {
+  return (
+    <Suspense fallback={<LoadState rows={8} />}>
+      <ChecklistPage workId={workId} />
+    </Suspense>
+  );
+}
+
+function ChecklistPage({ workId }: { workId: string }) {
+  const searchParams = useSearchParams();
+  const linkedEquipment = searchParams.get('preencher');
+  const linkedModel = searchParams.get('checklist');
   const context = usePlanning();
   const { state, reload, execute: send } = useChecklist(workId);
   const { toast } = useToast();
   const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
-  const [filling, setFilling] = useState<{ equipmentId: string; modelId?: string; runId?: string }>();
+  const [chosenFilling, setFilling] = useState<{ equipmentId: string; modelId?: string; runId?: string }>();
   const [editingModel, setEditingModel] = useState<string | 'new'>();
   const [equipmentForm, setEquipmentForm] = useState({ name: '', equipmentType: '' });
   const [showInactive, setShowInactive] = useState(false);
@@ -879,6 +894,51 @@ export function ChecklistOverview({ workId }: { workId: string }) {
   // Desde 01/12/2026 o trabalho do dia fica em "Checklists de hoje"; os equipamentos (QR e cadastro) abrem recolhidos.
   const [showEquipment, setShowEquipment] = useState(false);
   const [showReport, setShowReport] = useState(false);
+  // Link dos dashboards (09/12/2026, pedido da equipe de SST: "clicar no campo em vermelho direcionando para o
+  // preenchimento pendente"): `?preencher=<equipamento>&checklist=<modelo>`. O checklist pedido abre no formulário
+  // (valor derivado em `filling`, sem efeito) enquanto espera inspeção hoje, a pessoa registra inspeções e ainda não
+  // fechou o formulário. O que não dá para abrir (já feito, consulta, não encontrado) vira um aviso, uma vez.
+  const [linkDismissed, setLinkDismissed] = useState(false);
+  const linkedDue = useMemo(
+    () =>
+      state.status === 'ready' && linkedEquipment && linkedModel
+        ? checklistBoard(state.data, state.data.today)
+            .flatMap(row => row.dues)
+            .find(d => d.equipment.id === linkedEquipment && d.model.id === linkedModel)
+        : undefined,
+    [state, linkedEquipment, linkedModel],
+  );
+  const linkedOpens = state.status === 'ready' && state.data.canEdit && !!linkedDue && awaitsRun(linkedDue.status);
+  // Depois que o link abriu o formulário (ou avisou), nada mais: gravar a inspeção muda a situação para "feito", e
+  // isso não é motivo para o aviso de "já foi feito hoje".
+  const linkSettled = useRef(false);
+  useEffect(() => {
+    if (linkSettled.current || !linkedEquipment || !linkedModel || state.status !== 'ready') return;
+    linkSettled.current = true;
+    if (linkedOpens) return;
+    if (!linkedDue) {
+      toast({
+        title: 'Checklist não encontrado',
+        description: 'O link pedia um checklist que não está mais ligado a este equipamento, ou o equipamento foi desativado.',
+        tone: 'info',
+      });
+      return;
+    }
+    const name = `${linkedDue.model.name} de ${linkedDue.equipment.name}`;
+    if (!state.data.canEdit) {
+      toast({
+        title: `${name}: você está em modo de consulta`,
+        description: 'Técnicos de segurança (TST) e administradores registram inspeções.',
+        tone: 'info',
+      });
+      return;
+    }
+    toast({
+      title: `${name} já foi feito hoje`,
+      description: 'Está em Realizados. Para registrar outra inspeção, abra o checklist feito e use “Registrar outra inspeção”.',
+      tone: 'info',
+    });
+  }, [linkedDue, linkedEquipment, linkedModel, linkedOpens, state, toast]);
 
   if (context.state !== 'ready') return <LoadState error={context.state === 'error'} />;
   const { planning } = context;
@@ -993,6 +1053,9 @@ export function ChecklistOverview({ workId }: { workId: string }) {
     }
   };
 
+  const filling =
+    chosenFilling ??
+    (linkedDue && linkedOpens && !linkDismissed ? { equipmentId: linkedDue.equipment.id, modelId: linkedDue.model.id } : undefined);
   const fillingEquipment = filling ? equipmentById.get(filling.equipmentId) : undefined;
   const fillingRun = filling?.runId ? data.runs.find(r => r.id === filling.runId) : undefined;
   const fillingModel = filling?.modelId ? data.models.find(m => m.id === filling.modelId) : undefined;
@@ -1109,7 +1172,10 @@ export function ChecklistOverview({ workId }: { workId: string }) {
           canEdit={canEdit}
           busy={busy}
           execute={execute}
-          onClose={() => setFilling(undefined)}
+          onClose={() => {
+            setFilling(undefined);
+            setLinkDismissed(true);
+          }}
           onNew={
             // Outra inspeção do mesmo checklist (o equipamento usado por mais de uma pessoa no dia; desde 01/12/2026,
             // também a liberação, registrada a cada situação).

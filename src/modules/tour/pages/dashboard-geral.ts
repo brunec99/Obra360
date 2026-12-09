@@ -137,7 +137,7 @@ export const steps: TourStep[] = [
   {
     target: 'geral-checklist',
     title: 'Checklist de equipamentos',
-    body: 'O checklist da aba 3.2 comparando as obras: equipamentos ativos, checklists em dia × vencidos e os itens não conformes das inspeções do período. Em dia e vencidos são sempre os de hoje (diário de hoje, semanal desta semana, mensal deste mês), como na aba; o período escolhido só muda as inspeções e as não conformidades.',
+    body: 'O checklist da aba 3.2 comparando as obras: equipamentos ativos, checklists em dia × vencidos e os itens não conformes das inspeções do período. Em dia e vencidos são sempre os de hoje (diário de hoje, semanal desta semana, mensal deste mês), como na aba; o período escolhido só muda as inspeções e as não conformidades. Clique no vermelho de uma obra (a barra ou “N vencidos”) para abrir a aba 3.2 dela em Checklists de hoje, e no nome de um checklist vencido para abrir o preenchimento dele.',
   },
   {
     target: 'geral-pdf',

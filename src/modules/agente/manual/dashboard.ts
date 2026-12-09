@@ -394,7 +394,7 @@ O mesmo quadro do Dashboard geral, para esta obra: apontamentos feitos e finaliz
 
 ## Checklist de equipamentos (aba 3.2)
 
-Equipamentos ativos, checklists em dia sobre os devidos **hoje** (o diário de hoje, o semanal desta semana e o mensal deste mês) e a lista dos vencidos. Os vencidos são sempre os de hoje, mesmo olhando um período antigo; inspeções e não conformidades são as do período.`,
+Equipamentos ativos, checklists em dia sobre os devidos **hoje** (o diário de hoje, o semanal desta semana e o mensal deste mês) e a lista dos vencidos. Os vencidos são sempre os de hoje, mesmo olhando um período antigo; inspeções e não conformidades são as do período. Desde 09/12/2026 (pedido da equipe de SST), na tela "N vencidos hoje" abre a aba 3.2 em Checklists de hoje e cada item de "Vencidos hoje" abre o preenchimento daquele checklist; no PDF é só texto.`,
   },
   {
     id: 'dashboard-pdf',

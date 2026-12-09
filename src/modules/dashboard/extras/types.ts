@@ -263,8 +263,8 @@ export interface ChecklistBlock {
   /** Checklists devidos hoje (diário de hoje, semanal desta semana, mensal deste mês) e quantos faltam. */
   due: number;
   pending: number;
-  /** Até 6 dos que faltam. */
-  pendingList: { equipment: string; model: string; frequency: ChecklistFrequency }[];
+  /** Até 6 dos que faltam, com os ids que o link do preenchimento usa (09/12/2026, pedido da equipe de SST). */
+  pendingList: { equipmentId: string; modelId: string; equipment: string; model: string; frequency: ChecklistFrequency }[];
   runsInPeriod: number;
   /** Inspeções do período com alguma não conformidade e o total de itens não conformes nelas. */
   runsWithNonConformity: number;

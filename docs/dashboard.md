@@ -763,3 +763,38 @@ Sem a migração 0066, a célula vem "indisponível" (`PresenceDashboardUnavaila
 - Coluna da lista de presença no Comparativo das obras e cartão no topo: ficaram de fora (a lista não entra no estado da obra).
 - Resumo semanal por e-mail: não lê a lista (a célula só vem com `includePresence`).
 - Tours da aba 0 e do geral não ganharam passo para o quadro novo.
+
+# Clique no vencido do checklist leva ao preenchimento (09/12/2026)
+
+Sexta parte do documento. **Pedido** (e-mail da responsável de SST de 09/12/2026, na conversa "Obra360: liberar o QR do checklist de equipamentos no Cloudflare Access", com a imagem do quadro): "Fazer o ajuste no Dashboard Geral no item 3.2 Checklist onde consigo clicar no campo em vermelho direcionando para o preenchimento pendente." O usuário mandou "veja o email da renata, corrija e responda". Não houve modelo de UX antes: é uma ligação entre telas que já existem, sem campo novo.
+
+## O que mudou
+
+- **Dashboard geral, quadro 3.2 (tela):** em cada obra, a **barra vermelha** e o **"N vencidos"** em vermelho viram link para a aba 3.2 daquela obra (`/obras/{obraId}/checklist`), que abre em "Checklists de hoje", com "A fazer" à esquerda. Na linha "vencidos hoje: Betoneira 02 (diário), …", **cada checklist** é um link que abre direto o **formulário de preenchimento** daquele equipamento e modelo (`?preencher=<equipamento>&checklist=<modelo>`); o "e mais N" leva à aba. A legenda ganhou a frase "clique no vermelho para abrir a aba 3.2 da obra, e no checklist vencido para preenchê-lo" quando há vencido. A linha "Todas" soma as obras e segue sem link. Com zero vencidos, nada muda.
+- **Aba 0, quadro 3.2 (tela):** no cartão "Checklists em dia hoje", o "N vencidos hoje" abre a aba 3.2; em "Vencidos hoje", cada equipamento abre o preenchimento dele, e o "E mais N" leva a Checklists de hoje. A descrição do bloco diz "Clique num deles para preencher".
+- **Aba 3.2:** passou a ler `preencher` e `checklist` do endereço e abrir o formulário; regras e avisos em [Checklist de equipamentos](checklist-equipamentos.md), seção de 09/12/2026.
+- **PDF dos dois dashboards, Claudia e resumo semanal:** não mudam (no papel não há link; os textos não citam os ids).
+
+## Arquitetura
+
+| Peça | Arquivo |
+| --- | --- |
+| `ChecklistBlock.pendingList` com `equipmentId` e `modelId` (o contrato da rota `GET /api/dashboard/extras` só cresce) | `src/modules/dashboard/extras/types.ts`, `src/modules/dashboard/extras/blocks.ts` |
+| `checklistFillPath(workId, equipmentId, modelId)` | `src/shared/format.ts` |
+| `ChecklistRows` com `variant` (`paper` por padrão: a impressão e os testes antigos não mudam; o geral passa `screen`) | `src/modules/dashboard/portfolio/extras-charts.tsx`, `portfolio-overview.tsx` |
+| `ChecklistPanel` com `workId` opcional (a aba 0 passa; o PDF da aba 0 não) | `src/modules/dashboard/extras/panels.tsx`, `dashboard-overview.tsx` |
+| Estilo dos links (`.pf-stackb a`, `.pf-rowx a.pf-link`, `.dsh-grid a.txt`, `.dsh-mini .h a`) | `portfolio/portfolio-styles.ts`, `styles.ts` |
+| Aba 3.2 lendo o endereço | `src/modules/checklist/checklist-overview.tsx` |
+| Tour do geral e manual da Claudia (geral, aba 0 e checklist) | `src/modules/tour/pages/dashboard-geral.ts`, `src/modules/agente/manual/{dashboard-geral,dashboard,checklist}.ts` |
+
+Decisões: o link do "N vencidos" vai à aba, e não a um checklist, porque a obra pode ter vários vencidos e a lista do quadro mostra até 6; o formulário aberto pelo link é valor derivado (sem `useEffect` com `setState`, que a regra `react-hooks/set-state-in-effect` recusa), dispensado quando a pessoa fecha o formulário.
+
+## Validação (09/12/2026)
+
+- `npx tsc --noEmit`, ESLint (sem aviso nos arquivos tocados), Prettier, `npm test` (2.426 testes; os novos: ids em `pendingList`; `ChecklistRows` na tela com os três links e sem link no papel e na linha "Todas"; `ChecklistPanel` com `workId` na tela, sem link no papel e sem `workId`), `validate:migrations`, `verify:portal-kit`, `next build` e os 12 e2e de fumaça: tudo verde.
+- Navegador (`next dev` na porta 3102 com Supabase falso, `DEV_AUTH_BYPASS_PROFILE_ID` e o Playwright respondendo `/api/planning`, `/api/checklist`, `/api/checklist/commands`, `/api/dashboard/obras` e `/api/dashboard/extras` com dados fictícios; 1.440 px e 390 px): o link `?preencher=e2&checklist=m-dia` abriu o formulário "Betoneira — diário · Betoneira 02" no topo da aba 3.2; "Fechar" fechou sem reabrir; de novo pelo link, "Marcar os demais como conforme" + gravar fechou o formulário, tirou o checklist de "A fazer" (3 → 2) e não disparou o aviso de "já foi feito" (um defeito visto na primeira rodada e corrigido: o aviso só sai se o link não abriu nada); checklist já feito, ids desconhecidos e modo de consulta mostraram cada um o seu aviso, sem formulário. No Dashboard geral, o quadro 3.2 mostrou os quatro links da obra com vencidos (barra, "2 vencidos" e os dois checklists, com os textos ao passar o mouse) e nenhum na obra sem vencido; o clique em "Betoneira 02 (semanal)" caiu na aba 3.2 com o formulário "Betoneira — semanal · Betoneira 02" aberto. Na aba 0, "2 vencidos hoje" e os dois itens de "Vencidos hoje" com os mesmos endereços. Sem rolagem horizontal no celular e sem erro no console além dos 403 das rotas que a conferência não respondeu.
+
+## Pendências
+
+- Uso real logado por quem pediu (a responsável de SST): o link sai do Dashboard geral e cai no formulário da obra certa.
+- O comparativo das obras (coluna "Vencidos" do checklist) e o quadro "Prazo · Custo · Qualidade · SST" continuam abrindo a aba 0 da obra, como as outras colunas.

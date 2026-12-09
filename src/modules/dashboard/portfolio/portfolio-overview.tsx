@@ -1056,7 +1056,7 @@ function Ready({
                     Em dia × vencidos são os de hoje (diário de hoje, semanal desta semana, mensal deste mês), como na aba 3.2. Inspeções e
                     itens não conformes são os do período.
                   </p>
-                  <ChecklistRows rows={data.rows} total={totals.checklist} />
+                  <ChecklistRows rows={data.rows} total={totals.checklist} variant="screen" />
                   <NoDataNote module="checklist" data={data} />
                 </div>
               </div>

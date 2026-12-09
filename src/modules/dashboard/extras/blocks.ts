@@ -528,7 +528,13 @@ export function buildChecklistBlock(data: ChecklistData, range: ExtrasRange): Ch
     .flatMap(row => row.dues)
     .filter(due => due.status === 'pending')
     .slice(0, PENDING_LIST)
-    .map(due => ({ equipment: due.equipment.name, model: due.model.name, frequency: due.model.frequency }));
+    .map(due => ({
+      equipmentId: due.equipment.id,
+      modelId: due.model.id,
+      equipment: due.equipment.name,
+      model: due.model.name,
+      frequency: due.model.frequency,
+    }));
   // A marca "não se aplica" (registro sem respostas) não é inspeção.
   const runs = data.runs.filter(run => !isSkippedRun(run) && inRange(run.doneOn, range));
   const counts = runs.map(nonConformities);

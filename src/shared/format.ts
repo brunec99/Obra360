@@ -19,4 +19,8 @@ export const roleLabels = { manager: 'Gestor', planner: 'Planejador', viewer: 'C
 export const boardStatusLabels = { identificada: 'Identificada', em_tratativa: 'Em tratativa', resolvida: 'Resolvida' };
 export const workPath = (workId: string, section = 'vagoes') => `/obras/${encodeURIComponent(workId)}/${section}`;
 export const planningPath = (workId: string) => workPath(workId);
+/** Aba 3.2 da obra abrindo o preenchimento de um checklist (09/12/2026, pedido da equipe de SST: clicar no vencido
+ * do dashboard leva ao preenchimento). A tela lê `preencher` (equipamento) e `checklist` (modelo). */
+export const checklistFillPath = (workId: string, equipmentId: string, modelId: string) =>
+  `${workPath(workId, 'checklist')}?preencher=${encodeURIComponent(equipmentId)}&checklist=${encodeURIComponent(modelId)}`;
 export const wagonPath = (workId: string, wagonId: string) => `/obras/${encodeURIComponent(workId)}/vagoes/${encodeURIComponent(wagonId)}`;

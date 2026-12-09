@@ -809,8 +809,8 @@ test('checklist: o quadro de vencidos é o de hoje; inspeções e não conformid
   assert.equal(block.due, 4);
   assert.equal(block.pending, 2);
   assert.deepEqual(block.pendingList, [
-    { equipment: 'Betoneira 02', model: 'Betoneira — diário', frequency: 'daily' },
-    { equipment: 'Betoneira 02', model: 'Betoneira — semanal', frequency: 'weekly' },
+    { equipmentId: 'e2', modelId: 'm-dia', equipment: 'Betoneira 02', model: 'Betoneira — diário', frequency: 'daily' },
+    { equipmentId: 'e2', modelId: 'm-sem', equipment: 'Betoneira 02', model: 'Betoneira — semanal', frequency: 'weekly' },
   ]);
   assert.equal(block.runsInPeriod, 3);
   assert.equal(block.runsWithNonConformity, 2);

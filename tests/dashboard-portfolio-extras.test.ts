@@ -152,7 +152,9 @@ const checklist = (pending: number, due: number, over: Partial<ChecklistBlock> =
   equipment: 14,
   due,
   pending,
-  pendingList: pending ? [{ equipment: 'Betoneira 02', model: 'Betoneira diário', frequency: 'daily' }] : [],
+  pendingList: pending
+    ? [{ equipmentId: 'e2', modelId: 'm-dia', equipment: 'Betoneira 02', model: 'Betoneira diário', frequency: 'daily' }]
+    : [],
   runsInPeriod: 96,
   runsWithNonConformity: 4,
   nonConformities: 6,
@@ -638,6 +640,16 @@ test('quadros por módulo renderizam com os números de exemplo', () => {
   assert.match(check, /<b>6<\/b> NC/);
   assert.match(check, /vencidos hoje: Betoneira 02 \(diário\) e mais 3/);
   assert.match(check, /<b>5<\/b> vencidos/);
+  // Papel (o padrão): nada é link. Tela (09/12/2026, pedido da equipe de SST): o vermelho da obra abre a aba 3.2 dela
+  // e cada checklist vencido abre o preenchimento, com os ids do equipamento e do modelo.
+  assert.doesNotMatch(check, /<a /);
+  const live = render(createElement(ChecklistRows, { rows: data.rows, total: t.checklist, variant: 'screen' }));
+  assert.match(live, /<a [^>]*href="\/obras\/[a-z]\/checklist"[^>]*><b>4<\/b> vencidos<\/a>/);
+  assert.match(live, /<a [^>]*href="\/obras\/[a-z]\/checklist\?preencher=e2&amp;checklist=m-dia"[^>]*>Betoneira 02 \(diário\)<\/a>/);
+  assert.match(live, /vencidos hoje: <a [^>]*>Betoneira 02 \(diário\)<\/a> e <a [^>]*href="\/obras\/[a-z]\/checklist"[^>]*>mais 3<\/a>/);
+  assert.match(live, /clique no vermelho para abrir a aba 3\.2 da obra/);
+  // A linha "Todas" soma as obras e não aponta para nenhuma: segue sem link.
+  assert.match(live, /<span class="t-bad"><b>5<\/b> vencidos<\/span>/);
 
   // Nenhuma obra com o módulo: o quadro diz isso em vez de ficar vazio.
   assert.match(render(createElement(HeadcountRows, { rows: [], total: t.headcount })), /Nenhuma obra com lançamento no histograma/);

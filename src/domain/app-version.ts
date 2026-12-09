@@ -41,6 +41,17 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.23.2',
+    date: '2026-12-09',
+    level: 'fix',
+    title: 'Dashboards: o vermelho do checklist de equipamentos leva ao preenchimento pendente',
+    changes: [
+      'Dashboard geral, quadro 3.2 Checklist de equipamentos: a barra vermelha e o “N vencidos” de cada obra abrem a aba 3.2 dela em “Checklists de hoje”, e cada checklist listado em “vencidos hoje” abre direto o formulário de preenchimento daquele equipamento. Pedido da equipe de SST.',
+      'Dashboard da obra (aba 0), quadro 3.2: “N vencidos hoje” abre a aba 3.2 e cada item de “Vencidos hoje” abre o preenchimento.',
+      'Aba 3.2: o endereço aceita ?preencher=<equipamento>&checklist=<modelo>. Se o checklist já foi feito hoje, se a pessoa está em modo de consulta ou se ele não existe mais, a tela avisa e fica em “Checklists de hoje”. O PDF dos dashboards não muda.',
+    ],
+  },
+  {
     version: '1.23.1',
     date: '2026-12-09',
     level: 'feature',
@@ -50,6 +61,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Por função, cada função da lista de presença casa com o insumo do orçamento de mesmo nome, também quando o nome vem com o grupo “Pessoal /” (Pessoal / Pedreiro). As outras o administrador liga em “Ligações com o Sienge”, seção Funções. O equipamento segue como antes: tipo de equipamento nas obras da ATR, insumo no Tauá.',
       'A lista de insumos de mão de obra passa a trazer só insumos de mão de obra: o Sienge recusava o diário quando a função estava ligada a um insumo de outra categoria (“O insumo Operador de maquinário não é do tipo esperado”, Tauá, 08/12). Ligação assim agora bloqueia o envio dizendo a função e o código a trocar, em vez da recusa do Sienge.',
     ],
+    commit: 'f5a5fc836a27',
   },
   {
     version: '1.22.2',

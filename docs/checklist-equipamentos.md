@@ -14,6 +14,15 @@ os TSTs criam os modelos na própria tela.
 
 **Atualização de 11/11/2026 (noite):** a migração foi aplicada no `takt-hub` pela CLI do Supabase, a pedido do usuário, e conferida no catálogo (tabela, RLS ligada, grant para `service_role`, sem acesso de `anon`). A tela ainda não foi aberta logada em produção.
 
+## Preenchimento aberto pelo link dos dashboards (09/12/2026)
+
+**Pedido:** e-mail da responsável de SST de 09/12/2026, na conversa "Obra360: liberar o QR do checklist de equipamentos no Cloudflare Access": "Fazer o ajuste no Dashboard Geral no item 3.2 Checklist onde consigo clicar no campo em vermelho direcionando para o preenchimento pendente." O usuário mandou "veja o email da renata, corrija e responda". O detalhe dos dashboards está em [Dashboard](dashboard.md), seção "Clique no vencido do checklist leva ao preenchimento (09/12/2026)".
+
+- **Endereço:** `/obras/{obraId}/checklist?preencher=<id do equipamento>&checklist=<id do modelo>` (`checklistFillPath` em `src/shared/format.ts`). Os dashboards montam esse link a partir dos ids que `ChecklistBlock.pendingList` passou a trazer.
+- **Comportamento da aba** (`ChecklistOverview`, agora `Suspense` + `ChecklistPage`, o mesmo desenho do histograma com `?dia=`): com os dados carregados, se o checklist pedido ainda espera inspeção hoje (`awaitsRun`: pendente, com baixa "não se aplica" ou liberação sem registro) e a pessoa registra inspeções, o formulário de inspeção nova abre no topo, como o botão **Preencher** de "A fazer". O formulário aberto pelo link é um **valor derivado** (`filling = chosenFilling ?? link`), sem efeito: fechá-lo (Cancelar ou gravar) marca o link como dispensado e ele não reabre; a URL continua a mesma.
+- **Quando não abre**, a tela fica em "Checklists de hoje" e avisa uma vez (toast): checklist não encontrado (saiu do equipamento ou equipamento desativado), modo de consulta (quem não é TST nem admin), ou já feito hoje (está em Realizados; outra inspeção se registra pelo checklist feito).
+- Sem migração. O QR do operador e o relatório em PDF não mudam.
+
 ## Checklists de hoje, mensal de 30 dias, liberação sem prazo, embargo e relatório em PDF (01/12/2026)
 
 **Pedido:** e-mail da responsável de SST de 01/12/2026, "Ajuste portal 360 - Checklist", na conversa "Planejamento 360: mudanças na parte de SST e novo checklist de equipamentos". O usuário mandou "entenda, corrija e responda o email".

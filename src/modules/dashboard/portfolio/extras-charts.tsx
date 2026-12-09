@@ -1,5 +1,6 @@
 'use client';
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import {
   DAILY_EQUIPMENT_STATUS,
   DAILY_EQUIPMENT_STATUS_LABEL,
@@ -14,7 +15,7 @@ import { FREQUENCY_LABEL } from '@/domain/equipment-checklist';
 import { formatMonths } from '@/domain/lob';
 import { lobDurationsText } from '@/domain/lob-agent-summary';
 import { PENDING_TAG_NAMES } from '@/domain/pending-board';
-import { formatDate } from '@/shared/format';
+import { checklistFillPath, formatDate, workPath } from '@/shared/format';
 import { seriesColor } from '@/shared/palette';
 import { Legend } from '../charts';
 import { blockDurations } from '../extras/extras-summary';
@@ -596,15 +597,21 @@ export function LegalizationRows({ rows }: { rows: readonly PortfolioRow[] }) {
 
 // ─── Checklist de equipamentos (3.2), regra 8 ───────────────────────────────────────────────────────────
 
+/** Na tela (09/12/2026, pedido da equipe de SST: "clicar no campo em vermelho direcionando para o preenchimento
+ * pendente"), o vermelho de cada obra (a barra e "N vencidos") abre a aba 3.2 dela em "Checklists de hoje", e cada
+ * checklist de "vencidos hoje" abre direto o preenchimento (`checklistFillPath`). No papel, só texto. */
 export function ChecklistRows({
   rows,
   total,
   withTotal = true,
+  variant = 'paper',
 }: {
   rows: readonly PortfolioRow[];
   total: PortfolioTotals['checklist'];
   withTotal?: boolean;
+  variant?: ChartVariant;
 }) {
+  const screen = variant === 'screen';
   const list = rows.filter(row => row.checklist);
   if (!list.length) return <p className="dsh-empty">Nenhuma obra com equipamento no checklist.</p>;
   return (
@@ -613,13 +620,23 @@ export function ChecklistRows({
         {list.map(row => {
           const c = row.checklist!;
           const onTime = checklistOnTime(c);
-          const pending = c.pendingList.map(item => `${item.equipment} (${FREQUENCY_LABEL[item.frequency].toLowerCase()})`);
+          const late = `${c.pending} ${c.pending === 1 ? 'vencido' : 'vencidos'}`;
+          const tabHref = workPath(row.work.id, 'checklist');
+          const tabTitle = `Abrir a aba 3.2 de ${row.work.name} em Checklists de hoje`;
+          const pending = c.pendingList.map(item => ({
+            label: `${item.equipment} (${FREQUENCY_LABEL[item.frequency].toLowerCase()})`,
+            href: checklistFillPath(row.work.id, item.equipmentId, item.modelId),
+            title: `Preencher ${item.model} de ${item.equipment}`,
+          }));
           const rest = c.pending - pending.length;
+          const pendingText = pending.length
+            ? ` · vencidos hoje: ${pending.map(item => item.label).join(', ')}${rest > 0 ? ` e mais ${rest}` : ''}`
+            : '';
           return (
             <div
               key={row.work.id}
               className="pf-rowx"
-              title={`${row.work.name}\nHoje: ${onTime} em dia e ${c.pending} vencidos de ${plural(c.due, 'checklist devido', 'checklists devidos')}\nNo período: ${plural(
+              title={`${row.work.name}\nHoje: ${onTime} em dia e ${late} de ${plural(c.due, 'checklist devido', 'checklists devidos')}\nNo período: ${plural(
                 c.runsInPeriod,
                 'inspeção',
                 'inspeções',
@@ -627,9 +644,23 @@ export function ChecklistRows({
             >
               <Name work={row.work} sub={plural(c.equipment, 'equipamento', 'equipamentos')} />
               {c.due ? (
-                <span className="pf-stackb" role="img" aria-label={`Checklists de hoje: ${onTime} em dia e ${c.pending} vencidos`}>
+                <span
+                  className="pf-stackb"
+                  role={screen ? undefined : 'img'}
+                  aria-label={screen ? undefined : `Checklists de hoje: ${onTime} em dia e ${late}`}
+                >
                   {onTime > 0 && <b style={{ flex: onTime, background: ON_TIME }} />}
-                  {c.pending > 0 && <b style={{ flex: c.pending, background: LATE }} />}
+                  {c.pending > 0 &&
+                    (screen ? (
+                      <Link
+                        href={tabHref}
+                        style={{ flex: c.pending, background: LATE }}
+                        aria-label={`${late} hoje. ${tabTitle}`}
+                        title={tabTitle}
+                      />
+                    ) : (
+                      <b style={{ flex: c.pending, background: LATE }} />
+                    ))}
                 </span>
               ) : (
                 <span className="muted">nenhum checklist devido hoje</span>
@@ -639,9 +670,15 @@ export function ChecklistRows({
                   {onTime}/{c.due}
                 </b>{' '}
                 em dia ·{' '}
-                <span className={c.pending ? 't-bad' : 't-good'}>
-                  <b>{c.pending}</b> {c.pending === 1 ? 'vencido' : 'vencidos'}
-                </span>{' '}
+                {screen && c.pending > 0 ? (
+                  <Link href={tabHref} className="t-bad pf-link" title={tabTitle}>
+                    <b>{c.pending}</b> {c.pending === 1 ? 'vencido' : 'vencidos'}
+                  </Link>
+                ) : (
+                  <span className={c.pending ? 't-bad' : 't-good'}>
+                    <b>{c.pending}</b> {c.pending === 1 ? 'vencido' : 'vencidos'}
+                  </span>
+                )}{' '}
                 ·{' '}
                 <span className={c.nonConformities ? 't-warn' : 't-good'}>
                   <b>{c.nonConformities}</b> NC
@@ -650,7 +687,29 @@ export function ChecklistRows({
               <span className="sub2">
                 No período: {plural(c.runsInPeriod, 'inspeção', 'inspeções')}
                 {c.runsWithNonConformity ? `, ${c.runsWithNonConformity} com não conformidade` : ''}
-                {pending.length ? ` · vencidos hoje: ${pending.join(', ')}${rest > 0 ? ` e mais ${rest}` : ''}` : ''}
+                {screen && pending.length > 0 ? (
+                  <>
+                    {' · vencidos hoje: '}
+                    {pending.map((item, index) => (
+                      <Fragment key={item.href}>
+                        {index > 0 ? ', ' : ''}
+                        <Link href={item.href} className="pf-link" title={item.title}>
+                          {item.label}
+                        </Link>
+                      </Fragment>
+                    ))}
+                    {rest > 0 && (
+                      <>
+                        {' e '}
+                        <Link href={tabHref} className="pf-link" title={tabTitle}>
+                          mais {rest}
+                        </Link>
+                      </>
+                    )}
+                  </>
+                ) : (
+                  pendingText
+                )}
               </span>
             </div>
           );
@@ -675,6 +734,9 @@ export function ChecklistRows({
           { color: ON_TIME, text: 'em dia hoje' },
           { color: LATE, text: 'vencido hoje' },
           { text: 'NC = itens não conformes nas inspeções do período' },
+          ...(screen && total.pending > 0
+            ? [{ text: 'clique no vermelho para abrir a aba 3.2 da obra, e no checklist vencido para preenchê-lo' }]
+            : []),
         ]}
       />
     </>

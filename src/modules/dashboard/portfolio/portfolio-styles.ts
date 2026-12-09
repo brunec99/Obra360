@@ -91,6 +91,10 @@ table.pf-heat { border-collapse: separate; border-spacing: 2px; font-size: 11.5p
 .pf-rowx .muted { color: #8ea4b7; font-weight: 500; }
 .pf-stackb { display: flex; height: 12px; border-radius: 3px; overflow: hidden; gap: 2px; background: #fff; min-width: 0; }
 .pf-stackb b { display: block; height: 100%; }
+.pf-stackb a { display: block; height: 100%; }
+.pf-stackb a:hover, .pf-stackb a:focus-visible { filter: brightness(0.8); outline: none; }
+.pf-rowx a.pf-link { color: inherit; text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: 2px; }
+.pf-rowx a.pf-link:hover, .pf-rowx a.pf-link:focus-visible { text-decoration-thickness: 2px; outline: none; }
 .pf-bullet { position: relative; height: 16px; background: #eef3f7; border-radius: 3px; min-width: 0; }
 .pf-bullet .pl { position: absolute; left: 0; top: 0; bottom: 0; background: #b7d3f6; border-radius: 3px; }
 .pf-bullet .me { position: absolute; left: 0; top: 4px; bottom: 4px; background: #1c5cab; border-radius: 2px; }

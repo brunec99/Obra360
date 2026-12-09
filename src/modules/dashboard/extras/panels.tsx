@@ -1,5 +1,6 @@
 'use client';
 import { useId, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import {
   DAILY_EQUIPMENT_STATUS,
   DAILY_EQUIPMENT_STATUS_LABEL,
@@ -16,7 +17,7 @@ import { durationGap, durationGapText, lobDurationsText } from '@/domain/lob-age
 import { formatMoney, idpTone } from '@/domain/lob-performance';
 import { PENDING_TAG_NAMES } from '@/domain/pending-board';
 import { SAFETY_CONSEQUENCES } from '@/domain/safety';
-import { formatDate } from '@/shared/format';
+import { checklistFillPath, formatDate, workPath } from '@/shared/format';
 import { CHART } from '@/shared/palette';
 import { NONE } from '@/modules/seguranca/safety-view';
 import { HBars, StackBar } from '../charts';
@@ -1165,10 +1166,24 @@ export function SafetyPanel({ data, variant, ctx }: { data: PortfolioSafety; var
 }
 
 // ─── 3.2 · Checklist de equipamentos ────────────────────────────────────────────────────────────────
-export function ChecklistPanel({ data, variant, ctx }: { data: ChecklistBlock; variant: Variant; ctx: ExtrasPanelContext }) {
+/** Na tela, com a obra (`workId`), "N vencidos hoje" abre a aba 3.2 em "Checklists de hoje" e cada item de "Vencidos
+ * hoje" abre o preenchimento dele (09/12/2026, pedido da equipe de SST, o mesmo do Dashboard geral). */
+export function ChecklistPanel({
+  data,
+  variant,
+  ctx,
+  workId,
+}: {
+  data: ChecklistBlock;
+  variant: Variant;
+  ctx: ExtrasPanelContext;
+  workId?: string;
+}) {
   const paper = variant === 'paper';
+  const links = !paper && workId ? workId : undefined;
   const done = data.due - data.pending;
   const more = data.pending - data.pendingList.length;
+  const lateHint = data.due ? `${plural(data.pending, 'vencido', 'vencidos')} hoje` : 'nenhum checklist devido';
   return (
     <Frame
       variant={variant}
@@ -1186,7 +1201,15 @@ export function ChecklistPanel({ data, variant, ctx }: { data: ChecklistBlock; v
             label="Checklists em dia hoje"
             value={`${done}/${data.due}`}
             tone={data.pending > 0 ? 'bad' : data.due > 0 ? 'good' : undefined}
-            hint={data.due ? `${plural(data.pending, 'vencido', 'vencidos')} hoje` : 'nenhum checklist devido'}
+            hint={
+              links && data.pending > 0 ? (
+                <Link href={workPath(links, 'checklist')} title="Abrir a aba 3.2 em Checklists de hoje">
+                  {lateHint}
+                </Link>
+              ) : (
+                lateHint
+              )
+            }
           />
           <Mini
             label={`Não conformidades ${ctx.periodIn}`}
@@ -1196,22 +1219,49 @@ export function ChecklistPanel({ data, variant, ctx }: { data: ChecklistBlock; v
           />
         </div>
       </Block>
-      <Block title="Vencidos hoje" desc="Checklists devidos hoje e ainda sem inspeção.">
+      <Block
+        title="Vencidos hoje"
+        desc={
+          links
+            ? 'Checklists devidos hoje e ainda sem inspeção. Clique num deles para preencher.'
+            : 'Checklists devidos hoje e ainda sem inspeção.'
+        }
+      >
         {data.pendingList.length ? (
           <>
             <div className="dsh-grid">
               {data.pendingList.map((item, index) => (
-                <div key={`${item.equipment}-${item.model}-${index}`} style={{ gridTemplateColumns: 'minmax(0, 1fr) auto' }}>
-                  <span className="txt" title={`${item.equipment} · ${item.model}`}>
-                    {item.equipment}
-                  </span>
+                <div key={`${item.equipmentId}-${item.modelId}-${index}`} style={{ gridTemplateColumns: 'minmax(0, 1fr) auto' }}>
+                  {links ? (
+                    <Link
+                      href={checklistFillPath(links, item.equipmentId, item.modelId)}
+                      className="txt"
+                      title={`Preencher ${item.model} de ${item.equipment}`}
+                    >
+                      {item.equipment}
+                    </Link>
+                  ) : (
+                    <span className="txt" title={`${item.equipment} · ${item.model}`}>
+                      {item.equipment}
+                    </span>
+                  )}
                   <span className="muted">{FREQUENCY_LABEL[item.frequency].toLowerCase()}</span>
                 </div>
               ))}
             </div>
             {more > 0 && (
               <p className="dsh-legend">
-                <span>E mais {more}.</span>
+                <span>
+                  E mais {more}
+                  {links ? (
+                    <>
+                      , em <Link href={workPath(links, 'checklist')}>Checklists de hoje</Link>
+                    </>
+                  ) : (
+                    ''
+                  )}
+                  .
+                </span>
               </p>
             )}
           </>

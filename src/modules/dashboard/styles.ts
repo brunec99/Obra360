@@ -49,6 +49,8 @@ export const DASHBOARD_STYLE = `
 .dsh-grid .share { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .dsh-grid .share em { width: 30px; text-align: right; font-style: normal; flex: none; }
 .dsh-grid .muted { color: #59738a; }
+.dsh-grid a.txt, .dsh-mini .h a { color: #1a719f; text-decoration: underline; text-underline-offset: 2px; }
+.dsh-grid a.txt:hover, .dsh-mini .h a:hover { text-decoration-thickness: 2px; }
 .dsh-track { display: block; position: relative; height: 9px; background: #eef3f7; border-radius: 2px; overflow: hidden; min-width: 0; flex: 1; }
 .dsh-track > b { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 2px; background: #2a78d6; }
 .dsh-track.thin { height: 6px; }

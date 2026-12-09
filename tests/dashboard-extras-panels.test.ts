@@ -223,8 +223,8 @@ const checklist: ChecklistBlock = {
   due: 21,
   pending: 4,
   pendingList: [
-    { equipment: 'Betoneira 02', model: 'Betoneira — diário', frequency: 'daily' },
-    { equipment: 'Elevador cremalheira', model: 'Elevador — semanal', frequency: 'weekly' },
+    { equipmentId: 'e2', modelId: 'm-dia', equipment: 'Betoneira 02', model: 'Betoneira — diário', frequency: 'daily' },
+    { equipmentId: 'e7', modelId: 'm-sem', equipment: 'Elevador cremalheira', model: 'Elevador — semanal', frequency: 'weekly' },
   ],
   runsInPeriod: 96,
   runsWithNonConformity: 5,
@@ -440,6 +440,16 @@ test('quadros com recorte ativo avisam que mostram a obra inteira; sem dado, diz
 
   const clean = render(createElement(ChecklistPanel, { data: { ...checklist, pending: 0, pendingList: [] }, variant: 'screen', ctx }));
   assert.match(clean, /Nenhum checklist vencido hoje/);
+  // Com a obra, na tela (09/12/2026, pedido da equipe de SST): "4 vencidos hoje" abre a aba 3.2 e cada item de
+  // "Vencidos hoje" abre o preenchimento dele; sem a obra ou no papel, nada é link.
+  const linked = render(createElement(ChecklistPanel, { data: checklist, variant: 'screen', ctx, workId: 'w1' }));
+  assert.match(linked, /<a [^>]*href="\/obras\/w1\/checklist"[^>]*>4 vencidos hoje<\/a>/);
+  assert.match(linked, /<a [^>]*href="\/obras\/w1\/checklist\?preencher=e2&amp;checklist=m-dia"[^>]*>Betoneira 02<\/a>/);
+  assert.match(linked, /<a [^>]*href="\/obras\/w1\/checklist\?preencher=e7&amp;checklist=m-sem"[^>]*>Elevador cremalheira<\/a>/);
+  assert.match(linked, /E mais 2, em <a [^>]*href="\/obras\/w1\/checklist"[^>]*>Checklists de hoje<\/a>\./);
+  assert.match(linked, /Clique num deles para preencher/);
+  assert.doesNotMatch(render(createElement(ChecklistPanel, { data: checklist, variant: 'paper', ctx, workId: 'w1' })), /<a /);
+  assert.doesNotMatch(render(createElement(ChecklistPanel, { data: checklist, variant: 'screen', ctx })), /<a /);
 });
 
 test('2.4 Diário de Obra: todos os campos, na tela e no papel', () => {
