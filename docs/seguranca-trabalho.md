@@ -323,6 +323,8 @@ Pedido do usuário: há obras que não têm TST o tempo todo, e o engenheiro pre
 
 ### Comportamento entregue (implementado; publicado como V1.26.1)
 
+**Publicado em produção em 09/12/2026 como V1.26.1** (`e1bfd629c48f`, CI e Imagem verdes), em cima da V1.25.1 (`dc802c1f73f4`), com a migração **`0073_safety_reopen.sql` aplicada no `takt-hub`** antes, numa transação, com o OK do usuário (catálogo conferido: `reopen_count` inteiro não nulo com padrão 0, `reopened_at`, `reopened_by` e `reopen_reason` nulos, a regra `safety_items_reopen_count_check` e acesso do `service_role`; 3.513 apontamentos, nenhum alterado). Resposta enviada à responsável de SST na mesma conversa, com a média de dias, a aba 0 e a reabertura, oferecendo tirar o cartão da quantidade se ela preferir só a média.
+
 - **Computador (aba 3.1):** "Reabrir" (na coluna "Ações" e no cartão do celular) abre a janela "Reabrir apontamento" (`src/modules/seguranca/reopen-dialog.tsx`) no lugar da confirmação simples: descrição, datas do apontamento e da finalização, risco e "Como foi corrigido", e o campo **"Justificativa da reabertura"**, obrigatório, até 1.000 caracteres. O botão fica apagado sem texto ("Escreva a justificativa para reabrir."). Um 409 avisa e fecha, como na janela de finalizar.
 - **Modo de campo:** "Reabrir" abre a folha "Reabrir apontamento" com o mesmo campo; o comando entra na fila do aparelho com a justificativa. Um "Reabrir" que ficou na fila de antes desta versão, sem justificativa, vai para "O servidor recusou uma alteração" com "Escreva a justificativa da reabertura." (a fila reaplica as regras), e a pessoa descarta e reabre de novo.
 - **Gravado no apontamento:** `reopen_count` (quantas vezes), `reopened_at`, `reopened_by` e `reopen_reason` (a última justificativa). Continuam valendo a data e o "como foi corrigido" apagados e as fotos mantidas. A justificativa fica mesmo depois de finalizar de novo.
@@ -356,7 +358,8 @@ Testes novos: reabrir exige justificativa (falta, tipo errado, só espaços, aci
 
 ### Pendências
 
-- Primeira reabertura real e conferir o e-mail na caixa de um TST.
+- Primeira reabertura real e conferir o e-mail na caixa de um TST; uso real logado da tela.
+- Resposta da responsável de SST: manter os dois cartões (quantidade e média) ou só a média.
 - Obra sem TST marcado não avisa ninguém (conferir as marcações com a equipe de SST).
 
 ## Pendências

@@ -534,7 +534,7 @@ Feita em 06/11/2026, antes do commit:
 
 ### Risco de morte na aba 0 (09/12/2026)
 
-**Pedido** do usuário, logo depois do cartão acima: "adicione também na aba 0 o risco de morte". Publicado como **V1.26.1**, junto da reabertura com justificativa ([Segurança do trabalho](seguranca-trabalho.md#09122026--reabrir-com-justificativa-e-e-mail-aos-tsts)).
+**Pedido** do usuário, logo depois do cartão acima: "adicione também na aba 0 o risco de morte". Publicado em produção em 09/12/2026 como **V1.26.1** (`e1bfd629c48f`), junto da reabertura com justificativa ([Segurança do trabalho](seguranca-trabalho.md#09122026--reabrir-com-justificativa-e-e-mail-aos-tsts)).
 
 **O que mudou.** O quadro "3.1 Segurança do trabalho" do Dashboard da obra (`SafetyPanel` em `src/modules/dashboard/extras/panels.tsx`) ganhou dois mini-cartões, embaixo da barra "Por consequência": **"Risco de morte em aberto em dd/mm"** (no fim do período, vermelho quando há algum; linha de baixo "nenhum aberto", "aberto hoje", "há N dias" ou "o mais antigo há N dias") e **"Risco de morte: dias para resolver"** (média dos finalizados no período, uma casa decimal; "—" e "nenhum finalizado no período" sem nenhum). Os números vêm de `data.death`, o mesmo cálculo do Dashboard geral para uma obra só; nenhuma regra mudou, sem migração e sem rota nova. Helpers `deathOpenHint` e `deathAverageHint` exportados.
 
