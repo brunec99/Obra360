@@ -138,8 +138,10 @@ conta.
 
 ## Modo da mão de obra por obra: Brizz por função (08/12/2026)
 
-**Situação:** implementado em 08/12/2026 (V1.23.1), com a migração `0070_sienge_daily_mode.sql`; situação da
-publicação e da configuração do Brizz na seção "Validação e configuração" abaixo.
+**Situação:** implementado em 08/12/2026 (V1.23.1, commit `613e1ea3b712` no `main`; a data da versão passou a 09/12, dia
+da publicação). A migração `0070_sienge_daily_mode.sql` foi **aplicada no `takt-hub` em 09/12/2026** (pooler, numa
+transação, a pedido do usuário; coluna, check, grant de `service_role` e leitura REST conferidos). Publicação e
+configuração do Brizz na seção "Validação e configuração" abaixo.
 
 ### De onde veio
 

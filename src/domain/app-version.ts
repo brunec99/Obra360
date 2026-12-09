@@ -42,7 +42,7 @@ export interface AppVersion {
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
     version: '1.23.1',
-    date: '2026-12-08',
+    date: '2026-12-09',
     level: 'feature',
     title: 'Diário de Obra: mão de obra por função em qualquer obra (Brizz) e ligação a insumo que o Sienge recusa',
     changes: [
