@@ -14,10 +14,10 @@ pendências. O que está marcado como **próxima etapa** não está pronto; o qu
 | Item                                                                                                             | Situação em 09/12/2026                                                                                                                                                                                                                             |
 | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Modelo "Central de compras · fase 1" (4 telas, 17 regras, 7 decisões)                                            | Publicado em 08/12/2026 e **aprovado pelo usuário em 09/12/2026**, com todas as recomendações                                                                                                                                                      |
-| Base (contrato de domínio, migração, repositório, rotas `/api/compras/*`, módulo `compras`, aba na barra, card com pacote e etiqueta EQP) | **Escrita** na branch `central-compras` (worktree `Obra360-compras`), sem commit e sem publicação                                                                                                                                                   |
+| Base (contrato de domínio, migração, repositório, rotas `/api/compras/*`, módulo `compras`, aba na barra, card com pacote e etiqueta EQP) | **Publicada** na V1.24.1 (commit `40f878875557`, 09/12/2026)                                                                                                                                                                                       |
 | Telas (aba Compras, Ligar serviços, Pacotes de compra em Configurações, quadro e painel do bloco, PDF, resumo semanal, Claudia) | **Implementadas** na mesma branch, em paralelo por cinco agentes a partir do mesmo modelo, e conferidas por tipos, lint e testes; descritas abaixo como ficaram                                                                                      |
-| Migração `0071_purchase_packages.sql`                                                                            | **Criada em 09/12/2026, ainda NÃO aplicada no `takt-hub`.** Vai ao banco **antes** da publicação: sem ela o código novo não grava card no Quadro de Restrições (seção [Banco](#banco-migração-0071-criada-não-aplicada))                            |
-| Versão                                                                                                           | Entrada **V1.24.1** no topo de `src/domain/app-version.ts` (data 09/12/2026, nível funcionalidade nova), a versão que será publicada. A anterior, **V1.23.1**, foi publicada em 09/12/2026 no commit `f5a5fc836a27` (é esse o `commit` que a entrada dela precisa ter), com a migração 0070 já aplicada no `takt-hub`                                                       |
+| Migração `0071_purchase_packages.sql`                                                                            | **Aplicada no `takt-hub` em 09/12/2026 (15h08 de Brasília), antes da publicação**, pelo pooler numa transação, com o estado lido antes e depois (seção [Banco](#banco-migração-0071-criada-não-aplicada))                                             |
+| Versão                                                                                                           | **V1.24.1 publicada em produção em 09/12/2026 (15h17 de Brasília) no commit `40f878875557`** (CI e Imagem verdes), em cima da V1.23.2 (`a371712627e1`) que estava no ar; levou junto a V1.23.3 (`402425a25716`), que estava no `main` sem publicação                                                                                                                 |
 | Uso real logado                                                                                                  | Não feito                                                                                                                                                                                                                                          |
 | Dados                                                                                                            | Nenhum pacote cadastrado e nenhum serviço ligado: a lista de pacotes vem do Suprimentos ([O que falta](#o-que-falta))                                                                                                                              |
 
@@ -257,7 +257,7 @@ Todas as recomendações do modelo foram aceitas pelo usuário em 09/12/2026.
 | 6   | Início do serviço = primeiro bloco      | **Primeiro bloco.** Parcelamento por etapa (cerâmica em 20 pavimentos) fica para quando houver pedido                                                                                                                 |
 | 7   | Perguntas da Giovanna (lote e R$)       | **Fases 2 e 3**, e assim respondido a ela em 09/12/2026: o Suprimentos cria e fecha o lote, engenheiros marcados no card com prazo para contestar; o R$ entra como custo do serviço no orçamento, como ordem de grandeza |
 
-## Banco (migração 0071, criada, NÃO aplicada)
+## Banco (migração 0071, criada e aplicada em 09/12/2026)
 
 `supabase/migrations/0071_purchase_packages.sql`, **criada em 09/12/2026 e ainda não aplicada no `takt-hub`**
 (o usuário atualiza esta linha quando aplicar). Só acrescenta (tabelas, colunas com padrão ou nulas, índices) e
@@ -434,13 +434,16 @@ grava e registra "ligou ao pacote de compra X" na conversa; dali em diante o cas
 
 ## O que falta
 
-1. **Aplicar a 0071 no `takt-hub`**, antes de publicar (pelo SQL Editor ou pelo pooler, numa transação), e
-   conferir: as duas tabelas, as colunas novas, o check com `eqp`, RLS, grants e a leitura REST com a chave de
-   serviço. Atualizar a tabela de migrações do README e a Situação deste documento.
+1. ~~Aplicar a 0071~~ **Feito em 09/12/2026.** Estado lido antes (nenhuma estrutura; check com quatro etiquetas;
+   84 cards: 56 sem etiqueta, 16 MAT, 8 MO, 4 Método) e depois (as duas tabelas com RLS ligada e sem política,
+   `service_role` com select/insert/update/delete, `anon` e `authenticated` só com os privilégios padrão sem
+   leitura, como nas tabelas existentes; `lob_services.no_purchase` e `pending_cards.package_id` criadas; check
+   com `eqp`; os 84 cards intactos). Pela API REST a chave anônima recebe 401 e a de serviço 200 em
+   `purchase_packages`.
 2. **Duas evoluções que o modelo previa e ficaram de fora:** a coluna "Serviços ligados" da Tela 2 (a rota
    `/api/compras/pacotes` não devolve a contagem) e o card ("sem card" + "Criar card") na linha do pacote do
    painel do bloco da Linha de Balanço.
-3. **Publicar como V1.24.1** pelo roteiro do `PUBLICAR.md` (rodar `ver` antes; `npm audit` primeiro).
+3. ~~Publicar como V1.24.1~~ **Feito em 09/12/2026** (`40f878875557`, roteiro do `PUBLICAR.md`: audit sem alerta alto, sem variável nova, sem pacote novo, CI e Imagem verdes, `ver` logo antes, migração aplicada antes).
 4. **QA logado** em produção: cadastrar um pacote, ligar um serviço, ver a compra na aba, criar o card pela aba e
    vê-lo na 1.4, trocar o pacote de um card antigo.
 5. **Lista de pacotes do Suprimentos** (nome, etiqueta MAT/EQP, lead time padrão em dias úteis): pedida à Giovanna
