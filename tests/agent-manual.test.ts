@@ -90,7 +90,8 @@ test('toda tela do sistema tem ao menos uma seção do manual, e o índice lista
   // 20500 para 21000 em 03/12/2026: as seções de atualizar pelo fluxo e de imprimir a Linha de Balanço.
   // 21000 para 21500 em 07/12/2026: as seções da entrada de nota e da visão Entradas do Estoque (2.5).
   // 21500 para 22000 em 09/12/2026: a tela da central de compras (aba Compras do Dashboard geral), com três seções.
-  assert.ok(index.length <= 22000, `índice grande demais: ${index.length} caracteres`);
+  // 22000 para 22500 em 09/12/2026 (noite): a seção das NCs da FVS no curto prazo (1.3).
+  assert.ok(index.length <= 22500, `índice grande demais: ${index.length} caracteres`);
 });
 
 test('busca pelo id exato e pelo id dentro da frase devolve só aquela seção', () => {

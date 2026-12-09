@@ -148,6 +148,9 @@ export type Command =
       order?: string[];
       /** Local da linha (05/11/2026): id de um dos "Locais da obra" da Linha de Balanço; ausente ou nulo = sem local. */
       localId?: string | null;
+      /** NC da FVS que a linha programa (09/12/2026): o id da NC na FVS, quando a linha nasce do painel "NCs da FVS".
+       * A mesma NC não entra duas vezes na mesma semana da obra. Ausente ou nulo = linha comum. */
+      fvsNcId?: string | null;
     }
   /** Arrastar linhas (30/10/2026): grava a ordem da semana, `ids` como a tela mostra depois de soltar. */
   | { type: 'reorder_commitments'; workId: string; weekStart: string; ids: string[] }
@@ -526,6 +529,16 @@ export function applyCommand(data: PlanningData, command: Command, context: Comm
     if (localId === null || localId === undefined || localId === '') return undefined;
     if (typeof localId !== 'string' || localId.length > 100) throw new Error('Local inválido.');
     return localId;
+  };
+  /** NC da FVS (09/12/2026): o id da NC aparado; vazio ou nulo = linha comum. A NC vive no banco da FVS, então
+   * aqui só se confere o formato (texto curto), não a existência. */
+  const fvsNcIdOf = (fvsNcId: string | null | undefined) => {
+    if (fvsNcId === null || fvsNcId === undefined) return undefined;
+    if (typeof fvsNcId !== 'string') throw new Error('NC da FVS inválida.');
+    const trimmed = fvsNcId.trim();
+    if (!trimmed) return undefined;
+    if (trimmed.length > 80) throw new Error('NC da FVS inválida.');
+    return trimmed;
   };
   const weekIds = (ids: unknown) => {
     if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string')) throw new Error('Ordem das linhas inválida.');
@@ -1058,6 +1071,11 @@ export function applyCommand(data: PlanningData, command: Command, context: Comm
       // Linha nova nasce no primeiro dia da semana: a data é editável, e o calendário vem dela.
       const startDate = command.startDate ?? weekStart,
         endDate = command.endDate ?? startDate;
+      // NC da FVS (09/12/2026): a linha que nasce do painel "NCs da FVS" guarda o id da NC. A mesma NC não
+      // entra duas vezes na mesma semana da obra; em outra semana pode (a que não foi feita segue adiante).
+      const fvsNcId = fvsNcIdOf(command.fvsNcId);
+      if (fvsNcId && data.commitments.some(c => c.workId === workId && c.weekStart === weekStart && c.fvsNcId === fvsNcId))
+        throw new Error('Esta NC já está nesta semana.');
       const commitment = {
         ...base(),
         workId,
@@ -1070,6 +1088,7 @@ export function applyCommand(data: PlanningData, command: Command, context: Comm
         teamId: teamOf(command.teamId, workId),
         ...period(startDate, endDate, weekStart, weekEnd),
         localId: localIdOf(command.localId),
+        ...(fvsNcId ? { fvsNcId } : {}),
       };
       data.commitments.push(commitment);
       // Inserir no meio: a ordem de base é a da tela (`order`) ou, sem ela, a salva (`insertionOrder`).

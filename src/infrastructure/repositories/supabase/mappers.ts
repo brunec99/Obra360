@@ -211,6 +211,8 @@ interface CommitmentRow {
   order_index?: number | null;
   /** Migração 0039; sem ela no banco, a coluna não vem e a linha fica sem local. */
   local_id?: string | null;
+  /** migração 0072; sem ela no banco, a coluna não vem e a linha perde a ligação com a NC da FVS. */
+  fvs_nc_id?: string | null;
 }
 interface DependencyRow {
   id: string;
@@ -524,6 +526,7 @@ export function rowsToPlanningData(rows: Rows): PlanningData {
       recordedBy: r.recorded_by ?? undefined,
       order: r.order_index ?? undefined,
       localId: r.local_id ?? undefined,
+      fvsNcId: r.fvs_nc_id ?? undefined,
     })),
     baselines: rows.baselines.map((r): Baseline => ({
       id: r.id,
@@ -804,6 +807,7 @@ export function planningDataToPayload(data: PlanningData) {
       recorded_by: c.recordedBy ?? null,
       order_index: c.order ?? null,
       local_id: c.localId ?? null,
+      fvs_nc_id: c.fvsNcId ?? null,
     })),
     baselines: data.baselines.map(b => ({
       id: b.id,

@@ -104,6 +104,8 @@ export function applyCommandLocally(planning: Planning, command: Command, id: st
           endDate: command.endDate ?? startDate,
           // Local da linha (05/11/2026), a mesma regra do servidor: vazio ou nulo = sem local.
           ...(command.localId ? { localId: command.localId } : {}),
+          // NC da FVS (09/12/2026), como no servidor: o id aparado; vazio ou nulo = linha comum.
+          ...(command.fvsNcId?.trim() ? { fvsNcId: command.fvsNcId.trim() } : {}),
         },
       ];
       if (command.order === undefined && !command.beforeId) return commitments(next);

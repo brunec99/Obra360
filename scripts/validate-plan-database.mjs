@@ -183,6 +183,12 @@ try {
   await assert.rejects(commit(9, missingLocal));
   await db.exec("delete from lob_locals where id = 'loc1'");
   assert.equal((await snapshot()).weekly_commitments.find(c => c.id === 'c2').local_id, null);
+  // NC da FVS (0072): a função grava o id da NC, o snapshot devolve, e quem não manda o campo deixa a linha comum.
+  const withNc = Object.fromEntries(Object.keys(payload).map(key => [key, []]));
+  withNc.weekly_commitments = [{ ...c2, updated_at: '2026-10-10T20:00:00Z', fvs_nc_id: 'nc-fvs-1' }];
+  await commit(9, withNc); // a 9 anterior foi recusada, então a versão segue 8 → 9.
+  assert.equal((await snapshot()).weekly_commitments.find(c => c.id === 'c2').fvs_nc_id, 'nc-fvs-1');
+  assert.equal((await snapshot()).weekly_commitments.find(c => c.id === 'c1').fvs_nc_id, null);
   // Acessos (0051): sessão nova depois de 30 min sem uso, nunca mais que o relógio (duas abas), leitura numa ida só,
   // guarda de 13 meses e funções só para a chave de serviço.
   const person = '00000000-0000-4000-8000-000000000051';

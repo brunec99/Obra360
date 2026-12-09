@@ -28,6 +28,7 @@ export const sections: ManualSection[] = [
       'como abro a fvs',
       'fvs no menu',
       'claudia fvs',
+      'nc no curto prazo',
     ],
     screen: 'fvs',
     body: `## O que é a FVS
@@ -52,6 +53,10 @@ Fichas, NCs, assinaturas e datas são lançadas **na própria FVS**: a Claudia n
 ### Datas de liberação
 
 Na FVS, cada data de liberação é digitada na **tela de cronograma da FVS**, presa a um local e a um modelo de ficha da própria FVS. Esses locais e serviços são cadastros da FVS, **diferentes** dos locais e serviços da Linha de Balanço do Obra 360. Por enquanto as datas **não vêm do planejamento do Obra 360**: para isso falta ligar cada local e cada serviço das duas pontas e decidir qual data vale quando as duas forem diferentes.
+
+### NCs da FVS no curto prazo (09/12/2026)
+
+No Cronograma de curto prazo (1.3), o botão **"NCs da FVS"** abre as não conformidades abertas da obra, por empreiteiro, e "Levar para a semana" transforma cada NC marcada numa linha da semana (Atividade "NC 12 · descrição (local)", empresa do cadastro da obra, término no prazo da NC). A linha mostra a situação lida da FVS (aberta, resolvida, por concessão, cancelada), mas quem encerra a NC continua sendo a FVS; o Obra 360 só lê. Detalhes na seção "NCs da FVS" do manual do curto prazo.
 
 ### Quando a Claudia não consegue ler
 

@@ -44,7 +44,8 @@ export function localCommand(row: WeeklyCommitment, localId: string | null): Com
 }
 
 /** "Levar ›": a mesma linha na semana seguinte, sem apontamento, com a mesma empresa, equipe, período (uma
- * semana depois) e o mesmo local. */
+ * semana depois), o mesmo local e a mesma NC da FVS (09/12/2026): a NC que não foi feita segue para a próxima
+ * semana com a ligação, e o painel passa a dizer "na semana N+1". */
 export function carryCommand(row: WeeklyCommitment, responsibleId: string): Command {
   const week = (date: string) => addDays(date, 7);
   return {
@@ -58,6 +59,7 @@ export function carryCommand(row: WeeklyCommitment, responsibleId: string): Comm
     startDate: week(row.startDate),
     endDate: week(row.endDate),
     ...(row.localId && { localId: row.localId }),
+    ...(row.fvsNcId && { fvsNcId: row.fvsNcId }),
   };
 }
 

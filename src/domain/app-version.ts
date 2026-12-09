@@ -41,6 +41,17 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.25.1',
+    date: '2026-12-09',
+    level: 'feature',
+    title: 'Curto prazo: NCs abertas da FVS por empreiteiro, para levar à semana',
+    changes: [
+      'Cronograma de curto prazo (1.3): o botão “NCs da FVS” abre, à direita da planilha, as não conformidades abertas da obra na FVS, agrupadas por empreiteiro (abertas, graves, vencidas), com filtros de situação, pavimento e busca. Marque as NCs e use “Levar para a semana N”: cada uma vira uma linha da semana, com o número e a descrição da NC, o local, a empresa do cadastro da obra e o término no prazo da NC.',
+      'A linha que veio de uma NC mostra a situação lida da FVS: aberta, resolvida (com a data), encerrada por concessão ou cancelada. Resolvida sugere o Sim, mas quem aponta é a obra; quem encerra a NC é a FVS, com foto e assinatura. A mesma NC não entra duas vezes na mesma semana; “Levar ›” leva a ligação junto para a semana seguinte.',
+      'Só leitura da FVS: o Obra 360 não grava nada nela. NC sem empreiteiro na FVS aparece num grupo à parte e não pode ser levada; empreiteiro fora de “Empreiteiros e equipes” da obra é avisado.',
+    ],
+  },
+  {
     version: '1.24.1',
     date: '2026-12-09',
     level: 'feature',
@@ -53,6 +64,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Quadro de Restrições (1.4): etiqueta EQP (equipamento comprado ou locado), além de MAT, MO, SST e Método; campo “Pacote de compra” no card, obrigatório quando a etiqueta é MAT ou EQP e a origem é um serviço da Linha de Balanço (se já há pacote cadastrado dessa etiqueta), opcional nos demais; ao escolher o pacote, o lead time é sugerido. Chip do pacote no card e filtro Pacote no quadro. Na aba Obras do Dashboard geral, a dica de “Cards vencidos” passa a dizer também os de “começo atrasado”, o número que o quadro chama de Atrasada.',
       'Dashboard geral em PDF ganha a folha “Compras previstas” para quem tem o módulo; o relatório semanal de sábado cita as compras atrasadas e sem card; a Claudia ganha a ferramenta “listar_compras_previstas” e o manual da central de compras.',
     ],
+    commit: '40f878875557',
   },
   {
     version: '1.23.3',

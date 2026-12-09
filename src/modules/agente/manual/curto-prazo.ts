@@ -474,6 +474,50 @@ Nos dois PDFs, o fim do documento traz a faixa do tempo da semana: seis quadros 
 - **"Tempo indisponível no momento."**: o serviço de previsão não respondeu. O PDF espera no máximo 4 segundos e sai assim mesmo; gere de novo mais tarde se o tempo for importante.`,
   },
   {
+    id: 'curto-prazo-ncs-fvs',
+    title: 'NCs da FVS: levar não conformidades abertas para a semana',
+    summary:
+      'O painel "NCs da FVS" da planilha: NCs abertas por empreiteiro, filtros, "Levar para a semana" e a situação lida da FVS na linha.',
+    keywords: [
+      'ncs da fvs',
+      'nc da fvs',
+      'nc na semana',
+      'não conformidade na semana',
+      'não conformidades abertas',
+      'levar para a semana',
+      'levar nc',
+      'painel ncs',
+      'nc resolvida',
+      'nc aberta na fvs',
+      'empreiteiro da nc',
+      'sem empreiteiro',
+      'fvs no curto prazo',
+      'botão ncs da fvs',
+    ],
+    screen: 'curto-prazo',
+    body: `## NCs da FVS na semana (09/12/2026)
+
+Na barra da planilha, ao lado de "Semanas vizinhas", o botão **"NCs da FVS"** (com a quantidade de NCs abertas, quando já lidas) abre um painel encostado à direita da tela, sem esconder a planilha. Ele lista as **não conformidades abertas da obra na FVS** (o sistema de qualidade, à parte do Obra 360), agrupadas por **empreiteiro**, do que tem mais NC aberta para o que tem menos. Cada grupo mostra quantas estão abertas, graves, vencidas e quantas já estão na semana analisada; cada NC traz número, severidade, local (como "PAV 05 › AP 503"), serviço, descrição, prazo (vencida em vermelho) e data de abertura. Aberto ou fechado, o painel fica lembrado no navegador; Esc fecha.
+
+### Filtrar
+
+Situação (abertas, vencidas, graves, sem empreiteiro), Pavimento (o primeiro nível do local da FVS) e Buscar (número, descrição, serviço, local ou empreiteiro). "Reler" lê de novo na FVS (a leitura normal fica guardada por 2 minutos no servidor).
+
+### Levar para a semana
+
+Marque as NCs (ou a caixa do grupo, que marca todas as visíveis), escolha o Início se não for a segunda-feira e clique em **"Levar N para a semana W"** (W é a semana analisada). Cada NC vira uma linha da semana: Atividade "NC 12 · descrição (local)", Empresa na grafia do cadastro da obra, Equipe quando o empreiteiro tem uma só ou a escolhida no grupo, Início o escolhido e Término o prazo da NC quando cai na semana (senão o início); o responsável é quem levou. Um "Desfazer" devolve o lote inteiro. A mesma NC não entra duas vezes na mesma semana (a NC já levada mostra "na semana W" e fica travada); em outra semana pode, e "Levar ›" leva a ligação junto para a semana seguinte.
+
+NC **sem empreiteiro** na FVS fica num grupo à parte e não pode ser levada: informe o empreiteiro na ficha ou na resolução da NC, na FVS. Empreiteiro que não está em "Empreiteiros e equipes" da obra é avisado, e a linha sai com o nome como a FVS escreve.
+
+### A linha ligada
+
+Ao lado do nome, a linha que veio de uma NC mostra a situação lida da FVS: "NC aberta na FVS", "NC resolvida na FVS em dd/mm" ou "NC encerrada por concessão na FVS" (em verde: confira na obra e marque Sim), "NC cancelada na FVS", ou só "NC da FVS" quando a leitura não está disponível. **Quem encerra a NC é a FVS**, com a foto do depois e a assinatura; o Obra 360 não grava nada nela. O Sim e o Não continuam sendo da obra, e o Não com causa entra no PPC como qualquer linha.
+
+### Se o painel não lista nada
+
+"A leitura da FVS não está configurada neste servidor": falta a chave da consulta, é com o administrador do servidor. "Esta obra não foi encontrada na FVS": a obra da FVS é achada pelo empreendimento do Sienge, pela sigla ou pelo nome; confira os dois cadastros. Semana encerrada ou perfil de consulta: a lista aparece, mas o botão explica por que não dá para levar. O painel só lê a FVS quando está aberto ou quando a obra tem alguma linha ligada a uma NC.`,
+  },
+  {
     id: 'curto-prazo-causas-e-duvidas',
     title: 'Lista de causas de não cumprimento e perguntas frequentes',
     summary: 'As causas disponíveis na lista Causas, o que cada escolha significa na prática e respostas para as dúvidas mais comuns.',

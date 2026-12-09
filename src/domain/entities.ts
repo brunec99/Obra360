@@ -279,6 +279,10 @@ export interface WeeklyCommitment extends RecordBase {
   /** Local da linha (05/11/2026, opcional): o id de um dos "Locais da obra" da Linha de Balanço do longo prazo
    * (`lob_locals`), para filtrar as tarefas por local no PDF. Sem ele, a linha não tem local. */
   localId?: Id;
+  /** NC da FVS que esta linha programa (09/12/2026, opcional): o id da não conformidade na FVS, gravado quando o
+   * planejador leva a NC para a semana pelo painel "NCs da FVS". Com ele a tela diz "na semana N" no painel, não
+   * repete a NC na mesma semana e mostra a situação lida da FVS na linha. Quem encerra a NC é só a FVS. */
+  fvsNcId?: string;
 }
 /** Cópia imutável das datas planejadas de uma obra num momento. Reprogramar o
  * planejamento atual nunca altera uma linha de base já salva. */

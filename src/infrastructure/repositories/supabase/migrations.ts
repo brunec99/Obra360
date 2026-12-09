@@ -411,6 +411,14 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
     critical: false,
   },
   {
+    migration: '0072_commitment_fvs_nc',
+    label: 'Curto prazo: a linha guarda a NC da FVS que programa (painel "NCs da FVS")',
+    probe: { kind: 'column', table: 'weekly_commitments', column: 'fvs_nc_id' },
+    effect:
+      'Levar uma NC da FVS para a semana cria a linha, mas a ligação não fica gravada: ao recarregar, o painel não diz "na semana N", a mesma NC pode entrar de novo e a linha não mostra a situação da FVS.',
+    critical: false,
+  },
+  {
     migration: '0071_purchase_packages',
     label: 'Central de compras: pacotes de compra, ligação serviço × pacote e pacote no card do quadro (etiqueta EQP)',
     probe: { kind: 'table', table: 'purchase_packages' },

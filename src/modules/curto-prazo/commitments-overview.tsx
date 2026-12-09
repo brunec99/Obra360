@@ -41,8 +41,12 @@ import {
   undoFulfillmentCommand,
   undoUpdateCommand,
 } from '@/modules/curto-prazo/undo';
-import { BetweenHorizontalStart, ChevronDown, ChevronUp, GripVertical, Info, Undo2 } from 'lucide-react';
+import { BetweenHorizontalStart, ChevronDown, ChevronUp, ClipboardList, GripVertical, Info, Undo2 } from 'lucide-react';
 import { useWorkLocals } from '@/modules/curto-prazo/use-work-locals';
+import { useFvsNcs } from '@/modules/curto-prazo/use-fvs-ncs';
+import { FvsNcsPanel } from '@/modules/curto-prazo/fvs-ncs-panel';
+import { fvsNcLinkLabel, ncScheduleOf, type NcCommitmentDraft, type NcLinkTone } from '@/domain/fvs-ncs';
+import { registeredCompanies } from '@/domain/headcount';
 import {
   LOCALS_HINT,
   carryCommand,
@@ -120,6 +124,17 @@ const COLUMN_DEFAULTS: Record<string, number> = {
 const COLUMN_ORDER = Object.keys(COLUMN_DEFAULTS);
 /** A visão "Semanas vizinhas" é preferência de quem planeja, guardada no navegador como as larguras. */
 const NEIGHBORS_KEY = 'obra360.curto-prazo.vizinhas';
+/** Painel "NCs da FVS" aberto ou fechado, lembrado pelo navegador (09/12/2026). */
+const NCS_KEY = 'obra360.curto-prazo.ncs-fvs';
+/** A marca da linha ligada a uma NC da FVS, pela situação lida da FVS (`fvsNcLinkLabel`). */
+type NcLink = ReturnType<typeof fvsNcLinkLabel>;
+const NC_LINK_TONE: Record<NcLinkTone, string> = {
+  open: 'border-primary-ring bg-primary-soft text-primary-ink',
+  resolved: 'border-success-ring bg-success-soft text-emerald-800',
+  concession: 'border-success-ring bg-success-soft text-emerald-800',
+  cancelled: 'border-slate-200 bg-slate-50 text-slate-500 line-through',
+  unknown: 'border-slate-200 bg-slate-50 text-slate-500',
+};
 /** O mínimo legível de cada coluna no "Ajustar à tela": abaixo disso a lista de empresa ou a data cortam. */
 const COLUMN_MIN: Record<string, number> = {
   marcar: 44,
@@ -265,6 +280,7 @@ function Sheet({
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [printing, setPrinting] = useState<PrintKind>();
   const [neighbors, setNeighbors] = useStoredFlag(NEIGHBORS_KEY);
+  const [ncsOpen, setNcsOpen] = useStoredFlag(NCS_KEY);
   const { weekOneStart } = useWorkSettings(workId);
   const wide = useWideScreen();
   /** "Excluir linhas marcadas" em curso: a barra de seleção espera as N exclusões terminarem. */
@@ -292,6 +308,11 @@ function Sheet({
     .filter(t => t.workId === workId)
     .sort((a, b) => a.company.localeCompare(b.company) || a.name.localeCompare(b.name, 'pt-BR'));
   const commitments = data.commitments.filter(c => c.workId === workId);
+  // NCs da FVS (09/12/2026): por NC, as linhas que a programam; a leitura da FVS só acontece com o painel aberto ou
+  // com alguma linha ligada (para a marca "NC resolvida na FVS" ao lado do nome). Fechado e sem linha ligada, nada.
+  const ncSchedule = ncScheduleOf(commitments);
+  const fvsNcs = useFvsNcs(workId, ncsOpen || ncSchedule.size > 0);
+  const openNcCount = fvsNcs.response?.available ? fvsNcs.response.open.length : 0;
   const currentWeek = startOfWeek(planning.today);
   // A semana 1 vem das configurações da obra; sem ela, é a primeira semana com linha na planilha.
   const firstWeek =
@@ -1089,6 +1110,46 @@ function Sheet({
       if (created) teamCreated(created, company);
       return id;
     });
+  /** "Levar para a semana N" do painel NCs da FVS (09/12/2026): uma linha por NC, na mesma fila de gravação, com um
+   * "Desfazer" só para o lote. A empresa já vem na grafia do cadastro da obra e a equipe, quando o painel a pediu;
+   * o servidor recusa a mesma NC duas vezes na mesma semana. Se uma gravação falhar, as anteriores ficam. */
+  const registeredNames = registeredCompanies(teams);
+  const ncCreateHint = viewer
+    ? 'Leitor não altera a planilha.'
+    : readOnly
+      ? 'Semana encerrada: só administradores incluem linhas. Escolha outra semana no seletor.'
+      : '';
+  const createFromNcs = async (drafts: NcCommitmentDraft[]) => {
+    const ids = await enqueue('ncs-fvs', async () => {
+      const created: string[] = [];
+      for (const draft of drafts) {
+        created.push(
+          await execute({
+            type: 'create_commitment',
+            workId,
+            name: draft.name,
+            weekStart: week,
+            responsibleId: actor.id,
+            supplier: draft.supplier,
+            teamId: draft.teamId,
+            startDate: draft.startDate,
+            endDate: draft.endDate,
+            ...(draft.localId && { localId: draft.localId }),
+            fvsNcId: draft.fvsNcId,
+          }),
+        );
+      }
+      return created;
+    });
+    if (!ids) return false;
+    const label = `${ids.length} NC${ids.length === 1 ? '' : 's'} da FVS levada${ids.length === 1 ? '' : 's'} para a semana ${weekNumber(week)}`;
+    pushUndo(label, async () => {
+      for (const id of ids) if (!(await run({ type: 'delete_commitment', commitmentId: id }, id))) return false;
+      return true;
+    });
+    toast({ title: `${label}.`, tone: 'info' });
+    return true;
+  };
 
   // Levar para a próxima só mexe na semana seguinte, e é ela que o servidor confere: a linha de
   // uma semana encerrada pode ser levada por quem não é admin, desde que a próxima esteja aberta.
@@ -1115,6 +1176,7 @@ function Sheet({
       teamName: teamOf(row)?.name ?? '',
       teamOptions: teamsOfCompany(company).map(t => t.name),
       local: localOf(row),
+      fvsNc: row.fvsNcId ? fvsNcLinkLabel(row.fvsNcId, fvsNcs.response) : null,
       locals: localOptions,
       localHint,
       companies,
@@ -1245,6 +1307,19 @@ function Sheet({
           onClose={() => setPrinting(undefined)}
         />
       )}
+      <FvsNcsPanel
+        open={ncsOpen}
+        onClose={() => setNcsOpen(false)}
+        state={fvsNcs}
+        week={week}
+        weekNumber={weekNumber}
+        today={planning.today}
+        registeredCompanies={registeredNames}
+        teamsOfCompany={company => teamsOfCompany(company).map(t => ({ id: t.id, name: t.name }))}
+        schedule={ncSchedule}
+        createHint={ncCreateHint}
+        onCreate={createFromNcs}
+      />
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-semibold text-slate-600">
         <label data-tour="curto-semana" className="flex items-center gap-2">
@@ -1303,6 +1378,17 @@ function Sheet({
           <input type="checkbox" className="accent-primary" checked={neighbors} onChange={e => setNeighbors(e.target.checked)} />
           Semanas vizinhas
         </label>
+        {/* NCs da FVS (09/12/2026): abre o painel à direita com as não conformidades abertas, por empreiteiro. */}
+        <button
+          type="button"
+          className={`button-ghost px-2 py-1 text-xs ${ncsOpen ? 'border-primary-ring bg-primary-soft text-primary-ink' : ''}`}
+          aria-pressed={ncsOpen}
+          title="As não conformidades abertas na FVS desta obra, por empreiteiro, para levar à semana"
+          onClick={() => setNcsOpen(!ncsOpen)}
+        >
+          <ClipboardList size={14} aria-hidden />
+          NCs da FVS{openNcCount ? ` (${openNcCount})` : ''}
+        </button>
         <span className="flex flex-wrap items-center gap-2 sm:ml-auto">
           {/* O `HelpNote` é comum às telas: a marca do tour fica num invólucro daqui. */}
           <span data-tour="curto-como-preencher" className="inline-flex">
@@ -1698,6 +1784,8 @@ type RowProps = {
   teamOptions: string[];
   /** Id do local da linha, se ainda está na lista da obra; '' sem local. */
   local: string;
+  /** Linha ligada a uma NC da FVS: a marca ao lado do nome ("NC aberta na FVS", "NC resolvida na FVS em dd/mm"). */
+  fvsNc: NcLink | null;
   /** Os locais da obra, de cima para baixo; vazio enquanto carregam ou quando a obra não tem nenhum. */
   locals: { id: string; name: string }[];
   /** Por que não há locais para escolher ('' quando há). */
@@ -1793,6 +1881,7 @@ function rowControls({
   teamName,
   teamOptions,
   local,
+  fvsNc,
   locals,
   localHint,
   companies,
@@ -1892,21 +1981,33 @@ function rowControls({
       />
     ),
     name: (className = 'cell') => (
-      <input
-        key={row.name}
-        className={className}
-        defaultValue={row.name}
-        disabled={readOnly}
-        data-col="atividade"
-        aria-label={`Atividade da linha ${line}`}
-        onBlur={e => {
-          const name = e.target.value.trim();
-          // Linha sem atividade não existe: apagar o nome só devolve o que estava.
-          if (!name) e.target.value = row.name;
-          else if (name !== row.name) actions.saveName(row, name);
-        }}
-        onKeyDown={keys(true)}
-      />
+      <>
+        <input
+          key={row.name}
+          className={className}
+          defaultValue={row.name}
+          disabled={readOnly}
+          data-col="atividade"
+          aria-label={`Atividade da linha ${line}`}
+          onBlur={e => {
+            const name = e.target.value.trim();
+            // Linha sem atividade não existe: apagar o nome só devolve o que estava.
+            if (!name) e.target.value = row.name;
+            else if (name !== row.name) actions.saveName(row, name);
+          }}
+          onKeyDown={keys(true)}
+        />
+        {/* Linha que veio do painel NCs da FVS (09/12/2026): a situação lida da FVS. Resolvida ou por concessão
+         * sugere o Sim, mas quem aponta é a obra; a FVS é quem encerra a NC. */}
+        {fvsNc && (
+          <span
+            className={`mt-0.5 inline-flex max-w-full items-center truncate rounded-full border px-1.5 py-px text-[10px] font-semibold ${NC_LINK_TONE[fvsNc.tone]}`}
+            title={fvsNc.suggestDone && status !== 'Sim' ? `${fvsNc.label}. Confira na obra e marque Sim.` : fvsNc.label}
+          >
+            {fvsNc.label}
+          </span>
+        )}
+      </>
     ),
     team: (
       <PillCombo
