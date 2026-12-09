@@ -209,10 +209,25 @@ Dois retornos no mesmo dia, 08/12/2026:
   por empresa e da Dreamis), `tests/sienge-daily-report-dreamis.test.ts` (modo por obra, casamento sem o grupo,
   crews por insumo com equipamento por tipo, ligação inválida bloqueando e a lista só com LABOR) e
   `tests/sienge-accounts.test.ts` (rota de Configurações: gravar, ler, nulo, inválido, não admin, antes da 0070).
-- Brizz: configuração (modo por função e ligações das funções aos insumos que o Wilmar usa) e o resultado da
-  publicação ficam registrados no README (seção do Diário de Obra) e na seção abaixo quando feitos.
+- **Publicada em 09/12/2026** como V1.23.1, commit `f5a5fc836a27` (CI e Imagem verdes; `ver` conferido antes: no ar
+  4bde3e93baf6, ancestral do novo). A lateral mostrou "Versão V1.23.1, publicada em 09/12/2026" logo depois.
+- **Brizz configurado em 09/12/2026**, logo após a publicação, pela tela publicada (conferência da tela nova):
+  - Configurações da obra → Orçamento do Sienge → "Mão de obra no Diário de Obra (2.4)" = **Por função**; a tela
+    passou a dizer "Diário de Obra: a mão de obra vai ao Sienge por função, com os insumos de mão de obra do
+    orçamento da obra".
+  - O diário de 08/12 abriu com a seção **Funções** e os 415 insumos de mão de obra do orçamento do Brizz (ATR), lidos
+    pelo `listDailyResources` na conta ATR, com os tipos de equipamento da ATR nos equipamentos.
+  - Ligações gravadas (`sienge_crew_links`, conta atr, pelo comando `link_company`): Carpinteiro → 1637 Pessoal /
+    Carpinteiro; Servente e Ajudante / Servente → 1657 Pessoal / Servente I; Mestre → 1652 Pessoal / Mestre de Obra;
+    Encarregado → 1643 Pessoal / Encarregado Obra; Engenheiro e Engenheiro civil → 1644 Pessoal / Engenheiro
+    Residente; Armador → 1563 Serviço de Montagem de Armaduras para Estacas e Fundações (o que o Wilmar usa).
+    Pedreiro → 1655 e Almoxarife → 1617 casam sozinhos pelo nome sem o grupo.
+  - **Sem ligação, a confirmar com o usuário** (sem insumo evidente no orçamento): Trainee de produção civil,
+    Técnico em Edf, Meio oficial / Meio Oficial, Operador e Operador de maquinas (Argailha). Aparecem como "não
+    segue" na conferência até a ligação.
 - O diário nº 119 do Brizz (08/12/2026, só "ATR") só se corrige por "Excluir do Sienge e reabrir" (administrador)
-  e novo envio depois da configuração.
+  e novo envio: não foi feito, porque a exclusão no Sienge é irreversível e fica a critério do usuário.
+- Falta o primeiro envio real do Brizz por função e o reenvio do diário de 08/12 do Tauá pela Alice.
 
 ## Mão de obra só da lista de presença (04/12/2026)
 
