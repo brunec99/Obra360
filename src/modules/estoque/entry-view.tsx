@@ -1,17 +1,22 @@
 'use client';
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Check, ChevronDown, LoaderCircle, RefreshCw, ScanLine, Send } from 'lucide-react';
 import { formatStockMoney, formatStockQuantity, roundMoney, STOCK_READ_ONLY_MESSAGE } from '@/domain/stock';
 import {
+  entryUnitOptions,
   formatCnpj,
   onlyDigits,
   orderItemKey,
   PAIR_ORIGIN_LABEL,
   parseNfeKey,
   PURCHASE_ORDER_STATUS_LABEL,
+  sameUnit,
+  sameUnitSymbol,
   STOCK_ENTRY_MESSAGES,
   NFE_KEY_LENGTH,
+  UNIT_ORIGIN_LABEL,
+  unitFactorLabel,
   type Confront,
   type ConfrontLine,
   type EntryPairChoice,
@@ -20,6 +25,7 @@ import {
   type StockEntryCheck,
   type StockEntryLaunchResponse,
   type StockEntryNoticeResponse,
+  type UnitOfMovement,
 } from '@/domain/stock-entry';
 import { usePlanning } from '@/modules/planejamento/planning-provider';
 import { formatDate, formatTimestamp, workPath } from '@/shared/format';
@@ -48,7 +54,7 @@ import { BADGE_TONE, stockTime } from './stock-ui';
  *   servidor (`reason`) aparece com o texto dele e o tom certo; só a falta de resposta, a nota que ainda não
  *   chegou ao Sienge e o Sienge fora do ar oferecem "Tentar de novo". Nota repetida nunca é "tente de novo".
  * - B, conferência: a nota, os pedidos (marcar ou desmarcar confere de novo) e o confronto, com o item do
- *   pedido de cada linha num `<select>` (trocar confere de novo, com o par escolhido na tela).
+ *   pedido e a unidade de movimento de cada linha num `<select>` (trocar confere de novo, com a escolha da tela).
  * - C, não bateu: alerta com as linhas que não batem, "Salvar entrada" travado com o motivo e "Avisar o
  *   Suprimentos" (grava a divergência e manda e-mail; nada vai ao Sienge).
  * - Salvar: confirmação curta na própria tela, porque o lançamento no Sienge não se desfaz pelo Obra 360.
@@ -59,9 +65,23 @@ import { BADGE_TONE, stockTime } from './stock-ui';
  * `lancar`, a tela NÃO libera um novo envio: diz para conferir em "Entradas" e no Sienge e só deixa reenviar
  * com o MESMO id, que o servidor responde com o resultado guardado em vez de lançar de novo.
  *
- * Confere e reconfere: a cada troca de pedido ou de par, o pedido leva tudo o que a tela tem (pedidos
- * marcados e todos os pares escolhidos) e a resposta mais nova vale (as velhas são descartadas pelo número
- * de sequência). Enquanto a conferência refaz, salvar e avisar esperam: o confronto da tela está velho.
+ * Confere e reconfere: a cada troca de pedido, de par ou de unidade, o pedido leva tudo o que a tela tem
+ * (pedidos marcados e todos os pares e unidades escolhidos) e a resposta mais nova vale (as velhas são
+ * descartadas pelo número de sequência). Enquanto a conferência refaz, salvar e avisar esperam: o confronto da
+ * tela está velho.
+ *
+ * Unidade de movimento (09/12/2026, modelo aprovado depois do teste do Suprimentos com a NF-e 54351 do Blentt,
+ * em que o desinfetante veio em "UN", galão de 5 L, e o pedido estava em litros): o Sienge informa, por insumo,
+ * as unidades de movimento com o fator de conversão (Desinfetante: l padrão, "un" = 5 l, "lt" = 5 l). O
+ * confronto segue o desenho da tela de entrada do Sienge, linha a linha: à esquerda o que a nota diz
+ * (descrição, Qtd., a unidade escrita pelo fornecedor e o valor unitário), à direita a entrega do pedido ligada,
+ * na mesma linha (insumo do pedido, Qtd. pendente, Qtd. atendida, "Un. de movimento" e valor unitário da nota e
+ * do pedido). A coluna "Un. de movimento" lista as unidades do insumo com o fator ("1 un = 5 l"); a escolhida
+ * leva a quantidade e o valor da nota para a unidade do pedido, a conta aparece embaixo ("5 un × 5") e trocar
+ * confere de novo, como o par. Abaixo do confronto, as entregas dos pedidos que a nota não atende (continuam
+ * pendentes no pedido). A grade larga só liga quando o painel tem largura para ela (container query, e não o
+ * tamanho da janela, por causa do menu lateral); abaixo disso, cada linha vira um cartão, a nota em cima e o
+ * pedido embaixo (lado a lado quando cabe), com as listas na altura do toque.
  *
  * Foco, como na tela de bipar a saída: o campo da chave recebe o foco ao abrir e ao voltar ao passo A, e
  * tecla digitada fora de um campo vai para ele. No celular o foco automático vem com o teclado virtual
@@ -144,6 +164,15 @@ const TOTAL_TOLERANCE = 0.05;
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : 'Falha na comunicação com o servidor.');
 const money = formatStockMoney;
 const quantity = formatStockQuantity;
+/** Dinheiro por unidade, com até 4 casas, como o Sienge mostra o unitário convertido (R$ 1,822; R$ 6,4225;
+ * R$ 9,11). Os totais seguem com 2 casas (`money`). */
+const UNIT_MONEY = new Intl.NumberFormat('pt-BR', {
+  style: 'currency',
+  currency: 'BRL',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 4,
+});
+const unitMoney = (value: number) => UNIT_MONEY.format(value);
 /** "4126 1102 8211 …": a chave em grupos de quatro, como a DANFE imprime. */
 export const formatNfeKeyGroups = (key: string) => key.replace(/(\d{4})(?=\d)/g, '$1 ');
 const monthLabel = (yearMonth: string) => {
@@ -158,8 +187,19 @@ const ordersList = (ids: readonly number[]) => (ids.length ? ids.map(id => `PP $
 const selectedOrdersOf = (check: StockEntryCheck) => check.orders.filter(order => order.selected).map(order => order.id);
 const supplierOf = (check: StockEntryCheck) =>
   check.supplier.name || check.note.supplierName || `CNPJ ${formatCnpj(check.supplier.cnpj || check.note.supplierCnpj)}`;
+/** As escolhas da tela, como o servidor as devolveu: o item do pedido escolhido (`orderItem`; nulo é "sem par") e a
+ * unidade de movimento escolhida (`unit`). Linha toda automática não entra; com só a unidade escolhida, vai só
+ * `unit`, e o par segue automático. */
 const choicesOf = (check: StockEntryCheck): EntryPairChoice[] =>
-  check.pairs.filter(pair => pair.origin === 'manual').map(pair => ({ nfeIndex: pair.nfeIndex, orderItem: pair.orderItem }));
+  check.pairs.flatMap(pair => {
+    const manualPair = pair.origin === 'manual';
+    const manualUnit = pair.unitOrigin === 'manual' && Boolean(pair.unit);
+    if (!manualPair && !manualUnit) return [];
+    const choice: EntryPairChoice = { nfeIndex: pair.nfeIndex };
+    if (manualPair) choice.orderItem = pair.orderItem;
+    if (manualUnit) choice.unit = pair.unit;
+    return [choice];
+  });
 
 function stopOf(failure: unknown): Stop {
   if (failure instanceof StockEntryRequestError) {
@@ -363,9 +403,22 @@ export function EntryView(props: {
     void runCheck({ key: check.key, purchaseOrderIds: next, pairs: choices }, false);
   };
 
+  /** Troca o item do pedido da linha. A unidade escolhida antes nesta linha sai: o item novo tem outras unidades. */
   const choosePair = (nfeIndex: number, value: string) => {
     if (!check || locked) return;
     const next = [...choices.filter(choice => choice.nfeIndex !== nfeIndex), { nfeIndex, orderItem: value || null }];
+    setChoices(next);
+    void runCheck({ key: check.key, purchaseOrderIds: orders, pairs: next }, false);
+  };
+
+  /** Troca a unidade de movimento da linha. O item do pedido escolhido antes nesta linha fica; sem escolha, o par
+   * segue automático e só a unidade é da tela. */
+  const chooseUnit = (nfeIndex: number, symbol: string) => {
+    if (!check || locked || !symbol) return;
+    const current = choices.find(choice => choice.nfeIndex === nfeIndex);
+    const choice: EntryPairChoice = { nfeIndex, unit: symbol };
+    if (current?.orderItem !== undefined) choice.orderItem = current.orderItem;
+    const next = [...choices.filter(entry => entry.nfeIndex !== nfeIndex), choice];
     setChoices(next);
     void runCheck({ key: check.key, purchaseOrderIds: orders, pairs: next }, false);
   };
@@ -481,7 +534,7 @@ export function EntryView(props: {
           ];
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 lg:gap-5">
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 lg:gap-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="eyebrow">{step === 'scan' ? 'Aba 2.5 · Estoque' : 'Entrada de nota'}</p>
@@ -629,7 +682,7 @@ export function EntryView(props: {
             <OrderList check={check} selected={orders} disabled={locked} onToggle={toggleOrder} />
           </div>
 
-          <ConfrontTable check={check} choices={choices} disabled={locked} onChoose={choosePair} />
+          <ConfrontTable check={check} choices={choices} disabled={locked} onChoosePair={choosePair} onChooseUnit={chooseUnit} />
 
           <EntryActions
             ids={ids}
@@ -949,18 +1002,40 @@ function OrderList(props: { check: StockEntryCheck; selected: number[]; disabled
   );
 }
 
-/** Colunas do confronto no computador. No celular cada linha vira um cartão empilhado (o mesmo HTML: a grade
- * só liga do `lg` para cima, e o cabeçalho visual some; cada valor leva o rótulo, lido pelo leitor de tela). */
-const CONFRONT_COLS =
-  'lg:grid lg:grid-cols-[minmax(0,2.3fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,1fr)_minmax(0,1.6fr)] lg:items-start lg:gap-x-4';
+/** Colunas do confronto na grade larga, no desenho da tela de entrada do Sienge: a nota (descrição, Qtd., Un.,
+ * Valor), a entrega do pedido (insumo, Qtd. pendente, Qtd. atendida, Un. de movimento, valor un. nota / pedido) e
+ * a situação. A grade só liga quando o painel (`@container`) tem 72rem (a tela vai até 80rem), não pelo tamanho da janela (a tela tem o
+ * menu lateral). Abaixo disso cada linha vira um cartão com o mesmo HTML: os blocos da nota e do pedido viram
+ * `contents` na grade, o cabeçalho visual some e cada valor leva o rótulo (visível no cartão, só para o leitor
+ * de tela na grade). */
+const CONFRONT_GRID =
+  '@6xl:grid @6xl:grid-cols-[minmax(0,1.4fr)_3.5rem_2.5rem_5.25rem_minmax(0,1.6fr)_4.75rem_6rem_minmax(11.5rem,1.2fr)_5.5rem_5.75rem] @6xl:items-start @6xl:gap-x-2.5';
+/** A primeira coluna do pedido abre o grupo com um fio à esquerda, na linha e no cabeçalho. */
+const ORDER_START = '@6xl:self-stretch @6xl:border-l @6xl:border-slate-200 @6xl:pl-3';
+/** O nome do grupo (Nota fiscal, Pedido de compra) no cartão; na grade larga, o cabeçalho visual diz. */
+const GROUP_LABEL = 'text-[11px] font-bold tracking-[0.08em] text-slate-500 uppercase @6xl:sr-only';
+const CELL_LABEL = 'block text-xs font-semibold text-slate-500 @6xl:sr-only';
+/** As duas listas da linha: 44 px de altura (toque fácil), um pouco mais justas na grade larga. */
+const LINE_SELECT = 'field h-11 font-normal @6xl:px-2 @6xl:text-[13px]';
 
-/** Um par de valores, nota em cima e pedido embaixo. `flagged` só reforça: o erro está escrito na situação. */
-function Compare(props: { label: string; hint: string; nfe: string; order: string; flagged?: boolean; showLabel?: boolean }) {
-  const { label, hint, nfe, order, flagged = false, showLabel = false } = props;
+/** Um valor da linha, com o rótulo em cima no cartão (na grade larga, só para o leitor de tela). */
+function Cell({ label, className = '', children }: { label: string; className?: string; children: ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 text-sm tabular-nums lg:block lg:text-right">
-      <span className={`text-xs font-semibold text-slate-500 ${showLabel ? 'lg:block' : 'lg:sr-only'}`}>
-        {label} <span className="font-normal">({hint})</span>
+    <div className={`flex min-w-0 flex-col gap-0.5 text-sm tabular-nums ${className}`}>
+      <span className={CELL_LABEL}>{label}</span>
+      {children}
+    </div>
+  );
+}
+
+/** Um par de valores do pé do confronto, nota em cima e pedido embaixo. `flagged` só reforça: a diferença está
+ * escrita no selo ao lado. */
+function Compare(props: { label: string; nfe: string; order: string; flagged?: boolean }) {
+  const { label, nfe, order, flagged = false } = props;
+  return (
+    <div className="flex items-baseline justify-between gap-3 text-sm tabular-nums @3xl:block @3xl:text-right">
+      <span className="text-xs font-semibold text-slate-500 @3xl:block">
+        {label} <span className="font-normal">(nota / pedido)</span>
       </span>
       <span className="text-right">
         <span className={`block font-semibold ${flagged ? 'text-rose-700' : 'text-slate-900'}`}>
@@ -980,40 +1055,52 @@ function ConfrontTable(props: {
   check: StockEntryCheck;
   choices: EntryPairChoice[];
   disabled: boolean;
-  onChoose: (nfeIndex: number, value: string) => void;
+  onChoosePair: (nfeIndex: number, value: string) => void;
+  onChooseUnit: (nfeIndex: number, symbol: string) => void;
 }) {
-  const { check, choices, disabled, onChoose } = props;
+  const { check, choices, disabled, onChoosePair, onChooseUnit } = props;
   const ids = useId();
   const { confront } = check;
   const groups = groupOrderItems(check.orderItems);
   const nfeTotal = roundMoney(confront.lines.reduce((sum, line) => sum + line.totalNet, 0));
   const nfeFreight = roundMoney(confront.lines.reduce((sum, line) => sum + line.item.freight, 0));
+  // O frete do pedido vai pela quantidade na unidade do pedido (a mesma conta do total, em `confrontEntry`).
   const orderFreight = roundMoney(
-    confront.lines.reduce((sum, line) => sum + (line.orderItem ? line.item.quantity * line.orderItem.freightUnitPrice : 0), 0),
+    confront.lines.reduce(
+      (sum, line) => sum + (line.orderItem ? (line.conversion?.quantity ?? line.item.quantity) * line.orderItem.freightUnitPrice : 0),
+      0,
+    ),
   );
   const diff = roundMoney(nfeTotal - confront.totals.order);
+  // Entregas dos pedidos marcados com pendente que nenhuma linha da nota usa: continuam pendentes no pedido.
+  const paired = new Set(confront.lines.flatMap(line => (line.orderItem ? [orderItemKey(line.orderItem)] : [])));
+  const unattended = check.orderItems.filter(item => item.open > 0 && !paired.has(orderItemKey(item)));
   return (
-    <section aria-labelledby={`${ids}title`} className="panel min-w-0">
+    <section aria-labelledby={`${ids}title`} className="panel @container min-w-0">
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-100 px-4 py-3">
         <h3 id={`${ids}title`} className="text-[15px] font-semibold text-slate-900">
           Confronto por insumo · {quantity(confront.lines.length)} {confront.lines.length === 1 ? 'item' : 'itens'} da nota
         </h3>
-        <span className="text-[13px] text-slate-500">Em cada valor: nota em cima, pedido embaixo</span>
+        <span className="text-[13px] text-slate-500">A nota e a entrega do pedido lado a lado; as contas na unidade do pedido</span>
       </div>
-      <div aria-hidden className={`hidden px-4 py-2 text-xs font-semibold text-slate-500 ${CONFRONT_COLS}`}>
-        <span>Item da nota → item do pedido</span>
-        <span className="text-right">
-          Quantidade
-          <br />
-          nota / em aberto
+      <div aria-hidden className={`hidden px-4 pt-2.5 pb-2 text-xs font-semibold text-slate-500 ${CONFRONT_GRID}`}>
+        <span className="col-span-4 pb-1.5 text-slate-700">
+          <span className="text-[11px] font-bold tracking-[0.08em] uppercase">Nota fiscal</span> · o que o fornecedor escreveu
         </span>
-        <span className="text-right">
-          Custo unitário
-          <br />
-          nota / pedido
+        <span className={`col-span-5 pb-1.5 text-slate-700 ${ORDER_START}`}>
+          <span className="text-[11px] font-bold tracking-[0.08em] uppercase">Pedido de compra</span> · entrega ligada
         </span>
+        <span />
+        <span>Descrição</span>
+        <span className="text-right">Qtd.</span>
+        <span>Un.</span>
+        <span className="text-right">Valor</span>
+        <span className={ORDER_START}>Insumo do pedido</span>
+        <span className="text-right">Qtd. pendente</span>
+        <span className="text-right">Qtd. atendida</span>
+        <span>Un. de movimento</span>
         <span className="text-right">
-          Custo total
+          Valor un.
           <br />
           nota / pedido
         </span>
@@ -1022,40 +1109,42 @@ function ConfrontTable(props: {
       <ul>
         {confront.lines.map(line => {
           const choice = choices.find(entry => entry.nfeIndex === line.item.index);
-          const value = choice ? (choice.orderItem ?? '') : (line.pair.orderItem ?? '');
+          // A escolha da tela aparece na hora; a conferência refeita confirma (ou descarta o que não cabe).
+          const pairValue = choice && choice.orderItem !== undefined ? (choice.orderItem ?? '') : (line.pair.orderItem ?? '');
           return (
             <ConfrontRow
               key={line.item.index}
               line={line}
               groups={groups}
-              value={value}
+              pairValue={pairValue}
+              unitValue={choice?.unit ?? null}
               disabled={disabled}
-              onChoose={next => onChoose(line.item.index, next)}
+              onChoosePair={next => onChoosePair(line.item.index, next)}
+              onChooseUnit={symbol => onChooseUnit(line.item.index, symbol)}
             />
           );
         })}
       </ul>
       {confront.lines.length > 0 && (
-        <div className={`flex flex-col gap-2 rounded-b-2xl border-t border-slate-200 bg-slate-50 px-4 py-3 ${CONFRONT_COLS}`}>
-          <p className="text-sm font-semibold text-slate-900">Frete e total da nota</p>
-          <span aria-hidden className="hidden lg:block" />
+        <div
+          className={`flex flex-col gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 @3xl:flex-row @3xl:items-start @3xl:gap-x-10 ${
+            unattended.length ? '' : 'rounded-b-2xl'
+          }`}
+        >
+          <p className="text-sm font-semibold text-slate-900 @3xl:mr-auto">Frete e total da nota</p>
           <Compare
             label="Frete"
-            hint="nota / pedido"
             nfe={money(nfeFreight)}
             order={money(orderFreight)}
             flagged={Math.abs(nfeFreight - orderFreight) > TOTAL_TOLERANCE + 1e-9}
-            showLabel
           />
           <Compare
             label="Total dos itens"
-            hint="nota / pedido"
             nfe={money(nfeTotal)}
             order={money(confront.totals.order)}
             flagged={Math.abs(diff) > TOTAL_TOLERANCE + 1e-9}
-            showLabel
           />
-          <div>
+          <div className="@3xl:min-w-[7.5rem] @3xl:text-right">
             {confront.ok ? (
               <span className={BADGE_TONE.good}>
                 <Check size={12} aria-hidden className="mr-1" />
@@ -1069,6 +1158,20 @@ function ConfrontTable(props: {
               <span className={BADGE_TONE.neutral}>Totais iguais</span>
             )}
           </div>
+        </div>
+      )}
+      {unattended.length > 0 && (
+        <div className="rounded-b-2xl border-t border-slate-200 px-4 py-3">
+          <h4 className="text-[13px] font-semibold text-slate-700">Entregas dos pedidos que esta nota não atende</h4>
+          <ul className="mt-1.5 flex flex-col gap-1 text-[13px] leading-5 text-slate-600">
+            {unattended.map(item => (
+              <li key={orderItemKey(item)} className="break-words tabular-nums">
+                {groups.length > 1 ? `PP ${item.purchaseOrderId} · ` : ''}item {item.itemNumber} · {item.description} ·{' '}
+                {`${quantity(item.open)} ${item.unit}`.trim()} pendentes · {unitMoney(item.netPrice)}
+                {item.unit ? `/${item.unit}` : ''} · <span className="text-slate-500">continua pendente no pedido</span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </section>
@@ -1085,87 +1188,123 @@ const groupOrderItems = (items: readonly PurchaseOrderItem[]): OrderGroup[] => {
   return [...groups.entries()].map(([id, list]) => ({ id, items: list }));
 };
 
+/** Uma linha do confronto: a nota à esquerda (em cima, no cartão) e a entrega do pedido ligada à direita, na
+ * unidade do pedido. As cores só reforçam: o erro está escrito na situação. */
 function ConfrontRow(props: {
   line: ConfrontLine;
   groups: OrderGroup[];
-  value: string;
+  /** O item do pedido na lista (`orderItemKey`; vazio é "sem par"), já com a escolha da tela. */
+  pairValue: string;
+  /** A unidade escolhida na tela para esta linha, se houver. */
+  unitValue: string | null;
   disabled: boolean;
-  onChoose: (value: string) => void;
+  onChoosePair: (value: string) => void;
+  onChooseUnit: (symbol: string) => void;
 }) {
-  const { line, groups, value, disabled, onChoose } = props;
-  const { item, orderItem, issues } = line;
+  const { line, groups, pairValue, unitValue, disabled, onChoosePair, onChooseUnit } = props;
+  const { item, orderItem, conversion, issues } = line;
   const kinds = new Set(issues.map(issue => issue.kind));
   const bad = issues.length > 0;
   const name = item.description || `Item ${item.index} da nota`;
-  const orderTotal = orderItem ? roundMoney(item.quantity * orderItem.netPrice) : null;
+  const meta = [`item ${item.index}`, item.code ? `cód. ${item.code}` : '', item.ncm ? `NCM ${item.ncm}` : ''].filter(Boolean).join(' · ');
+  const orderUnit = orderItem?.unit ?? '';
+  const amount = (value: number, unit: string) => `${quantity(value)} ${unit}`.trim();
+  // A conta da quantidade atendida: a razão da unidade de movimento e, quando a nota escreve outra unidade, qual.
+  const math = conversion
+    ? [
+        Math.abs(conversion.ratio - 1) > 1e-9 ? `${quantity(item.quantity)} ${conversion.unit} × ${quantity(conversion.ratio)}` : '',
+        sameUnit(item.unit, conversion.unit) ? '' : item.unit.trim() ? `a nota diz ${item.unit}` : 'a nota não diz a unidade',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
+  const pairNote = orderItem
+    ? [`insumo ${orderItem.resourceCode || orderItem.resourceId}`, line.pair.origin ? `Par ${PAIR_ORIGIN_LABEL[line.pair.origin]}` : '']
+        .filter(Boolean)
+        .join(' · ')
+    : 'Sem par: escolha o item do pedido ou avise o Suprimentos';
+  // O item do pedido acabou de ser trocado na tela: as unidades da linha ainda são do item anterior.
+  const pairChanging = pairValue !== (line.pair.orderItem ?? '');
   return (
-    <li className={`flex flex-col gap-3 border-t border-slate-100 px-4 py-3 ${CONFRONT_COLS} ${bad ? 'bg-danger-soft/50' : ''}`}>
-      <div className="min-w-0">
-        <p className="text-sm leading-5 font-semibold break-words text-slate-900">{name}</p>
-        <p className="text-xs text-slate-500">
-          item {item.index} da nota{item.code ? ` · código ${item.code}` : ''}
-        </p>
-        <label className="mt-2 flex flex-col gap-1 text-xs font-semibold text-slate-600">
-          Item do pedido
-          <select
-            value={value}
-            disabled={disabled}
-            aria-label={`Item do pedido para ${name}`}
-            onChange={event => onChoose(event.target.value)}
-            className="field h-11 font-normal"
-          >
-            <option value="">Sem par no pedido</option>
-            {groups.map(group => (
-              <optgroup key={group.id} label={`PP ${group.id}`}>
-                {group.items.map(option => (
-                  <option key={orderItemKey(option)} value={orderItemKey(option)}>
-                    {`Item ${option.itemNumber} · ${option.description} · ${option.unit} · em aberto ${quantity(option.open)}`}
-                  </option>
+    <li className={`flex flex-col gap-3 border-t border-slate-100 px-4 py-3.5 ${CONFRONT_GRID} ${bad ? 'bg-danger-soft/50' : ''}`}>
+      <div className="flex flex-col gap-3 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] @6xl:contents">
+        <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3 @6xl:contents">
+          <p className={GROUP_LABEL}>Nota fiscal</p>
+          <div className="min-w-0">
+            <p className="text-sm leading-5 font-semibold break-words text-slate-900">{name}</p>
+            <p className="text-xs text-slate-500 tabular-nums">{meta}</p>
+          </div>
+          <div className="grid grid-cols-3 gap-2 @6xl:contents">
+            <Cell label="Qtd." className="@6xl:text-right">
+              <span className="font-semibold text-slate-900">{quantity(item.quantity)}</span>
+            </Cell>
+            <Cell label="Un.">
+              <span className="font-semibold break-words text-slate-900">{item.unit || '—'}</span>
+            </Cell>
+            <Cell label="Valor" className="@6xl:text-right">
+              <span className="font-semibold text-slate-900">{unitMoney(line.unitNet)}</span>
+              <span className={`text-xs ${kinds.has('total') ? 'font-semibold text-rose-700' : 'text-slate-500'}`}>
+                total {money(line.totalNet)}
+              </span>
+            </Cell>
+          </div>
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3 @6xl:contents">
+          <p className={GROUP_LABEL}>Pedido de compra</p>
+          <div className={`min-w-0 ${ORDER_START}`}>
+            <label className="flex flex-col gap-1 text-xs font-semibold text-slate-500">
+              <span className="@6xl:sr-only">Insumo do pedido</span>
+              <select
+                value={pairValue}
+                disabled={disabled}
+                aria-label={`Insumo do pedido para ${name}`}
+                onChange={event => onChoosePair(event.target.value)}
+                className={LINE_SELECT}
+              >
+                <option value="">Sem par no pedido</option>
+                {groups.map(group => (
+                  <optgroup key={group.id} label={`PP ${group.id}`}>
+                    {group.items.map(option => (
+                      <option key={orderItemKey(option)} value={orderItemKey(option)}>
+                        {`Item ${option.itemNumber} · ${option.description} · ${option.unit} · pendente ${quantity(option.open)}`}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
-        <p className="mt-1 text-xs text-slate-500">
-          {line.pair.origin ? `Par ${PAIR_ORIGIN_LABEL[line.pair.origin]}` : 'Sem par: escolha o item do pedido ou avise o Suprimentos'}
-        </p>
+              </select>
+            </label>
+            <p className="mt-1 text-xs text-slate-500 tabular-nums">{pairNote}</p>
+          </div>
+          <div className="grid grid-cols-2 gap-2 @6xl:contents">
+            <Cell label="Qtd. pendente" className="@6xl:text-right">
+              <span className="text-slate-700">{orderItem && line.open !== null ? amount(line.open, orderUnit) : '—'}</span>
+            </Cell>
+            <Cell label="Qtd. atendida" className="@6xl:text-right">
+              <span className={`font-bold ${kinds.has('quantidade') || kinds.has('unidade') ? 'text-rose-700' : 'text-slate-900'}`}>
+                {conversion ? amount(conversion.quantity, orderUnit) : '—'}
+              </span>
+              {math && <span className="text-xs text-slate-500">{math}</span>}
+            </Cell>
+          </div>
+          <UnitCell line={line} name={name} value={unitValue} disabled={disabled || pairChanging} onChoose={onChooseUnit} />
+          <Cell label={`Valor un. nota / pedido${orderUnit ? ` (por ${orderUnit})` : ''}`} className="@6xl:text-right">
+            <span className={`font-semibold ${kinds.has('unitario') ? 'text-rose-700' : 'text-slate-900'}`}>
+              <span className="text-xs font-normal text-slate-500 @6xl:sr-only">nota </span>
+              {conversion ? unitMoney(conversion.unitNet) : '—'}
+            </span>
+            <span className="text-[13px] text-slate-500">
+              <span className="text-xs @6xl:sr-only">pedido </span>
+              {orderItem ? unitMoney(orderItem.netPrice) : '—'}
+            </span>
+          </Cell>
+        </div>
       </div>
-      <div className="flex flex-col gap-1.5 rounded-lg bg-white/70 px-3 py-2 ring-1 ring-slate-100 lg:contents">
-        <Compare
-          label="Quantidade"
-          hint="nota / em aberto"
-          nfe={`${quantity(item.quantity)} ${item.unit}`.trim()}
-          order={orderItem && line.open !== null ? `${quantity(line.open)} ${orderItem.unit}`.trim() : '—'}
-          flagged={kinds.has('quantidade') || kinds.has('unidade')}
-        />
-        <Compare
-          label="Custo unitário"
-          hint="nota / pedido"
-          nfe={money(line.unitNet)}
-          order={orderItem ? money(orderItem.netPrice) : '—'}
-          flagged={kinds.has('unitario')}
-        />
-        <Compare
-          label="Custo total"
-          hint="nota / pedido"
-          nfe={money(line.totalNet)}
-          order={orderTotal !== null ? money(orderTotal) : '—'}
-          flagged={kinds.has('total')}
-        />
-      </div>
+
       <div className="min-w-0">
-        <span className="mb-1 block text-xs font-semibold text-slate-500 lg:sr-only">Situação</span>
+        <span className="sr-only">Situação: </span>
         {bad ? (
-          <ul className="flex flex-col gap-1 text-[13px] leading-5 text-rose-800">
-            {issues.map((issue, at) => (
-              <li key={at} className="flex gap-1.5">
-                <span aria-hidden className="font-bold">
-                  ✕
-                </span>
-                <span>{issue.message}</span>
-              </li>
-            ))}
-          </ul>
+          <span className={BADGE_TONE.danger}>Não bateu</span>
         ) : (
           <span className={BADGE_TONE.good}>
             <Check size={12} aria-hidden className="mr-1" />
@@ -1173,7 +1312,85 @@ function ConfrontRow(props: {
           </span>
         )}
       </div>
+      {bad && (
+        <ul className="flex flex-col gap-1 text-[13px] leading-5 text-rose-800 @6xl:col-span-full">
+          {issues.map((issue, at) => (
+            <li key={at} className="flex gap-1.5">
+              <span aria-hidden className="font-bold">
+                ✕
+              </span>
+              <span>{issue.message}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </li>
+  );
+}
+
+/** A coluna "Un. de movimento": as unidades do insumo no cadastro do Sienge, com o fator ("pct · 1 pct = 8 rol"),
+ * e de onde veio a da linha. Uma só: o texto, sem lista. Cadastro não lido: a unidade do pedido, dito. Sem par, ou
+ * com a unidade travando a linha (a situação diz por quê): traço. */
+function UnitCell(props: {
+  line: ConfrontLine;
+  name: string;
+  value: string | null;
+  disabled: boolean;
+  onChoose: (symbol: string) => void;
+}) {
+  const { line, name, value, disabled, onChoose } = props;
+  const { orderItem, conversion } = line;
+  const label = 'Un. de movimento';
+  const dash = (
+    <Cell label={label}>
+      <span className="text-slate-400">—</span>
+    </Cell>
+  );
+  if (!orderItem) return dash;
+  const { options, read } = entryUnitOptions(orderItem);
+  if (!read)
+    return (
+      <Cell label={label}>
+        <span className="font-semibold text-slate-900">{orderItem.unit || '—'}</span>
+        <span className="text-xs text-slate-500">unidade do pedido (cadastro do Sienge não lido)</span>
+      </Cell>
+    );
+  if (!conversion || !options.length) return dash;
+  const optionLabel = (unit: UnitOfMovement) => `${unit.symbol} · ${unitFactorLabel(unit, orderItem.units)}`;
+  const origin = <span className="mt-1 block text-xs text-slate-500">{UNIT_ORIGIN_LABEL[conversion.origin]}</span>;
+  if (options.length === 1)
+    return (
+      <div className="min-w-0">
+        <span className={CELL_LABEL}>{label}</span>
+        <span className="flex min-h-11 items-center text-sm font-semibold text-slate-900 @6xl:text-[13px]">
+          {optionLabel(options[0].unit)}
+        </span>
+        {origin}
+      </div>
+    );
+  const find = (symbol: string | null) =>
+    symbol ? options.find(option => sameUnitSymbol(option.unit.symbol, symbol))?.unit.symbol : undefined;
+  const selected = find(value) ?? find(conversion.unit) ?? options[0].unit.symbol;
+  return (
+    <div className="min-w-0">
+      <label className="flex flex-col gap-1 text-xs font-semibold text-slate-500">
+        <span className="@6xl:sr-only">{label}</span>
+        <select
+          value={selected}
+          disabled={disabled}
+          aria-label={`Unidade de movimento de ${name}`}
+          onChange={event => onChoose(event.target.value)}
+          className={LINE_SELECT}
+        >
+          {options.map(option => (
+            <option key={option.unit.symbol} value={option.unit.symbol}>
+              {optionLabel(option.unit)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {origin}
+    </div>
   );
 }
 

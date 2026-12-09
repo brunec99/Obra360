@@ -9,7 +9,9 @@ import {
   citedPurchaseOrder,
   confrontEntry,
   descriptionSimilarity,
+  entryLineConversion,
   entryLinesOf,
+  entryUnitOptions,
   formatCnpj,
   invoiceSequentialOf,
   isOpenPurchaseOrder,
@@ -22,21 +24,26 @@ import {
   normalizePurchaseOrderItems,
   normalizePurchaseOrders,
   normalizeUnit,
+  normalizeUnitsOfMovement,
   pairEntryItems,
   parseNfeKey,
   parseStockEntryRequest,
+  pickEntryUnit,
   repeatedInObra360,
   repeatedInSienge,
   sameInvoice,
   sameUnit,
   summarizeStockEntries,
+  unitFactorLabel,
   withSchedules,
+  withUnits,
   type DeliverySchedule,
   type NfeItem,
   type NfeKey,
   type NfeNote,
   type PurchaseOrderItem,
   type StockEntryRecord,
+  type UnitOfMovement,
 } from '../src/domain/stock-entry';
 
 /** Domínio da entrada de nota do Estoque (aba 2.5, modelo de 07/12/2026): chave da NF-e, leitura tolerante do JSON
@@ -189,6 +196,7 @@ test('normalizeNfeItems: código com ponto e vírgula, números em pt-BR, pedido
     code: 'TC66',
     description: 'TUBO COBRE 66MM 2.1/2"',
     unit: 'M',
+    ncm: '',
     quantity: 20,
     unitPrice: 300.77,
     total: 6015.4,
@@ -619,17 +627,28 @@ const order = (
 const pairsOf = (pairs: { nfeIndex: number; orderItem: string | null; origin: string | null }[]) =>
   pairs.map(pair => [pair.nfeIndex, pair.orderItem, pair.origin]);
 
-test('descriptionSimilarity: palavras em comum sobre o total, sem acento, caixa nem palavras vazias', () => {
+test('descriptionSimilarity: palavras do pedido que aparecem na nota, sobre as do pedido, sem acento, caixa nem palavras vazias', () => {
   assert.equal(descriptionSimilarity('TUBO COBRE 66MM 2.1/2"', 'Tubo de Cobre 66mm 2.1/2"'), 1);
-  // tampa, ferro, fundido, aro, sanepar em comum; 40x60 ≠ 40x60cm; padrao só no pedido: 5 de 8.
+  // Do pedido: tampa, ferro, fundido, 40x60cm, aro, padrao, sanepar. Na nota: 5 (40x60 ≠ 40x60cm; padrao falta).
   assert.equal(
     descriptionSimilarity('TAMPA FERRO FUNDIDO 40X60 ARO SANEPAR', 'Tampa de Ferro Fundido 40x60cm com Aro Padrão Sanepar'),
-    5 / 8,
+    5 / 7,
   );
   assert.equal(descriptionSimilarity('ARO PADRAO', 'Aro Padrão'), 1);
   assert.equal(descriptionSimilarity('', 'Tubo'), 0);
   assert.equal(descriptionSimilarity('de da do', 'Tubo'), 0);
-  assert.equal(DESCRIPTION_MATCH, 0.5);
+  // NF-e 54351 (Blentt, 09/12/2026): o fornecedor escreve muito mais do que o pedido.
+  assert.equal(descriptionSimilarity('DESINFETANTE 05L LAVANDA - QUIMICPAR', 'Desinfetante'), 1);
+  // Abreviada vale ("HIG." = "Higiênico"); número só igual ("09x300m" não é "300").
+  assert.equal(descriptionSimilarity('PAPEL HIG. ROLAO 100% CELULOSE FL. SIMPLES 09x300m C/08 - GRAMPEL', 'Papel Higiênico'), 1);
+  assert.equal(
+    descriptionSimilarity('PAPEL HIG. ROLAO 100% CELULOSE FL. SIMPLES 09x300m C/08 - GRAMPEL', 'Papel HigiÊnico Rolão 300 Metros'),
+    3 / 5,
+  );
+  // Palavra curta não abrevia ("fl" não é "flexível"); a nota com uma palavra só do pedido fica abaixo.
+  assert.equal(descriptionSimilarity('FL', 'Flexível'), 0);
+  assert.equal(descriptionSimilarity('PAPEL HIG. ROLINHO', 'Papel Toalha'), 0.5);
+  assert.equal(DESCRIPTION_MATCH, 0.6);
 });
 
 test('pareamento: o item do pedido escrito na nota vale mesmo com descrição diferente', () => {
@@ -847,25 +866,33 @@ test('confronto: nota igual ao pedido bate ("M" = "m", "UND" = "un")', () => {
     orderNetPrice: 689.21,
     open: 1,
     pairOrigin: 'nota',
+    // Sem cadastro de unidades lido (o PP 31474 dos testes não tem `units`): a do pedido, razão 1.
+    movementUnit: 'un',
+    factor: 1,
+    orderQuantity: 1,
+    unitOrigin: 'pedido',
     issues: [],
   });
 });
 
-test('confronto: unidade diferente ("CX" contra "un") é o único erro da linha, sem as outras contas', () => {
+test('confronto: sem o cadastro de unidades lido, unidade diferente ("CX" contra "un") é o único erro da linha', () => {
   const result = confront([
     tampaLine(1, { unit: 'CX', quantity: 3, unitPrice: 720, total: 2160, freight: 99, purchaseOrderId: 31474, purchaseOrderItem: 2 }),
   ]);
   assert.equal(result.ok, false);
   assert.deepEqual(kinds(result), [['unidade']]);
-  assert.deepEqual(messages(result, 0), ['Unidade diferente: nota em CX, pedido em un. Não há conversão automática.']);
+  const unread = (unit: string) =>
+    `Unidade diferente: nota em ${unit}, pedido em un, e o cadastro de unidades do insumo não pôde ser lido do Sienge. Confira de novo; se continuar, avise o Suprimentos.`;
+  assert.deepEqual(messages(result, 0), [unread('CX')]);
+  assert.equal(result.lines[0].conversion, null);
   const blank = confront([tampaLine(1, { unit: '', purchaseOrderId: 31474, purchaseOrderItem: 2 })]);
-  assert.deepEqual(messages(blank, 0), ['Unidade diferente: nota em (sem unidade), pedido em un. Não há conversão automática.']);
+  assert.deepEqual(messages(blank, 0), [unread('(sem unidade)')]);
 });
 
 test('confronto: quantidade maior que a em aberto (parcial pode)', () => {
   const over = confront([tuboLine(1, 25, { purchaseOrderId: 31474, purchaseOrderItem: 1 })]);
   assert.deepEqual(kinds(over), [['quantidade']]);
-  assert.deepEqual(messages(over, 0), ['Quantidade maior que a em aberto no pedido: nota 25 m, em aberto 20 m (5 m a mais).']);
+  assert.deepEqual(messages(over, 0), ['Quantidade maior que a pendente no pedido: nota 25 m, pendente 20 m (5 m a mais).']);
   const partial = confront([tuboLine(1, 12, { purchaseOrderId: 31474, purchaseOrderItem: 1 })]);
   assert.equal(partial.ok, true);
 });
@@ -881,7 +908,7 @@ test('confronto: duas linhas no mesmo item do pedido somam contra o em aberto', 
     [20, 8],
   );
   assert.deepEqual(kinds(result), [[], ['quantidade']]);
-  assert.deepEqual(messages(result, 1), ['Quantidade maior que a em aberto no pedido: nota 12 m, em aberto 8 m (4 m a mais).']);
+  assert.deepEqual(messages(result, 1), ['Quantidade maior que a pendente no pedido: nota 12 m, pendente 8 m (4 m a mais).']);
   assert.equal(result.failing, 1);
 });
 
@@ -1259,4 +1286,359 @@ test('summarizeStockEntries: sem período conta tudo; sem registro, tudo zerado'
     bySupplier: [],
     lastAt: null,
   });
+});
+
+// ----- Unidade de movimento (modelo de 09/12/2026, regras 1 a 8) -----
+//
+// Dados reais lidos do Sienge em 09/12/2026: NF-e 54351 da Forttel (Blentt, emitida em 04/12/2026, R$ 497,30, 7
+// itens) e PP 31681 (Blentt, 8 itens, nada entregue), com as unidades de movimento dos insumos na obra 35.
+
+/** O corpo de `GET /building-cost-estimations/35/resource-units-of-movement` para os insumos do PP 31681. */
+const UNITS_BODY = {
+  resultSetMetadata: { count: 19, offset: 0, limit: 200 },
+  results: [
+    {
+      resourceId: 994,
+      resourceDescription: 'Desinfetante',
+      unitOfMeasureSymbol: 'l',
+      unitOfMeasureDescription: 'Litro',
+      isDefault: true,
+      conversionFactor: 1.0,
+      id: 15,
+      unitOfMeasureId: 15,
+    },
+    {
+      resourceId: 994,
+      resourceDescription: 'Desinfetante',
+      unitOfMeasureSymbol: 'un',
+      unitOfMeasureDescription: 'Unidade',
+      isDefault: false,
+      conversionFactor: 5.0,
+      id: 34,
+      unitOfMeasureId: 34,
+    },
+    {
+      resourceId: 994,
+      resourceDescription: 'Desinfetante',
+      unitOfMeasureSymbol: 'lt',
+      unitOfMeasureDescription: 'Lata',
+      isDefault: false,
+      conversionFactor: 5.0,
+      id: 41,
+      unitOfMeasureId: 41,
+    },
+    { resourceId: 995, unitOfMeasureSymbol: 'l', unitOfMeasureDescription: 'Litro', isDefault: true, conversionFactor: 1.0 },
+    { resourceId: 995, unitOfMeasureSymbol: 'un', unitOfMeasureDescription: 'Unidade', isDefault: false, conversionFactor: 5.0 },
+    { resourceId: 995, unitOfMeasureSymbol: 'gl3,6', unitOfMeasureDescription: 'Galão 3,6 L', isDefault: false, conversionFactor: 3.6 },
+    { resourceId: 995, unitOfMeasureSymbol: 'ud', unitOfMeasureDescription: 'Unidade 500 ml', isDefault: false, conversionFactor: 0.5 },
+    // Papel Higiênico: a padrão vem depois no Sienge, e o pedido está em pct, que não é a padrão.
+    { resourceId: 1017, unitOfMeasureSymbol: 'pct', unitOfMeasureDescription: 'Pacote', isDefault: false, conversionFactor: 4.0 },
+    { resourceId: 1017, unitOfMeasureSymbol: 'un', unitOfMeasureDescription: 'Unidade', isDefault: true, conversionFactor: 1.0 },
+    { resourceId: 1448, unitOfMeasureSymbol: 'pct', unitOfMeasureDescription: 'Pacote', isDefault: false, conversionFactor: 1000.0 },
+    { resourceId: 1448, unitOfMeasureSymbol: 'rol', unitOfMeasureDescription: 'Rolo', isDefault: false, conversionFactor: 0.01 },
+    { resourceId: 1448, unitOfMeasureSymbol: 'un', unitOfMeasureDescription: 'Unidade', isDefault: true, conversionFactor: 1.0 },
+    { resourceId: 7225, unitOfMeasureSymbol: 'cx', unitOfMeasureDescription: 'Caixa', isDefault: false, conversionFactor: 1.0 },
+    { resourceId: 7225, unitOfMeasureSymbol: 'pct', unitOfMeasureDescription: 'Pacote', isDefault: false, conversionFactor: 8.0 },
+    { resourceId: 7225, unitOfMeasureSymbol: 'rol', unitOfMeasureDescription: 'Rolo', isDefault: false, conversionFactor: 1.0 },
+    { resourceId: 7225, unitOfMeasureSymbol: 'un', unitOfMeasureDescription: 'Unidade', isDefault: true, conversionFactor: 1.0 },
+    { resourceId: 1012, unitOfMeasureSymbol: 'un', unitOfMeasureDescription: 'Unidade', isDefault: true, conversionFactor: 1.0 },
+    { resourceId: 1041, unitOfMeasureSymbol: 'un', unitOfMeasureDescription: 'Unidade', isDefault: true, conversionFactor: 1.0 },
+    { resourceId: 1043, unitOfMeasureSymbol: 'un', unitOfMeasureDescription: 'Unidade', isDefault: true, conversionFactor: 1.0 },
+  ],
+};
+
+/** Os 8 itens do PP 31681, todos com uma entrega em aberto do tamanho do pedido. */
+const PP_31681_ROWS: [number, number, string, string, number, number][] = [
+  [1, 1448, '02.031.101', 'Papel Toalha', 30, 12.38],
+  [2, 7225, '', 'Papel HigiÊnico Rolão 300 Metros', 30, 6.8507],
+  [3, 1043, '02.077.061', 'Vassourão Gari Madeira 37cm', 5, 26.75],
+  [4, 1041, '02.077.059', 'Vassoura', 5, 8.4],
+  [5, 1012, '02.077.030', 'Pano de Chão', 10, 3.48],
+  [6, 994, '02.077.012', 'Desinfetante', 25, 1.822],
+  [7, 995, '02.077.013', 'Detergente', 25, 2.13],
+  [8, 1017, '02.077.035', 'Papel Higiênico', 30, 3.46],
+];
+const PP_31681_UNITS: Record<number, string> = { 1: 'pct', 2: 'rol', 3: 'un', 4: 'un', 5: 'un', 6: 'l', 7: 'l', 8: 'pct' };
+const PP_31681 = (units: Map<number, UnitOfMovement[]> | null = normalizeUnitsOfMovement(UNITS_BODY)): PurchaseOrderItem[] =>
+  withUnits(
+    PP_31681_ROWS.map(([itemNumber, resourceId, resourceCode, description, quantity, price]) => ({
+      purchaseOrderId: 31681,
+      itemNumber,
+      resourceId,
+      resourceCode,
+      description,
+      unit: PP_31681_UNITS[itemNumber],
+      quantity,
+      unitPrice: price,
+      netPrice: price,
+      freightUnitPrice: 0,
+      ipiPercent: 0,
+      schedules: [schedule(1, quantity)],
+      open: quantity,
+    })),
+    units,
+  );
+
+/** Os 7 itens da NF-e 54351, como `normalizeNfeItems` os devolve. */
+const NFE_54351: NfeItem[] = (
+  [
+    ['22424', 'DESINFETANTE 05L LAVANDA - QUIMICPAR', '38089419', 'UN', 5, 9.11, 45.55],
+    ['19362', 'DETERGENTE 05L NEUTRO - QUIMICPAR', '34012010', 'UN', 5, 10.65, 53.25],
+    ['22466', 'PAPEL HIG. ROLAO 100% CELULOSE FL. SIMPLES 09x300m C/08 - GRAMPEL', '48181000', 'FD', 4, 51.38, 205.52],
+    ['22144', 'PAPEL HIG. ROLINHO BR FL. SMPLES PCT 04x30m - DELICATE SOFT', '48181000', 'UN', 30, 3.46, 103.8],
+    ['16621', 'SACO ALVEJADO PLUS SEMI PLUS 45x65 - CAEBI REF 10019', '63071000', 'UN', 10, 3.48, 34.8],
+    ['21540', 'TOALHA PAPEL 2DB 100% CELULOSE 20x20 C/1000fls - PROFESSIONAL MONA', '48182000', 'UN', 1, 12.38, 12.38],
+    ['18748', 'VASSOURA NYLON MOD. COMUM C/CABO - CHERRY COLOMBINA', '96039000', 'UN', 5, 8.4, 42],
+  ] as const
+).map(([code, description, ncm, unit, quantity, unitPrice, total], at) =>
+  nfe(at + 1, { code, description, ncm, unit, quantity, unitPrice, total }),
+);
+
+const pairsWithUnits = (pairs: ReturnType<typeof pairEntryItems>) =>
+  pairs.map(pair => [pair.nfeIndex, pair.orderItem, pair.origin, pair.unit ?? null, pair.unitOrigin ?? null]);
+
+test('normalizeUnitsOfMovement: por insumo, a padrão primeiro, símbolo repetido uma vez, sem insumo ou símbolo fica fora', () => {
+  const byResource = normalizeUnitsOfMovement({
+    results: [
+      ...UNITS_BODY.results,
+      { resourceId: 994, unitOfMeasureSymbol: 'UN', conversionFactor: 9 },
+      { resourceId: 0, unitOfMeasureSymbol: 'x' },
+      { resourceId: 5 },
+      'lixo',
+    ],
+  });
+  assert.deepEqual(byResource.get(994), [
+    { symbol: 'l', description: 'Litro', factor: 1, isDefault: true },
+    { symbol: 'un', description: 'Unidade', factor: 5, isDefault: false },
+    { symbol: 'lt', description: 'Lata', factor: 5, isDefault: false },
+  ]);
+  assert.deepEqual(
+    byResource.get(1017)?.map(unit => unit.symbol),
+    ['un', 'pct'],
+  );
+  assert.equal(byResource.has(0), false);
+  assert.equal(byResource.has(5), false);
+  assert.equal(normalizeUnitsOfMovement(null).size, 0);
+  // `withUnits`: leitura que falhou marca todos como não lidos; insumo que a leitura não trouxe fica vazio.
+  assert.equal(withUnits([tubo()], null)[0].units, null);
+  assert.deepEqual(withUnits([tubo()], byResource)[0].units, []);
+});
+
+test('entryUnitOptions: razão para a unidade do pedido, mesmo quando ela não é a padrão (regras 2 e 5)', () => {
+  const [toalha, rolao, , , , desinfetante, , papel] = PP_31681();
+  assert.deepEqual(
+    entryUnitOptions(desinfetante).options.map(option => [option.unit.symbol, option.ratio, option.isOrderUnit]),
+    [
+      ['l', 1, true],
+      ['un', 5, false],
+      ['lt', 5, false],
+    ],
+  );
+  // Papel Higiênico pedido em pct (fator 4): 1 un vale 0,25 pct.
+  assert.deepEqual(
+    entryUnitOptions(papel).options.map(option => [option.unit.symbol, option.ratio]),
+    [
+      ['un', 0.25],
+      ['pct', 1],
+    ],
+  );
+  assert.deepEqual(
+    entryUnitOptions(rolao).options.map(option => [option.unit.symbol, option.ratio]),
+    [
+      ['un', 1],
+      ['cx', 1],
+      ['pct', 8],
+      ['rol', 1],
+    ],
+  );
+  assert.equal(entryUnitOptions(toalha).read, true);
+  // Cadastro não lido: só a do pedido, razão 1. Lido e vazio: também, como insumo de unidade única.
+  const unread = entryUnitOptions(PP_31681(null)[5]);
+  assert.deepEqual([unread.read, unread.options.map(option => [option.unit.symbol, option.ratio])], [false, [['l', 1]]]);
+  const empty = entryUnitOptions({ ...desinfetante, units: [] });
+  assert.deepEqual([empty.read, empty.orderUnitMissing, empty.options.length], [true, false, 1]);
+  // Lido sem a unidade do pedido, ou com fator zerado: nenhuma (regra 5). Fator zerado de outra unidade fica fora.
+  assert.equal(entryUnitOptions({ ...desinfetante, unit: 'gl' }).orderUnitMissing, true);
+  const zeroed = (factor: number) => desinfetante.units?.map(unit => (unit.symbol === 'l' ? { ...unit, factor } : unit));
+  assert.equal(entryUnitOptions({ ...desinfetante, units: zeroed(0) }).orderUnitMissing, true);
+  const noLata = desinfetante.units?.map(unit => (unit.symbol === 'lt' ? { ...unit, factor: 0 } : unit));
+  assert.deepEqual(
+    entryUnitOptions({ ...desinfetante, units: noLata }).options.map(option => option.unit.symbol),
+    ['l', 'un'],
+  );
+  // "UND" do pedido acha "un" pelo sinônimo; "lt" do cadastro não é "l" (lata não é litro).
+  assert.equal(entryUnitOptions({ ...desinfetante, unit: 'LT' }).options.find(option => option.isOrderUnit)?.unit.description, 'Lata');
+  assert.equal(entryUnitOptions({ ...PP_31681()[3], unit: 'UND' }).orderUnitMissing, false);
+});
+
+test('pickEntryUnit: escolhida na tela, única, pelo preço (empate pelo nome da nota), pelo nome, a do pedido (regra 3)', () => {
+  const orders = PP_31681();
+  const [desinf, deterg, rolao, rolinho, saco, toalha, vassoura] = NFE_54351;
+  const of = (item: NfeItem, orderIndex: number, chosen: string | null = null) => {
+    const picked = pickEntryUnit(item, orders[orderIndex], chosen);
+    return [picked.option?.unit.symbol ?? null, picked.option?.ratio ?? null, picked.origin];
+  };
+  // un e lt batem pelo preço (R$ 9,11 ÷ 5 = R$ 1,822): fica a de mesmo nome da unidade da nota (UN).
+  assert.deepEqual(of(desinf, 5), ['un', 5, 'preco']);
+  assert.deepEqual(of(deterg, 6), ['un', 5, 'preco']);
+  // A nota diz UN, mas o preço é o do pacote: pelo nome seria 7,5 pct a R$ 13,84.
+  assert.deepEqual(of(rolinho, 7), ['pct', 1, 'preco']);
+  assert.deepEqual(of(toalha, 0), ['pct', 1, 'preco']);
+  // Nenhuma bate e FD não está no cadastro: a do pedido.
+  assert.deepEqual(of(rolao, 1), ['rol', 1, 'pedido']);
+  assert.deepEqual(of(saco, 4), ['un', 1, 'unica']);
+  assert.deepEqual(of(vassoura, 3), ['un', 1, 'unica']);
+  // A da tela vale se estiver no cadastro; senão a pré-escolha.
+  assert.deepEqual(of(rolao, 1, 'PCT'), ['pct', 8, 'manual']);
+  assert.deepEqual(of(rolao, 1, 'fd'), ['rol', 1, 'pedido']);
+  // Sem preço que bata, o nome da nota: 5 LT de detergente a R$ 99 (lt não existe no detergente; ud não é LT).
+  assert.deepEqual(of({ ...deterg, unit: 'UD', unitPrice: 99, total: 495 }, 6), ['ud', 0.5, 'nome']);
+  // Cadastro não lido: a do pedido, mesmo com a escolha da tela.
+  assert.deepEqual(
+    [pickEntryUnit(desinf, PP_31681(null)[5], 'un').option?.unit.symbol, pickEntryUnit(desinf, PP_31681(null)[5]).origin],
+    ['l', 'pedido'],
+  );
+  // Regra 5: sem a unidade do pedido no cadastro, nenhuma.
+  assert.deepEqual(pickEntryUnit(desinf, { ...orders[5], unit: 'gl' }), { option: null, origin: null });
+  assert.equal(unitFactorLabel(orders[5].units![1], orders[5].units), '1 un = 5 l');
+  assert.equal(unitFactorLabel(orders[5].units![0], orders[5].units), 'padrão do insumo');
+  assert.equal(unitFactorLabel(orders[1].units![2], orders[1].units), '1 pct = 8 un');
+});
+
+test('pareamento: NF-e 54351 liga 6 de 7 pelo preço convertido; o rolão vai pela descrição, na unidade do pedido (regra 6)', () => {
+  const pairs = pairEntryItems(NFE_54351, PP_31681());
+  assert.deepEqual(pairsWithUnits(pairs), [
+    [1, '31681-6', 'preco', 'un', 'preco'],
+    [2, '31681-7', 'preco', 'un', 'preco'],
+    [3, '31681-2', 'descricao', 'rol', 'pedido'],
+    [4, '31681-8', 'preco', 'pct', 'preco'],
+    [5, '31681-5', 'preco', 'un', 'unica'],
+    [6, '31681-1', 'preco', 'pct', 'preco'],
+    [7, '31681-4', 'preco', 'un', 'unica'],
+  ]);
+  // Sem o cadastro de unidades, o preço só casa na razão 1: saco, vassoura, rolinho e toalha.
+  assert.deepEqual(
+    pairEntryItems(NFE_54351, PP_31681(null)).map(pair => [pair.nfeIndex, pair.origin]),
+    [
+      [1, 'descricao'],
+      [2, 'descricao'],
+      [3, 'descricao'],
+      [4, 'preco'],
+      [5, 'preco'],
+      [6, 'preco'],
+      [7, 'preco'],
+    ],
+  );
+  // Preço igual em dois itens do pedido: empate fica para a pessoa (e a descrição não decide "PRODUTO X").
+  const twins = [
+    { ...PP_31681()[4], itemNumber: 5 },
+    { ...PP_31681()[4], itemNumber: 9, description: 'Flanela' },
+  ];
+  assert.deepEqual(pairsOf(pairEntryItems([nfe(1, { description: 'PRODUTO X', quantity: 10, unitPrice: 3.48, total: 34.8 })], twins)), [
+    [1, null, null],
+  ]);
+  // A unidade escolhida sem trocar o par: o par segue automático, a unidade é da tela.
+  const chosen = pairEntryItems(NFE_54351, PP_31681(), [{ nfeIndex: 3, unit: 'pct' }]);
+  assert.deepEqual(pairsWithUnits(chosen)[2], [3, '31681-2', 'descricao', 'pct', 'manual']);
+  // Trocar o par pela tela com a unidade de outro insumo: a unidade não vale lá e volta a pré-escolha.
+  const moved = pairEntryItems(NFE_54351, PP_31681(), [{ nfeIndex: 3, orderItem: '31681-3', unit: 'pct' }]);
+  assert.deepEqual(pairsWithUnits(moved)[2], [3, '31681-3', 'manual', 'un', 'unica']);
+});
+
+test('confronto: NF-e 54351 bate em 6 linhas depois da conversão; o rolão em pct mostra 32 rol contra 30 (regras 4 e 8)', () => {
+  const orders = PP_31681();
+  const choices = [{ nfeIndex: 3, unit: 'pct' }];
+  const result = confrontEntry(NFE_54351, orders, pairEntryItems(NFE_54351, orders, choices), 1);
+  assert.deepEqual(kinds(result), [[], [], ['quantidade', 'unitario', 'total'], [], [], [], []]);
+  assert.deepEqual(messages(result, 2), [
+    'Quantidade maior que a pendente no pedido: nota 4 pct = 32 rol, pendente 30 rol (2 rol a mais).',
+    'Custo unitário diferente (por rol): nota R$ 6,42, pedido R$ 6,85 (R$ 0,43 a menos).',
+    'Custo total do item diferente: nota R$ 205,52, pedido R$ 219,22 (R$ 13,70 a menos).',
+  ]);
+  const desinf = result.lines[0].conversion;
+  assert.deepEqual(
+    desinf && [
+      desinf.unit,
+      desinf.factor,
+      desinf.ratio,
+      desinf.quantity,
+      Math.round(desinf.unitNet * 10_000) / 10_000,
+      desinf.origin,
+      desinf.read,
+    ],
+    ['un', 5, 5, 25, 1.822, 'preco', true],
+  );
+  assert.deepEqual(
+    result.lines.map(line => line.conversion?.quantity),
+    [25, 25, 32, 30, 10, 1, 5],
+  );
+  assert.deepEqual(result.totals, { nfe: 497.3, order: 511 });
+  assert.equal(result.failing, 1);
+  // O que fica gravado na entrada, e a frase das telas e do e-mail.
+  const lines = entryLinesOf(result);
+  assert.deepEqual(
+    [lines[0].movementUnit, lines[0].factor, lines[0].orderQuantity, lines[0].unitOrigin, entryLineConversion(lines[0])],
+    ['un', 5, 25, 'preco', '5 un = 25 l'],
+  );
+  assert.equal(entryLineConversion(lines[3]), '');
+  assert.equal(entryLineConversion(lines[2]), '4 pct = 32 rol');
+  // Entrada gravada antes de 09/12 (sem os campos novos): nada a dizer.
+  const { movementUnit: _unit, orderQuantity: _quantity, ...old } = lines[0];
+  assert.equal(entryLineConversion(old), '');
+});
+
+test('confronto: unidade do pedido sem fator no cadastro trava a linha (regra 5); sem par, sem conversão', () => {
+  const orders = PP_31681().map(order => (order.itemNumber === 6 ? { ...order, unit: 'gl' } : order));
+  const result = confrontEntry([NFE_54351[0]], orders, [{ nfeIndex: 1, orderItem: '31681-6', origin: 'manual' }], 1);
+  assert.deepEqual(kinds(result), [['unidade']]);
+  assert.deepEqual(messages(result, 0), [
+    'A unidade do pedido (gl) não tem fator no cadastro do insumo no Sienge: peça ao Suprimentos o cadastro da unidade de movimento.',
+  ]);
+  assert.equal(result.lines[0].conversion, null);
+  const alone = confrontEntry([NFE_54351[0]], PP_31681(), [{ nfeIndex: 1, orderItem: null, origin: 'manual' }], 1);
+  assert.equal(alone.lines[0].conversion, null);
+});
+
+test('buildInvoiceDeliveries: vai ao Sienge a quantidade na unidade do pedido (25 l, não 5 un)', () => {
+  const items = NFE_54351.filter(item => item.index !== 3);
+  const orders = PP_31681();
+  const result = confrontEntry(items, orders, pairEntryItems(items, orders), 1);
+  assert.equal(result.ok, true);
+  assert.deepEqual(
+    buildInvoiceDeliveries(result).deliveriesOrder.map(delivery => [delivery.itemNumber, delivery.deliveredQuantity]),
+    [
+      [6, 25],
+      [7, 25],
+      [8, 30],
+      [5, 10],
+      [1, 1],
+      [4, 5],
+    ],
+  );
+});
+
+test('parseStockEntryRequest: unidade de movimento escolhida, com ou sem trocar o par', () => {
+  const key = keyOf();
+  const ok = parseStockEntryRequest({
+    action: 'conferir',
+    key,
+    pairs: [
+      { nfeIndex: 3, unit: ' pct ' },
+      { nfeIndex: 2, orderItem: '31681-7', unit: 'un' },
+      { nfeIndex: 1, orderItem: null },
+    ],
+  });
+  assert.deepEqual(ok.pairs, [
+    { nfeIndex: 3, unit: 'pct' },
+    { nfeIndex: 2, orderItem: '31681-7', unit: 'un' },
+    { nfeIndex: 1, orderItem: null },
+  ]);
+  for (const pairs of [
+    [{ nfeIndex: 1 }],
+    [{ nfeIndex: 1, unit: '' }],
+    [{ nfeIndex: 1, unit: 'x'.repeat(21) }],
+    [{ nfeIndex: 1, unit: 5 }],
+    [{ nfeIndex: 1, orderItem: 'x', unit: 'un' }],
+  ])
+    assert.throws(() => parseStockEntryRequest({ action: 'conferir', key, pairs }), /Pares inválidos\./);
 });

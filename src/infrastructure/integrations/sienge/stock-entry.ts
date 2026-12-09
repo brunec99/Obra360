@@ -7,6 +7,7 @@ import {
   normalizePurchaseInvoices,
   normalizePurchaseOrderItems,
   normalizePurchaseOrders,
+  normalizeUnitsOfMovement,
   onlyDigits,
   resultsOf,
   withSchedules,
@@ -17,6 +18,7 @@ import {
   type PurchaseOrderItem,
   type PurchaseOrderSummary,
   type SiengeInvoiceSummary,
+  type UnitOfMovement,
 } from '../../../domain/stock-entry';
 import { siengeScopedKey, type SiengeAccount } from '../../../domain/sienge-account';
 import { siengeRequest, SiengeError } from './client';
@@ -30,6 +32,8 @@ import { enviarConsumo, novoContador, type ContadorSienge } from './consumo';
  * - `readBuildingCompanyId`: a empresa do empreendimento, que vai no cabeçalho da nota de compra, 6 horas;
  * - `listOpenPurchaseOrders` e `readPurchaseOrderItems`: os pedidos autorizados em aberto e os itens com as
  *   entregas, 2 minutos (o saldo muda a cada entrada; `fresh` relê antes de lançar);
+ * - `readUnitsOfMovement` (09/12/2026): as unidades de movimento dos insumos do pedido na obra, com o fator de
+ *   conversão, 15 minutos (o cadastro muda pouco, e o Suprimentos que cadastrar uma unidade espera no máximo isso);
  * - `findPurchaseInvoices`: as notas de compra já lançadas com o mesmo número, SEM memória, porque é a
  *   conferência de nota repetida (regra 4) e uma resposta velha deixaria lançar em dobro.
  *
@@ -49,6 +53,7 @@ const NOTE_MS = 10 * 60 * 1000;
 const SUPPLIER_MS = 60 * 60 * 1000;
 const COMPANY_MS = 6 * 60 * 60 * 1000;
 const ORDERS_MS = 2 * 60 * 1000;
+const UNITS_MS = 15 * 60 * 1000;
 const PAGE = 200;
 /** Trava contra uma rota que ignore o `offset`: 50 páginas são 10 mil linhas, muito acima de um fornecedor numa
  * obra ou dos itens de um pedido. */
@@ -72,12 +77,22 @@ interface EntryMemory {
   orders: Map<string, Stored<PurchaseOrderSummary[]> & { scope: string }>;
   /** Chave: conta e pedido. O pedido não diz o empreendimento aqui, então a invalidação apaga os da conta. */
   items: Map<string, Stored<PurchaseOrderItem[]> & { account: SiengeAccount }>;
+  /** Chave: conta, empreendimento e insumo. */
+  units: Map<string, Stored<UnitOfMovement[]>>;
 }
 // shortcut: memória de um processo (o container de produção é um só), como as demais leituras do Sienge.
 const MEMORY_KEY = Symbol.for('obra360.stockEntryMemory');
 function memory(): EntryMemory {
   const holder = globalThis as { [MEMORY_KEY]?: EntryMemory };
-  holder[MEMORY_KEY] ??= { notes: new Map(), suppliers: new Map(), companies: new Map(), orders: new Map(), items: new Map() };
+  holder[MEMORY_KEY] ??= {
+    notes: new Map(),
+    suppliers: new Map(),
+    companies: new Map(),
+    orders: new Map(),
+    items: new Map(),
+    units: new Map(),
+  };
+  holder[MEMORY_KEY].units ??= new Map();
   return holder[MEMORY_KEY];
 }
 
@@ -326,6 +341,43 @@ export async function readPurchaseOrderItems(
   return value;
 }
 
+// ----- Unidades de movimento dos insumos (09/12/2026) -----
+
+/** As unidades de movimento de cada insumo na obra, com o fator de conversão
+ * (`GET /building-cost-estimations/{obra}/resource-units-of-movement?resourceId=`), uma leitura por insumo (a obra
+ * inteira passa de 5 mil linhas no Blentt). Guardadas 15 minutos por insumo. Insumo que o Sienge não devolve fica
+ * com a lista vazia. Erro sobe: quem chama decide seguir sem o cadastro (`withUnits(itens, null)`). */
+export async function readUnitsOfMovement(
+  buildingId: number,
+  resourceIds: readonly number[],
+  account: SiengeAccount,
+): Promise<Map<number, UnitOfMovement[]>> {
+  assertId(buildingId, 'Empreendimento');
+  const ids = validIds(resourceIds);
+  const out = new Map<number, UnitOfMovement[]>();
+  const missing: number[] = [];
+  for (const id of ids) {
+    const known = recall(memory().units, siengeScopedKey(account, `${buildingId}:${id}`));
+    if (known) out.set(id, known);
+    else missing.push(id);
+  }
+  if (!missing.length) return out;
+  const read = await counted(account, contador =>
+    inPool(missing, SCHEDULE_WORKERS, async resourceId => {
+      const rows = await collect(contador, `/building-cost-estimations/${buildingId}/resource-units-of-movement`, { resourceId });
+      return { resourceId, units: normalizeUnitsOfMovement(rows).get(resourceId) ?? [] };
+    }),
+  );
+  for (const { resourceId, units } of read) {
+    memory().units.set(siengeScopedKey(account, `${buildingId}:${resourceId}`), stored(units, UNITS_MS));
+    out.set(
+      resourceId,
+      units.map(unit => ({ ...unit })),
+    );
+  }
+  return out;
+}
+
 // ----- Notas de compra -----
 
 /** As notas de compra já lançadas no Sienge com o número da NF-e, de cada cadastro do fornecedor. Sem memória: é a
@@ -394,4 +446,5 @@ export function clearStockEntryMemory(): void {
   store.companies.clear();
   store.orders.clear();
   store.items.clear();
+  store.units.clear();
 }

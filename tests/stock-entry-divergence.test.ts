@@ -9,8 +9,10 @@ import {
   normalizeDeliverySchedules,
   normalizeNfeItems,
   normalizePurchaseOrderItems,
+  normalizeUnitsOfMovement,
   pairEntryItems,
   withSchedules,
+  withUnits,
   type StockEntryLine,
   type StockEntryRecord,
 } from '../src/domain/stock-entry';
@@ -30,7 +32,8 @@ import {
 /** E-mail "Avisar o Suprimentos" da entrada de nota do Estoque (aba 2.5, regra 9 do modelo de 07/12/2026): a nota
  * bipada não bate com o pedido, nada vai ao Sienge, e o Suprimentos e o engenheiro da obra recebem um e-mail por
  * pessoa com as linhas com erro. As linhas do registro saem do domínio de verdade (pareamento e confronto), com os
- * itens do PP 31474 da Mozine. */
+ * itens do PP 31474 da Mozine (cadastro de unidades do Sienge não lido). Desde 09/12/2026 (unidade de movimento), a
+ * linha convertida diz a conta na unidade do pedido: o caso do PP 31681 do Blentt, com o cadastro lido. */
 
 /** O `Intl` em pt-BR separa "R$" do valor com espaço não separável; nos testes, espaço comum. */
 const plain = (text: string) => text.replace(/ /g, ' ');
@@ -146,7 +149,7 @@ const input = (over: Partial<StockEntryDivergenceInput> = {}): StockEntryDiverge
   ...over,
 });
 
-test('o registro de teste sai do domínio: a 1ª linha bate, a 2ª tem unidade diferente e a 3ª ficou sem par', () => {
+test('o registro de teste sai do domínio: a 1ª linha bate, a 2ª tem unidade diferente sem o cadastro lido e a 3ª ficou sem par', () => {
   assert.equal(CONFRONT.ok, false);
   assert.equal(CONFRONT.failing, 2);
   assert.deepEqual(
@@ -218,15 +221,19 @@ test('corpo: cada linha com erro traz a nota, o item do pedido e as frases do co
   const email = stockEntryDivergenceEmail(input());
   assert.ok(email);
   const text = plain(email.text);
-  // Linha 2: unidade diferente, par escolhido na tela.
+  // Linha 2: unidade diferente sem o cadastro de unidades lido, par escolhido na tela.
+  const unitIssue =
+    'Unidade diferente: nota em CX, pedido em un, e o cadastro de unidades do insumo não pôde ser lido do Sienge. Confira de novo; se continuar, avise o Suprimentos.';
   assert.ok(text.includes('- Item 2 da nota: TAMPA F.F. 40X60 <ARO> & "SANEPAR"'));
   assert.ok(text.includes('  Nota: 1 CX · R$ 720,00 cada · total R$ 720,00'));
   assert.ok(
     text.includes(
-      '  Pedido 31474, item 2: Tampa de Ferro Fundido 40x60cm com Aro Padrão Sanepar · un · R$ 689,21 cada · em aberto 1 un · par escolhido na tela',
+      '  Pedido 31474, item 2: Tampa de Ferro Fundido 40x60cm com Aro Padrão Sanepar · un · R$ 689,21 cada · pendente 1 un · par escolhido na tela',
     ),
   );
-  assert.ok(text.includes('  ! Unidade diferente: nota em CX, pedido em un. Não há conversão automática.'));
+  assert.ok(text.includes(`  ! ${unitIssue}`));
+  // Sem conversão (a linha travou na unidade), nenhuma linha "Na unidade do pedido".
+  assert.ok(!text.includes('Na unidade do pedido'));
   // Linha 3: sem par.
   assert.ok(text.includes('- Item 3 da nota: LUVA COBRE 66MM'));
   assert.ok(text.includes('  Sem item do pedido ligado a esta linha.'));
@@ -236,7 +243,9 @@ test('corpo: cada linha com erro traz a nota, o item do pedido e as frases do co
   assert.ok(text.includes('- Item 1: TUBO COBRE 66MM 2.1/2" → pedido 31474, item 1'));
   assert.ok(!text.includes('- Item 1 da nota'));
   // Os erros também estão no HTML.
-  assert.ok(email.html.includes('Unidade diferente: nota em CX, pedido em un. Não há conversão automática.'));
+  assert.ok(
+    email.html.includes('Unidade diferente: nota em CX, pedido em un, e o cadastro de unidades do insumo não pôde ser lido do Sienge.'),
+  );
   assert.ok(email.html.includes('Item da nota sem par no pedido.'));
 });
 
@@ -275,6 +284,131 @@ test('corpo: totais, a frase de nada lançado, o link da visão Entradas e para 
   assert.ok(onlyNote && !onlyNote.text.includes('Pelo preço do pedido') && plain(onlyNote.text).includes('Itens da nota: R$ 6.837,40'));
 });
 
+/** NF-e da Forttel no Blentt (PP 31681), com o cadastro de unidades de movimento lido do Sienge: o desinfetante veio
+ * em UN (galão de 5 l) e o pedido está em litros; o papel higiênico rolão veio em pacotes de 8 e o pedido está em
+ * rolos. */
+const BLENTT_ORDER = withUnits(
+  normalizePurchaseOrderItems(31681, {
+    results: [
+      {
+        itemNumber: 6,
+        resourceId: 994,
+        resourceCode: '04.01.020',
+        resourceDescription: 'Desinfetante',
+        unitOfMeasure: 'l',
+        quantity: 25,
+        unitPrice: 1.822,
+        netPrice: 1.822,
+        freightUnitPrice: 0,
+      },
+      {
+        itemNumber: 8,
+        resourceId: 1020,
+        resourceCode: '04.01.031',
+        resourceDescription: 'Papel Higiênico Rolão 300m',
+        unitOfMeasure: 'rol',
+        quantity: 30,
+        unitPrice: 6.85,
+        netPrice: 6.85,
+        freightUnitPrice: 0,
+      },
+    ],
+  }).map(item =>
+    withSchedules(
+      item,
+      normalizeDeliverySchedules([
+        { deliveryScheduleNumber: 1, sheduledDate: '2026-12-01', sheduledQuantity: item.quantity, deliveredQuantity: 0 },
+      ]),
+    ),
+  ),
+  normalizeUnitsOfMovement({
+    results: [
+      { resourceId: 994, unitOfMeasureSymbol: 'l', unitOfMeasureDescription: 'Litro', conversionFactor: 1, isDefault: true },
+      { resourceId: 994, unitOfMeasureSymbol: 'un', unitOfMeasureDescription: 'Unidade', conversionFactor: 5, isDefault: false },
+      { resourceId: 994, unitOfMeasureSymbol: 'lt', unitOfMeasureDescription: 'Lata', conversionFactor: 5, isDefault: false },
+      { resourceId: 1020, unitOfMeasureSymbol: 'rol', unitOfMeasureDescription: 'Rolo', conversionFactor: 1, isDefault: true },
+      { resourceId: 1020, unitOfMeasureSymbol: 'pct', unitOfMeasureDescription: 'Pacote', conversionFactor: 8, isDefault: false },
+    ],
+  }),
+);
+const BLENTT_NFE = normalizeNfeItems({
+  results: [
+    {
+      codigoProdutoOuServico: 'DS05',
+      descricaoProdutoOuServico: 'DESINFETANTE 05L LAVANDA - QUIMICPAR',
+      unidadeComercial: 'UN',
+      quantidadeComercial: 5,
+      valorUnitarioComercializacao: 9.11,
+      valorTotalBrutoProdutosOuServicos: 45.55,
+    },
+    {
+      codigoProdutoOuServico: 'PH300',
+      descricaoProdutoOuServico: 'PAPEL HIG. ROLAO 300M FD C/8',
+      unidadeComercial: 'PCT',
+      quantidadeComercial: 4,
+      valorUnitarioComercializacao: 51.36,
+      valorTotalBrutoProdutosOuServicos: 205.44,
+    },
+  ],
+});
+const BLENTT_CONFRONT = confrontEntry(BLENTT_NFE, BLENTT_ORDER, pairEntryItems(BLENTT_NFE, BLENTT_ORDER), 1);
+const blentt = () =>
+  record({
+    workId: 'w-blentt',
+    nfeNumber: 54351,
+    supplierName: 'FORTTEL',
+    purchaseOrderIds: [31681],
+    total: 250.99,
+    lines: entryLinesOf(BLENTT_CONFRONT),
+    failing: BLENTT_CONFRONT.failing,
+  });
+
+test('unidade de movimento: a linha convertida diz a conta na unidade do pedido, e o total do pedido usa a quantidade convertida', () => {
+  // O domínio: o desinfetante liga pelo preço e bate (5 un = 25 l); o papel liga pela descrição e não bate (4 pct = 32 rol).
+  assert.deepEqual(
+    BLENTT_CONFRONT.lines.map(line => [line.pair.origin, line.conversion?.unit, line.conversion?.quantity, line.issues.map(i => i.kind)]),
+    [
+      ['preco', 'un', 25, []],
+      ['descricao', 'pct', 32, ['quantidade', 'unitario', 'total']],
+    ],
+  );
+  const email = stockEntryDivergenceEmail(input({ record: blentt(), workName: 'Blentt' }));
+  assert.ok(email);
+  assert.equal(fitsStockEntryDivergenceLimits(email), true);
+  const text = plain(email.text);
+  // A linha com erro: a nota como veio, o pedido, a conversão e as frases do confronto já na unidade do pedido.
+  assert.ok(text.includes('- Item 2 da nota: PAPEL HIG. ROLAO 300M FD C/8'));
+  assert.ok(text.includes('  Nota: 4 PCT · R$ 51,36 cada · total R$ 205,44'));
+  assert.ok(text.includes('  Pedido 31681, item 8: Papel Higiênico Rolão 300m · rol · R$ 6,85 cada · pendente 30 rol'));
+  assert.ok(text.includes('  Na unidade do pedido: 4 pct = 32 rol'));
+  assert.ok(text.includes('  ! Quantidade maior que a pendente no pedido: nota 4 pct = 32 rol, pendente 30 rol (2 rol a mais).'));
+  assert.ok(text.includes('  ! Custo unitário diferente (por rol): nota R$ 6,42, pedido R$ 6,85 (R$ 0,43 a menos).'));
+  // A linha que bateu leva a conversão no resumo.
+  assert.ok(text.includes('- Item 1: DESINFETANTE 05L LAVANDA - QUIMICPAR → pedido 31681, item 6 (5 un = 25 l)'));
+  // Totais na unidade do pedido: 25 l × R$ 1,822 + 32 rol × R$ 6,85 (e não 5 × R$ 1,822 + 4 × R$ 6,85).
+  assert.ok(text.includes('Itens da nota: R$ 250,99'));
+  assert.ok(text.includes('Pelo preço do pedido: R$ 264,75'));
+  assert.ok(text.includes('Diferença nas linhas com par: R$ 13,76 a menos na nota'));
+  // No HTML também.
+  const html = plain(email.html);
+  assert.ok(html.includes('Na unidade do pedido: 4 pct = 32 rol'));
+  assert.ok(html.includes('pedido 31681, item 6 (5 un = 25 l)'));
+  // Entrada gravada antes de 09/12 (sem os campos da conversão): nenhuma linha "Na unidade do pedido".
+  const old = record({
+    lines: blentt().lines.map(line => {
+      const saved: StockEntryLine = { ...line };
+      delete saved.movementUnit;
+      delete saved.factor;
+      delete saved.orderQuantity;
+      delete saved.unitOrigin;
+      return saved;
+    }),
+  });
+  const before = stockEntryDivergenceEmail(input({ record: old }));
+  assert.ok(before && !before.text.includes('Na unidade do pedido') && !before.text.includes(' = 25 l'));
+  assert.ok(plain(before.text).includes('Pelo preço do pedido: R$ 36,51'));
+});
+
 test('HTML escapa o que vem da nota e do Sienge; o texto fica como veio', () => {
   const hostile = record({
     supplierName: '<script>alert("x")</script> & Cia',
@@ -307,7 +441,7 @@ test('nota enorme: resume para caber na fila e diz o que saiu', () => {
     description: `ITEM ${at + 1} ${'DESCRIÇÃO LONGA DO PRODUTO '.repeat(10)}`,
     orderDescription: 'Insumo do pedido com detalhe e marca '.repeat(8),
     issues: [
-      { kind: 'quantidade', message: `Quantidade maior que a em aberto no pedido: ${'x'.repeat(200)}` },
+      { kind: 'quantidade', message: `Quantidade maior que a pendente no pedido: ${'x'.repeat(200)}` },
       { kind: 'unitario', message: `Custo unitário diferente: ${'y'.repeat(200)}` },
     ],
   }));

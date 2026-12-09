@@ -17,7 +17,8 @@ import type { SiengeAccount } from './sienge-account';
  *   5  pedidos autorizados do fornecedor na obra com saldo em aberto (`isOpenPurchaseOrder`), o citado marcado;
  *   6  pareamento: número do item do pedido escrito na nota, senão descrição parecida com quantidade que cabe,
  *      senão o único que sobrou (do pedido citado, se citar); a pessoa pode trocar (`pairEntryItems`);
- *   7  quantidade da nota ≤ em aberto (parcial pode), unidade diferente é erro;
+ *   7  quantidade da nota ≤ pendente (parcial pode), na unidade do pedido: a unidade de movimento converte
+ *      (regras 1 a 8 do modelo de 09/12/2026, seção "Unidade de movimento" de `docs/estoque.md`);
  *   8  unitário igual ao preço líquido do pedido (folga R$ 0,01), total do item (folga R$ 0,05), frete igual;
  *   9  não bateu: nada é lançado (`confrontEntry().ok`);
  *   10 o corpo das duas gravações (`buildInvoiceHeader`, `buildInvoiceDeliveries`).
@@ -169,6 +170,8 @@ export interface NfeItem {
   description: string;
   /** Unidade comercial da nota ("UN", "CX", "M"). */
   unit: string;
+  /** NCM do produto, como o fornecedor escreveu (só para mostrar). */
+  ncm?: string;
   quantity: number;
   /** Valor unitário de comercialização (bruto, antes do desconto do item). */
   unitPrice: number;
@@ -224,6 +227,7 @@ export function normalizeNfeItems(body: unknown): NfeItem[] {
         code: str(row.codigoProdutoOuServico ?? row['codigoProdutoOuServico;']),
         description: str(row.descricaoProdutoOuServico),
         unit: str(row.unidadeComercial),
+        ncm: str(row.codigoNcm),
         quantity,
         unitPrice,
         total: roundMoney(total),
@@ -364,6 +368,9 @@ export interface PurchaseOrderItem {
   schedules: DeliverySchedule[];
   /** Soma do que está em aberto nas entregas. */
   open: number;
+  /** As unidades de movimento do insumo no cadastro do Sienge (`withUnits`). Ausente ou nulo: o cadastro não foi
+   * lido, e a linha só bate com a mesma unidade da nota e do pedido, como antes de 09/12/2026. */
+  units?: UnitOfMovement[] | null;
 }
 
 export const orderItemKey = (item: { purchaseOrderId: number; itemNumber: number }) => `${item.purchaseOrderId}-${item.itemNumber}`;
@@ -402,6 +409,146 @@ export const withSchedules = (item: Omit<PurchaseOrderItem, 'schedules' | 'open'
   schedules,
   open: roundQuantity(schedules.reduce((sum, schedule) => sum + schedule.open, 0)),
 });
+
+// ----- Unidades de movimento do insumo (modelo de 09/12/2026, regras 1 a 5) -----
+
+/** Uma unidade de movimento do insumo na obra, do cadastro do Sienge
+ * (`GET /building-cost-estimations/{obra}/resource-units-of-movement`, só as ativas de insumo ativo). `factor` é
+ * quantas unidades padrão do insumo cabem em uma desta: no Desinfetante do Blentt (insumo 994, litro padrão),
+ * 1 un = 5 l e 1 lt (lata) = 5 l. */
+export interface UnitOfMovement {
+  symbol: string;
+  description: string;
+  factor: number;
+  isDefault: boolean;
+}
+
+/** Mesmo símbolo do Sienge, sem caixa nem espaço. Aqui não valem os sinônimos de `normalizeUnit`: no cadastro da
+ * ATR "lt" é lata e "l" é litro, duas unidades com fatores próprios. */
+export const sameUnitSymbol = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** As unidades de movimento da leitura, por insumo: a padrão primeiro, depois na ordem do Sienge; símbolo repetido
+ * fica uma vez só. */
+export function normalizeUnitsOfMovement(body: unknown): Map<number, UnitOfMovement[]> {
+  const byResource = new Map<number, UnitOfMovement[]>();
+  for (const row of resultsOf(body).filter(isRecord)) {
+    const resourceId = int(row.resourceId);
+    const symbol = str(row.unitOfMeasureSymbol);
+    if (!resourceId || !symbol) continue;
+    const list = byResource.get(resourceId) ?? [];
+    if (list.some(unit => sameUnitSymbol(unit.symbol, symbol))) continue;
+    list.push({
+      symbol,
+      description: str(row.unitOfMeasureDescription),
+      factor: num(row.conversionFactor),
+      isDefault: row.isDefault === true || row.isDefault === 'true',
+    });
+    byResource.set(resourceId, list);
+  }
+  for (const list of byResource.values()) list.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+  return byResource;
+}
+
+/** Põe nos itens do pedido as unidades do insumo de cada um. `null` (leitura falhou) marca todos como não lidos;
+ * insumo que a leitura não trouxe fica com a lista vazia. */
+export const withUnits = (items: readonly PurchaseOrderItem[], byResource: ReadonlyMap<number, UnitOfMovement[]> | null) =>
+  items.map(item => ({ ...item, units: byResource ? (byResource.get(item.resourceId) ?? []).map(unit => ({ ...unit })) : null }));
+
+/** Uma unidade que a linha pode usar, com a razão para a unidade do pedido: 1 desta vale `ratio` da do pedido. */
+export interface EntryUnitOption {
+  unit: UnitOfMovement;
+  ratio: number;
+  isOrderUnit: boolean;
+}
+export interface EntryUnitOptions {
+  options: EntryUnitOption[];
+  /** O cadastro foi lido do Sienge. */
+  read: boolean;
+  /** Lido, mas a unidade do pedido não está nele, ou está com fator zerado (regra 5). */
+  orderUnitMissing: boolean;
+}
+
+/** A unidade do cadastro com este símbolo; sem o símbolo igual, o único sinônimo ("UND" = "un"). */
+function findUnitOption<T extends { unit: UnitOfMovement }>(options: readonly T[], symbol: string): T | null {
+  if (!symbol.trim()) return null;
+  const exact = options.find(option => sameUnitSymbol(option.unit.symbol, symbol));
+  if (exact) return exact;
+  const similar = options.filter(option => sameUnit(option.unit.symbol, symbol));
+  return similar.length === 1 ? similar[0] : null;
+}
+
+/** As unidades da lista "Un. de movimento" do item do pedido (regras 2 e 5). Cadastro não lido: só a do pedido,
+ * com razão 1. Lido e vazio: também (regra 5, "insumo com uma unidade só"). Lido sem a unidade do pedido, ou com
+ * ela de fator zerado: nenhuma, e a linha trava. Unidades de fator zerado ficam fora. */
+export function entryUnitOptions(order: PurchaseOrderItem): EntryUnitOptions {
+  const own = (read: boolean): EntryUnitOptions => ({
+    options: [{ unit: { symbol: order.unit, description: '', factor: 1, isDefault: true }, ratio: 1, isOrderUnit: true }],
+    read,
+    orderUnitMissing: false,
+  });
+  if (!order.units) return own(false);
+  if (!order.units.length) return own(true);
+  const all = order.units.map(unit => ({ unit }));
+  const orderUnit = findUnitOption(all, order.unit)?.unit;
+  if (!orderUnit || !(orderUnit.factor > 0)) return { options: [], read: true, orderUnitMissing: true };
+  return {
+    options: order.units
+      .filter(unit => unit.factor > 0)
+      .map(unit => ({ unit, ratio: unit.factor / orderUnit.factor, isOrderUnit: unit === orderUnit })),
+    read: true,
+    orderUnitMissing: false,
+  };
+}
+
+/** De onde veio a unidade de movimento da linha (regra 3). */
+export type UnitOrigin = 'manual' | 'preco' | 'nome' | 'pedido' | 'unica';
+export const UNIT_ORIGIN_LABEL: Record<UnitOrigin, string> = {
+  manual: 'escolhida na tela',
+  preco: 'pelo preço',
+  nome: 'pelo nome da nota',
+  pedido: 'a do pedido',
+  unica: 'única cadastrada',
+};
+
+/** Unitário líquido da nota: (total − desconto) ÷ quantidade. */
+const netUnitOf = (item: NfeItem) => (item.quantity > 0 ? roundMoney(item.total - item.discount) / item.quantity : 0);
+/** O custo da nota, nesta unidade, bate com o preço do pedido (folga da regra 8). */
+const priceFits = (item: NfeItem, order: PurchaseOrderItem, option: EntryUnitOption) =>
+  option.ratio > 0 && Math.abs(netUnitOf(item) / option.ratio - order.netPrice) <= UNIT_PRICE_TOLERANCE + 1e-9;
+
+/** A unidade de movimento da linha (regra 3): a escolhida na tela, se estiver no cadastro; senão a única; senão
+ * aquela em que o custo da nota bate com o preço do pedido (havendo mais de uma, a de mesmo nome da unidade da
+ * nota, depois a do pedido); senão a de mesmo nome da unidade da nota; senão a do pedido. Sem cadastro lido, a do
+ * pedido. Sem opção (regra 5), nenhuma. */
+export function pickEntryUnit(
+  item: NfeItem,
+  order: PurchaseOrderItem,
+  chosen: string | null = null,
+): { option: EntryUnitOption | null; origin: UnitOrigin | null } {
+  const { options, read } = entryUnitOptions(order);
+  if (!options.length) return { option: null, origin: null };
+  const orderOption = options.find(option => option.isOrderUnit) ?? options[0];
+  if (!read) return { option: orderOption, origin: 'pedido' };
+  const picked = chosen ? options.find(option => sameUnitSymbol(option.unit.symbol, chosen)) : undefined;
+  if (picked) return { option: picked, origin: 'manual' };
+  if (options.length === 1) return { option: options[0], origin: 'unica' };
+  const priced = item.quantity > 0 ? options.filter(option => priceFits(item, order, option)) : [];
+  if (priced.length)
+    return {
+      option: findUnitOption(priced, item.unit) ?? priced.find(option => option.isOrderUnit) ?? priced[0],
+      origin: 'preco',
+    };
+  const byName = findUnitOption(options, item.unit);
+  if (byName) return { option: byName, origin: 'nome' };
+  return { option: orderOption, origin: 'pedido' };
+}
+
+/** "1 un = 5 l" (sobre a unidade padrão do insumo, como no cadastro do Sienge); a padrão diz que é a padrão. */
+export function unitFactorLabel(unit: UnitOfMovement, units: readonly UnitOfMovement[] | null | undefined): string {
+  const standard = units?.find(entry => entry.isDefault);
+  if (!standard || unit.isDefault || sameUnitSymbol(unit.symbol, standard.symbol)) return 'padrão do insumo';
+  return `1 ${unit.symbol} = ${formatStockQuantity(unit.factor)} ${standard.symbol}`;
+}
 
 // ----- Notas de compra já lançadas no Sienge (regra 4) -----
 
@@ -454,24 +601,30 @@ export const sameInvoice = (invoice: SiengeInvoiceSummary, note: { number: numbe
 
 // ----- Pareamento (regra 6) -----
 
-export type PairOrigin = 'manual' | 'nota' | 'descricao' | 'unico';
+export type PairOrigin = 'manual' | 'nota' | 'preco' | 'descricao' | 'unico';
 export const PAIR_ORIGIN_LABEL: Record<PairOrigin, string> = {
   manual: 'escolhido na tela',
   nota: 'citado na nota',
+  preco: 'pelo preço',
   descricao: 'pela descrição',
-  unico: 'único item em aberto',
+  unico: 'único item pendente',
 };
 
-/** A escolha da tela para um item da nota: o item do pedido (`orderItemKey`) ou `null` para "sem par". */
+/** A escolha da tela para um item da nota: o item do pedido (`orderItemKey`, ou `null` para "sem par") e a unidade
+ * de movimento (símbolo do Sienge). Sem `orderItem` (ausente), o par segue automático e só a unidade é da tela. */
 export interface EntryPairChoice {
   nfeIndex: number;
-  orderItem: string | null;
+  orderItem?: string | null;
+  unit?: string | null;
 }
 export interface EntryPair {
   nfeIndex: number;
   /** `orderItemKey` do item do pedido; nulo quando ficou sem par. */
   orderItem: string | null;
   origin: PairOrigin | null;
+  /** A unidade de movimento da linha (símbolo do Sienge, regra 3 de 09/12); nula sem par ou sem opção. */
+  unit?: string | null;
+  unitOrigin?: UnitOrigin | null;
 }
 
 const STOP_WORDS = new Set(['de', 'da', 'do', 'das', 'dos', 'com', 'para', 'em', 'e', 'a', 'o', 'p', 'c']);
@@ -482,23 +635,34 @@ const tokens = (text: string) =>
       .split(' ')
       .filter(word => word.length > 1 && !STOP_WORDS.has(word)),
   );
-/** Parecença entre duas descrições: palavras em comum sobre o total (0 a 1), sem acento nem caixa. */
-export function descriptionSimilarity(a: string, b: string): number {
-  const left = tokens(a);
-  const right = tokens(b);
-  if (!left.size || !right.size) return 0;
-  let common = 0;
-  for (const word of left) if (right.has(word)) common++;
-  return common / (left.size + right.size - common);
+/** A palavra da nota vale pela do pedido: igual; ou, só de letras e com 3 ou mais, uma abreviando a outra ("hig" e
+ * "higienico", "vassoura" e "vassouras"). Palavra com número só vale igual ("40x60" não é "40x60cm"). */
+const sameWord = (nfeWord: string, orderWord: string) => {
+  if (nfeWord === orderWord) return true;
+  if (/\d/.test(nfeWord) || /\d/.test(orderWord)) return false;
+  const [short, long] = nfeWord.length <= orderWord.length ? [nfeWord, orderWord] : [orderWord, nfeWord];
+  return short.length >= 3 && long.startsWith(short);
+};
+/** Parecença da descrição da nota com a do item do pedido (regra 6 de 09/12/2026): as palavras do pedido que
+ * aparecem na nota, sobre as palavras do pedido (0 a 1), sem acento nem caixa. O fornecedor escreve muito mais
+ * (marca, medida, embalagem): "Desinfetante" está inteiro em "DESINFETANTE 05L LAVANDA - QUIMICPAR". */
+export function descriptionSimilarity(nfeText: string, orderText: string): number {
+  const nfeWords = [...tokens(nfeText)];
+  const orderWords = [...tokens(orderText)];
+  if (!nfeWords.length || !orderWords.length) return 0;
+  const common = orderWords.filter(word => nfeWords.some(other => sameWord(other, word))).length;
+  return common / orderWords.length;
 }
 /** A partir de quanto a descrição vale como par sozinha. */
-export const DESCRIPTION_MATCH = 0.5;
+export const DESCRIPTION_MATCH = 0.6;
 const QUANTITY_EPS = 0.0001;
 
 /** Liga cada item da nota a um item dos pedidos marcados. Ordem: a escolha da tela; o pedido e o item que o
- * fornecedor escreveu na nota; a descrição parecida (≥ 0,5) com quantidade que cabe no em aberto, do par mais
- * parecido para o menos, sem empate; por fim, sobrando um item da nota e um item do pedido, os dois. Fora a
- * escolha da tela, um item do pedido recebe no máximo um item da nota. */
+ * fornecedor escreveu na nota; o preço convertido (regra 6 de 09/12/2026: o custo da nota, numa unidade de
+ * movimento do insumo, igual ao preço de um único item do pedido, e vice-versa); a descrição parecida (≥ 0,6) com
+ * quantidade que cabe no pendente, do par mais parecido para o menos, sem empate; por fim, sobrando um item da nota
+ * e um item do pedido, os dois. Fora a escolha da tela, um item do pedido recebe no máximo um item da nota. Cada par
+ * sai com a unidade de movimento (`pickEntryUnit`). */
 export function pairEntryItems(
   items: readonly NfeItem[],
   orderItems: readonly PurchaseOrderItem[],
@@ -508,6 +672,7 @@ export function pairEntryItems(
   const pairs = new Map<number, EntryPair>();
   const taken = new Set<string>();
   for (const choice of choices) {
+    if (choice.orderItem === undefined) continue;
     if (!items.some(item => item.index === choice.nfeIndex)) continue;
     if (choice.orderItem !== null && !byKey.has(choice.orderItem)) continue;
     pairs.set(choice.nfeIndex, { nfeIndex: choice.nfeIndex, orderItem: choice.orderItem, origin: 'manual' });
@@ -523,17 +688,48 @@ export function pairEntryItems(
       taken.add(key);
     }
   }
-  // Descrição parecida, com a quantidade cabendo no em aberto. Item que cita um pedido só procura nele.
+  // Item que cita um pedido marcado só procura nele.
+  const inCitedOrder = (item: NfeItem, order: PurchaseOrderItem) =>
+    item.purchaseOrderId === null ||
+    !orderItems.some(o => o.purchaseOrderId === item.purchaseOrderId) ||
+    order.purchaseOrderId === item.purchaseOrderId;
+  // A quantidade cabe no pendente em alguma unidade de movimento do insumo (sem cadastro, na do pedido).
+  const fits = (item: NfeItem, order: PurchaseOrderItem) => {
+    const { options } = entryUnitOptions(order);
+    return options.length
+      ? options.some(option => item.quantity * option.ratio <= order.open + QUANTITY_EPS)
+      : item.quantity <= order.open + QUANTITY_EPS;
+  };
+  // O preço convertido (09/12/2026): o custo da nota, numa das unidades do insumo, igual ao preço do pedido, com a
+  // quantidade cabendo no pendente nessa unidade. Só o par único dos dois lados; o resto fica para os passos seguintes.
+  const byPrice = (item: NfeItem, order: PurchaseOrderItem) =>
+    item.quantity > 0 &&
+    netUnitOf(item) > 0 &&
+    entryUnitOptions(order).options.some(
+      option => priceFits(item, order, option) && item.quantity * option.ratio <= order.open + QUANTITY_EPS,
+    );
+  for (let changed = true; changed;) {
+    changed = false;
+    const freeOrders = orderItems.filter(order => !taken.has(orderItemKey(order)));
+    const matches = free().map(item => ({
+      item,
+      orders: freeOrders.filter(order => inCitedOrder(item, order) && byPrice(item, order)),
+    }));
+    for (const { item, orders } of matches) {
+      if (orders.length !== 1) continue;
+      const key = orderItemKey(orders[0]);
+      if (taken.has(key) || matches.filter(other => other.orders.some(order => orderItemKey(order) === key)).length !== 1) continue;
+      pairs.set(item.index, { nfeIndex: item.index, orderItem: key, origin: 'preco' });
+      taken.add(key);
+      changed = true;
+    }
+  }
+  // Descrição parecida, com a quantidade cabendo no pendente.
   const candidates = free().flatMap(item =>
     orderItems
       .filter(order => !taken.has(orderItemKey(order)))
-      .filter(
-        order =>
-          item.purchaseOrderId === null ||
-          !orderItems.some(o => o.purchaseOrderId === item.purchaseOrderId) ||
-          order.purchaseOrderId === item.purchaseOrderId,
-      )
-      .filter(order => item.quantity <= order.open + QUANTITY_EPS)
+      .filter(order => inCitedOrder(item, order))
+      .filter(order => fits(item, order))
       .map(order => ({ item, order, score: descriptionSimilarity(item.description, order.description) }))
       .filter(candidate => candidate.score >= DESCRIPTION_MATCH),
   );
@@ -565,7 +761,15 @@ export function pairEntryItems(
   ) {
     pairs.set(leftItems[0].index, { nfeIndex: leftItems[0].index, orderItem: orderItemKey(leftOrders[0]), origin: 'unico' });
   }
-  return items.map(item => pairs.get(item.index) ?? { nfeIndex: item.index, orderItem: null, origin: null });
+  // A unidade de movimento de cada par (regra 3): a da tela vale se estiver no cadastro do item do pedido ligado.
+  return items.map(item => {
+    const pair = pairs.get(item.index) ?? { nfeIndex: item.index, orderItem: null, origin: null };
+    const order = pair.orderItem ? byKey.get(pair.orderItem) : undefined;
+    if (!order) return { ...pair, unit: null, unitOrigin: null };
+    const chosen = choices.find(choice => choice.nfeIndex === item.index)?.unit ?? null;
+    const picked = pickEntryUnit(item, order, chosen);
+    return { ...pair, unit: picked.option?.unit.symbol ?? null, unitOrigin: picked.origin };
+  });
 }
 
 // ----- Confronto (regras 7 e 8) -----
@@ -636,16 +840,36 @@ export interface ConfrontIssue {
   message: string;
 }
 
+/** A linha levada para a unidade do pedido (regra 4 de 09/12/2026). */
+export interface EntryConversion {
+  /** A unidade de movimento da linha (símbolo do Sienge). */
+  unit: string;
+  unitDescription: string;
+  /** Fator do cadastro, sobre a unidade padrão do insumo. */
+  factor: number;
+  /** Quanto 1 da unidade de movimento vale na unidade do pedido. */
+  ratio: number;
+  /** Quantidade da nota na unidade do pedido. */
+  quantity: number;
+  /** Unitário líquido da nota na unidade do pedido. */
+  unitNet: number;
+  origin: UnitOrigin;
+  /** A conta veio do cadastro do Sienge; falso quando o cadastro não foi lido (razão 1, a unidade do pedido). */
+  read: boolean;
+}
+
 export interface ConfrontLine {
   item: NfeItem;
   pair: EntryPair;
   orderItem: PurchaseOrderItem | null;
-  /** Unitário líquido da nota: (total − desconto) ÷ quantidade. */
+  /** Unitário líquido da nota: (total − desconto) ÷ quantidade, na unidade da nota. */
   unitNet: number;
   /** Total líquido do item na nota: total − desconto. */
   totalNet: number;
-  /** Em aberto no item do pedido para esta linha (descontado o que outras linhas da nota já levam). */
+  /** Pendente no item do pedido para esta linha (descontado o que outras linhas da nota já levam). */
   open: number | null;
+  /** A conversão para a unidade do pedido; nula sem par ou quando a unidade travou a linha. */
+  conversion: EntryConversion | null;
   issues: ConfrontIssue[];
 }
 
@@ -656,7 +880,8 @@ export interface Confront {
   failing: number;
   /** Nenhum pedido marcado: a tela pede para marcar antes de qualquer conta. */
   needsOrder: boolean;
-  /** Soma dos totais líquidos da nota e do pedido (quantidade da nota × preço líquido), só das linhas com par. */
+  /** Soma dos totais líquidos da nota e do pedido (quantidade na unidade do pedido × preço líquido), só das linhas
+   * com par. */
   totals: { nfe: number; order: number };
 }
 
@@ -664,9 +889,11 @@ const money = formatStockMoney;
 const signed = (value: number, format: (value: number) => string, unit = '') =>
   `${format(Math.abs(value))}${unit} a ${value > 0 ? 'mais' : 'menos'}`;
 
-/** Confronta cada item da nota com o item do pedido ligado a ele. Linha sem par é erro; com par, unidade
- * diferente é erro (e as contas não seguem, porque comparariam coisas diferentes); senão quantidade (≤ em
- * aberto), unitário líquido, total do item e frete, cada um com a sua folga. */
+/** Confronta cada item da nota com o item do pedido ligado a ele. Linha sem par é erro. Com par, a quantidade e o
+ * unitário vão para a unidade do pedido pela unidade de movimento da linha (regras 2 a 4 de 09/12/2026), e então
+ * quantidade (≤ pendente), unitário líquido, total do item e frete, cada um com a sua folga. A unidade só trava
+ * a linha quando o cadastro não tem fator para a unidade do pedido (regra 5) ou não pôde ser lido e as unidades da
+ * nota e do pedido diferem; aí as contas não seguem, porque comparariam coisas diferentes. */
 export function confrontEntry(
   items: readonly NfeItem[],
   orderItems: readonly PurchaseOrderItem[],
@@ -679,7 +906,7 @@ export function confrontEntry(
     const pair = pairs.find(entry => entry.nfeIndex === item.index) ?? { nfeIndex: item.index, orderItem: null, origin: null };
     const orderItem = pair.orderItem ? (byKey.get(pair.orderItem) ?? null) : null;
     const totalNet = roundMoney(item.total - item.discount);
-    const unitNet = item.quantity > 0 ? totalNet / item.quantity : 0;
+    const unitNet = netUnitOf(item);
     const issues: ConfrontIssue[] = [];
     if (!orderItem) {
       issues.push(
@@ -687,45 +914,73 @@ export function confrontEntry(
           ? { kind: 'sem-par', message: 'Item da nota sem par no pedido. Escolha o item do pedido ou avise o Suprimentos.' }
           : { kind: 'sem-pedido', message: 'Marque o pedido de compra desta nota.' },
       );
-      return { item, pair, orderItem, unitNet, totalNet, open: null, issues };
+      return { item, pair, orderItem, unitNet, totalNet, open: null, conversion: null, issues };
     }
     const key = orderItemKey(orderItem);
     const open = roundQuantity(Math.max(0, orderItem.open - (used.get(key) ?? 0)));
-    used.set(key, roundQuantity((used.get(key) ?? 0) + item.quantity));
-    if (!sameUnit(item.unit, orderItem.unit)) {
+    const { options, read, orderUnitMissing } = entryUnitOptions(orderItem);
+    if (orderUnitMissing) {
       issues.push({
         kind: 'unidade',
-        message: `Unidade diferente: nota em ${item.unit || '(sem unidade)'}, pedido em ${orderItem.unit || '(sem unidade)'}. Não há conversão automática.`,
+        message: `A unidade do pedido (${orderItem.unit || 'sem unidade'}) não tem fator no cadastro do insumo no Sienge: peça ao Suprimentos o cadastro da unidade de movimento.`,
       });
-      return { item, pair, orderItem, unitNet, totalNet, open, issues };
+      return { item, pair, orderItem, unitNet, totalNet, open, conversion: null, issues };
     }
+    if (!read && !sameUnit(item.unit, orderItem.unit)) {
+      issues.push({
+        kind: 'unidade',
+        message: `Unidade diferente: nota em ${item.unit || '(sem unidade)'}, pedido em ${orderItem.unit || '(sem unidade)'}, e o cadastro de unidades do insumo não pôde ser lido do Sienge. Confira de novo; se continuar, avise o Suprimentos.`,
+      });
+      return { item, pair, orderItem, unitNet, totalNet, open, conversion: null, issues };
+    }
+    const chosen = pair.unit ? options.find(option => sameUnitSymbol(option.unit.symbol, pair.unit ?? '')) : undefined;
+    const picked = chosen
+      ? { option: chosen, origin: pair.unitOrigin ?? ('manual' as UnitOrigin) }
+      : pickEntryUnit(item, orderItem, pair.unit ?? null);
+    const option = picked.option ?? options[0];
+    const ratio = option.ratio;
+    const quantityOrder = roundQuantity(item.quantity * ratio);
+    const unitNetOrder = ratio > 0 ? unitNet / ratio : 0;
+    const conversion: EntryConversion = {
+      unit: option.unit.symbol,
+      unitDescription: option.unit.description,
+      factor: option.unit.factor,
+      ratio,
+      quantity: quantityOrder,
+      unitNet: unitNetOrder,
+      origin: picked.origin ?? 'pedido',
+      read,
+    };
+    used.set(key, roundQuantity((used.get(key) ?? 0) + quantityOrder));
     const unit = ` ${orderItem.unit}`;
-    if (item.quantity > open + QUANTITY_EPS)
+    const converted = Math.abs(ratio - 1) > 1e-9;
+    const asNote = converted ? `${formatStockQuantity(item.quantity)} ${option.unit.symbol} = ` : '';
+    if (quantityOrder > open + QUANTITY_EPS)
       issues.push({
         kind: 'quantidade',
-        message: `Quantidade maior que a em aberto no pedido: nota ${formatStockQuantity(item.quantity)}${unit}, em aberto ${formatStockQuantity(open)}${unit} (${signed(roundQuantity(item.quantity - open), formatStockQuantity, unit)}).`,
+        message: `Quantidade maior que a pendente no pedido: nota ${asNote}${formatStockQuantity(quantityOrder)}${unit}, pendente ${formatStockQuantity(open)}${unit} (${signed(roundQuantity(quantityOrder - open), formatStockQuantity, unit)}).`,
       });
-    const unitDiff = unitNet - orderItem.netPrice;
+    const unitDiff = unitNetOrder - orderItem.netPrice;
     if (Math.abs(unitDiff) > UNIT_PRICE_TOLERANCE + 1e-9)
       issues.push({
         kind: 'unitario',
-        message: `Custo unitário diferente: nota ${money(unitNet)}, pedido ${money(orderItem.netPrice)} (${signed(roundMoney(unitDiff), money)}).`,
+        message: `Custo unitário diferente${converted ? ` (por ${orderItem.unit})` : ''}: nota ${money(unitNetOrder)}, pedido ${money(orderItem.netPrice)} (${signed(roundMoney(unitDiff), money)}).`,
       });
-    const orderTotal = roundMoney(item.quantity * orderItem.netPrice);
+    const orderTotal = roundMoney(quantityOrder * orderItem.netPrice);
     const totalDiff = roundMoney(totalNet - orderTotal);
     if (Math.abs(totalDiff) > ITEM_TOTAL_TOLERANCE + 1e-9)
       issues.push({
         kind: 'total',
         message: `Custo total do item diferente: nota ${money(totalNet)}, pedido ${money(orderTotal)} (${signed(totalDiff, money)}).`,
       });
-    const orderFreight = roundMoney(item.quantity * orderItem.freightUnitPrice);
+    const orderFreight = roundMoney(quantityOrder * orderItem.freightUnitPrice);
     const freightDiff = roundMoney(item.freight - orderFreight);
     if (Math.abs(freightDiff) > FREIGHT_TOLERANCE + 1e-9)
       issues.push({
         kind: 'frete',
         message: `Frete diferente: nota ${money(item.freight)}, pedido ${money(orderFreight)} (${signed(freightDiff, money)}).`,
       });
-    return { item, pair, orderItem, unitNet, totalNet, open, issues };
+    return { item, pair, orderItem, unitNet, totalNet, open, conversion, issues };
   });
   const failing = lines.filter(line => line.issues.length).length;
   const paired = lines.filter(line => line.orderItem);
@@ -736,7 +991,9 @@ export function confrontEntry(
     needsOrder: ordersSelected === 0,
     totals: {
       nfe: roundMoney(paired.reduce((sum, line) => sum + line.totalNet, 0)),
-      order: roundMoney(paired.reduce((sum, line) => sum + line.item.quantity * (line.orderItem?.netPrice ?? 0), 0)),
+      order: roundMoney(
+        paired.reduce((sum, line) => sum + (line.conversion?.quantity ?? line.item.quantity) * (line.orderItem?.netPrice ?? 0), 0),
+      ),
     },
   };
 }
@@ -800,7 +1057,8 @@ export interface InvoiceDelivery {
 }
 
 /** Corpo de `POST /purchase-invoices/{n}/items/purchase-orders/delivery-schedules`: a quantidade de cada item do
- * pedido (somadas as linhas da nota ligadas a ele) distribuída pelas entregas em aberto, da mais antiga para a
+ * pedido, na unidade do pedido (somadas as linhas da nota ligadas a ele, já convertidas: a API não tem campo de
+ * unidade de movimento) distribuída pelas entregas em aberto, da mais antiga para a
  * mais nova, sempre mantendo o saldo do pedido. Só de confronto que bateu. */
 export function buildInvoiceDeliveries(confront: Confront): { deliveriesOrder: InvoiceDelivery[] } {
   if (!confront.ok) throw new Error('O confronto não bateu: nada é lançado no Sienge.');
@@ -809,7 +1067,7 @@ export function buildInvoiceDeliveries(confront: Confront): { deliveriesOrder: I
     if (!line.orderItem) continue;
     const key = orderItemKey(line.orderItem);
     const current = totals.get(key) ?? { orderItem: line.orderItem, quantity: 0 };
-    current.quantity = roundQuantity(current.quantity + line.item.quantity);
+    current.quantity = roundQuantity(current.quantity + (line.conversion?.quantity ?? line.item.quantity));
     totals.set(key, current);
   }
   const deliveriesOrder: InvoiceDelivery[] = [];
@@ -874,6 +1132,12 @@ export interface StockEntryLine {
   orderNetPrice: number | null;
   open: number | null;
   pairOrigin: PairOrigin | null;
+  /** Unidade de movimento, fator do cadastro e quantidade na unidade do pedido (desde 09/12/2026; as entradas
+   * gravadas antes não têm). */
+  movementUnit?: string | null;
+  factor?: number | null;
+  orderQuantity?: number | null;
+  unitOrigin?: UnitOrigin | null;
   issues: ConfrontIssue[];
 }
 
@@ -893,8 +1157,19 @@ export const entryLinesOf = (confront: Confront): StockEntryLine[] =>
     orderNetPrice: line.orderItem?.netPrice ?? null,
     open: line.open,
     pairOrigin: line.pair.origin,
+    movementUnit: line.conversion?.unit ?? null,
+    factor: line.conversion ? line.conversion.factor : null,
+    orderQuantity: line.conversion?.quantity ?? null,
+    unitOrigin: line.conversion?.origin ?? null,
     issues: line.issues,
   }));
+
+/** "5 un = 25 l" quando a linha foi convertida; senão vazio. Serve à visão "Entradas", ao e-mail e à Claudia. */
+export function entryLineConversion(line: Pick<StockEntryLine, 'quantity' | 'orderUnit' | 'movementUnit' | 'orderQuantity'>): string {
+  if (!line.movementUnit || line.orderQuantity === null || line.orderQuantity === undefined) return '';
+  if (sameUnitSymbol(line.movementUnit, line.orderUnit) && Math.abs(line.orderQuantity - line.quantity) < 1e-9) return '';
+  return `${formatStockQuantity(line.quantity)} ${line.movementUnit} = ${formatStockQuantity(line.orderQuantity)} ${line.orderUnit}`.trim();
+}
 
 export interface StockEntryRecord {
   /** Gerado pela tela a cada tentativa de salvar ou avisar (idempotência do envio). */
@@ -941,7 +1216,7 @@ export interface StockEntryRequest {
   key: string;
   /** Pedidos marcados na tela; ausente na primeira leitura (o servidor marca os citados na nota). */
   purchaseOrderIds?: number[];
-  /** Pares trocados na tela. */
+  /** Pares e unidades de movimento escolhidos na tela. */
   pairs?: EntryPairChoice[];
   /** `avisar` e `lancar`: identificador da tentativa, gerado pela tela. */
   entryId?: string;
@@ -965,10 +1240,16 @@ export function parseStockEntryRequest(body: unknown): StockEntryRequest {
     request.pairs = body.pairs.map(pair => {
       if (!isRecord(pair)) throw new Error('Pares inválidos.');
       const nfeIndex = int(pair.nfeIndex);
-      const orderItem = pair.orderItem;
-      if (!nfeIndex || !(orderItem === null || (typeof orderItem === 'string' && /^\d+-\d+$/.test(orderItem))))
+      const { orderItem, unit } = pair;
+      const validItem = orderItem === null || (typeof orderItem === 'string' && /^\d+-\d+$/.test(orderItem));
+      const validUnit = typeof unit === 'string' && unit.trim().length > 0 && unit.length <= 20;
+      if (!nfeIndex || (orderItem !== undefined && !validItem) || (unit !== undefined && unit !== null && !validUnit))
         throw new Error('Pares inválidos.');
-      return { nfeIndex, orderItem };
+      if (orderItem === undefined && !validUnit) throw new Error('Pares inválidos.');
+      const choice: EntryPairChoice = { nfeIndex };
+      if (orderItem !== undefined) choice.orderItem = orderItem as string | null;
+      if (validUnit) choice.unit = (unit as string).trim();
+      return choice;
     });
   }
   if (action !== 'conferir') {

@@ -219,6 +219,84 @@ test('stockReport, foco notas: cada entrada, a mais recente primeiro, com situa�
   assert.ok(!/[  ]/.test(lines.join('\n')));
 });
 
+test('stockReport, foco notas: a unidade convertida (09/12/2026) aparece no erro do item e na linha dos convertidos', () => {
+  const desinfetante = line({
+    description: 'DESINFETANTE 05L LAVANDA - QUIMICPAR',
+    unit: 'UN',
+    quantity: 5,
+    unitNet: 9.11,
+    totalNet: 45.55,
+    purchaseOrderId: 31681,
+    itemNumber: 6,
+    orderDescription: 'Desinfetante',
+    orderUnit: 'l',
+    orderNetPrice: 1.822,
+    open: 25,
+    pairOrigin: 'preco',
+    movementUnit: 'un',
+    factor: 5,
+    orderQuantity: 25,
+    unitOrigin: 'preco',
+  });
+  const papel = line({
+    index: 2,
+    description: 'PAPEL HIG. ROLAO 300M FD C/8',
+    unit: 'PCT',
+    quantity: 4,
+    unitNet: 51.36,
+    totalNet: 205.44,
+    purchaseOrderId: 31681,
+    itemNumber: 8,
+    orderDescription: 'Papel Higiênico Rolão 300m',
+    orderUnit: 'rol',
+    orderNetPrice: 6.85,
+    open: 30,
+    pairOrigin: 'descricao',
+    movementUnit: 'pct',
+    factor: 8,
+    orderQuantity: 32,
+    unitOrigin: 'nome',
+    issues: [
+      { kind: 'quantidade', message: 'Quantidade maior que a pendente no pedido: nota 4 pct = 32 rol, pendente 30 rol (2 rol a mais).' },
+    ],
+  });
+  // Mesma unidade na nota e no pedido: sem conversão a mostrar.
+  const tubo = line({ index: 3, movementUnit: 'm', factor: 1, orderQuantity: 20, unitOrigin: 'unica' });
+  const list = [
+    entry({
+      nfeNumber: 54351,
+      supplierName: 'Forttel',
+      purchaseOrderIds: [31681],
+      total: 250.99,
+      status: 'divergent',
+      failing: 1,
+      lines: [desinfetante, papel, tubo],
+      createdAt: '2026-12-07T12:00:00.000Z',
+    }),
+    entry({
+      nfeNumber: 54400,
+      supplierName: 'Forttel',
+      purchaseOrderIds: [31681],
+      total: 45.55,
+      lines: [desinfetante],
+      invoiceSequential: 35400,
+      createdAt: '2026-12-07T15:00:00.000Z',
+    }),
+  ];
+  const lines = stockReport(data(ok(list), SIENGE_OK), { foco: 'notas' }, TODAY).split('\n');
+  assert.ok(lines[3].includes('"na unidade do pedido: 5 un = 25 l"'));
+  assert.deepEqual(lines.slice(4), [
+    '- 07/12 12:00 | NF-e 54400 série 1 | Forttel | PP 31681 | R$ 45,55 (1 item) | Lançada no Sienge (nota de compra 35400) | Silvio Tito',
+    '  - na unidade do pedido: item 1 (DESINFETANTE 05L LAVANDA - QUIMICPAR): 5 un = 25 l',
+    '- 07/12 09:00 | NF-e 54351 série 1 | Forttel | PP 31681 | R$ 250,99 (3 itens) | Divergente (1 item com erro; Suprimentos não avisado) | Silvio Tito',
+    '  - item 2 da nota (PAPEL HIG. ROLAO 300M FD C/8) → PP 31681, item 8 (na unidade do pedido: 4 pct = 32 rol): Quantidade maior que a pendente no pedido: nota 4 pct = 32 rol, pendente 30 rol (2 rol a mais).',
+    '  - na unidade do pedido: item 1 (DESINFETANTE 05L LAVANDA - QUIMICPAR): 5 un = 25 l',
+  ]);
+  // A descrição da ferramenta explica a conversão.
+  assert.ok(STOCK_TOOL_SPEC.description.includes('unidade de movimento'));
+  assert.ok(STOCK_TOOL_SPEC.description.includes('5 un = 25 l'));
+});
+
 test('stockReport, foco notas: busca, situação e período em dias', () => {
   const tigre = stockReport(data(ok(), SIENGE_OK), { foco: 'nota', busca: 'tigre' }, TODAY);
   assert.ok(tigre.includes('Entradas (com "tigre"): 1, a mais recente primeiro.'));

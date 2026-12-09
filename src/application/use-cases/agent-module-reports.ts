@@ -58,6 +58,7 @@ import {
 } from '../../domain/stock';
 import {
   STOCK_ENTRY_STATUS_LABEL,
+  entryLineConversion,
   formatCnpj,
   summarizeStockEntries,
   type StockEntryRecord,
@@ -1085,7 +1086,8 @@ export function safetyReport(entries: ModuleReportEntry<SafetyData>[], input: Re
  * linha do resumo dos últimos `STOCK_ENTRY_WINDOW_DAYS` dias, a mesma janela do Dashboard geral
  * (`domain/stock-entry-report.ts`), com as contas de `summarizeStockEntries` (as mesmas da aba 0 e do resumo
  * semanal); o foco `notas` lista cada entrada, com os erros do confronto
- * da divergente e a resposta do Sienge na falha. Sem a migração, a linha diz que a entrada de nota não está
+ * da divergente e a resposta do Sienge na falha e, desde 09/12/2026 (unidade de movimento), os itens convertidos
+ * para a unidade do pedido ("5 un = 25 l"). Sem a migração, a linha diz que a entrada de nota não está
  * disponível e o resto do relatório segue. Dados sem `entries` (carregador sem as entradas, como os testes
  * antigos e o smoke) deixam o relatório exatamente como era. */
 
@@ -1117,13 +1119,15 @@ const STOCK_MAX_ALERTS_PER_WORK = 10;
  * pedem atenção mostradas por obra quando a consulta é de todas. */
 const STOCK_MAX_ENTRIES = 30;
 const STOCK_MAX_ISSUES_PER_ENTRY = 6;
+/** Itens convertidos para a unidade do pedido citados por entrada (fora os que já saem nos erros). */
+const STOCK_MAX_CONVERSIONS_PER_ENTRY = 6;
 const STOCK_MAX_ATTENTION_PER_WORK = 5;
 const STOCK_ENTRY_SITUATIONS = ['todas', 'lancada', 'divergente', 'falha', 'recusada'] as const;
 
 export const STOCK_TOOL_SPEC: AgentToolSpec = {
   name: 'consultar_estoque',
   description:
-    'Consulta o estoque (aba 2.5, o almoxarifado) de uma obra. A posição vem sempre do Sienge (saldo e custo médio do centro de custo da obra, lidos no máximo a cada 15 minutos; o relatório diz quando foi lido) e os movimentos são os dos últimos 90 dias. Use quando a pessoa perguntar quanto há de um insumo, o que está acabando ou zerado, o que entrou e saiu, quanto vale o estoque, curva ABC, cobertura em dias, material parado ou as entradas de nota. Traz sempre o resumo (insumos com saldo, abaixo do mínimo, zerados, valor em estoque e quantos estão sem preço), a linha das entradas de nota dos últimos 90 dias e, conforme o "foco": posicao (insumo, saldo e unidade, mínimo, situação, custo médio e valor), alertas (abaixo do mínimo, zerados e com saldo negativo), movimentacoes (as últimas entradas e saídas do Sienge: data, tipo de movimento, quantidade, insumo, documento, fornecedor e valor), analises (quanto entrou e saiu no período, curva ABC, cobertura curta, parados e saídas por tipo de movimento) ou notas (as entradas de nota, uma a uma). O valor é saldo × custo médio do Sienge e ignora insumo sem preço (contado à parte). O mínimo de cada insumo é cadastrado no Obra 360, por obra. Se o Sienge não pôde ser lido (obra sem empreendimento ligado, recurso de estoque não liberado para o usuário de API, outra falha), o relatório traz o motivo e nenhum saldo: repasse o motivo e não estime números. ENTRADAS DE NOTA (desde 07/12/2026): o almoxarife bipa na tela ("Entrada de nota") a chave da NF-e; o Obra 360 traz a nota do Sienge, liga cada item ao pedido de compra do fornecedor na obra e confronta quantidade, unidade, custo unitário, custo total e frete; batendo, lança a nota de compra no Sienge e os insumos entram no estoque; não batendo, nada vai ao Sienge e a pessoa avisa o Suprimentos por e-mail. Cada entrada fica gravada no Obra 360 (não vem do Sienge, e por isso sai mesmo sem a leitura do Sienge) com a situação: Lançada no Sienge, Divergente, Falha no lançamento (o Sienge criou a nota de compra e recusou os itens: excluir lá) ou Recusada pelo Sienge (nada criado). A linha do resumo traz notas lançadas e o valor, divergentes (a mesma nota avisada várias vezes conta uma; a que divergiu e depois foi lançada conta nas duas), falhas, recusadas, a média e o máximo de dias da emissão da nota à entrada e os fornecedores com divergência. O foco notas lista cada entrada: quando foi bipada, NF-e e série, emissão, fornecedor, pedidos de compra, valor e itens, situação, quem bipou, número da nota de compra no Sienge, os erros do confronto (nota × pedido, com os dois valores) da divergente, se o Suprimentos foi avisado, e a resposta do Sienge na falha ou na recusa; aceita "busca" e "situacao". Se a entrada de nota não estiver disponível no sistema, o relatório diz e o resto vale: diga isso e não estime. Com "todas" as obras, traz o resumo de cada obra (e os alertas, no foco alertas; e as entradas que pedem atenção, no foco notas); o detalhe é de uma obra por vez. Só leitura: você não registra entrada, saída nem ajuste e não lança nem refaz nota. A saída é bipada pela pessoa na tela ("Bipar saída"), que a lança no Sienge; a entrada é a nota fiscal, lançada pela pessoa na "Entrada de nota" da tela ou direto no Sienge; o acerto de contagem é lançado no Sienge; parcelas, vencimento, boleto e título da nota são do financeiro, no Sienge.',
+    'Consulta o estoque (aba 2.5, o almoxarifado) de uma obra. A posição vem sempre do Sienge (saldo e custo médio do centro de custo da obra, lidos no máximo a cada 15 minutos; o relatório diz quando foi lido) e os movimentos são os dos últimos 90 dias. Use quando a pessoa perguntar quanto há de um insumo, o que está acabando ou zerado, o que entrou e saiu, quanto vale o estoque, curva ABC, cobertura em dias, material parado ou as entradas de nota. Traz sempre o resumo (insumos com saldo, abaixo do mínimo, zerados, valor em estoque e quantos estão sem preço), a linha das entradas de nota dos últimos 90 dias e, conforme o "foco": posicao (insumo, saldo e unidade, mínimo, situação, custo médio e valor), alertas (abaixo do mínimo, zerados e com saldo negativo), movimentacoes (as últimas entradas e saídas do Sienge: data, tipo de movimento, quantidade, insumo, documento, fornecedor e valor), analises (quanto entrou e saiu no período, curva ABC, cobertura curta, parados e saídas por tipo de movimento) ou notas (as entradas de nota, uma a uma). O valor é saldo × custo médio do Sienge e ignora insumo sem preço (contado à parte). O mínimo de cada insumo é cadastrado no Obra 360, por obra. Se o Sienge não pôde ser lido (obra sem empreendimento ligado, recurso de estoque não liberado para o usuário de API, outra falha), o relatório traz o motivo e nenhum saldo: repasse o motivo e não estime números. ENTRADAS DE NOTA (desde 07/12/2026): o almoxarife bipa na tela ("Entrada de nota") a chave da NF-e; o Obra 360 traz a nota do Sienge, liga cada item ao pedido de compra do fornecedor na obra (pelo item citado na nota, pelo preço, pela descrição ou, sobrando um de cada lado, os dois), leva a quantidade da nota para a unidade do pedido pela unidade de movimento do cadastro do insumo no Sienge (desde 09/12/2026: o fator de conversão, por exemplo 5 un = 25 l; ao Sienge vai a quantidade convertida) e confronta quantidade, custo unitário, custo total e frete na unidade do pedido; a unidade só trava a linha quando a do pedido não tem fator no cadastro do Sienge ou o cadastro não pôde ser lido; batendo, lança a nota de compra no Sienge e os insumos entram no estoque; não batendo, nada vai ao Sienge e a pessoa avisa o Suprimentos por e-mail. Cada entrada fica gravada no Obra 360 (não vem do Sienge, e por isso sai mesmo sem a leitura do Sienge) com a situação: Lançada no Sienge, Divergente, Falha no lançamento (o Sienge criou a nota de compra e recusou os itens: excluir lá) ou Recusada pelo Sienge (nada criado). A linha do resumo traz notas lançadas e o valor, divergentes (a mesma nota avisada várias vezes conta uma; a que divergiu e depois foi lançada conta nas duas), falhas, recusadas, a média e o máximo de dias da emissão da nota à entrada e os fornecedores com divergência. O foco notas lista cada entrada: quando foi bipada, NF-e e série, emissão, fornecedor, pedidos de compra, valor e itens, situação, quem bipou, número da nota de compra no Sienge, os erros do confronto (nota × pedido, com os dois valores) da divergente, os itens com a unidade convertida ("na unidade do pedido: 5 un = 25 l"), se o Suprimentos foi avisado, e a resposta do Sienge na falha ou na recusa; aceita "busca" e "situacao". Se a entrada de nota não estiver disponível no sistema, o relatório diz e o resto vale: diga isso e não estime. Com "todas" as obras, traz o resumo de cada obra (e os alertas, no foco alertas; e as entradas que pedem atenção, no foco notas); o detalhe é de uma obra por vez. Só leitura: você não registra entrada, saída nem ajuste e não lança nem refaz nota. A saída é bipada pela pessoa na tela ("Bipar saída"), que a lança no Sienge; a entrada é a nota fiscal, lançada pela pessoa na "Entrada de nota" da tela ou direto no Sienge; o acerto de contagem é lançado no Sienge; parcelas, vencimento, boleto e título da nota são do financeiro, no Sienge.',
   input_schema: {
     type: 'object',
     properties: {
@@ -1305,7 +1309,10 @@ function stockEntrySituation(record: StockEntryRecord, later: StockEntryRecord |
   }
 }
 
-/** Uma entrada em uma linha, mais as linhas dos erros (divergente) ou da resposta do Sienge (falha e recusa). */
+/** Uma entrada em uma linha, mais as linhas dos erros (divergente) ou da resposta do Sienge (falha e recusa) e, desde
+ * 09/12/2026, a linha dos itens convertidos para a unidade do pedido ("5 un = 25 l", `entryLineConversion`). O erro
+ * de um item convertido já leva a conversão; a linha dos convertidos cita só os demais. A entrada gravada antes de
+ * 09/12 não tem a conversão e sai como antes. */
 function stockEntryLines(record: StockEntryRecord, later: StockEntryRecord | undefined, indent = ''): string[] {
   const orders = record.purchaseOrderIds.length ? record.purchaseOrderIds.map(id => `PP ${id}`).join(', ') : 'sem pedido';
   const issued = record.issueDate ? `, emitida em ${dmy(record.issueDate)}` : '';
@@ -1317,7 +1324,9 @@ function stockEntryLines(record: StockEntryRecord, later: StockEntryRecord | und
       line.issues.map(issue => {
         const order =
           line.purchaseOrderId !== null && line.itemNumber !== null ? ` → PP ${line.purchaseOrderId}, item ${line.itemNumber}` : '';
-        return `${indent}  - item ${line.index} da nota (${clip(line.description, BRIEF_CHARS)})${order}: ${clip(issue.message, 240)}`;
+        const conversion = entryLineConversion(line);
+        const converted = conversion ? ` (na unidade do pedido: ${conversion})` : '';
+        return `${indent}  - item ${line.index} da nota (${clip(line.description, BRIEF_CHARS)})${order}${converted}: ${clip(issue.message, 240)}`;
       }),
     );
     lines.push(...issues.slice(0, STOCK_MAX_ISSUES_PER_ENTRY));
@@ -1326,6 +1335,17 @@ function stockEntryLines(record: StockEntryRecord, later: StockEntryRecord | und
     );
   } else if ((record.status === 'failed' || record.status === 'refused') && record.error.trim())
     lines.push(`${indent}  - resposta do Sienge: ${clip(record.error, 300)}`);
+  const converted = record.lines
+    .filter(line => !(record.status === 'divergent' && line.issues.length))
+    .map(line => ({ line, conversion: entryLineConversion(line) }))
+    .filter(entry => entry.conversion);
+  if (converted.length) {
+    const shown = converted
+      .slice(0, STOCK_MAX_CONVERSIONS_PER_ENTRY)
+      .map(({ line, conversion }) => `item ${line.index} (${clip(line.description, 40)}): ${conversion}`);
+    const rest = converted.length - shown.length;
+    lines.push(`${indent}  - na unidade do pedido: ${shown.join('; ')}${rest > 0 ? `; e mais ${count(rest, 'item', 'itens')}` : ''}`);
+  }
   return lines;
 }
 
@@ -1406,7 +1426,7 @@ function stockEntriesFocus(
     return lines;
   }
   lines.push(
-    `Entradas${filtered}: ${listed.length}, a mais recente primeiro. Colunas: bipada em | nota | fornecedor | pedidos | valor (itens) | situação | quem bipou. Embaixo da divergente, os erros do confronto (nota × pedido); embaixo da falha e da recusada, a resposta do Sienge.`,
+    `Entradas${filtered}: ${listed.length}, a mais recente primeiro. Colunas: bipada em | nota | fornecedor | pedidos | valor (itens) | situação | quem bipou. Embaixo da divergente, os erros do confronto (nota × pedido); embaixo da falha e da recusada, a resposta do Sienge; e, quando houve, os itens com a unidade convertida ("na unidade do pedido: 5 un = 25 l" = a quantidade da nota na unidade de movimento escolhida e a mesma quantidade na unidade do pedido, a que vai ao Sienge).`,
   );
   const later = launchedLater(state.records);
   for (const record of listed.slice(0, STOCK_MAX_ENTRIES)) lines.push(...stockEntryLines(record, later.get(record)));

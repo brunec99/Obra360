@@ -3,6 +3,7 @@ import { formatStockMoney, formatStockQuantity, roundMoney } from '../../domain/
 import {
   PAIR_ORIGIN_LABEL,
   STOCK_ENTRY_NOTICE_PERMISSION,
+  entryLineConversion,
   formatCnpj,
   type StockEntryLine,
   type StockEntryRecord,
@@ -25,7 +26,11 @@ import { getServiceClient } from '../repositories/supabase/client';
  * caracteres de HTML começando por `<!doctype html`, 20000 de texto e assunto de até 200 sem quebra de linha. A fila
  * não tem cópia: cada pessoa recebe uma linha, e o corpo diz para quem mais foi ("Enviado para"). O endereço vem do
  * Supabase Auth; nenhum endereço nem texto da nota vai a log (só ids e códigos); e o aviso nunca lança, para a
- * divergência gravada não se perder por causa do e-mail. */
+ * divergência gravada não se perder por causa do e-mail.
+ *
+ * Desde 09/12/2026 (unidade de movimento), a linha convertida diz a conta na unidade do pedido ("Na unidade do
+ * pedido: 5 un = 25 l", `entryLineConversion`), e o total "Pelo preço do pedido" usa a quantidade convertida. A
+ * entrada gravada antes não tem a conversão e sai como antes. */
 
 export const STOCK_ENTRY_DIVERGENCE_KIND = 'obra360.estoque_divergencia';
 /** O modelo do Takt Hub que só entrega o e-mail já montado. */
@@ -105,6 +110,7 @@ const MAX = {
   description: 140,
   orderDescription: 180,
   unit: 12,
+  conversion: 60,
   issue: 300,
 };
 const MAX_LISTED_RECIPIENTS = 40;
@@ -159,8 +165,10 @@ interface Line {
   description: string;
   /** "20 m · R$ 300,77 cada · total R$ 6.015,40". */
   nfe: string;
-  /** "Pedido 31474, item 1: Tubo de cobre… · m · R$ 300,77 cada · em aberto 20 m", ou o aviso de sem par. */
+  /** "Pedido 31474, item 1: Tubo de cobre… · m · R$ 300,77 cada · pendente 20 m", ou o aviso de sem par. */
   order: string;
+  /** "5 un = 25 l" quando a quantidade da nota foi levada para a unidade do pedido; senão vazio. */
+  conversion: string;
   /** Pedido e item, para o resumo das linhas que bateram. */
   orderRef: string;
   issues: string[];
@@ -177,7 +185,7 @@ function lineOf(line: StockEntryLine): Line {
         `Pedido ${line.purchaseOrderId}, item ${line.itemNumber}: ${clip(line.orderDescription, MAX.orderDescription) || 'sem descrição'}`,
         orderUnit,
         line.orderNetPrice !== null ? `${money(line.orderNetPrice)} cada` : '',
-        line.open !== null ? `em aberto ${quantity(line.open)}${orderUnit ? ` ${orderUnit}` : ''}` : '',
+        line.open !== null ? `pendente ${quantity(line.open)}${orderUnit ? ` ${orderUnit}` : ''}` : '',
         line.pairOrigin === 'manual' ? `par ${PAIR_ORIGIN_LABEL.manual}` : '',
       ]
         .filter(Boolean)
@@ -188,6 +196,7 @@ function lineOf(line: StockEntryLine): Line {
     description: clip(line.description, MAX.description) || 'Item sem descrição',
     nfe,
     order,
+    conversion: clip(entryLineConversion(line), MAX.conversion),
     orderRef,
     issues: line.issues.map(issue => clip(issue.message, MAX.issue)).filter(Boolean),
   };
@@ -282,10 +291,13 @@ function compose(
     ['Bipada por', `${who}${when ? ` em ${when}` : ''}`],
   ];
 
-  // Totais: a nota inteira e, só nas linhas com par, a mesma quantidade pelo preço do pedido.
+  // Totais: a nota inteira e, só nas linhas com par, a mesma quantidade pelo preço do pedido (na unidade do pedido,
+  // quando a linha foi convertida: 5 un = 25 l vale 25 × o preço do litro).
   const pairedLines = record.lines.filter(line => line.orderNetPrice !== null);
   const unpaired = record.lines.length - pairedLines.length;
-  const orderTotal = roundMoney(pairedLines.reduce((sum, line) => sum + line.quantity * (line.orderNetPrice ?? 0), 0));
+  const orderTotal = roundMoney(
+    pairedLines.reduce((sum, line) => sum + (line.orderQuantity ?? line.quantity) * (line.orderNetPrice ?? 0), 0),
+  );
   const pairedNfe = roundMoney(pairedLines.reduce((sum, line) => sum + line.totalNet, 0));
   const difference = roundMoney(pairedNfe - orderTotal);
   const totals: [string, string][] = [['Itens da nota', money(record.total)]];
@@ -316,7 +328,8 @@ function compose(
   const extra = input.recipients.length - listed.length;
   const sentTo = listed.length ? `Enviado para: ${listPt(listed)}${extra > 0 ? ` e mais ${plural(extra, 'pessoa', 'pessoas')}` : ''}.` : '';
   const matchedTitle = `Bateram com o pedido: ${plural(matched.length, 'linha', 'linhas')}`;
-  const matchedRow = (line: Line) => `Item ${line.index}: ${line.description}${line.orderRef ? ` → ${line.orderRef}` : ''}`;
+  const matchedRow = (line: Line) =>
+    `Item ${line.index}: ${line.description}${line.orderRef ? ` → ${line.orderRef}` : ''}${line.conversion ? ` (${line.conversion})` : ''}`;
   const matchedMore = matchedLeft > 0 ? `${matchedListed.length ? 'E mais' : 'São'} ${plural(matchedLeft, 'linha', 'linhas')}.` : '';
 
   // HTML
@@ -398,9 +411,10 @@ function failingHtml(line: Line): string {
   const issues = line.issues.length
     ? `<ul style="margin:4px 0 0;padding:0 0 0 18px;color:${BAD.fg}">${line.issues.map(issue => `<li style="margin:0 0 2px">${esc(issue)}</li>`).join('')}</ul>`
     : '';
+  const conversion = line.conversion ? `<br><span style="${SMALL}">${esc(`Na unidade do pedido: ${line.conversion}`)}</span>` : '';
   return `<td style="padding-left:0;white-space:nowrap;width:1%;${SMALL}">${esc(`Item ${line.index}`)}</td><td><b>${esc(line.description)}</b><br><span style="${SMALL}">${esc(
     `Nota: ${line.nfe}`,
-  )}</span><br><span style="${SMALL}">${esc(line.order)}</span>${issues}</td>`;
+  )}</span><br><span style="${SMALL}">${esc(line.order)}</span>${conversion}${issues}</td>`;
 }
 
 function failingText(line: Line): string[] {
@@ -408,6 +422,7 @@ function failingText(line: Line): string[] {
     `- Item ${line.index} da nota: ${line.description}`,
     `  Nota: ${line.nfe}`,
     `  ${line.order}`,
+    ...(line.conversion ? [`  Na unidade do pedido: ${line.conversion}`] : []),
     ...line.issues.map(issue => `  ! ${issue}`),
   ];
 }

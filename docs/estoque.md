@@ -559,7 +559,8 @@ nada no Sienge).
 Botão "Entrada de nota" ao lado de "Bipar saída" (mesma liberação); chave de 44 dígitos com dígito
 verificador; itens vindos do Sienge (sem digitação); nota repetida para na chave; pedidos autorizados do
 fornecedor na obra com saldo, o citado na nota marcado, mais de um pedido por nota; pareamento automático pelo
-item do pedido escrito na nota, com troca manual; quantidade da nota ≤ em aberto, unidade diferente é erro;
+item do pedido escrito na nota, com troca manual; quantidade da nota ≤ em aberto, unidade diferente era erro (desde
+09/12/2026 a unidade de movimento do Sienge converte: ver [Unidade de movimento](#unidade-de-movimento-09122026));
 custo unitário = preço líquido do pedido (folga R$ 0,01), total do item com folga R$ 0,05, frete igual; não
 bateu trava o salvar e oferece "Avisar o Suprimentos" (e-mail); salvar lança a nota de compra no Sienge
 (documento NFE, tipo de movimento 1, itens pelas entregas do pedido, saldo mantido, chave na observação) e
@@ -644,15 +645,17 @@ paralelo, por posse de arquivo; o núcleo das regras, a rota e a casca da aba fi
   tem, com a obra, recebe o e-mail de "Avisar o Suprimentos". Pensada para o Suprimentos e o engenheiro da obra.
   Ninguém está marcado ainda.
 
-#### Regras no código (`src/domain/stock-entry.ts`, puro, 48 testes)
+#### Regras no código (`src/domain/stock-entry.ts`, puro; 48 testes em 07/12, 56 desde 09/12)
 
 - `parseNfeKey`: 44 dígitos (aceita espaços, pontos e barras, e a chave dentro de um texto maior), UF e mês válidos,
   dígito verificador (módulo 11), só modelo 55 (65 recebe a frase da NFC-e).
-- `pairEntryItems`: escolha da tela > pedido e item escritos na nota > descrição parecida (Jaccard de palavras ≥ 0,5,
-  quantidade cabendo no em aberto, do par mais parecido para o menos, sem empate) > único que sobrou (do pedido
-  citado, se citar). Um item do pedido recebe no máximo um item da nota, fora a escolha da tela.
-- `confrontEntry`: sem par é erro; unidade diferente é erro e as contas não seguem (sinônimos: UND = un, M² = m2, sem
-  conversão); quantidade ≤ em aberto, descontando o que outras linhas da mesma nota já levam do mesmo item; unitário
+- `pairEntryItems` (ordem de 09/12/2026): escolha da tela > pedido e item escritos na nota > preço convertido (ver
+  [Unidade de movimento](#unidade-de-movimento-09122026)) > descrição parecida > único que sobrou (do pedido citado,
+  se citar). Um item do pedido recebe no máximo um item da nota, fora a escolha da tela. Em 07/12 a descrição era
+  Jaccard de palavras ≥ 0,5 e a quantidade tinha de caber na unidade do pedido.
+- `confrontEntry`: sem par é erro; em 07/12 unidade diferente era erro e as contas não seguiam (sinônimos: UND = un,
+  M² = m2, sem conversão); desde 09/12 a quantidade e o unitário são convertidos para a unidade do pedido antes das
+  contas; quantidade ≤ em aberto, descontando o que outras linhas da mesma nota já levam do mesmo item; unitário
   líquido da nota ((total − desconto) ÷ quantidade) = preço líquido do pedido, folga R$ 0,01; total do item folga
   R$ 0,05; frete do item = quantidade × frete unitário do pedido, folga R$ 0,05. Cada erro é uma frase com os dois
   valores e a diferença.
@@ -747,6 +750,118 @@ com a frase da migração, e conferir e avisar seguem (o aviso falha ao gravar).
   de nota"; o primeiro lançamento real (nota pequena, com pedido no Sienge), com aviso ao Gabriel e OK do dono do
   produto; combinar com o fiscal (Amanda) que a nota lançada pela API vai sem a chave no campo próprio (a chave fica
   nas observações).
+
+### Unidade de movimento (09/12/2026)
+
+**Situação (09/12/2026): programado no ramo `entrada-unidade` (worktree `Obra360-entrada`), sem commit e sem
+publicação; nenhuma migração.** Pedido no grupo da Coordenação de Suprimentos em 09/12/2026: o Gabriel quer que o
+painel leia o fator de conversão da unidade de medida (desinfetante em litros no pedido, cadastrado no Sienge em un e
+galão), e a Fabi, um painel próximo ao do Sienge, com as unidades de medida cadastradas à mostra (o círculo vermelho do
+print dela marca as colunas Qtd. pendente, Qtd. atendida e Un. de movimento). Com a regra 7 de 07/12 ("unidade
+diferente é erro"), a NF-e de 5 un de desinfetante contra o pedido em litros travava.
+
+- **Modelo de UX (canvas com resumo, 8 regras numeradas e telas A–C):** https://claude.ai/artifact/NswRQiiGzTANaM8gzaEite
+  (privado). Aprovado pelo dono do produto em 09/12/2026 com todas as recomendações ("aprovado, pode codar"). A regra 7
+  do modelo de 07/12 sai e dá lugar às regras 1 a 5 abaixo.
+
+#### O que o Sienge tem (leituras de 09/12/2026, só consulta)
+
+- `GET /building-cost-estimations/{obra}/resource-units-of-movement?resourceId=` traz as unidades ativas de cada insumo:
+  `unitOfMeasureSymbol`, `unitOfMeasureDescription`, `conversionFactor` e `isDefault`. Só no Blentt são 5.608. O usuário
+  de API do Obra 360 já lê a rota.
+- O fator é sobre a **unidade padrão do insumo**: desinfetante (l padrão; 1 un = 5 l; 1 lt = 5 l), detergente (l padrão;
+  1 un = 5 l; 1 ud = 0,5 l), papel higiênico (un padrão; 1 pct = 4 un). No cadastro da ATR "lt" é lata, não litro: por
+  isso os sinônimos do Obra 360 (lt = l) não valem para achar a unidade no cadastro, só o símbolo exato.
+- O pedido nem sempre está na unidade padrão (o papel higiênico 1017 foi pedido em pct). Por isso a conta usa os dois
+  fatores.
+- A nota de compra pela API (`POST /purchase-invoices/{n}/items/purchase-orders/delivery-schedules`) **não tem campo de
+  unidade**: `deliveredQuantity` está na unidade do pedido. O Obra 360 converte antes de enviar.
+- Nota real usada no modelo e nos testes: NF-e 54351 da Forttel (Blentt, obra 35, R$ 497,30, 7 itens) contra o PP 31681.
+  Com a ligação de 07/12, nenhum item ligava sozinho (o fornecedor escreve "DESINFETANTE 05L LAVANDA - QUIMICPAR" onde o
+  pedido diz "Desinfetante"); com a de 09/12, 6 dos 7 ligam pelo preço. O papel higiênico rolão (4 FD, unidade pct de 8)
+  dá 32 rolos contra 30 pendentes: divergência real, que a tela mostra.
+
+#### Regras aprovadas (resumo; o texto completo está no canvas)
+
+1. Unidades e fatores vêm do cadastro do insumo no Sienge, lidos na hora para os insumos do pedido (memória de 15
+   minutos). Nada se cadastra no Obra 360; faltando unidade, o Suprimentos cadastra no Sienge.
+2. Coluna "Un. de movimento", como no Sienge, com a lista das unidades cadastradas e o fator em cada uma ("un · 1 un =
+   5 l"). A unidade que o fornecedor escreveu continua à mostra no lado da nota.
+3. A lista já vem escolhida: a unidade em que o custo da nota bate com o preço do pedido (folga R$ 0,01); empate, a de
+   mesmo nome da unidade da nota; nenhuma, a de mesmo nome; senão, a do pedido. A tela diz a origem ("pelo preço", "pelo
+   nome da nota", "a do pedido", "única cadastrada", "escolhida na tela") e destaca a quantidade atendida ("30 pct").
+4. Quantidade no pedido = quantidade da nota × fator da unidade escolhida ÷ fator da unidade do pedido; custo unitário
+   na unidade do pedido = custo líquido da nota ÷ essa razão (5 un × 5 ÷ 1 = 25 l; R$ 9,11 ÷ 5 = R$ 1,822 o litro). O
+   confronto (quantidade até o pendente, unitário, total e frete, com as mesmas folgas) é feito na unidade do pedido.
+5. Unidade do pedido fora do cadastro, ou com fator zerado: a linha trava com "A unidade do pedido (pct) não tem fator
+   no cadastro do insumo no Sienge: peça ao Suprimentos o cadastro da unidade de movimento." Insumo com uma unidade só
+   mostra só ela, e a conta é a de antes.
+6. Ligação automática: depois do pedido e item escritos na nota, entra o **preço convertido** (o item da nota cujo
+   custo, numa das unidades cadastradas, bate com o preço de um único item do pedido, e vice-versa, com a quantidade
+   cabendo no pendente; empate fica para a pessoa); depois a **descrição**, que passa a contar as palavras do insumo do
+   pedido que aparecem na nota (≥ 0,6).
+7. Desenho do Sienge, linha a linha: à esquerda a nota (descrição, quantidade, unidade, valor, NCM); à direita a entrega
+   do pedido ligada (código, insumo, pendente, atendida, unidade de movimento, valor, pedido); na ponta a situação com o
+   erro escrito; embaixo, as entregas que a nota não atende. No celular, cada linha vira um cartão.
+8. Ao Sienge vai a quantidade convertida (25 l), com o saldo do pedido mantido. A entrada guarda a unidade escolhida, o
+   fator e a quantidade da nota.
+
+#### Como ficou no código
+
+- `src/domain/stock-entry.ts`:
+  - `UnitOfMovement`, `normalizeUnitsOfMovement` (padrão primeiro, sem símbolo repetido) e `withUnits`, que põe
+    `units` em cada item do pedido: `null` quer dizer "cadastro não lido", `[]` "lido e vazio".
+  - `entryUnitOptions(item)` dá as opções com a razão f(escolhida) ÷ f(pedido). Sem leitura, ou com cadastro vazio, só
+    a unidade do pedido com razão 1, que é o comportamento de antes. Pedido fora do cadastro ou com fator ≤ 0 dá
+    `orderUnitMissing` (regra 5). Unidades com fator ≤ 0 ficam de fora.
+  - `pickEntryUnit(nota, pedido, escolhida)` aplica a regra 3: a escolha da tela, se estiver no cadastro, depois a
+    única, o preço, o nome e a do pedido. Ela devolve a origem (`UNIT_ORIGIN_LABEL`).
+  - `unitFactorLabel` monta "1 un = 5 l" ou "padrão do insumo".
+  - `pairEntryItems` segue a nova ordem, com unicidade mútua no preço, repetida até estabilizar. Cada par sai com
+    `unit` e `unitOrigin`, e `EntryPairChoice` aceita `unit`.
+  - `descriptionSimilarity` passou a ser palavras comuns ÷ palavras do pedido (`DESCRIPTION_MATCH = 0,6`). Palavra com
+    número só casa igual. Palavra só de letras casa por prefixo de 3 letras ou mais.
+  - `confrontEntry` monta `ConfrontLine.conversion` (unidade, fator, razão, quantidade e unitário convertidos, origem,
+    se o cadastro foi lido). As frases mudaram: "Quantidade maior que a pendente no pedido: nota 4 FD = 32 rol,
+    pendente 30 rol (2 a mais).", "Custo unitário diferente (por l): …".
+  - Totais, frete, saldo usado por outras linhas, `buildInvoiceDeliveries` e a soma de entrada no estoque usam a
+    quantidade convertida.
+  - `StockEntryLine` guarda `movementUnit`, `factor`, `orderQuantity` e `unitOrigin`, opcionais porque as entradas
+    antigas não têm. `entryLineConversion` escreve "5 un = 25 l". `parseStockEntryRequest` aceita `unit` (até 20
+    caracteres).
+- `src/infrastructure/integrations/sienge/stock-entry.ts`: `readUnitsOfMovement(obra, insumos, conta)`, uma leitura
+  por insumo em paralelo limitado, com memória de 15 minutos por conta, obra e insumo. Insumo sem unidade fica
+  guardado como `[]`, e erro sobe para quem chamou.
+- `src/app/api/estoque/entrada/route.ts`: lê as unidades dos insumos dos pedidos. Se o Sienge recusar (`SiengeError`),
+  registra no log e segue sem cadastro (`units: null`). Nesse caso, unidade diferente volta a travar com a frase "o
+  cadastro de unidades do insumo não pôde ser lido do Sienge".
+- Tela (`entry-view.tsx`): linhas no desenho do Sienge, seleção "Un. de movimento" com o fator, origem da escolha,
+  entregas não atendidas embaixo e cartões no celular. A tela de entrada passou de 72rem para 80rem de largura
+  máxima, e a grade de 10 colunas só liga com o painel do confronto a partir de 72rem (container query): janela de
+  1536 px ou mais com o menu aberto. Abaixo disso, cada linha vira um cartão com a nota e o pedido lado a lado (a
+  partir de 48rem) ou empilhados (celular). Assim as duas listas não cortam o texto, o que acontecia a 1366 px.
+  Unidade única aparece como texto ("única cadastrada"), e não como lista travada. Visão "Entradas" (`entries-view.tsx`) e e-mail de divergência
+  mostram a conversão.
+- Claudia: o manual (`manual/estoque.ts`) e as respostas de `consultar_estoque` sobre notas explicam a unidade de
+  movimento.
+- Sem migração: as linhas do confronto já são gravadas em JSON (`stock_entries.lines`).
+
+#### Validações (09/12/2026)
+
+- Leituras reais, só consulta: unidades do Blentt (desinfetante, detergente, papel higiênico, rolão), NF-e 54351 e PP
+  31681. **Nenhuma gravação** no Sienge nem no banco.
+- Testes de unidade: `tests/stock-entry.test.ts` (56, com a NF-e 54351 e o PP 31681 reais como dados de teste: 6 pares
+  pelo preço, rolão divergente, totais R$ 497,30 × R$ 511,00, entregas com 25 l) e `tests/stock-entry-sienge.test.ts`
+  (uma leitura por insumo, memória de 15 minutos, cópias, outra conta e outra obra, 403 subindo).
+- Prévia local no navegador (página temporária, já apagada, com respostas simuladas pela NF-e 54351 e pelo PP 31681 e
+  com as contas reais do domínio), a 1600, 1536, 1440, 1366, 1100 e 390 px. Seis linhas batem e o rolão, trocado para
+  pct, dá "Não bateu" com as três frases. O Vassourão aparece em "Entregas dos pedidos que esta nota não atende". O
+  console ficou sem erro. A 1366 px a grade cortava o texto das listas, e foi isso que levou à mudança de largura
+  acima.
+- CI local completa no ramo (`verify:portal-kit`, `tsc`, `lint` sem erro, `prettier`, 2512 testes de unidade,
+  `validate:migrations`, `build` e `e2e` 12 verdes).
+- Pendente: publicação (com OK do dono do produto), QA logado em produção com a NF-e 54351 e o primeiro
+  lançamento real (só com OK). A resposta ao grupo da Coordenação de Suprimentos não foi enviada.
 
 ## Decisões
 

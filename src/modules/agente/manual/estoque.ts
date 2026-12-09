@@ -10,6 +10,12 @@ import type { ManualSection } from './types';
  * Escrito a partir do contrato do módulo (`domain/stock.ts`, `domain/stock-exit.ts`, `stock-sienge.ts` e
  * `stock-read.ts`).
  *
+ * Desde 09/12/2026 (modelo "Unidade de movimento", regras 1 a 8) a entrada de nota lê do cadastro do insumo no
+ * Sienge as unidades de movimento e o fator de cada uma, leva a quantidade da nota para a unidade do pedido e liga
+ * item a item também pelo preço convertido; a regra 7 de 07/12 ("unidade diferente é erro, sem conversão") saiu. A
+ * seção `estoque-unidade-de-movimento` explica (separada da `estoque-entrada-nota` para nenhuma das duas passar do
+ * limite de uma consulta ao manual).
+ *
  * Atenção ao atualizar: em 07/12/2026 a entrada de nota dependia de o Sienge liberar ao usuário de API a leitura de
  * "Notas Fiscais Eletrônicas" e a gravação de "Nota Fiscal de Compra", e nenhuma nota real tinha sido lançada por
  * ela. Depois da liberação e do primeiro uso real, reveja a "Situação" de `estoque-entradas`.
@@ -201,7 +207,7 @@ Até 30/11/2026 nenhum lançamento real tinha sido feito por esta tela: se algo 
     screen: 'estoque',
     body: `## Entrada de nota
 
-Desde 07/12/2026 o botão **"Entrada de nota"**, no cabeçalho da aba 2.5, ao lado de "Bipar saída", dá entrada no estoque pela **nota fiscal do fornecedor**. O almoxarife bipa a chave da nota; o Obra 360 traz a nota do Sienge, liga cada item ao pedido de compra e confere, insumo por insumo, a quantidade, a unidade, o custo unitário, o custo total e o frete. **Se bater**, "Salvar entrada" lança a nota de compra no Sienge, ligada ao pedido, e os insumos entram no estoque. **Se não bater**, nada vai ao Sienge: cada linha diz o erro e a tela oferece "Avisar o Suprimentos".
+Desde 07/12/2026 o botão **"Entrada de nota"**, no cabeçalho da aba 2.5, ao lado de "Bipar saída", dá entrada no estoque pela **nota fiscal do fornecedor**. O almoxarife bipa a chave da nota; o Obra 360 traz a nota do Sienge, liga cada item ao pedido de compra, leva a quantidade da nota para a unidade do pedido (desde 09/12/2026, pela unidade de movimento do cadastro do Sienge) e confere, insumo por insumo, a quantidade, o custo unitário, o custo total e o frete. **Se bater**, "Salvar entrada" lança a nota de compra no Sienge, ligada ao pedido, e os insumos entram no estoque. **Se não bater**, nada vai ao Sienge: cada linha diz o erro e a tela oferece "Avisar o Suprimentos".
 
 **Quem pode**: quem tem o módulo Estoque e a obra, menos o papel consulta (a mesma liberação do "Bipar saída"). O botão só aparece na obra ligada a um empreendimento do Sienge (Configurações da obra). O papel consulta vê a visão "Entradas", mas não dá entrada.
 
@@ -226,22 +232,24 @@ Desde 07/12/2026 o botão **"Entrada de nota"**, no cabeçalho da aba 2.5, ao la
 
 - Aparecem os **pedidos autorizados** do fornecedor da nota **nesta obra** com quantidade **em aberto**. O pedido que a nota cita já vem **marcado**.
 - Uma nota pode atender **mais de um pedido** do mesmo fornecedor: marque os dois.
-- Cada item da nota é **ligado sozinho** a um item do pedido: primeiro pelo **item do pedido escrito na nota** pelo fornecedor; senão pela **descrição parecida**, com quantidade que cabe no em aberto; senão, sobrando um item de cada lado, os dois. A linha diz como foi ligado. Confira: **"trocar"** liga a outro item do pedido.
+- Cada item da nota é **ligado sozinho** a um item do pedido: primeiro pelo **item do pedido escrito na nota** pelo fornecedor; senão **pelo preço** (desde 09/12/2026: o custo da nota, numa unidade de movimento do insumo, igual ao preço de um único item do pedido); senão pela **descrição** (as palavras do insumo do pedido que aparecem na nota: "Desinfetante" está em "DESINFETANTE 05L LAVANDA"), com quantidade que cabe no pendente; senão, sobrando um item de cada lado, os dois. A linha diz como foi ligado ("citado na nota", "pelo preço", "pela descrição", "único item pendente" ou "escolhido na tela"). Confira: **"trocar"** liga a outro item do pedido.
 
 ### 4. O confronto, linha a linha
 
-- **Quantidade**: a da nota pode ser **menor** que a em aberto no pedido (entrega parcial: o resto continua em aberto), **nunca maior**.
-- **Unidade**: diferente é erro (caixa na nota e unidade no pedido, por exemplo). Não há conversão automática.
-- **Custo unitário**: o da nota, já com o desconto do item, igual ao **preço líquido do pedido**, com folga de **R$ 0,01**.
+As contas são feitas **na unidade do pedido**. Se a nota veio em outra unidade (UN na nota e litro no pedido, pacote e rolo), a coluna **"Un. de movimento"** diz em que unidade está a quantidade da nota, e o fator do cadastro do Sienge faz a conta: 5 un = 25 l (veja a seção da unidade de movimento).
+
+- **Quantidade**: a da nota, já na unidade do pedido, pode ser **menor** que a pendente no pedido (entrega parcial: o resto continua pendente), **nunca maior**.
+- **Unidade**: só trava a linha quando a unidade do pedido **não tem fator** no cadastro do insumo no Sienge, ou quando o cadastro **não pôde ser lido** e a nota e o pedido estão em unidades diferentes.
+- **Custo unitário**: o da nota, já com o desconto do item e na unidade do pedido, igual ao **preço líquido do pedido**, com folga de **R$ 0,01**.
 - **Custo total do item** (quantidade × unitário): folga de **R$ 0,05**, só para o arredondamento.
 - **Frete**: igual ao do pedido.
 - Item da nota **sem par** no pedido é erro.
 
-Cada erro vem com os dois valores e a diferença, como em "Custo unitário diferente: nota R$ 312,50, pedido R$ 300,77 (R$ 11,73 a mais)".
+Cada erro vem com os dois valores e a diferença, como em "Custo unitário diferente: nota R$ 312,50, pedido R$ 300,77 (R$ 11,73 a mais)". Na linha convertida, a frase mostra a conta: "Quantidade maior que a pendente no pedido: nota 4 pct = 32 rol, pendente 30 rol (2 rol a mais)."
 
 ### 5. Bateu: "Salvar entrada"
 
-- Clique em **"Salvar entrada"**. O Obra 360 lança a **nota de compra** no Sienge (documento NFE, número, série, fornecedor, empresa, tipo de movimento Compra, data de emissão da nota e, como data de entrada, o dia do lançamento) e os itens a partir das **entregas do pedido**, com as quantidades conferidas e o **saldo do pedido mantido**.
+- Clique em **"Salvar entrada"**. O Obra 360 lança a **nota de compra** no Sienge (documento NFE, número, série, fornecedor, empresa, tipo de movimento Compra, data de emissão da nota e, como data de entrada, o dia do lançamento) e os itens a partir das **entregas do pedido**, com as quantidades conferidas **na unidade do pedido** (a quantidade convertida: 25 l, e não 5 un) e o **saldo do pedido mantido**.
 - A **chave da NF-e vai escrita na observação** da nota de compra, junto com o pedido e quem conferiu: a integração do Sienge não aceita a chave no lançamento.
 - Os insumos **entram no estoque na hora**: a tela mostra o que entrou, com o saldo antes e o de agora, relido do Sienge.
 - **Falta o financeiro, no Sienge**: parcelas, vencimento, boleto e título. A Central de Faturas e o Suprimentos seguem como hoje.
@@ -251,6 +259,62 @@ Cada erro vem com os dois valores e a diferença, como em "Custo unitário difer
 ### 6. Não bateu
 
 "Salvar entrada" fica **travado**: os insumos só entram no estoque quando a nota bate com o pedido. **"Avisar o Suprimentos"** registra a divergência e manda o e-mail (veja a seção da visão Entradas). Corrigido o pedido ou a nota, bipe a nota de novo.`,
+  },
+  {
+    id: 'estoque-unidade-de-movimento',
+    title: 'Estoque: unidade de movimento e fator de conversão na entrada de nota',
+    summary:
+      'Nota numa unidade e pedido em outra: o fator do cadastro do Sienge, a coluna "Un. de movimento", a conta na unidade do pedido e o erro sem fator.',
+    keywords: [
+      'unidade de movimento',
+      'fator de conversão',
+      'conversão de unidade',
+      'unidade diferente',
+      'unidade do pedido',
+      'un. de movimento',
+      'nota em unidade e pedido em litro',
+      'pacote e rolo',
+      'cadastro de unidades do insumo',
+      'unidade sem fator',
+    ],
+    screen: 'estoque',
+    body: `## Unidade de movimento na entrada de nota
+
+Desde 09/12/2026 a nota pode vir numa unidade e o pedido em outra. Exemplo do Blentt: o desinfetante veio na nota em **UN** (o galão de 5 litros) e o pedido está em **litros**. Antes, a linha travava com "unidade diferente"; agora o Obra 360 converte pelo cadastro do Sienge e confere na unidade do pedido.
+
+### De onde vêm as unidades e o fator
+
+- Do **cadastro do insumo no Sienge**: as unidades de movimento ativas de cada insumo na obra, cada uma com o **fator** sobre a unidade padrão do insumo. Desinfetante: litro padrão, 1 un = 5 l, 1 lt (lata) = 5 l.
+- **Nada se cadastra no Obra 360.** Unidade que falta, ou fator errado, o **Suprimentos** cadastra ou corrige no Sienge. A leitura do cadastro vale **15 minutos** por insumo: passado esse tempo, bipe a nota de novo e a unidade nova aparece.
+- O pedido nem sempre está na unidade padrão do insumo (o papel higiênico pode ter sido pedido em pacote): por isso a conta usa os dois fatores.
+
+### A coluna "Un. de movimento"
+
+- Em cada linha da nota ligada a um item do pedido, a lista traz as unidades cadastradas do insumo, com o fator escrito em cada uma ("1 un = 5 l"; a padrão aparece como "padrão do insumo"). A pessoa diz **em que unidade está a quantidade da nota**. A unidade que o fornecedor escreveu (UN, PCT, FD) continua sendo a da nota.
+- A lista **já vem escolhida**: primeiro a unidade em que o custo da nota bate com o preço do pedido (**pelo preço**, folga de R$ 0,01; se duas baterem, a de mesmo nome da unidade da nota); senão, a de **mesmo nome da unidade da nota** ("UN" = "un"); senão, **a do pedido**. Insumo com uma unidade só mostra só ela. A tela diz de onde veio a escolha.
+- O preço vem antes do nome porque o fornecedor às vezes chama o pacote de "unidade": pelo nome, 30 UN seriam 30 rolos; pelo preço, são 30 pacotes. **Confira a conta com o que chegou** e troque a unidade se não for ela.
+
+### A conta, na unidade do pedido
+
+- Quantidade no pedido = quantidade da nota × fator da unidade escolhida ÷ fator da unidade do pedido. Custo unitário no pedido = custo da nota ÷ a mesma razão. Desinfetante: 5 un × 5 ÷ 1 = **25 l**, e R$ 9,11 ÷ 5 = **R$ 1,822** o litro.
+- Quantidade (até o pendente), custo unitário, custo total e frete são conferidos nessa unidade, com as mesmas folgas de antes.
+- **Ao Sienge vai a quantidade convertida** (25 l, e não 5 un), com o saldo do pedido mantido: a nota de compra pela integração não tem campo de unidade de movimento.
+- A entrada guarda a unidade escolhida, o fator e a conta. A visão **Entradas**, o **e-mail ao Suprimentos** e a assistente mostram a conta assim: "5 un = 25 l". As entradas feitas antes de 09/12/2026 não têm a conta.
+
+### Quando a unidade trava a linha
+
+- **A unidade do pedido não tem fator** no cadastro do insumo (não está lá, ou o fator está zerado): "A unidade do pedido (pct) não tem fator no cadastro do insumo no Sienge: peça ao Suprimentos o cadastro da unidade de movimento." Cadastrada a unidade no Sienge, bipe a nota de novo.
+- **O cadastro não pôde ser lido** do Sienge e a nota e o pedido estão em unidades diferentes: "Unidade diferente: nota em CX, pedido em un, e o cadastro de unidades do insumo não pôde ser lido do Sienge. Confira de novo; se continuar, avise o Suprimentos." Com a mesma unidade dos dois lados, a linha segue sem conversão.
+
+### O painel no desenho do Sienge
+
+O confronto segue o desenho da entrada de nota do Sienge, linha a linha: à esquerda, o item da nota (descrição, quantidade, unidade e valor); à direita, na mesma linha, o item do pedido ligado (insumo, quantidade pendente, unidade de movimento, valor e número do pedido); na ponta, a situação, com o erro escrito. No celular, cada linha vira um cartão: a nota em cima, o pedido embaixo.
+
+### A ligação pelo preço convertido
+
+Para ligar sozinho o item da nota ao item do pedido, depois do item do pedido escrito na nota pelo fornecedor, vale o **preço convertido**: o custo da nota, numa das unidades cadastradas do insumo, igual ao preço de **um único** item do pedido, com a quantidade cabendo no pendente nessa unidade. Quando mais de um item serve, nenhum é ligado por aqui: segue para a descrição ou a pessoa escolhe em "trocar".
+
+Até 09/12/2026 nenhuma nota real tinha sido lançada com conversão: se algo estiver diferente deste manual, vale a tela.`,
   },
   {
     id: 'estoque-entradas',
@@ -280,7 +344,7 @@ Cada erro vem com os dois valores e a diferença, como em "Custo unitário difer
     screen: 'estoque',
     body: `## A visão "Entradas"
 
-É a quarta visão do alternador da aba 2.5, ao lado de Posição, Movimentações e Análises (desde 07/12/2026). Lista as **entradas de nota da obra feitas pelo Obra 360**, a mais recente primeiro: quando foi bipada, a nota (número e fornecedor), o pedido, o valor, quem bipou e a **situação**. No alto, o filtro das situações que pedem acompanhamento, com a contagem de cada uma (**Divergente**, **Falha no lançamento** e **Lançada no Sienge**), e **"Todas"**: "Recusada pelo Sienge" e "Lançando" só aparecem em "Todas". Clicar numa linha abre a entrada como foi gravada: a chave, o pedido, o confronto item a item com os erros, a resposta do Sienge e quando o Suprimentos foi avisado. A visão abre para quem tem o módulo, inclusive o papel consulta. A nota lançada direto no Sienge não aparece aqui: aparece em Movimentações.
+É a quarta visão do alternador da aba 2.5, ao lado de Posição, Movimentações e Análises (desde 07/12/2026). Lista as **entradas de nota da obra feitas pelo Obra 360**, a mais recente primeiro: quando foi bipada, a nota (número e fornecedor), o pedido, o valor, quem bipou e a **situação**. No alto, o filtro das situações que pedem acompanhamento, com a contagem de cada uma (**Divergente**, **Falha no lançamento** e **Lançada no Sienge**), e **"Todas"**: "Recusada pelo Sienge" e "Lançando" só aparecem em "Todas". Clicar numa linha abre a entrada como foi gravada: a chave, o pedido, o confronto item a item com os erros (e, na linha convertida, a conta na unidade do pedido, como "Na unidade do pedido: 5 un = 25 l"), a resposta do Sienge e quando o Suprimentos foi avisado. A visão abre para quem tem o módulo, inclusive o papel consulta. A nota lançada direto no Sienge não aparece aqui: aparece em Movimentações.
 
 ### As situações
 
@@ -294,7 +358,7 @@ Em nenhum caso o Obra 360 tenta de novo sozinho.
 
 ### "Avisar o Suprimentos" e o e-mail
 
-- O botão aparece quando o confronto não bate. Ele grava a entrada como **Divergente** e manda um e-mail com a nota, o pedido e o erro de cada linha. Nada vai ao Sienge.
+- O botão aparece quando o confronto não bate. Ele grava a entrada como **Divergente** e manda um e-mail com a nota, o pedido e o erro de cada linha (na linha convertida, também a conta na unidade do pedido, como "5 un = 25 l"). Nada vai ao Sienge.
 - Recebem as pessoas com a marca **"Aviso de divergência de nota"** e a obra liberada (na prática, o Suprimentos e o engenheiro da obra). O administrador marca em Configurações → Usuários, visão "Módulos", na coluna ao lado de "Estoque". A marca não abre tela nenhuma: só põe a pessoa na lista do e-mail.
 
 ### Os números da entrada de nota
@@ -314,7 +378,7 @@ Contam as entradas pelo dia em que foram bipadas: **notas lançadas** e o valor,
 - O envio da nota à **Central de Faturas** (ou ao card do pedido) pelo **Pipefy**: fica para a próxima etapa. Nesta, a Central e o Suprimentos seguem como hoje.
 - **Nota de serviço (NFS-e)** e medição, NFC-e e cupom.
 - **Material sem pedido**: não existe compra de obra sem pedido aprovado.
-- **Conversão de unidade** (caixa para unidade, barra para metro).
+- **Cadastrar ou mudar unidade de movimento e fator** pelo Obra 360: continua no Sienge, com o Suprimentos. A conversão em si existe desde 09/12/2026 (veja a seção da unidade de movimento).
 - **Devolução**, sobra e **transferência** entre obras.`,
   },
   {

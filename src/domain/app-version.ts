@@ -41,6 +41,18 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.27.1',
+    date: '2026-12-09',
+    level: 'feature',
+    title: 'Estoque: a entrada de nota converte a unidade de movimento do Sienge',
+    changes: [
+      'Entrada de nota (2.5): cada linha ganhou a coluna “Un. de movimento”, como no Sienge, com as unidades cadastradas no insumo e o fator de cada uma (“un · 1 un = 5 l”). A unidade já vem escolhida pelo preço, pelo nome da unidade da nota ou pela do pedido, e a tela diz de onde veio; dá para trocar.',
+      'A quantidade e o custo da nota são convertidos para a unidade do pedido antes do confronto: 5 galões de desinfetante viram 25 litros, e é essa quantidade que vai ao Sienge. Unidade diferente deixa de travar sozinha; se a unidade do pedido não tiver fator no cadastro do insumo, a linha trava pedindo o cadastro ao Suprimentos.',
+      'O painel segue o desenho do Sienge: a nota à esquerda e a entrega do pedido à direita, na mesma linha, com a situação na ponta e, embaixo, as entregas que a nota não atende. No celular, cada linha vira um cartão.',
+      'A ligação automática entre a nota e o pedido ficou melhor: usa o preço convertido e aceita descrições como “DESINFETANTE 05L LAVANDA” para “Desinfetante”.',
+    ],
+  },
+  {
     version: '1.26.1',
     date: '2026-12-09',
     level: 'feature',
@@ -50,6 +62,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Os TSTs da obra recebem um e-mail com a justificativa, o risco, quando o apontamento tinha sido finalizado e por quem, e o botão “Abrir o apontamento”, que abre a aba 3.1 já no apontamento. Quem reabriu não recebe.',
       'Dashboard da obra (aba 0), quadro 3.1: dois cartões novos de risco de morte, “Risco de morte em aberto” no fim do período e “Risco de morte: dias para resolver” (média dos finalizados no período). Saem também no PDF.',
     ],
+    commit: 'e1bfd629c48f',
   },
   {
     version: '1.25.1',

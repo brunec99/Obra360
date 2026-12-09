@@ -10,6 +10,7 @@ import {
   isOpenPurchaseOrder,
   nfeNoteRefusal,
   pairEntryItems,
+  withUnits,
   parseNfeKey,
   parseStockEntryRequest,
   repeatedInObra360,
@@ -22,6 +23,7 @@ import {
   type NfeKey,
   type NfeNote,
   type PurchaseOrderItem,
+  type UnitOfMovement,
   type PurchaseOrderSummary,
   type StockEntryCheck,
   type StockEntryError,
@@ -49,6 +51,7 @@ import {
   readBuildingCompanyId,
   readNfeNote,
   readPurchaseOrderItems,
+  readUnitsOfMovement,
 } from '@/infrastructure/integrations/sienge/stock-entry';
 import { stockInventoryReader, type SiengeInventoryResource } from '@/infrastructure/integrations/sienge/stock-inventory';
 import { loadSiengeLink } from '@/infrastructure/repositories/supabase/daily-report-repository';
@@ -238,12 +241,24 @@ async function buildContext(workId: string, request: StockEntryRequest, fresh: b
         ? [orders[0].id]
         : [];
 
-  const orderItems: PurchaseOrderItem[] = [];
+  const bareItems: PurchaseOrderItem[] = [];
   try {
-    for (const id of selected) orderItems.push(...(await readPurchaseOrderItems(id, account, { fresh })));
+    for (const id of selected) bareItems.push(...(await readPurchaseOrderItems(id, account, { fresh })));
   } catch (cause) {
     return siengeStop(cause, 'ler os itens do pedido');
   }
+  // Unidades de movimento dos insumos (modelo de 09/12/2026). Sem elas a conferência segue como antes: a linha só
+  // bate com a mesma unidade na nota e no pedido, e a mensagem diz que o cadastro não foi lido.
+  let units: Map<number, UnitOfMovement[]> | null = null;
+  if (bareItems.length) {
+    try {
+      units = await readUnitsOfMovement(buildingId, [...new Set(bareItems.map(item => item.resourceId))], account);
+    } catch (cause) {
+      if (!(cause instanceof SiengeError)) throw cause;
+      console.error('[estoque/entrada] unidades de movimento não lidas', cause.message);
+    }
+  }
+  const orderItems = withUnits(bareItems, units);
 
   const pairs = pairEntryItems(note.items, orderItems, request.pairs ?? []);
   const confront = confrontEntry(note.items, orderItems, pairs, selected.length);
@@ -336,7 +351,7 @@ function stockLines(
       before: before ? (before.find(resource => resource.resourceId === order.resourceId)?.quantity ?? 0) : null,
       after: after ? (after.find(resource => resource.resourceId === order.resourceId)?.quantity ?? 0) : null,
     };
-    current.entered = roundQuantity(current.entered + line.item.quantity);
+    current.entered = roundQuantity(current.entered + (line.conversion?.quantity ?? line.item.quantity));
     byResource.set(order.resourceId, current);
   }
   return [...byResource.values()];

@@ -14,6 +14,7 @@ import {
   readBuildingCompanyId,
   readNfeNote,
   readPurchaseOrderItems,
+  readUnitsOfMovement,
 } from '../src/infrastructure/integrations/sienge/stock-entry';
 
 /** A entrada de nota no Sienge (07/12/2026) com o `fetch` simulado: nenhuma chamada sai da máquina. Cada teste diz
@@ -89,7 +90,7 @@ afterEach(() => {
 });
 
 /** Quanto tempo falta para vencer o que está guardado na memória daqui (minutos), pela chave. */
-function minutesLeft(store: 'notes' | 'suppliers' | 'companies' | 'orders' | 'items', key: string): number {
+function minutesLeft(store: 'notes' | 'suppliers' | 'companies' | 'orders' | 'items' | 'units', key: string): number {
   const memory = (globalThis as Record<symbol, Record<string, Map<string, { until: number }>>>)[Symbol.for('obra360.stockEntryMemory')];
   const entry = memory[store].get(key);
   assert.ok(entry, `nada guardado em ${store} com a chave ${key}`);
@@ -537,6 +538,100 @@ test('itens do pedido: itens paginados e as entregas de cada um; memória de 2 m
   reply = itemsSienge;
   await readPurchaseOrderItems(31777, 'atr');
   assert.equal(calls.length, 3);
+});
+
+// ─── Unidades de movimento (09/12/2026) ─────────────────────────────────────
+
+/** Resposta real de 09/12/2026 para o Desinfetante do Blentt (obra 35, insumo 994). */
+const UNITS_994 = {
+  resultSetMetadata: { count: 3, offset: 0, limit: 200 },
+  results: [
+    {
+      resourceDescription: 'Desinfetante',
+      resourceId: 994,
+      unitOfMeasureId: 15,
+      isDefault: true,
+      unitOfMeasureDescription: 'Litro',
+      unitOfMeasureSymbol: 'l',
+      conversionFactor: 1.0,
+      id: 15,
+    },
+    {
+      resourceDescription: 'Desinfetante',
+      resourceId: 994,
+      unitOfMeasureId: 34,
+      isDefault: false,
+      unitOfMeasureDescription: 'Unidade',
+      unitOfMeasureSymbol: 'un',
+      conversionFactor: 5.0,
+      id: 34,
+    },
+    {
+      resourceDescription: 'Desinfetante',
+      resourceId: 994,
+      unitOfMeasureId: 41,
+      isDefault: false,
+      unitOfMeasureDescription: 'Lata',
+      unitOfMeasureSymbol: 'lt',
+      conversionFactor: 5.0,
+      id: 41,
+    },
+  ],
+};
+
+test('unidades de movimento: uma leitura por insumo na obra, guardadas 15 minutos por conta, obra e insumo; erro sobe', async () => {
+  reply = call => {
+    if (!/^\/building-cost-estimations\/\d+\/resource-units-of-movement$/.test(call.path))
+      throw new Error(`chamada inesperada ao Sienge: ${call.method} ${call.path}`);
+    return call.query.resourceId === '994'
+      ? json(UNITS_994)
+      : json({ resultSetMetadata: { count: 0, offset: 0, limit: 200 }, results: [] });
+  };
+  const units = await readUnitsOfMovement(35, [994, 1043, 994, 0], 'atr');
+  assert.deepEqual(
+    calls.map(call => call.query).sort((a, b) => a.resourceId.localeCompare(b.resourceId)),
+    [
+      { resourceId: '1043', limit: '200', offset: '0' },
+      { resourceId: '994', limit: '200', offset: '0' },
+    ],
+  );
+  assert.deepEqual(
+    units.get(994)?.map(unit => [unit.symbol, unit.factor, unit.isDefault]),
+    [
+      ['l', 1, true],
+      ['un', 5, false],
+      ['lt', 5, false],
+    ],
+  );
+  // O Sienge não devolveu nada para o insumo: lista vazia, também guardada.
+  assert.deepEqual(units.get(1043), []);
+  assert.equal(minutesLeft('units', 'atr:35:994'), 15);
+
+  calls = [];
+  const again = await readUnitsOfMovement(35, [994, 1043], 'atr');
+  assert.equal(calls.length, 0);
+  // A cópia guardada não muda com o que a rota faz na lista devolvida.
+  again.get(994)![0].factor = 99;
+  assert.equal((await readUnitsOfMovement(35, [994], 'atr')).get(994)![0].factor, 1);
+  // Outra conta e outra obra leem de novo.
+  await readUnitsOfMovement(35, [994], 'dreamis');
+  await readUnitsOfMovement(36, [994], 'atr');
+  assert.deepEqual(
+    calls.map(call => [call.account, call.path.split('/')[2]]),
+    [
+      ['dreamis', '35'],
+      ['atr', '36'],
+    ],
+  );
+
+  clearStockEntryMemory();
+  calls = [];
+  reply = () => forbidden();
+  await assert.rejects(
+    () => readUnitsOfMovement(35, [994], 'atr'),
+    (error: unknown) => error instanceof SiengeError && error.upstream === 403,
+  );
+  assert.deepEqual(await readUnitsOfMovement(35, [], 'atr'), new Map());
 });
 
 // ─── Notas de compra ──────────────────────────────────────────────────────────

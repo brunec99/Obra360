@@ -3,10 +3,12 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { formatStockMoney, formatStockQuantity, stockDay } from '@/domain/stock';
 import {
+  entryLineConversion,
   formatCnpj,
   PAIR_ORIGIN_LABEL,
   STOCK_ENTRY_MESSAGES,
   STOCK_ENTRY_STATUS_LABEL,
+  UNIT_ORIGIN_LABEL,
   type StockEntryListResponse,
   type StockEntryRecord,
   type StockEntryStatus,
@@ -26,7 +28,10 @@ import { BADGE_TONE, formatStockWhen, stockTime } from './stock-ui';
  *
  * Cada linha abre o detalhe: a chave, o pedido, o confronto item a item com os erros, a resposta do Sienge e
  * quando o Suprimentos foi avisado. No computador, uma tabela; no celular, cartões empilhados com o mesmo
- * conteúdo. A cor dos selos só reforça: a situação vai sempre escrita. */
+ * conteúdo. A cor dos selos só reforça: a situação vai sempre escrita.
+ *
+ * Desde 09/12/2026 (unidade de movimento), a linha convertida mostra a conta na unidade do pedido ("5 un = 25 l",
+ * `entryLineConversion`) e de onde veio a unidade; a entrada gravada antes não tem a conversão e sai como antes. */
 
 type Filter = 'divergent' | 'failed' | 'launched' | 'all';
 const FILTERS: { id: Filter; label: string }[] = [
@@ -374,45 +379,54 @@ function EntryDetail({ entry, today, who }: { entry: StockEntryRecord; today: st
           <p className="text-sm text-slate-500">A entrada foi gravada sem as linhas do confronto.</p>
         ) : (
           <ol className="flex flex-col gap-2">
-            {entry.lines.map(line => (
-              <li
-                key={line.index}
-                className={`flex flex-col gap-1.5 rounded-xl border px-3 py-2.5 ${
-                  line.issues.length ? 'border-danger-ring bg-danger-soft/40' : 'border-slate-200 bg-white'
-                }`}
-              >
-                <p className="text-sm font-semibold break-words text-slate-900">
-                  {line.index}. {line.description || 'Item sem descrição'}
-                </p>
-                <p className="text-xs text-slate-600 tabular-nums">
-                  Nota: {quantity(line.quantity)} {line.unit} · unitário {money(line.unitNet)} · total {money(line.totalNet)}
-                </p>
-                <p className="text-xs break-words text-slate-600 tabular-nums">
-                  {line.purchaseOrderId !== null
-                    ? `Pedido: PP ${line.purchaseOrderId}, item ${line.itemNumber ?? '—'} · ${line.orderDescription || 'sem descrição'}${
-                        line.orderUnit ? ` (${line.orderUnit})` : ''
-                      }${line.orderNetPrice !== null ? ` · preço líquido ${money(line.orderNetPrice)}` : ''}${
-                        line.open !== null ? ` · em aberto ${quantity(line.open)}` : ''
-                      }`
-                    : 'Pedido: sem item ligado'}
-                  {line.pairOrigin ? ` · par ${PAIR_ORIGIN_LABEL[line.pairOrigin]}` : ''}
-                </p>
-                {line.issues.length ? (
-                  <ul className="flex flex-col gap-1 text-[13px] leading-5 text-rose-800">
-                    {line.issues.map((issue, at) => (
-                      <li key={at} className="flex gap-1.5">
-                        <span aria-hidden className="font-bold">
-                          ✕
-                        </span>
-                        <span>{issue.message}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <span className={`${BADGE_TONE.good} self-start`}>Bateu</span>
-                )}
-              </li>
-            ))}
+            {entry.lines.map(line => {
+              const conversion = entryLineConversion(line);
+              return (
+                <li
+                  key={line.index}
+                  className={`flex flex-col gap-1.5 rounded-xl border px-3 py-2.5 ${
+                    line.issues.length ? 'border-danger-ring bg-danger-soft/40' : 'border-slate-200 bg-white'
+                  }`}
+                >
+                  <p className="text-sm font-semibold break-words text-slate-900">
+                    {line.index}. {line.description || 'Item sem descrição'}
+                  </p>
+                  <p className="text-xs text-slate-600 tabular-nums">
+                    Nota: {quantity(line.quantity)} {line.unit} · unitário {money(line.unitNet)} · total {money(line.totalNet)}
+                  </p>
+                  <p className="text-xs break-words text-slate-600 tabular-nums">
+                    {line.purchaseOrderId !== null
+                      ? `Pedido: PP ${line.purchaseOrderId}, item ${line.itemNumber ?? '—'} · ${line.orderDescription || 'sem descrição'}${
+                          line.orderUnit ? ` (${line.orderUnit})` : ''
+                        }${line.orderNetPrice !== null ? ` · preço líquido ${money(line.orderNetPrice)}` : ''}${
+                          line.open !== null ? ` · pendente ${quantity(line.open)}${line.orderUnit ? ` ${line.orderUnit}` : ''}` : ''
+                        }`
+                      : 'Pedido: sem item ligado'}
+                    {line.pairOrigin ? ` · par ${PAIR_ORIGIN_LABEL[line.pairOrigin]}` : ''}
+                  </p>
+                  {conversion && (
+                    <p className="text-xs break-words text-slate-600 tabular-nums">
+                      Na unidade do pedido: <span className="font-semibold text-slate-900">{conversion}</span>
+                      {line.unitOrigin ? ` · unidade: ${UNIT_ORIGIN_LABEL[line.unitOrigin]}` : ''}
+                    </p>
+                  )}
+                  {line.issues.length ? (
+                    <ul className="flex flex-col gap-1 text-[13px] leading-5 text-rose-800">
+                      {line.issues.map((issue, at) => (
+                        <li key={at} className="flex gap-1.5">
+                          <span aria-hidden className="font-bold">
+                            ✕
+                          </span>
+                          <span>{issue.message}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <span className={`${BADGE_TONE.good} self-start`}>Bateu</span>
+                  )}
+                </li>
+              );
+            })}
           </ol>
         )}
       </section>
