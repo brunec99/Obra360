@@ -753,8 +753,8 @@ com a frase da migração, e conferir e avisar seguem (o aviso falha ao gravar).
 
 ### Unidade de movimento (09/12/2026)
 
-**Situação (09/12/2026): programado no ramo `entrada-unidade` (worktree `Obra360-entrada`), sem commit e sem
-publicação; nenhuma migração.** Pedido no grupo da Coordenação de Suprimentos em 09/12/2026: o Gabriel quer que o
+**Situação (09/12/2026, noite): publicado em produção como V1.27.1 (`6eb4a53b4d9f`, anterior `e1bfd629c48f`; `ver`
+conferido depois); nenhuma migração; nenhum lançamento real no Sienge.** Pedido no grupo da Coordenação de Suprimentos em 09/12/2026: o Gabriel quer que o
 painel leia o fator de conversão da unidade de medida (desinfetante em litros no pedido, cadastrado no Sienge em un e
 galão), e a Fabi, um painel próximo ao do Sienge, com as unidades de medida cadastradas à mostra (o círculo vermelho do
 print dela marca as colunas Qtd. pendente, Qtd. atendida e Un. de movimento). Com a regra 7 de 07/12 ("unidade
@@ -860,7 +860,9 @@ diferente é erro"), a NF-e de 5 un de desinfetante contra o pedido em litros tr
   acima.
 - CI local completa no ramo (`verify:portal-kit`, `tsc`, `lint` sem erro, `prettier`, 2512 testes de unidade,
   `validate:migrations`, `build` e `e2e` 12 verdes).
-- Pendente: publicação (com OK do dono do produto), QA logado em produção com a NF-e 54351 e o primeiro
+- CI do GitHub e Imagem verdes em `6eb4a53`. Na primeira rodada, o job "Fumaça no navegador" falhou ao instalar o
+  navegador (o apt do runner não achou pacotes de fonte) e passou na segunda. Publicado com o OK do dono do produto.
+- Pendente: QA logado em produção com a NF-e 54351 e o primeiro
   lançamento real (só com OK). A resposta ao grupo da Coordenação de Suprimentos não foi enviada.
 
 ## Decisões
