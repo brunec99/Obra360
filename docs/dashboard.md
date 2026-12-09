@@ -518,7 +518,7 @@ Feita em 06/11/2026, antes do commit:
 
 ### Média de dias para resolver risco de morte (09/12/2026)
 
-**Pedido** do usuário: "adicione ao Obra 360 no Dashboard geral item 3.1 a informação Média de dias para resolver pendências com risco de morte". Publicado como V1.23.3.
+**Pedido** do usuário: "adicione ao Obra 360 no Dashboard geral item 3.1 a informação Média de dias para resolver pendências com risco de morte". Entrou como V1.23.3 (commit `402425a25716`, enviado ao main em 09/12/2026) e foi ao ar no mesmo dia dentro da V1.24.1 (`40f878875557`, Central de compras), publicada por outra sessão minutos depois com o CI e a imagem verdes; a entrada da V1.23.3 recebeu o commit nessa publicação.
 
 **O que mudou.** O quadro "3.1 Segurança do trabalho" ganhou o sétimo cartão, **"Média de dias para resolver risco de morte"**, depois de "Risco de morte em aberto": a média de dias entre o apontamento e a correção dos apontamentos de consequência "Morte" finalizados no período, somando as obras (cada obra pesa pelos finalizados dela), com uma casa decimal. A linha de baixo diz quantos finalizados entraram na conta ("dos 4 finalizados no período", "do único finalizado no período"); sem nenhum, o valor fica "—" e a linha diz "nenhum finalizado no período". O número já era calculado desde 23/11/2026 (`death.averageDaysToResolve`, ponderado em `aggregatePortfolio`) e só aparecia na coluna "Dias para resolver" do grupo "Risco de morte" da tabela por obra e, quando não havia nenhum em aberto, na linha de baixo do cartão "Risco de morte em aberto". Essa linha perdeu a média ("nenhum aberto · 2 finalizados no período"), para o mesmo número não sair duas vezes lado a lado. Nenhuma regra de cálculo mudou; sem migração e sem mudança de rota.
 
