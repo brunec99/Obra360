@@ -3031,7 +3031,7 @@ Gravar nessas obras depende do usuário (uma linha de base manual nova vira a re
 
 ## Linha de Balanço: clicar no bloco abre "Informações da tarefa" (10/12/2026)
 
-Pedido do usuário: "no longo prazo, ao clicar em uma tarefa, ele deve abrir uma tela de menu da tarefa mostrando as predecessoras, duração e permitindo alterar essas datas. A ideia é ser parecido com o médio prazo." Publicado como V1.28.1, sem migração.
+Pedido do usuário: "no longo prazo, ao clicar em uma tarefa, ele deve abrir uma tela de menu da tarefa mostrando as predecessoras, duração e permitindo alterar essas datas. A ideia é ser parecido com o médio prazo." **Publicado em 10/12/2026 como V1.28.1, commit `6a9dc78d120c`** (anterior no ar `579ead5e7670`, V1.27.3), sem migração e sem variável nova; CI e Imagem verdes. Falta uso real logado.
 
 ### Comportamento entregue
 
