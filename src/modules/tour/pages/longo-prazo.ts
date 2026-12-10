@@ -86,18 +86,8 @@ export const steps: TourStep[] = [
   },
   {
     target: 'longo-lob-painel',
-    title: 'Bloco selecionado',
-    body: 'Fica acima do gráfico e se preenche ao clicar num bloco. Início, duração, equipe, predecessoras com a espera (para ligar uma nova, digite parte do serviço ou do local no campo de busca), quantos blocos acompanham ao arrastar, o atraso com o motivo da medição, as datas reais e as fotos da última medição. Com as datas liberadas, o botão "Editar o pacote", ao lado do nome do serviço, muda todos os locais do serviço de uma vez.',
-  },
-  {
-    target: 'lob-edit-package',
-    title: 'Editar o pacote',
-    body: 'Aparece no bloco selecionado, ao lado do nome do serviço, para quem edita e com as datas liberadas. Aplica de uma vez, nos locais marcados do pacote, a mesma duração, o ritmo (encadear os locais ou manter os inícios) e as predecessoras de outros pacotes; blocos já iniciados ficam de fora. A prévia mostra os blocos e as ligações que mudam e o término da obra, e "Aplicar" grava tudo junto, depois de guardar uma linha de base automática.',
-  },
-  {
-    target: 'longo-lob-criar-pendencia',
-    title: 'Criar pendência do serviço',
-    body: 'Cria um card no Quadro de Restrições (aba 1.4) ligado ao serviço do bloco selecionado. Você informa só o título, a etiqueta, o tempo de execução em dias úteis e o responsável: a entrega é o dia útil anterior ao primeiro início do serviço na obra e acompanha a reprogramação. Em MAT ou EQP o card leva o pacote de compra do serviço. Só aparece para quem tem a aba 1.4 liberada. Logo acima, a seção "Pacotes de compra" do painel mostra os pacotes ligados ao serviço, o lead time e a data de começar a compra, com as sugestões para confirmar e a marca "não precisa de compra" (central de compras, aba Compras do Dashboard geral).',
+    title: 'Informações da tarefa',
+    body: 'Clique num bloco (no gráfico ou na Tabela) para abrir a janela "Informações da tarefa", como no médio prazo. Geral: início, duração e término (mudar o término refaz a duração em dias úteis), linha de base, equipe e unidade. Predecessoras: a tabela com a espera de cada uma, para mudar ou retirar, e o campo de busca para acrescentar outra; embaixo, as sucessoras. Medição: situação, datas reais e fotos. Restrições: pacotes de compra e cards do serviço. Anotações: a observação. O OK grava tudo de uma vez e um Ctrl+Z desfaz. No rodapé, "Criar pendência" (card no Quadro de Restrições ligado ao serviço), "Editar o pacote" (com as datas liberadas, muda todos os locais do serviço) e "Excluir bloco". Fechada a janela, este quadro resume o bloco selecionado e reabre a janela.',
   },
   {
     target: 'longo-lob-desfazer',
@@ -132,7 +122,7 @@ export const steps: TourStep[] = [
   {
     target: 'longo-lob-linha-base',
     title: 'Linhas de base',
-    body: 'Guarde uma foto das datas, compare com o atual ou restaure. Antes de cada lançamento de fluxo o sistema grava uma automaticamente. Com uma linha de base escolhida no gráfico, o tracejado mostra onde cada bloco estava, e a dica e o selo no bloco mostram o desvio em dias úteis. A Tabela e o painel do bloco mostram sempre o início e o término na linha de base e o desvio: da escolhida ou, sem escolha, da manual mais recente.',
+    body: 'Guarde uma foto das datas, compare com o atual ou restaure. Antes de cada lançamento de fluxo o sistema grava uma automaticamente. Com uma linha de base escolhida no gráfico, o tracejado mostra onde cada bloco estava, e a dica e o selo no bloco mostram o desvio em dias úteis. A Tabela e a janela "Informações da tarefa" mostram sempre o início e o término na linha de base e o desvio: da escolhida ou, sem escolha, da manual mais recente.',
   },
   {
     target: 'longo-lob-custos',

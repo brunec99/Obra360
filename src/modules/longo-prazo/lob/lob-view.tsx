@@ -13,6 +13,7 @@ import {
   Eraser,
   Flag,
   History,
+  Info,
   LoaderCircle,
   Lock,
   LockOpen,
@@ -29,6 +30,7 @@ import {
   Undo2,
   Upload,
   Waypoints,
+  X,
 } from 'lucide-react';
 import {
   activityFinish,
@@ -80,7 +82,7 @@ import { useLob, type LobDateChange, type LobFullResult, type LobSync } from './
 import { LobChart, type LobZoom } from './lob-chart';
 import { CRITICAL_COLOR, ZOOM_SCALE_MAX, ZOOM_SCALE_MIN, ZOOM_SCALE_STEP, signedWorkdays } from './lob-model';
 import { LobTable } from './lob-table';
-import { LobActivityPanel } from './lob-activity-panel';
+import { LobTaskDialog } from './lob-task-dialog';
 import { useServiceRestrictions } from './service-restrictions';
 import { useServicePackages } from './service-packages';
 import { LobLocalsPanel } from './lob-locals-panel';
@@ -558,34 +560,6 @@ function IdpCard({
 
 // ─── A visão ─────────────────────────────────────────────────────────────────────
 
-/** Diálogo dos detalhes do bloco (duplo clique no gráfico, 24/11/2026): o mesmo painel da atividade
- * selecionada, em janela modal. Esc e o clique fora fecham. */
-function ActivityDetailsDialog({ onClose, children }: { onClose: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-    return () => dialog?.close();
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      aria-label="Detalhes da atividade"
-      data-tour="longo-lob-detalhes"
-      onCancel={e => {
-        e.preventDefault();
-        onClose();
-      }}
-      onClick={e => {
-        if (e.target === ref.current) onClose();
-      }}
-      className="m-auto max-h-[92vh] w-[min(95vw,64rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 shadow-xl backdrop:bg-slate-900/55"
-    >
-      <div className="max-h-[92vh] overflow-y-auto p-5">{children}</div>
-    </dialog>
-  );
-}
-
 function LobViewInner({ workId }: { workId: string }) {
   const context = usePlanning();
   const confirm = useConfirm();
@@ -609,7 +583,8 @@ function LobViewInner({ workId }: { workId: string }) {
   const [showCritical, setShowCritical] = useState(false);
   const [showTable, setShowTable] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
-  /** Duplo clique no bloco (24/11/2026): os detalhes dele abrem num diálogo, como no médio prazo. */
+  /** Janela "Informações da tarefa" aberta (10/12/2026): um clique no bloco, no gráfico ou na Tabela, a abre
+   * sobre o bloco selecionado, como no médio prazo. Antes (24/11) só o duplo clique abria os detalhes. */
   const [detailsOpen, setDetailsOpen] = useState(false);
   // `?lancar=<fluxo>` (vindo da visão Fluxos) já abre o diálogo com o fluxo escolhido; o efeito
   // abaixo tira o parâmetro do endereço para um recarregamento não reabrir.
@@ -1184,6 +1159,87 @@ function LobViewInner({ workId }: { workId: string }) {
     setEditServiceId(serviceId);
   };
   const onEditPackage = readOnly || locked ? undefined : openPackageEditor;
+  /** Seleciona o bloco e abre a janela "Informações da tarefa" dele. */
+  const openTask = (id: string) => {
+    setSelectedId(id);
+    setDetailsOpen(true);
+  };
+  /** OK da janela "Informações da tarefa" (10/12/2026): os comandos em ordem e um passo só no "Desfazer",
+   * com as datas de antes de todos os blocos que andaram (o bloco e as sucessoras empurradas) e, se alguma
+   * ligação mudou, as ligações de antes; nesse caso o desfazer vai ao servidor por `revert_service_edit`,
+   * como o de "Editar o pacote". Erro antes de gravar qualquer coisa volta para a janela mostrar; erro no
+   * meio avisa que o que veio antes ficou gravado (e entra no "Desfazer"). */
+  const applyTask = async (commands: LobCommand[]): Promise<string | undefined> => {
+    const before = new Map(data.activities.map(a => [a.id, a]));
+    const linksBefore = data.dependencies;
+    const subject = selected ? label(selected) : 'Tarefa';
+    let response: LobFullResult | undefined;
+    let done = 0;
+    let failure: unknown;
+    setBusy(true);
+    try {
+      for (const command of commands) {
+        response = await execute(command);
+        done++;
+      }
+    } catch (error) {
+      failure = error;
+    } finally {
+      setBusy(false);
+    }
+    let summary = '';
+    if (response?.available) {
+      const dates = response.activities
+        .filter(a => {
+          const b = before.get(a.id);
+          return !!b && (b.start !== a.start || b.durationDays !== a.durationDays);
+        })
+        .map(a => {
+          const b = before.get(a.id)!;
+          return { id: a.id, start: b.start, durationDays: b.durationDays };
+        });
+      const links = linkRevert(linksBefore, response.dependencies);
+      const withLinks = links.remove.length + links.restore.length + links.update.length > 0;
+      if (dates.length || withLinks) pushUndo(withLinks ? { dates, links } : { dates });
+      summary = [
+        dates.length ? `${plural(dates.length, 'bloco mudou', 'blocos mudaram')} de data` : '',
+        withLinks ? 'predecessoras atualizadas' : '',
+      ]
+        .filter(Boolean)
+        .join(', ');
+      if (summary) summary = `${summary.charAt(0).toUpperCase()}${summary.slice(1)}. Ctrl+Z desfaz.`;
+    }
+    if (failure) {
+      if (!done) return errorMessage(failure);
+      toast({
+        title: 'Parte das alterações foi salva',
+        description: `${errorMessage(failure)} O que veio antes deste passo ficou gravado${summary ? ` (${summary})` : ''}.`,
+        tone: 'danger',
+        duration: 12000,
+      });
+      return undefined;
+    }
+    toast({ title: 'Tarefa atualizada', description: summary ? `${subject}: ${summary}` : subject, tone: 'success' });
+    return undefined;
+  };
+  /** "Excluir bloco" da janela: pergunta e grava; a seleção sai junto com o bloco. */
+  const deleteBlock = async (activity: LobActivity) => {
+    const ok = await confirm({
+      title: `Excluir ${label(activity)}?`,
+      description: 'As dependências que entram e saem deste bloco também são removidas. Bloco já medido não pode ser excluído.',
+      confirmLabel: 'Excluir',
+      tone: 'danger',
+    });
+    if (!ok) return false;
+    try {
+      await run({ type: 'delete_activity', activityId: activity.id });
+      setSelectedId(undefined);
+      return true;
+    } catch (error) {
+      fail(error);
+      return false;
+    }
+  };
   /** Grava a edição do pacote (regras 7 a 11) e resume a resposta. Se falhar, avisa e deixa a promessa
    * rejeitar: a janela continua aberta e mostra o erro. */
   const applyPackageEdit = async (edit: LobPackageEdit) => {
@@ -1738,30 +1794,44 @@ function LobViewInner({ workId }: { workId: string }) {
       {/* Atividade selecionada: acima do gráfico, para não tomar a lateral dele (11/11/2026) */}
       <aside className="panel p-4" data-tour="longo-lob-painel" aria-label="Atividade selecionada">
         {selected ? (
-          <LobActivityPanel
-            key={selected.id}
-            activity={selected}
-            data={data}
-            baseline={datesBaseline}
-            percents={percents}
-            today={today}
-            readOnly={readOnly}
-            onExecute={run}
-            onClose={() => setSelectedId(undefined)}
-            onSelect={setSelectedId}
-            onCreatePending={canPend ? createPending : undefined}
-            restrictions={canPend ? restrictions.state : undefined}
-            purchases={purchases}
-            onEditPackage={onEditPackage}
-            workId={workId}
-          />
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+            <div className="min-w-0">
+              <p className="eyebrow">Atividade selecionada</p>
+              <p className="mt-1 flex items-center gap-2 font-bold text-slate-900">
+                <span
+                  aria-hidden
+                  className="inline-block h-3 w-3 shrink-0 rounded-sm"
+                  style={{ background: data.services.find(s => s.id === selected.serviceId)?.color ?? '#8ea4b7' }}
+                />
+                <span className="break-words">{label(selected)}</span>
+              </p>
+            </div>
+            <p className="text-xs tabular-nums text-slate-500">
+              {formatDate(selected.start)} → {formatDate(activityFinish(selected, calendar))} ·{' '}
+              {plural(selected.durationDays, 'dia útil', 'dias úteis')} ·{' '}
+              {plural(data.dependencies.filter(d => d.successorId === selected.id).length, 'predecessora', 'predecessoras')}
+            </p>
+            <div className="ml-auto flex items-center gap-1">
+              <button type="button" className="button-secondary px-2.5 py-1.5 text-xs" onClick={() => setDetailsOpen(true)}>
+                <Info size={14} aria-hidden /> Informações da tarefa
+              </button>
+              <button
+                type="button"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Limpar a seleção"
+                onClick={() => setSelectedId(undefined)}
+              >
+                <X size={16} aria-hidden />
+              </button>
+            </div>
+          </div>
         ) : data.activities.length ? (
           <div className="text-sm text-slate-500">
             <p className="eyebrow">Atividade selecionada</p>
             <p className="mt-2">
-              Clique num bloco para ver detalhes: datas, duração, dependências, equipe, restrições do serviço, situação e fotos da medição.
-              As linhas vermelhas finas mostram o que prende o bloco (de quem ele depende e quem depende dele). Dois cliques abrem os
-              detalhes numa janela.
+              Clique num bloco (no gráfico ou na Tabela) para abrir as informações da tarefa: início, duração e término, predecessoras com a
+              espera, linha de base, medição, restrições do serviço e anotações; o OK aplica tudo de uma vez, como no médio prazo. Fechada a
+              janela, o bloco fica selecionado e as linhas vermelhas finas mostram o que o prende (de quem ele depende e quem depende dele).
             </p>
             {!readOnly && (
               <p className="mt-2 text-xs">
@@ -2062,6 +2132,7 @@ function LobViewInner({ workId }: { workId: string }) {
             visibleLocalIds={localFilter}
             selectedId={selectedId}
             onSelect={setSelectedId}
+            onOpen={openTask}
             marked={marked}
             onMark={readOnly ? undefined : markMany}
           />
@@ -2087,10 +2158,7 @@ function LobViewInner({ workId }: { workId: string }) {
             onMove={move}
             packageMode={packageMode}
             onMovePackage={movePackage}
-            onOpen={id => {
-              setSelectedId(id);
-              setDetailsOpen(true);
-            }}
+            onOpen={openTask}
             scrollToTodayToken={todayToken}
             marked={marked}
             onMark={readOnly ? undefined : toggleMark}
@@ -2189,25 +2257,31 @@ function LobViewInner({ workId }: { workId: string }) {
         />
       )}
       {detailsOpen && selected && (
-        <ActivityDetailsDialog onClose={() => setDetailsOpen(false)}>
-          <LobActivityPanel
-            key={selected.id}
-            activity={selected}
-            data={data}
-            baseline={datesBaseline}
-            percents={percents}
-            today={today}
-            readOnly={readOnly}
-            onExecute={run}
-            onClose={() => setDetailsOpen(false)}
-            onSelect={setSelectedId}
-            onCreatePending={canPend ? createPending : undefined}
-            restrictions={canPend ? restrictions.state : undefined}
-            purchases={purchases}
-            onEditPackage={onEditPackage}
-            workId={workId}
-          />
-        </ActivityDetailsDialog>
+        <LobTaskDialog
+          key={selected.id}
+          activity={selected}
+          data={data}
+          baseline={datesBaseline}
+          percents={percents}
+          today={today}
+          readOnly={readOnly}
+          onApply={applyTask}
+          onDelete={() => deleteBlock(selected)}
+          onClose={() => setDetailsOpen(false)}
+          onOpenOther={openTask}
+          onCreatePending={
+            canPend
+              ? () => {
+                  setDetailsOpen(false);
+                  createPending(selected.serviceId);
+                }
+              : undefined
+          }
+          onEditPackage={onEditPackage ? () => onEditPackage(selected.serviceId) : undefined}
+          restrictions={canPend ? restrictions.state : undefined}
+          purchases={purchases}
+          workId={workId}
+        />
       )}
       {pending && (
         <CreatePendingDialog

@@ -332,7 +332,7 @@ test('todas as obras: os quatro números da aba, uma linha por compra em ordem d
   assert.ok(out.result.includes('Sem Linha de Balanço lançada (não entram): Bioma.'));
   assert.ok(
     out.result.includes(
-      'sem pacote ligado, que não viram compra prevista (ligue em "Ligar serviços" da aba Compras ou no painel do bloco da aba 1.1): TAU 9, ATM 2.',
+      'sem pacote ligado, que não viram compra prevista (ligue em "Ligar serviços" da aba Compras ou na janela "Informações da tarefa" da aba 1.1): TAU 9, ATM 2.',
     ),
   );
   assert.ok(!out.result.includes('Não foi possível ler agora'));

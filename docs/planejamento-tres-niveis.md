@@ -3028,3 +3028,33 @@ Gravar nessas obras depende do usuário (uma linha de base manual nova vira a re
 - Atmos, Brizz e Tauá: gravar a linha de base ativa, se o usuário pedir (tabela acima).
 - Medição nova no Essenza, para o IDP sair na data de hoje (a última medição fechada é a M1, de 23/11).
 - A REST traz datas reais, custo por atividade e % esperado: podem alimentar as datas reais dos blocos e um peso por bloco (hoje o custo é por pacote, repartido pela duração), e levar o realizado para o número do Prevision.
+
+## Linha de Balanço: clicar no bloco abre "Informações da tarefa" (10/12/2026)
+
+Pedido do usuário: "no longo prazo, ao clicar em uma tarefa, ele deve abrir uma tela de menu da tarefa mostrando as predecessoras, duração e permitindo alterar essas datas. A ideia é ser parecido com o médio prazo." Publicado como V1.28.1, sem migração.
+
+### Comportamento entregue
+
+- **Abrir.** Um clique num bloco do gráfico (sem arrastar), Enter com o bloco em foco, dois cliques ou um clique numa linha da **Tabela** selecionam o bloco e abrem a janela **"Informações da tarefa"** (`lob-task-dialog.tsx`), no molde da janela do médio prazo (`task-info-dialog.tsx`). Arrastar continua movendo (pacote ou bloco), Ctrl/⌘/Shift+clique continua marcando para excluir, espaço só seleciona e o clique no tracejado da linha de base só seleciona. Em consulta a janela abre sem edição, com "Fechar".
+- **Abas.** Geral: Início, Duração (dias úteis) e Término. Mudar o término refaz a duração pelos dias úteis do calendário da obra (`durationToFinish`), e mudar o início mantém a duração. Quando as predecessoras não deixam começar tão cedo, um aviso mostra a data mínima (`earliestStart`, a mesma conta de `minimumStart`), para onde o servidor leva o bloco. Embaixo ficam a linha de base (início, término e desvio) e Equipe e Unidade, que são do serviço. Predecessoras (N): tabela com tarefa, tipo (Término-a-início ou "Equipe segue"), término da predecessora e espera editável em dias úteis, a lixeira e, para acrescentar, o campo "buscar predecessora…" já existente (`PredecessorPicker`), com a espera e "Adicionar". A lista de candidatas considera o que já foi tirado e posto na janela, e o que fecharia ciclo aparece apagado. Embaixo, as sucessoras, e clicar no nome abre a janela daquela tarefa (só sem alteração pendente). Medição: situação, datas reais e fotos da última medição. Restrições: pacotes de compra e cards do serviço, os mesmos componentes de antes, que gravam na hora. Anotações: a observação.
+- **OK.** `lobTaskCommands` (`lob-task-edits.ts`, puro) compara o que a janela mostrou ao abrir com o que está nela e devolve os comandos nesta ordem: `remove_dependency`, `update_dependency`, `add_dependency`, um `update_activity` com só os campos mudados (início, duração, datas reais, observação) e `update_service` (equipe, unidade). Valida antes de mandar: duração de 1 a 730, espera inteira até ±365, predecessora repetida ou vazia, datas reais no futuro ou fora de ordem, observação acima de 2.000 caracteres. A tela (`applyTask` em `lob-view.tsx`) manda um por um pelo `execute` e guarda **uma entrada só no Desfazer**, com as datas de antes de todos os blocos que andaram e, se alguma ligação mudou, as ligações de antes. Nesse caso o Ctrl+Z vai por `revert_service_edit`, como o de "Editar o pacote". Se o primeiro comando falha, nada foi gravado e a janela mostra o erro. Se falha um do meio, o aviso diz que o que veio antes ficou gravado, e a janela fecha (reabrir mostra o estado real). Um aviso "Tarefa atualizada" diz quantos blocos mudaram de data.
+- **Fechar.** Cancelar, Esc ou o "X". Com alteração não aplicada, a janela pergunta "Descartar as alterações?". Clique fora não fecha, para não perder o que foi digitado. No rodapé: "Criar pendência" (quem tem o Quadro), "Editar o pacote" (datas liberadas no cadeado) e "Excluir bloco". Os dois primeiros esperam o OK ou o Cancelar quando há alteração.
+- **Acima do gráfico.** O painel "Atividade selecionada" (campos que gravavam a cada saída) virou um resumo de uma linha do bloco selecionado: serviço · local, início → término, duração, número de predecessoras, botão "Informações da tarefa" e "x" para limpar a seleção. Sem seleção, o texto explica o clique. O componente `LobActivityPanel` saiu. `lob-activity-panel.tsx` ficou só com `CommitField` e `PhotoLightbox`, usados em outras telas.
+- **Manual da Claudia e tour.** Seções `longo-prazo-linha-de-balanco` e `longo-prazo-bloco-linhas-restricoes-detalhes` (nova "Informações da tarefa", no lugar de "Dois cliques"), menções do painel em Compras, Quadro e "Editar o pacote", e as descrições de `relatorio_compras`. No tour, os passos "Bloco selecionado", "Editar o pacote" e "Criar pendência do serviço" viraram o passo único "Informações da tarefa", porque os botões agora ficam dentro da janela.
+
+### Decisões
+
+- **OK e Cancelar, não gravação campo a campo.** É como no médio prazo, que é a referência do pedido. Também permite trocar várias predecessoras e a duração de uma vez, com um Ctrl+Z só.
+- **A trava das datas (cadeado) não vale para a janela**, como já não valia para o painel: a mudança ali é deliberada. "Editar o pacote" continua exigindo as datas liberadas.
+- **Os pacotes de compra seguem gravando na hora** dentro da aba Restrições, porque são uma ligação do serviço e não do bloco. A aba avisa.
+
+### Validação
+
+- `tests/lob-task-edits.test.ts` (10 testes): valores ao abrir, nada mudou, campos do `update_activity`, ordem dos comandos, espaços, datas reais, recusas, espera, término e duração em dias úteis (sexta + 3 dias = terça; início no sábado), início mínimo pelas predecessoras.
+- Navegador (Chromium, `next dev` com Supabase falso e a API da Linha de Balanço respondida por `planLobCommand` sobre uma obra de 4 locais × 3 serviços). Conferido:
+  - o clique no bloco abre a janela, e mudar o término de 18/12 para 22/12 levou a duração de 4 para 6;
+  - na aba Predecessoras, "Reboco · Térreo" saiu e entrou "Pintura · Térreo" com espera 1;
+  - o OK mandou `remove_dependency`, `add_dependency` e `update_activity`, e o bloco foi para 21/12 empurrado pela predecessora nova, com 6 blocos mudando de data e o aviso;
+  - um Ctrl+Z devolveu início, duração e ligações;
+  - o clique na linha da Tabela abre a janela, e Cancelar com alteração pergunta.
+- Não verificado: tela real logada, com uma obra grande (Atmos, cerca de 600 blocos).

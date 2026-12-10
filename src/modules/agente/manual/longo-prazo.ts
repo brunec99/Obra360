@@ -297,7 +297,7 @@ Até 10/11/2026 esta visão tinha o "Módulo de restrições": o botão "Registr
 
 - O acompanhamento passou para o **"Quadro de Restrições"**, aba 1.4 (até 12/11/2026, "Lista de pendência", na antiga aba 2): um quadro de cards com cinco colunas, prazo em dias úteis, responsável, conversa e checklists. Veja a seção "Quadro de Restrições".
 - As restrições que estavam no quadro antigo **foram copiadas para lá como cards de origem "Restrição"**; nada se perdeu.
-- Para ligar uma pendência a um serviço do longo prazo, use **"Criar pendência do serviço"** no painel do bloco, na visão "Linha de Balanço".
+- Para ligar uma pendência a um serviço do longo prazo, use **"Criar pendência"** no rodapé da janela "Informações da tarefa" (clique no bloco), na visão "Linha de Balanço".
 - Para ligar uma pendência a uma linha do Gantt de legalização (um documento, uma vistoria, um serviço do caminho crítico), use **"Criar pendência"** na barra do Gantt de legalização (19/11/2026).
 
 ## O que continua travando o vagão
@@ -348,7 +348,7 @@ No fim da visão. Uma linha de base é uma fotografia imutável do cronograma do
     id: 'longo-prazo-linha-de-balanco',
     title: 'Linha de Balanço: blocos por serviço e local, arrastar, atrasos, filtros, linhas de base e locais',
     summary:
-      'Visão padrão (estilo Prevision): blocos, arrastar, desfazer, filtros, atrasos, indicadores, painel do bloco, locais, linhas de base, importar do Planejador.',
+      'Visão padrão (estilo Prevision): blocos, arrastar, desfazer, filtros, atrasos, indicadores, "Informações da tarefa", locais, linhas de base, importar do Planejador.',
     keywords: [
       'linha de balanço',
       'linha de balanco',
@@ -384,13 +384,13 @@ A visão "Linha de Balanço" é o cronograma de longo prazo da obra no estilo do
 
 Atmos, Brizz, Essenza e Tauá abrem com a Linha de Balanço do Prevision (datas, avanço na M1 e linha de base; nas três últimas, dependências e calendário); Blentt e Mozine, do Agilean (Blentt atualizado em 25/11/2026). Cargas únicas, sem sincronização.
 
-Passe o mouse sobre um bloco para ver serviço, local, início e término, duração em dias úteis, equipe, previsto até hoje e medido (e as datas da linha de base escolhida, com o desvio). Clique para selecionar: o painel "Atividade selecionada", acima do gráfico, abre com os detalhes.
+Passe o mouse sobre um bloco para ver serviço, local, início e término, duração em dias úteis, equipe, previsto até hoje e medido (e as datas da linha de base escolhida, com o desvio). Clique num bloco (sem arrastar), ou Enter com o bloco em foco, para abrir a janela **"Informações da tarefa"** (desde 10/12/2026; veja a seção dela). Fechada a janela, o bloco fica selecionado e o resumo "Atividade selecionada", acima do gráfico, mostra serviço, local, início, término, duração, quantas predecessoras e o botão "Informações da tarefa" para reabrir.
 
 ## Indicadores
 No alto (desde 02/12/2026, no lugar de "Serviços" e "Locais"): Duração da linha de base (meses corridos do primeiro início ao último término da linha de base do seletor ou, sem escolha, da manual mais recente), Duração do planejamento (os mesmos meses no cronograma atual e a diferença, em vermelho quando passa), Término previsto (e a diferença em dias úteis para a linha de base escolhida no filtro), Avanço físico (real, no peso da aba, com o previsto até hoje, a linha de base até hoje e os blocos atrasados) e "IDP · desempenho de prazo" (real ÷ planejado na última medição fechada; veja a seção "IDP e custos").
 
 ## Arrastar, desfazer e teclado
-- A tela abre com as **datas travadas** (botão do cadeado, "Datas travadas", no cabeçalho do gráfico), para ninguém reprogramar sem querer: travada, arrastar e as setas não mudam nada. Clique no cadeado para liberar ("Datas liberadas") e de novo para travar; a escolha fica guardada no navegador. O painel do bloco selecionado continua editando início e duração mesmo com a trava.
+- A tela abre com as **datas travadas** (botão do cadeado, "Datas travadas", no cabeçalho do gráfico), para ninguém reprogramar sem querer: travada, arrastar e as setas não mudam nada. Clique no cadeado para liberar ("Datas liberadas") e de novo para travar; a escolha fica guardada no navegador. A janela "Informações da tarefa" continua editando início, duração e término mesmo com a trava.
 - Com as datas liberadas, arraste um bloco para mudar o início. A chave "Arrastar: Pacote | Bloco" decide o que anda: em Pacote (padrão), os blocos não iniciados do serviço; em Bloco, ou com Alt + arrastar, só ele. As sucessoras empurradas aparecem já na posição final, e a dica diz o novo início e quantos blocos andam. Nenhum bloco entra antes do fim das predecessoras mais a espera ("limite das predecessoras").
 - Ao soltar, a mudança aparece na hora e é gravada em segundo plano ("Salvando…" e depois "Salvo", ao lado de "Desfazer"). Dá para seguir arrastando: as gravações vão em fila. Se a gravação falhar ou for recusada, a tela volta ao que estava, mostra o motivo e indica "Não salvou".
 - "Desfazer" (ou Ctrl+Z fora de um campo) volta a última mudança de datas, com as sucessoras.
@@ -406,10 +406,8 @@ No alto (desde 02/12/2026, no lugar de "Serviços" e "Locais"): Duração da lin
 - "Tabela" troca o gráfico por uma lista com local, serviço, início, término, duração, início e término na linha de base, desvio, previsto, medido, situação e datas reais, ordenável pelos cabeçalhos.
 - "Atrasos" abre a lista dos blocos atrasados (previsto, medido e atraso em dias úteis); clicar num deles seleciona o bloco no gráfico.
 
-## Painel do bloco selecionado
-"Editar o pacote" (ao lado do serviço) muda o pacote em massa. Início e duração (em dias úteis) editáveis, término calculado, início e término na linha de base com o desvio, equipe e unidade do serviço, observação, as predecessoras ("Depois de", com a espera em dias e a ligação "equipe segue" para o mesmo serviço no local anterior; para ligar uma nova, o campo "buscar predecessora…" filtra os blocos enquanto você digita parte do serviço ou do local, sem diferenciar acento nem maiúscula e com as palavras em qualquer ordem, por exemplo "alv 12" acha "Alvenaria · 12º pavimento"; escolha o bloco na lista, informe a espera em dias úteis e clique em "Ligar"), quantos blocos acompanham ao arrastar, o aviso de atraso com o motivo informado na medição, as datas reais (início real e término real, que a medição preenche e aqui podem ser corrigidas), as fotos da última medição e "Excluir bloco". Um bloco já medido não pode ser excluído.
-
-**"Criar pendência do serviço"**, logo abaixo de equipe e unidade, cria um card no "Quadro de Restrições" (aba 1.4) ligado ao serviço do bloco (ao serviço inteiro, não ao local). Você informa o título, a etiqueta, o tempo de execução em dias úteis e o responsável: a entrega é o dia útil anterior ao primeiro início do serviço na obra (o bloco que começa mais cedo) e acompanha a reprogramação. O botão só aparece para quem tem o Quadro de Restrições liberado; o perfil não muda isso.
+## Janela "Informações da tarefa" (clique no bloco)
+Desde 10/12/2026 o clique no bloco abre a janela "Informações da tarefa" (detalhes na seção de mesmo nome): Geral (início, duração e término editáveis, linha de base, equipe e unidade), Predecessoras (tipo, término e espera de cada uma; para ligar uma nova, o campo "buscar predecessora…" filtra os blocos por parte do serviço ou do local, sem diferenciar acento nem maiúscula e com as palavras em qualquer ordem: "alv 12" acha "Alvenaria · 12º pavimento"), Medição (atraso, datas reais e fotos), Restrições e Anotações. OK grava tudo como um passo só do Ctrl+Z. No rodapé, "Editar o pacote", "Excluir bloco" (bloco já medido não se exclui) e **"Criar pendência"**, que cria um card no "Quadro de Restrições" (aba 1.4) ligado ao serviço inteiro do bloco: título, etiqueta, tempo de execução em dias úteis e responsável; a entrega é o dia útil anterior ao primeiro início do serviço na obra e acompanha a reprogramação. O botão só aparece para quem tem o Quadro de Restrições liberado.
 
 ## Locais, linhas de base e outras ações
 - "Lançar fluxo" abre o lançamento de um fluxo de serviços (veja "Lançar um fluxo"). Sem locais cadastrados, a tela pede para cadastrá-los primeiro.
@@ -608,7 +606,7 @@ Só vai para a obra o que mudou no fluxo desde o lançamento (ou a última atual
 - O Histórico registra "Atualizou a Linha de Balanço pelo fluxo X" com os números.
 
 ## Ligar blocos de fluxos diferentes
-No painel do bloco, o campo "buscar predecessora…" lista todos os blocos da obra, de qualquer fluxo ou criados à mão, na ordem dos locais (de baixo para cima) e dos serviços. A lista desenha 100 de cada vez e carrega mais conforme se rola (ou pelas setas do teclado) até o último bloco, inclusive os locais do alto, como as fachadas; digitar filtra. O bloco que já vem depois do bloco aberto aparece apagado, com o motivo "ligar fecharia um ciclo", e não pode ser escolhido.
+Na aba "Predecessoras" da janela "Informações da tarefa", o campo "buscar predecessora…" lista todos os blocos da obra, de qualquer fluxo ou criados à mão, na ordem dos locais (de baixo para cima) e dos serviços. A lista desenha 100 de cada vez e carrega mais conforme se rola (ou pelas setas do teclado) até o último bloco, inclusive os locais do alto, como as fachadas; digitar filtra. O bloco que já vem depois do bloco aberto aparece apagado, com o motivo "ligar fecharia um ciclo", e não pode ser escolhido.
 
 A Claudia não atualiza a Linha de Balanço pelo fluxo pelo chat; quem pedir deve abrir a Linha de Balanço da obra e responder à pergunta.`,
   },
@@ -838,7 +836,7 @@ Com o custo de todos os pacotes com blocos apropriado, o avanço físico, o prev
     title:
       'Linha de Balanço: datas da linha de base, linhas vermelhas do bloco, restrições e pacotes de compra do serviço e janela de detalhes',
     summary:
-      'Datas da linha de base na Tabela e no painel; linhas vermelhas do que prende o bloco, restrições e pacotes de compra do serviço; dois cliques abrem os detalhes.',
+      '"Informações da tarefa" (clique no bloco): datas, duração, predecessoras, medição, restrições e anotações; linha de base na Tabela; linhas do que prende o bloco.',
     keywords: [
       'pacotes de compra no painel',
       'pacote de compra do serviço',
@@ -849,6 +847,12 @@ Com o custo de todos os pacotes com blocos apropriado, o avanço físico, o prev
       'o que prende o bloco',
       'restrições do serviço',
       'restrições do bloco',
+      'informações da tarefa',
+      'clicar no bloco',
+      'janela da tarefa',
+      'mudar predecessora',
+      'alterar duração do bloco',
+      'alterar datas do bloco',
       'duplo clique',
       'dois cliques',
       'janela de detalhes',
@@ -861,23 +865,30 @@ Com o custo de todos os pacotes com blocos apropriado, o avanço físico, o prev
     screen: 'longo-prazo',
     body: `## Datas da linha de base na Tabela e no painel
 
-Desde 08/12/2026, a **Tabela** tem sempre as colunas "Início (linha de base)", "Término (linha de base)" e "Desvio (dias úteis)", e o **painel do bloco** tem, abaixo de "Término", as linhas "Início (base)", "Término (base)" (com a duração em dias úteis) e "Desvio", com o nome da linha de base embaixo. Antes elas só apareciam com uma linha de base escolhida no seletor. As datas vêm da linha de base escolhida no seletor "Linha de base" ou, sem escolha, da manual mais recente, a mesma do IDP: a opção vazia do seletor diz "IDP e datas: <nome>", e o cabeçalho da coluna mostra o nome ao passar o mouse. As automáticas só valem quando escolhidas. Bloco criado depois da linha de base mostra "não estava na linha de base"; sem nenhuma para comparar (nenhuma escolhida e nenhuma manual), as datas ficam "—". O gráfico só desenha o tracejado da linha de base quando ela é escolhida.
+Desde 08/12/2026, a **Tabela** tem sempre as colunas "Início (linha de base)", "Término (linha de base)" e "Desvio (dias úteis)", e a janela **"Informações da tarefa"** tem, na aba Geral, o quadro "Linha de base" com "Início (base)", "Término (base)" (com a duração em dias úteis) e "Desvio", com o nome da linha de base embaixo. Antes elas só apareciam com uma linha de base escolhida no seletor. As datas vêm da linha de base escolhida no seletor "Linha de base" ou, sem escolha, da manual mais recente, a mesma do IDP: a opção vazia do seletor diz "IDP e datas: <nome>", e o cabeçalho da coluna mostra o nome ao passar o mouse. As automáticas só valem quando escolhidas. Bloco criado depois da linha de base mostra "não estava na linha de base"; sem nenhuma para comparar (nenhuma escolhida e nenhuma manual), as datas ficam "—". O gráfico só desenha o tracejado da linha de base quando ela é escolhida.
 
 ## Um clique: o que prende o bloco
 
 Desde 24/11/2026, ao clicar num bloco da visão "Linha de Balanço", o gráfico desenha **linhas vermelhas finas** com seta: de cada **predecessora** até o bloco e do bloco até cada **sucessora**. São as dependências cadastradas em "Depois de" (inclusive as de "equipe segue"); só aparecem as do bloco selecionado, entre blocos visíveis no filtro, e somem enquanto você arrasta. Bloco sem dependência não ganha linha. Não confunda com o **contorno** vermelho, que marca atraso.
 
-## Restrições do serviço no painel
+## Restrições do serviço na janela da tarefa
 
-No painel do bloco, abaixo de equipe e unidade, a lista **"Restrições do serviço (N em aberto)"** mostra os cards do Quadro de Restrições (aba 1.4) ligados ao serviço do bloco: título, etiqueta (MAT, EQP, MO, SST, Método ou "Sem etiqueta", desde 01/12/2026; EQP desde 09/12/2026) e, no card de compra, o pacote, sinal de prazo ("Atrasada…", "Começa em…"), coluna, data de entrega, "começar até", responsável, motivo da pausa e o começo da descrição. Clicar no título abre o card no quadro. As concluídas e canceladas ficam em "Ver N já concluídas ou canceladas". As restrições são do **serviço inteiro**, em todos os locais, como o botão "Criar pendência do serviço", e a lista atualiza quando um card é criado por ele ou pela Claudia. Restrições avulsas ou ligadas a tarefas do médio prazo não aparecem aqui: estão no quadro. A lista só existe para quem tem o Quadro de Restrições liberado.
+Na aba **"Restrições"** da janela "Informações da tarefa", a lista **"Restrições do serviço (N em aberto)"** mostra os cards do Quadro de Restrições (aba 1.4) ligados ao serviço do bloco: título, etiqueta (MAT, EQP, MO, SST, Método ou "Sem etiqueta", desde 01/12/2026; EQP desde 09/12/2026) e, no card de compra, o pacote, sinal de prazo ("Atrasada…", "Começa em…"), coluna, data de entrega, "começar até", responsável, motivo da pausa e o começo da descrição. Clicar no título abre o card no quadro. As concluídas e canceladas ficam em "Ver N já concluídas ou canceladas". As restrições são do **serviço inteiro**, em todos os locais, como o botão "Criar pendência" do rodapé da janela, e a lista atualiza quando um card é criado por ele ou pela Claudia. Restrições avulsas ou ligadas a tarefas do médio prazo não aparecem aqui: estão no quadro. A lista só existe para quem tem o Quadro de Restrições liberado.
 
-## Pacotes de compra no painel (desde 09/12/2026)
+## Pacotes de compra na janela da tarefa (desde 09/12/2026)
 
-Logo abaixo das restrições, a seção **"Pacotes de compra"** do painel do bloco mostra, para quem tem o módulo Compras ou edita a Linha de Balanço, os pacotes de compra ligados ao **serviço** do bloco (a ligação é do serviço inteiro na obra, não do pavimento): o nome do pacote com a etiqueta (MAT ou EQP), o lead time em dias úteis, o **"começar até"** da compra (a véspera útil do início do primeiro bloco do serviço menos o lead time, no calendário da obra) e o card do Quadro de Restrições dessa compra, ou **"sem card"** com o botão **"Criar card"**, que abre o formulário do quadro já preenchido ("Comprar: pacote · serviço", etiqueta, pacote, serviço, lead time). O botão **"+ Ligar outro pacote"** liga mais um pacote ao serviço, com o lead time próprio, e o "x" de cada linha desliga; as duas ações entram no histórico da Linha de Balanço. Quem tem só o papel consulta vê a seção sem os botões. Serviço marcado "Não precisa de compra" (na tela "Ligar serviços" da aba Compras) mostra essa marca no lugar dos pacotes. O que se vê aqui é o mesmo da aba Compras do Dashboard geral, uma obra e um serviço por vez (seções da tela "Compras").
+Na mesma aba "Restrições", acima das restrições, a seção **"Pacotes de compra"** mostra, para quem tem o módulo Compras ou edita a Linha de Balanço, os pacotes de compra ligados ao **serviço** do bloco (a ligação é do serviço inteiro na obra, não do pavimento): o nome do pacote com a etiqueta (MAT ou EQP), o lead time em dias úteis, o **"começar até"** da compra (a véspera útil do início do primeiro bloco do serviço menos o lead time, no calendário da obra) e o card do Quadro de Restrições dessa compra, ou **"sem card"** com o botão **"Criar card"**, que abre o formulário do quadro já preenchido ("Comprar: pacote · serviço", etiqueta, pacote, serviço, lead time). O botão **"+ Ligar outro pacote"** liga mais um pacote ao serviço, com o lead time próprio, e o "x" de cada linha desliga; as duas ações entram no histórico da Linha de Balanço. Quem tem só o papel consulta vê a seção sem os botões. Serviço marcado "Não precisa de compra" (na tela "Ligar serviços" da aba Compras) mostra essa marca no lugar dos pacotes. O que se vê aqui é o mesmo da aba Compras do Dashboard geral, uma obra e um serviço por vez (seções da tela "Compras").
 
-## Dois cliques: janela de detalhes
+## Informações da tarefa (um clique no bloco, desde 10/12/2026)
 
-Dois cliques num bloco abrem os **detalhes numa janela**, como o duplo clique numa tarefa do médio prazo: é o mesmo painel (datas, duração, dependências, equipe, unidade, restrições e pacotes de compra do serviço, situação, fotos da medição e excluir), com os mesmos campos editáveis para quem edita. Esc, o "X" ou um clique fora fecham. O painel acima do gráfico continua aparecendo com um clique.`,
+Um clique num bloco do gráfico (sem arrastar), Enter com o bloco em foco, dois cliques ou um clique numa linha da **Tabela** abrem a janela **"Informações da tarefa"**, no molde da do médio prazo. Pedido do usuário em 10/12/2026; antes, o clique preenchia o painel "Atividade selecionada" acima do gráfico (que ficava fora da vista com o gráfico rolado) e só os dois cliques abriam uma janela. Abas:
+- **Geral**: Início, Duração (dias úteis) e Término. Mudar o término refaz a duração pelos dias úteis do calendário da obra; mudar o início mantém a duração. Se as predecessoras não deixam começar tão cedo, um aviso diz a data mínima (o bloco vai para ela ao aplicar). Embaixo, a linha de base (início, término, desvio) e Equipe e Unidade, que valem para o serviço inteiro.
+- **Predecessoras (N)**: tabela com tarefa (serviço · local), tipo (Término-a-início ou "Equipe segue"), término da predecessora e espera em dias úteis (negativa antecipa), editável, e a lixeira para retirar. Para acrescentar, o campo "buscar predecessora…", a espera e "Adicionar" (a linha nova leva a marca "nova"). Embaixo, as sucessoras e quantos blocos acompanham. Clicar no nome de uma predecessora ou sucessora abre a janela dela (só sem alteração pendente).
+- **Medição**: situação (previsto até hoje × medido, atraso e motivo informado), Início real e Término real (corrigir ou limpar) e as fotos da última medição.
+- **Restrições** (para quem tem o Quadro ou Compras): pacotes de compra e restrições do serviço. Os pacotes gravam na hora, fora do OK.
+- **Anotações**: a observação do bloco.
+
+**OK** aplica tudo de uma vez, nesta ordem: ligações retiradas, esperas mudadas, ligações novas, o bloco (início, duração, datas reais e observação) e o serviço (equipe e unidade). As sucessoras são empurradas só se o novo término chegar nelas. Vira **um passo só no Ctrl+Z**, que volta as datas de todos os blocos que andaram e as ligações. Um aviso "Tarefa atualizada" diz quantos blocos mudaram de data. **Cancelar**, Esc ou o "X" fecham; com algo mexido, perguntam "Descartar as alterações?". Clique fora não fecha. No rodapé: "Criar pendência" (quem tem o Quadro), "Editar o pacote" (datas liberadas no cadeado) e "Excluir bloco"; os dois primeiros esperam o OK ou o Cancelar se houver alteração. Em consulta, tudo aparece sem edição e o botão é "Fechar".`,
   },
   {
     id: 'longo-prazo-lob-pacote',
@@ -929,7 +940,7 @@ Fica no cabeçalho do gráfico, ao lado do cadeado. Abre em **Pacote**, e a esco
 - Um arrasto é uma gravação só e um Ctrl+Z só: "Desfazer" volta o pacote e as sucessoras empurradas de uma vez.
 
 ## O botão "Editar o pacote"
-Fica no painel do bloco selecionado (e na janela de detalhes, aberta com dois cliques), ao lado do nome do serviço. Só aparece com as datas liberadas no cadeado; quem só consulta não vê o botão. A janela tem:
+Fica no rodapé da janela "Informações da tarefa" (clique no bloco). Só aparece com as datas liberadas no cadeado; quem só consulta não vê o botão. A janela tem:
 - **Pacote**: o serviço do bloco selecionado.
 - **Locais**: todos vêm marcados; use "Todos", "Nenhum" ou marque um a um. Os blocos já iniciados ficam de fora.
 - **Duração**: vazio mantém a duração de cada bloco; preenchido, aplica N dias úteis em todos os locais marcados.
@@ -976,7 +987,7 @@ O botão "Nova tarefa", ao lado de "Lançar fluxo", cria um bloco à mão, sem l
 - Serviço: um da obra ou "+ Novo serviço…" (nome e cor; nome repetido é recusado).
 - Local: o local em que o serviço já tem bloco aparece desabilitado, porque cada serviço tem um bloco por local.
 - Início (vai para o dia útil seguinte se cair em dia sem trabalho), duração em dias úteis (sugere a mais comum do serviço) e, se quiser, uma predecessora com espera. A janela mostra o término e, se a predecessora obrigar, a data em que o bloco vai começar.
-- "Criar tarefa" grava o serviço novo (se houver), o bloco e a ligação, nessa ordem, e seleciona o bloco. Os demais dados (equipe, observação, mais predecessoras) se editam no painel do bloco. Sem locais cadastrados, o botão pede para cadastrá-los primeiro.
+- "Criar tarefa" grava o serviço novo (se houver), o bloco e a ligação, nessa ordem, e seleciona o bloco. Os demais dados (equipe, observação, mais predecessoras) se editam na janela "Informações da tarefa" (clique no bloco). Sem locais cadastrados, o botão pede para cadastrá-los primeiro.
 
 ## Remover folgas
 O botão "Remover folgas", no cabeçalho do gráfico (ao lado de "Caminho crítico"), recalcula o cronograma "o mais cedo possível": cada bloco **não iniciado** que tem predecessora passa a começar logo depois dela (término da predecessora + espera, em dias úteis do calendário da obra). Isso tira a folga dada à mão e corrige o bloco que estava antes do fim das predecessoras. Bloco sem predecessora e bloco já iniciado (com início real) ficam onde estão; as durações não mudam.

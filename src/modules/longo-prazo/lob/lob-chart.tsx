@@ -126,8 +126,8 @@ export interface LobChartProps {
   /** Ao soltar o arrasto do pacote (ou pelas setas): o deslocamento PEDIDO, em dias úteis com sinal.
    * Quem recebe confere o limite das predecessoras (o pacote pode andar menos, ou nada) e grava. */
   onMovePackage?: (serviceId: string, deltaDays: number) => void;
-  /** Duplo clique num bloco (24/11/2026): quem recebe abre os detalhes dele num diálogo, como o duplo
-   * clique na tarefa do médio prazo. */
+  /** Clique num bloco sem arrastar, Enter nele ou duplo clique (10/12/2026; antes, desde 24/11, só o duplo
+   * clique): quem recebe abre a janela "Informações da tarefa", como no médio prazo. */
   onOpen?: (id: string) => void;
   /** Blocos marcados para excluir em lote (02/12/2026): contorno tracejado. Com `onMark`, Ctrl+clique,
    * ⌘+clique ou Shift+clique num bloco marca ou desmarca, sem selecionar nem arrastar. */
@@ -1127,10 +1127,12 @@ export function LobChart(props: LobChartProps) {
     if (block) {
       if (!drag.moved) {
         focusNextRef.current = drag.id;
-        // O painel da atividade abre acima do gráfico e o empurra para baixo antes de o `click` chegar:
-        // o clique cairia fora do bloco e desfaria a seleção. Quem selecionou foi este soltar.
+        // O resumo da atividade selecionada, acima do gráfico, muda de altura antes de o `click` chegar e
+        // empurra o gráfico: o clique cairia fora do bloco e desfaria a seleção. Quem selecionou foi este
+        // soltar; e clique sem arrasto abre as informações da tarefa (10/12/2026).
         justDraggedRef.current = true;
         onSelect(drag.id);
+        props.onOpen?.(drag.id);
       } else {
         justDraggedRef.current = true;
         // Quem recebe aplica o movimento na hora (mesma regra da prévia): o bloco e as sucessoras já
@@ -1168,9 +1170,10 @@ export function LobChart(props: LobChartProps) {
       onSelect(ghostId);
     } else if (!id) onSelect(undefined);
     else if (readOnly) {
-      // Em modo edição o soltar do ponteiro já selecionou.
+      // Em modo edição o soltar do ponteiro já selecionou e abriu.
       focusNextRef.current = id;
       onSelect(id);
+      props.onOpen?.(id);
     }
   }
   function onPointerOver(e: PointerEvent<SVGSVGElement>) {
@@ -1187,8 +1190,10 @@ export function LobChart(props: LobChartProps) {
     const block = id ? layout.blockById.get(id) : undefined;
     if (!id || !block) return;
     if (e.key === 'Enter' || e.key === ' ') {
+      // Enter abre as informações da tarefa, como o clique; espaço só seleciona.
       e.preventDefault();
       onSelect(id);
+      if (e.key === 'Enter') props.onOpen?.(id);
     } else if (e.key === 'Escape') {
       onSelect(undefined);
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {

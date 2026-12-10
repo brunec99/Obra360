@@ -110,6 +110,7 @@ export function LobTable({
   visibleLocalIds,
   selectedId,
   onSelect,
+  onOpen,
   marked,
   onMark,
 }: {
@@ -124,6 +125,9 @@ export function LobTable({
   visibleLocalIds?: ReadonlySet<string>;
   selectedId?: string;
   onSelect: (id: string | undefined) => void;
+  /** Clique na linha abre a janela "Informações da tarefa" do bloco (10/12/2026), como no gráfico. Sem ela,
+   * o clique só seleciona (e, na linha já selecionada, limpa). */
+  onOpen?: (id: string) => void;
   /** Blocos marcados para excluir em lote (02/12/2026). Com `onMark`, a tabela ganha a coluna de caixas de
    * marcar, e a do cabeçalho marca ou desmarca todas as linhas à vista (as dos filtros). */
   marked?: ReadonlySet<string>;
@@ -164,8 +168,13 @@ export function LobTable({
 
   const toggleSort = (key: SortKey) =>
     setSort(current => ({ key, direction: current.key === key && current.direction === 'asc' ? 'desc' : 'asc' }));
-  /** Clicar na linha seleciona; clicar na linha já selecionada limpa a seleção. */
-  const select = (id: string) => onSelect(id === selectedId ? undefined : id);
+  /** Clicar na linha seleciona e abre as informações da tarefa; sem `onOpen`, clicar na linha já
+   * selecionada limpa a seleção. */
+  const select = (id: string) => {
+    if (!onOpen) return onSelect(id === selectedId ? undefined : id);
+    onSelect(id);
+    onOpen(id);
+  };
   const selectFromButton = (e: MouseEvent<HTMLButtonElement>, id: string) => {
     e.stopPropagation();
     select(id);

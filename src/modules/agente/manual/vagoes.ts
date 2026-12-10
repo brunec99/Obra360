@@ -387,7 +387,7 @@ O card **não trava vagão**. Ele é acompanhamento e cobrança. O que bloqueia 
 - **Pausado continua contando prazo**: a pausa não para o relógio.
 - **Concluir com item de checklist ainda aberto** pede confirmação antes.
 
-Desde 16/11/2026 o quadro ocupa a altura da janela e **cada coluna rola os próprios cards**: o cabeçalho, os filtros, os contadores, o título da coluna e o "+ Nova pendência" do pé de "A fazer" ficam parados. No celular a página inteira continua rolando.
+**Cada coluna rola os próprios cards**. Desde 10/12/2026 o quadro tem a altura da tela abaixo da barra de cima: rolada a página até ele (passando cabeçalho, filtros e contadores), as colunas vão até a base; saiu também o vazio em branco embaixo dele. No celular a página inteira rola.
 
 ## Prazo em dias úteis
 
@@ -409,9 +409,9 @@ Cards em "Concluído" e "Cancelado" não têm sinal de prazo.
 
 1. **"+ Nova pendência"**, no próprio quadro. Em "Ligar a" você escolhe "Tarefa do médio prazo" (o padrão desde 16/11/2026), "Serviço do longo prazo" ou "Sem ligação" (card avulso: título, data de término, tempo de execução e responsável). Nas duas primeiras você escolhe depois a tarefa ou o serviço numa lista (com busca pelo nome quando a lista é longa). O card nasce igual ao criado pelos botões abaixo: a entrega vem da tarefa ou do serviço e só o lead time é digitado. A lista de tarefas é a do cronograma vivo mais recente do médio prazo; tarefa-resumo aparece, mas não pode ser escolhida. A lista de serviços traz os que já têm bloco lançado na Linha de Balanço.
 2. **Numa tarefa do médio prazo** (aba 1.2): selecione a tarefa e use "Criar pendência" na barra de ferramentas do cronograma, ou o mesmo botão no rodapé de "Informações da tarefa".
-3. **Num serviço do longo prazo** (aba 1.1, visão "Linha de Balanço"): clique num bloco do serviço e use "Criar pendência do serviço" no painel do bloco.
+3. **Num serviço do longo prazo** (aba 1.1, visão "Linha de Balanço"): clique num bloco do serviço e use "Criar pendência" no rodapé da janela "Informações da tarefa".
 
-Em todas as formas, e também pela Claudia, o card só é criado com a **etiqueta** escolhida: MAT, EQP, MO, SST ou Método (veja a seção "Etiqueta das restrições, pacote de compra no card e filtros"). Desde 09/12/2026 há uma quarta porta para o card de compra: o botão **"Criar card"** da aba Compras do Dashboard geral e da seção "Pacotes de compra" do painel do bloco (aba 1.1), que abre este formulário já preenchido com o título "Comprar: pacote · serviço", a etiqueta, o pacote, o serviço e o lead time (seções da tela "Compras").
+Em todas as formas, e também pela Claudia, o card só é criado com a **etiqueta** escolhida: MAT, EQP, MO, SST ou Método (veja a seção "Etiqueta das restrições, pacote de compra no card e filtros"). Desde 09/12/2026 há uma quarta porta para o card de compra: o botão **"Criar card"** da aba Compras do Dashboard geral e da seção "Pacotes de compra" da janela "Informações da tarefa" (aba 1.1), que abre este formulário já preenchido com o título "Comprar: pacote · serviço", a etiqueta, o pacote, o serviço e o lead time (seções da tela "Compras").
 
 Nos cards criados pelo médio ou pelo longo prazo você informa só o título, a etiqueta, o tempo de execução e o responsável. No card **MAT ou EQP ligado a um serviço da Linha de Balanço**, desde 09/12/2026, há ainda o campo **"Pacote de compra"**, obrigatório quando existe pacote cadastrado dessa etiqueta: o formulário sugere o pacote ligado ao serviço (ou os pacotes, quando há mais de um), e o **tempo de execução vem sugerido** pelo lead time da ligação, podendo ser trocado. Sem pacote cadastrado da etiqueta, o campo não aparece e o card nasce como antes. A **entrega é o dia útil anterior ao início** da tarefa (ou ao primeiro início do serviço na obra) e **acompanha a reprogramação**: se a tarefa ou o serviço mudar de data, a entrega do card muda junto, sem ninguém editar. Nesses cards a data não é digitada. Se a tarefa ou o serviço de origem for excluído, o card fica com a última data conhecida.
 
@@ -490,7 +490,7 @@ MAT e EQP são as duas etiquetas **de compra**: são elas que a central de compr
 
 ## Ao criar
 
-A etiqueta é escolhida num dos cinco botões (MAT, EQP, MO, SST, Método) em todo lugar onde se cria uma restrição: o formulário **"+ Nova pendência"** do quadro e os botões **"Criar pendência"** do médio prazo (aba 1.2), **"Criar pendência do serviço"** da Linha de Balanço (aba 1.1), **"Criar pendência"** do Gantt de legalização (aba 1.1) e, desde 09/12/2026, **"Criar card"** da aba Compras e do painel do bloco, que já vem com a etiqueta do pacote. Nos demais, nenhuma vem marcada: sem escolher, o card não é criado. A Claudia também pede a etiqueta quando cadastra restrições pelo chat; se o relato não deixar claro o tipo, ela pergunta.
+A etiqueta é escolhida num dos cinco botões (MAT, EQP, MO, SST, Método) em todo lugar onde se cria uma restrição: o formulário **"+ Nova pendência"** do quadro e os botões **"Criar pendência"** do médio prazo (aba 1.2), **"Criar pendência"** da janela da tarefa da Linha de Balanço e do Gantt de legalização (aba 1.1) e, desde 09/12/2026, **"Criar card"** da aba Compras e da janela da tarefa, que já vem com a etiqueta do pacote. Nos demais, nenhuma vem marcada: sem escolher, o card não é criado. A Claudia também pede a etiqueta quando cadastra restrições pelo chat; se o relato não deixar claro o tipo, ela pergunta.
 
 ## Pacote de compra no card (desde 09/12/2026)
 

@@ -1,0 +1,799 @@
+'use client';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Camera, ClipboardList, Layers, Plus, Trash2, X } from 'lucide-react';
+import {
+  activityFinish,
+  baselineDeviation,
+  byRound,
+  delayDays,
+  descendants,
+  isLate,
+  nextWorkday,
+  plannedPercent,
+  type LobActivity,
+  type LobBaseline,
+  type LobCommand,
+  type LobData,
+  type LobPhoto,
+  type LocalDate,
+} from '@/domain/lob';
+import { isLocalDate } from '@/domain/long-term-plan';
+import { useConfirm } from '@/modules/layout/confirm';
+import { formatDate, formatTimestamp } from '@/shared/format';
+import { openNativePicker } from '@/shared/native-picker';
+import { PhotoLightbox } from './lob-activity-panel';
+import { DEVIATION_COLORS, deviationText, predecessorChoices } from './lob-model';
+import {
+  durationToFinish,
+  earliestStart,
+  lobTaskCommands,
+  lobTaskValues,
+  parseLag,
+  taskFinish,
+  type LobTaskPredecessor,
+  type LobTaskValues,
+} from './lob-task-edits';
+import { PredecessorPicker } from './predecessor-picker';
+import { ServicePackages, type ServicePackagesHook } from './service-packages';
+import { ServiceRestrictions, type ServiceRestrictionsState } from './service-restrictions';
+
+/* "Informações da tarefa" da Linha de Balanço (10/12/2026, pedido do usuário): clicar num bloco, no
+ * gráfico ou na Tabela, abre esta janela, no molde da do médio prazo (abas Geral, Predecessoras,
+ * Medição, Restrições e Anotações; OK aplica tudo de uma vez, Cancelar descarta). Substitui o painel
+ * "Atividade selecionada" que ficava acima do gráfico (e a janela do duplo clique, que era o mesmo
+ * painel): campo a campo, ele gravava a cada saída de campo e, rolado o gráfico, ficava fora da vista.
+ * As regras dos comandos estão em `lob-task-edits.ts`. */
+
+export type LobTaskTab = 'geral' | 'predecessoras' | 'medicao' | 'restricoes' | 'anotacoes';
+
+const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const dateLabel = (date: LocalDate) => `${WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]} ${formatDate(date)}`;
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const Swatch = ({ color }: { color: string }) => (
+  <span aria-hidden className="inline-block h-3 w-3 shrink-0 rounded-sm" style={{ background: color }} />
+);
+
+export interface LobTaskDialogProps {
+  activity: LobActivity;
+  data: LobData;
+  /** Linha de base das datas: a escolhida no seletor ou, sem escolha, a manual mais recente (08/12/2026). */
+  baseline?: LobBaseline;
+  percents: Record<string, number>;
+  today: LocalDate;
+  /** Consulta: tudo à vista, nada se altera. */
+  readOnly: boolean;
+  initialTab?: LobTaskTab;
+  /** Manda os comandos do OK, em ordem, como um passo só no "Desfazer". Devolve a mensagem de erro quando
+   * nada foi gravado (a janela fica aberta com ela); com parte gravada, quem chamou avisa e a janela fecha. */
+  onApply: (commands: LobCommand[]) => Promise<string | undefined>;
+  /** Exclui o bloco (pergunta antes); devolve verdadeiro se excluiu. */
+  onDelete: () => Promise<boolean>;
+  onClose: () => void;
+  /** Abre outra tarefa (predecessora ou sucessora) no lugar desta. */
+  onOpenOther: (id: string) => void;
+  /** "Criar pendência do serviço" (Quadro de Restrições, aba 1.4). Ausente para quem não abre o quadro. */
+  onCreatePending?: () => void;
+  /** "Editar o pacote" (25/11/2026). Ausente em consulta ou sem o serviço. */
+  onEditPackage?: () => void;
+  restrictions?: ServiceRestrictionsState;
+  purchases?: ServicePackagesHook;
+  workId: string;
+}
+
+export function LobTaskDialog({
+  activity,
+  data,
+  baseline,
+  percents,
+  today,
+  readOnly,
+  initialTab = 'geral',
+  onApply,
+  onDelete,
+  onClose,
+  onOpenOther,
+  onCreatePending,
+  onEditPackage,
+  restrictions,
+  purchases,
+  workId,
+}: LobTaskDialogProps) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const confirm = useConfirm();
+  const calendar = data.calendar;
+  const service = data.services.find(s => s.id === activity.serviceId);
+  const local = data.locals.find(l => l.id === activity.localId);
+  // O ponto de partida fica guardado: o OK compara com o que a janela mostrou ao abrir.
+  const [start] = useState(() => lobTaskValues(activity, data.dependencies, service));
+  const [values, setValues] = useState<LobTaskValues>(start);
+  const [tab, setTab] = useState<LobTaskTab>(initialTab);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [newPredecessor, setNewPredecessor] = useState('');
+  const [newLag, setNewLag] = useState('0');
+  const [pickerVersion, setPickerVersion] = useState(0);
+  const [viewing, setViewing] = useState<LobPhoto>();
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => dialog?.close();
+  }, []);
+
+  const set = <K extends keyof LobTaskValues>(key: K, value: LobTaskValues[K]) => setValues(v => ({ ...v, [key]: value }));
+  const setRow = (index: number, patch: Partial<LobTaskPredecessor>) =>
+    set(
+      'predecessors',
+      values.predecessors.map((r, i) => (i === index ? { ...r, ...patch } : r)),
+    );
+
+  const serviceName = (id: string) => data.services.find(s => s.id === id)?.name ?? 'Serviço';
+  const localName = (id: string) => data.locals.find(l => l.id === id)?.name ?? 'local';
+  const colorOf = (id: string) => data.services.find(s => s.id === id)?.color ?? '#8ea4b7';
+  const byId = useMemo(() => new Map(data.activities.map(a => [a.id, a])), [data.activities]);
+  const label = (a: LobActivity) => `${serviceName(a.serviceId)} · ${localName(a.localId)}`;
+  const title = label(activity);
+  const editing = !readOnly && !saving;
+  const unapplied = !readOnly && JSON.stringify(values) !== JSON.stringify(start);
+
+  // ─── Datas ──────────────────────────────────────────────────────────────
+  const finish = taskFinish(values.start, values.duration, calendar);
+  const minimum = earliestStart(values.predecessors, byId, calendar);
+  const wanted = isLocalDate(values.start) ? nextWorkday(values.start, calendar) : undefined;
+  const pushed = !!minimum && !!wanted && minimum > wanted;
+  const followers = descendants(data.dependencies, activity.id);
+  const successors = data.dependencies.filter(d => d.predecessorId === activity.id);
+  const deviation = baseline
+    ? baselineDeviation(
+        activity,
+        baseline.snapshot.find(e => e.activityId === activity.id),
+        calendar,
+      )
+    : undefined;
+  const changeFinish = (next: string) => {
+    if (!isLocalDate(next) || !isLocalDate(values.start)) return;
+    const days = durationToFinish(values.start, next, calendar);
+    if (days < 1) {
+      setError('O término não pode vir antes do início.');
+      return;
+    }
+    setError('');
+    set('duration', String(days));
+  };
+
+  // ─── Situação e medição ───────────────────────────────────────────────────
+  const measured = percents[activity.id] ?? 0;
+  const planned = plannedPercent(activity, today, calendar);
+  const late = isLate(activity, percents[activity.id], today, calendar);
+  const delay = delayDays(activity, percents[activity.id], today, calendar);
+  const rounds = [...data.measurements].sort(byRound);
+  const lastItem = rounds
+    .map(m => data.items.find(i => i.measurementId === m.id && i.activityId === activity.id))
+    .filter(Boolean)
+    .pop();
+  const mine = data.photos.filter(p => p.activityId === activity.id);
+  const photoRound = [...rounds].reverse().find(m => mine.some(p => p.measurementId === m.id));
+  const photos = photoRound ? mine.filter(p => p.measurementId === photoRound.id) : [];
+
+  // ─── Predecessoras ────────────────────────────────────────────────────────
+  // Candidatas pelas ligações da janela (as retiradas voltam à lista, as acrescentadas saem dela): o que
+  // fecharia um ciclo aparece apagado, com o motivo.
+  const candidates = useMemo(
+    () =>
+      predecessorChoices(
+        {
+          ...data,
+          dependencies: [
+            ...data.dependencies.filter(d => d.successorId !== activity.id),
+            ...values.predecessors.map(
+              r => ({ predecessorId: r.predecessorId, successorId: activity.id }) as (typeof data.dependencies)[number],
+            ),
+          ],
+        },
+        activity.id,
+      ),
+    [data, activity.id, values.predecessors],
+  );
+  const addPredecessor = () => {
+    const lag = parseLag(newLag);
+    if (!newPredecessor || lag === undefined) return;
+    set('predecessors', [...values.predecessors, { predecessorId: newPredecessor, kind: 'fs', lag: String(lag) }]);
+    setNewPredecessor('');
+    setNewLag('0');
+    setPickerVersion(v => v + 1);
+  };
+
+  const tabs: { id: LobTaskTab; label: string }[] = [
+    { id: 'geral', label: 'Geral' },
+    { id: 'predecessoras', label: `Predecessoras (${values.predecessors.length})` },
+    { id: 'medicao', label: 'Medição' },
+    ...(restrictions || purchases ? [{ id: 'restricoes' as const, label: 'Restrições' }] : []),
+    { id: 'anotacoes', label: 'Anotações' },
+  ];
+
+  async function ok() {
+    if (readOnly) return onClose();
+    let commands: LobCommand[];
+    try {
+      commands = lobTaskCommands(activity, start, values, today);
+    } catch (e) {
+      setError((e as Error).message);
+      return;
+    }
+    if (!commands.length) return onClose();
+    setSaving(true);
+    setError('');
+    const message = await onApply(commands);
+    setSaving(false);
+    if (message) setError(message);
+    else onClose();
+  }
+  const remove = async () => {
+    if (await onDelete()) onClose();
+  };
+  /** Fecha perguntando antes, se algo foi mexido e não aplicado. */
+  const close = async () => {
+    if (
+      unapplied &&
+      !(await confirm({
+        title: 'Descartar as alterações?',
+        description: 'O que foi mexido nesta janela ainda não foi aplicado.',
+        confirmLabel: 'Descartar',
+        tone: 'danger',
+      }))
+    )
+      return;
+    onClose();
+  };
+
+  const tabClass = (on: boolean) =>
+    `-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-semibold transition-colors ${on ? 'border-primary text-primary-ink' : 'border-transparent text-slate-500 hover:text-slate-800'}`;
+  const fieldLabel = 'block text-xs font-semibold text-slate-600';
+  const blockedByChanges = 'Aplique (OK) ou cancele as alterações antes';
+
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="lob-task-title"
+      data-tour="longo-lob-detalhes"
+      onCancel={e => {
+        e.preventDefault();
+        void close();
+      }}
+      className="m-auto max-h-[92vh] w-[min(95vw,52rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 shadow-xl backdrop:bg-slate-900/55"
+    >
+      <form
+        className="flex max-h-[92vh] flex-col"
+        onSubmit={e => {
+          e.preventDefault();
+          void ok();
+        }}
+      >
+        <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4">
+          <div className="min-w-0">
+            <p className="eyebrow">Informações da tarefa</p>
+            <h3 id="lob-task-title" className="mt-1 flex items-center gap-2 text-base font-bold text-slate-900">
+              <Swatch color={service?.color ?? '#8ea4b7'} />
+              <span className="truncate">{title}</span>
+            </h3>
+            <p className="mt-0.5 text-xs tabular-nums text-slate-500">
+              {dateLabel(activity.start)} → {dateLabel(activityFinish(activity, calendar))} ·{' '}
+              {plural(activity.durationDays, 'dia útil', 'dias úteis')} · previsto até hoje {planned}% · medido {measured}%
+            </p>
+          </div>
+          <button type="button" className="button-ghost shrink-0 px-2" onClick={() => void close()} aria-label="Fechar sem aplicar">
+            <X size={16} aria-hidden />
+          </button>
+        </div>
+        <div
+          role="tablist"
+          aria-label="Informações da tarefa"
+          className="flex shrink-0 gap-1 overflow-x-auto border-b border-slate-200 px-5"
+        >
+          {tabs.map(t => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              id={`lob-task-tab-${t.id}`}
+              aria-controls={`lob-task-panel-${t.id}`}
+              aria-selected={tab === t.id}
+              tabIndex={tab === t.id ? 0 : -1}
+              className={tabClass(tab === t.id)}
+              onClick={() => setTab(t.id)}
+              onKeyDown={e => {
+                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+                e.preventDefault();
+                const at = tabs.findIndex(x => x.id === tab) + (e.key === 'ArrowRight' ? 1 : -1);
+                const next = tabs[(at + tabs.length) % tabs.length].id;
+                setTab(next);
+                requestAnimationFrame(() => document.getElementById(`lob-task-tab-${next}`)?.focus());
+              }}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <div
+          role="tabpanel"
+          id={`lob-task-panel-${tab}`}
+          aria-labelledby={`lob-task-tab-${tab}`}
+          className="min-h-[20rem] flex-1 overflow-auto px-5 py-4 text-sm"
+        >
+          {tab === 'geral' && (
+            <div className="grid gap-4">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <label className={fieldLabel}>
+                  Início
+                  <input
+                    className="field mt-1.5"
+                    type="date"
+                    onClick={openNativePicker}
+                    value={values.start}
+                    disabled={!editing}
+                    onChange={e => {
+                      setError('');
+                      set('start', e.target.value);
+                    }}
+                  />
+                  {isLocalDate(values.start) && <span className="mt-1 block font-normal text-slate-500">{dateLabel(values.start)}</span>}
+                </label>
+                <label className={fieldLabel}>
+                  Duração (dias úteis)
+                  <input
+                    className="field mt-1.5 tabular-nums"
+                    type="number"
+                    min={1}
+                    step={1}
+                    inputMode="numeric"
+                    value={values.duration}
+                    disabled={!editing}
+                    onChange={e => {
+                      setError('');
+                      set('duration', e.target.value);
+                    }}
+                  />
+                </label>
+                <label className={fieldLabel}>
+                  Término
+                  <input
+                    className="field mt-1.5"
+                    type="date"
+                    onClick={openNativePicker}
+                    value={finish}
+                    min={isLocalDate(values.start) ? values.start : undefined}
+                    disabled={!editing || !isLocalDate(values.start)}
+                    onChange={e => changeFinish(e.target.value)}
+                  />
+                  {finish && <span className="mt-1 block font-normal text-slate-500">{dateLabel(finish)}</span>}
+                </label>
+              </div>
+              <p className="text-xs leading-5 text-slate-500">
+                Mudar o término refaz a duração, contando só os dias úteis do calendário da obra. Início em dia sem trabalho passa ao dia
+                útil seguinte.{' '}
+                {followers.size
+                  ? `As sucessoras (${plural(followers.size, 'bloco', 'blocos')} depois deste) são empurradas se o novo término chegar nelas; folga dada à mão fica.`
+                  : 'Nenhum bloco depende deste.'}
+              </p>
+              {pushed && (
+                <p role="status" className="callout callout-warning text-xs leading-5">
+                  Pelas predecessoras, este bloco começa no mínimo em <b>{dateLabel(minimum!)}</b>: ao aplicar, o início vai para essa data.
+                  Para começar antes, reduza a espera ou retire a predecessora na aba Predecessoras.
+                </p>
+              )}
+
+              <div>
+                <p className="text-xs font-bold text-slate-700">Linha de base</p>
+                <dl className="mt-1.5 grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+                  <dt className="text-slate-500">Início (base)</dt>
+                  <dd className="m-0 tabular-nums text-slate-700">
+                    {deviation?.status === 'compared' ? dateLabel(deviation.baselineStart) : '—'}
+                  </dd>
+                  <dt className="text-slate-500">Término (base)</dt>
+                  <dd className="m-0 tabular-nums text-slate-700">
+                    {deviation?.status === 'compared' ? (
+                      <>
+                        {dateLabel(deviation.baselineFinish)} · {plural(deviation.baselineDurationDays, 'dia útil', 'dias úteis')}
+                      </>
+                    ) : (
+                      '—'
+                    )}
+                  </dd>
+                  <dt className="text-slate-500">Desvio</dt>
+                  <dd className="m-0" data-tour="longo-lob-desvio-bloco">
+                    {!baseline || !deviation ? (
+                      <span className="text-slate-500">
+                        Nenhuma linha de base para comparar: escolha uma no seletor “Linha de base” ou salve uma em “Linhas de base”.
+                      </span>
+                    ) : deviation.status === 'compared' ? (
+                      <span
+                        className="font-semibold"
+                        style={
+                          deviation.finishDays
+                            ? { color: deviation.finishDays > 0 ? DEVIATION_COLORS.late : DEVIATION_COLORS.ahead }
+                            : undefined
+                        }
+                      >
+                        {deviationText(deviation)}
+                      </span>
+                    ) : (
+                      <span className="text-slate-500">Este bloco {deviationText(deviation)}.</span>
+                    )}
+                    {baseline && <span className="block truncate text-slate-400">“{baseline.name}”</span>}
+                  </dd>
+                </dl>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className={fieldLabel}>
+                  Equipe
+                  <input
+                    className="field mt-1.5"
+                    value={values.team}
+                    placeholder="Equipe do serviço"
+                    disabled={!editing || !service}
+                    onChange={e => set('team', e.target.value)}
+                  />
+                </label>
+                <label className={fieldLabel}>
+                  Unidade de medição
+                  <input
+                    className="field mt-1.5"
+                    value={values.unit}
+                    placeholder="%, m², apartamento…"
+                    disabled={!editing || !service}
+                    onChange={e => set('unit', e.target.value)}
+                  />
+                </label>
+                <p className="text-[11px] text-slate-400 sm:col-span-2">
+                  Equipe e unidade valem para o serviço {service?.name ?? ''} inteiro, em todos os locais.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {tab === 'predecessoras' && (
+            <div>
+              <div className="overflow-x-auto rounded-lg border border-slate-200">
+                <table className="w-full min-w-[36rem] text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600">
+                    <tr>
+                      <th scope="col" className="px-2 py-2 font-semibold">
+                        Tarefa (serviço · local)
+                      </th>
+                      <th scope="col" className="w-32 px-2 py-2 font-semibold">
+                        Tipo
+                      </th>
+                      <th scope="col" className="w-28 px-2 py-2 font-semibold">
+                        Término
+                      </th>
+                      <th scope="col" className="w-32 px-2 py-2 font-semibold">
+                        Espera
+                      </th>
+                      <th scope="col" className="w-10 px-2 py-2">
+                        <span className="sr-only">Remover</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {values.predecessors.map((row, i) => {
+                      const pred = byId.get(row.predecessorId);
+                      return (
+                        <tr key={row.dependencyId ?? `novo-${row.predecessorId}`} className="border-t border-slate-100">
+                          <td className="px-2 py-1.5">
+                            {pred ? (
+                              <button
+                                type="button"
+                                className="flex min-w-0 items-center gap-2 text-left font-medium text-slate-700 hover:text-primary disabled:cursor-default disabled:hover:text-slate-700"
+                                disabled={unapplied}
+                                title={unapplied ? blockedByChanges : 'Abrir esta tarefa'}
+                                onClick={() => onOpenOther(pred.id)}
+                              >
+                                <Swatch color={colorOf(pred.serviceId)} />
+                                <span className="truncate">{label(pred)}</span>
+                                {!row.dependencyId && (
+                                  <span className="shrink-0 rounded bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary-ink">
+                                    nova
+                                  </span>
+                                )}
+                              </button>
+                            ) : (
+                              <span className="text-slate-400">Tarefa excluída</span>
+                            )}
+                          </td>
+                          <td className="px-2 py-1.5 text-slate-600">{row.kind === 'crew' ? 'Equipe segue' : 'Término-a-início'}</td>
+                          <td className="px-2 py-1.5 tabular-nums text-slate-600">
+                            {pred ? formatDate(activityFinish(pred, calendar)) : '—'}
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <span className="flex items-center gap-1 text-slate-500">
+                              <input
+                                className="field w-16 px-2 py-1 text-right text-xs tabular-nums"
+                                inputMode="numeric"
+                                aria-label={`Espera depois de ${pred ? label(pred) : 'a predecessora'}, em dias úteis`}
+                                value={row.lag}
+                                disabled={!editing}
+                                onChange={e => setRow(i, { lag: e.target.value })}
+                              />
+                              d úteis
+                            </span>
+                          </td>
+                          <td className="px-2 py-1.5 text-right">
+                            {editing && (
+                              <button
+                                type="button"
+                                className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-danger"
+                                aria-label={`Remover a predecessora ${pred ? label(pred) : i + 1}`}
+                                onClick={() =>
+                                  set(
+                                    'predecessors',
+                                    values.predecessors.filter((_, j) => j !== i),
+                                  )
+                                }
+                              >
+                                <Trash2 size={14} aria-hidden />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {!values.predecessors.length && (
+                      <tr>
+                        <td colSpan={5} className="px-2 py-3 text-slate-500">
+                          Sem predecessora: o bloco começa na data que tiver.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              {editing && (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  <label htmlFor="lob-task-new-predecessor" className="sr-only">
+                    Adicionar predecessora
+                  </label>
+                  <PredecessorPicker
+                    key={`${activity.id}:${pickerVersion}`}
+                    id="lob-task-new-predecessor"
+                    options={candidates}
+                    value={newPredecessor}
+                    onChange={setNewPredecessor}
+                  />
+                  <input
+                    type="number"
+                    className="field w-16 px-1.5 py-1 text-right text-xs tabular-nums"
+                    aria-label="Espera da nova predecessora, em dias úteis"
+                    value={newLag}
+                    onChange={event => setNewLag(event.target.value)}
+                  />
+                  <button type="button" className="button-ghost px-2 py-1 text-xs" disabled={!newPredecessor} onClick={addPredecessor}>
+                    <Plus size={13} aria-hidden /> Adicionar
+                  </button>
+                </div>
+              )}
+              <p className="mt-2 text-xs leading-5 text-slate-500">
+                O bloco começa depois do término da predecessora mais a espera, em dias úteis (negativa antecipa). Ligação que fecharia um
+                ciclo aparece apagada na busca.
+              </p>
+              <p className="mt-4 text-xs font-bold text-slate-700">Sucessoras</p>
+              {successors.length ? (
+                <>
+                  <ul className="mt-1 flex flex-wrap gap-1.5">
+                    {successors.map(dep => {
+                      const succ = byId.get(dep.successorId);
+                      return succ ? (
+                        <li key={dep.id}>
+                          <button
+                            type="button"
+                            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-slate-700 hover:text-primary disabled:hover:text-slate-700"
+                            disabled={unapplied}
+                            title={unapplied ? blockedByChanges : 'Abrir esta tarefa'}
+                            onClick={() => onOpenOther(succ.id)}
+                          >
+                            <Swatch color={colorOf(succ.serviceId)} />
+                            {label(succ)}
+                          </button>
+                        </li>
+                      ) : null;
+                    })}
+                  </ul>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Com o que vem depois delas, {plural(followers.size, 'bloco acompanha', 'blocos acompanham')} este ao arrastar.
+                  </p>
+                </>
+              ) : (
+                <p className="mt-1 text-xs text-slate-500">Nenhuma: mover este bloco não arrasta outro.</p>
+              )}
+            </div>
+          )}
+
+          {tab === 'medicao' && (
+            <div>
+              {late ? (
+                <div className="callout callout-danger text-xs leading-5">
+                  <b>Atrasado {plural(delay, 'dia útil', 'dias úteis')}.</b> Previsto até hoje {planned}%, medido {measured}%
+                  {lastItem?.delayCause && (
+                    <>
+                      . Motivo informado: <b>{lastItem.delayCause}</b>
+                    </>
+                  )}
+                  .
+                </div>
+              ) : measured >= 100 ? (
+                <div className="callout callout-success text-xs leading-5">Concluído: 100% medido.</div>
+              ) : (
+                <div className="callout callout-info text-xs leading-5">
+                  Previsto até hoje {planned}% · medido {measured}%{data.measurements.length ? '' : ' (ainda sem medição)'}.
+                </div>
+              )}
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {(
+                  [
+                    ['Início real', 'actualStart'],
+                    ['Término real', 'actualFinish'],
+                  ] as const
+                ).map(([text, field]) => (
+                  <div key={field}>
+                    <label htmlFor={`lob-task-${field}`} className={fieldLabel}>
+                      {text}
+                    </label>
+                    <div className="mt-1.5 flex items-center gap-1">
+                      <input
+                        id={`lob-task-${field}`}
+                        className="field min-w-0"
+                        type="date"
+                        max={today}
+                        onClick={openNativePicker}
+                        value={values[field]}
+                        disabled={!editing}
+                        onChange={e => set(field, e.target.value)}
+                      />
+                      {values[field] && editing && (
+                        <button
+                          type="button"
+                          className="rounded p-1 text-slate-400 hover:text-danger"
+                          aria-label={`Limpar ${text.toLowerCase()}`}
+                          onClick={() => set(field, '')}
+                        >
+                          <X size={14} aria-hidden />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-1 text-[11px] text-slate-400">
+                A medição preenche as datas reais; aqui elas podem ser corrigidas ou limpas.
+              </p>
+              <p className="mt-4 flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                <Camera size={13} aria-hidden /> Fotos da medição
+                {photoRound && (
+                  <span className="font-normal text-slate-500">
+                    #{photoRound.number} · {formatDate(photoRound.date)} · {plural(photos.length, 'foto', 'fotos')}
+                  </span>
+                )}
+              </p>
+              {photos.length ? (
+                <ul className="mt-1 grid grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-1.5">
+                  {photos.map(photo => (
+                    <li key={photo.id}>
+                      <button
+                        type="button"
+                        className="block aspect-[4/3] w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-100"
+                        onClick={() => setViewing(photo)}
+                        aria-label={`Abrir foto de ${formatTimestamp(photo.createdAt)}`}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element -- miniatura assinada do Storage */}
+                        <img src={photo.thumbUrl ?? photo.url} alt="" className="h-full w-full object-cover" loading="lazy" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-1 text-xs text-slate-500">Nenhuma foto deste bloco ainda. As fotos entram pela medição.</p>
+              )}
+              {viewing && (
+                <PhotoLightbox
+                  photo={viewing}
+                  label={`${title} · ${formatTimestamp(viewing.createdAt)}`}
+                  onClose={() => setViewing(undefined)}
+                />
+              )}
+            </div>
+          )}
+
+          {tab === 'restricoes' && service && (
+            <div>
+              <p className="text-xs text-slate-500">
+                Do serviço {service.name}, em todos os locais. Os pacotes de compra gravam na hora, fora do OK.
+              </p>
+              {purchases && (
+                <ServicePackages
+                  purchases={purchases}
+                  serviceId={service.id}
+                  readOnly={readOnly}
+                  today={today}
+                  titleClassName="mt-3 text-xs font-bold text-slate-700"
+                />
+              )}
+              {restrictions && (
+                <ServiceRestrictions
+                  state={restrictions}
+                  serviceId={service.id}
+                  serviceName={service.name}
+                  workId={workId}
+                  today={today}
+                  titleClassName="mt-4 text-xs font-bold text-slate-700"
+                />
+              )}
+            </div>
+          )}
+
+          {tab === 'anotacoes' && (
+            <label className={fieldLabel}>
+              Observação do bloco
+              <textarea
+                className="field mt-1.5 min-h-56 whitespace-pre-wrap font-normal"
+                value={values.notes}
+                readOnly={!editing}
+                placeholder="Anote o que importa para este bloco."
+                onChange={e => set('notes', e.target.value)}
+              />
+            </label>
+          )}
+        </div>
+        {error && (
+          <p role="alert" className="mx-5 mb-2 rounded-lg border border-danger-ring bg-danger-soft px-3 py-2 text-sm text-danger">
+            {error}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-5 py-3">
+          {onCreatePending && service && (
+            <button
+              type="button"
+              data-tour="longo-lob-criar-pendencia"
+              className="button-ghost"
+              disabled={unapplied || saving}
+              onClick={onCreatePending}
+              title={
+                unapplied
+                  ? blockedByChanges
+                  : `Cria um card no Quadro de Restrições (aba 1.4) ligado ao serviço ${service.name}: a entrega é o dia útil anterior ao primeiro início do serviço na obra e acompanha a reprogramação`
+              }
+            >
+              <ClipboardList size={15} aria-hidden /> Criar pendência
+            </button>
+          )}
+          {onEditPackage && service && (
+            <button
+              type="button"
+              data-tour="lob-edit-package"
+              className="button-ghost"
+              disabled={unapplied || saving}
+              onClick={onEditPackage}
+              title={unapplied ? blockedByChanges : `Duração, ritmo e predecessoras iguais em todos os locais de ${service.name}`}
+            >
+              <Layers size={15} aria-hidden /> Editar o pacote
+            </button>
+          )}
+          {!readOnly && (
+            <button type="button" className="button-ghost hover:text-danger" disabled={saving} onClick={() => void remove()}>
+              <Trash2 size={15} aria-hidden /> Excluir bloco
+            </button>
+          )}
+          <span className="ml-auto" />
+          {readOnly && <p className="text-xs text-slate-500">Somente leitura.</p>}
+          {local && <span className="hidden text-[11px] text-slate-400 sm:inline">Local: {local.name}</span>}
+          <button type="button" className="button-ghost" onClick={() => void close()}>
+            {readOnly ? 'Fechar' : 'Cancelar'}
+          </button>
+          {!readOnly && (
+            <button type="submit" className="button" disabled={saving}>
+              {saving ? 'Salvando…' : 'OK'}
+            </button>
+          )}
+        </div>
+      </form>
+    </dialog>
+  );
+}

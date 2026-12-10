@@ -232,7 +232,7 @@ test('central de compras (09/12/2026): tela "compras" com três seções, e as t
   const etiqueta = manualSectionById('restricoes-etiqueta-filtro')!.body;
   assert.ok(etiqueta.includes('**EQP**') && etiqueta.includes('"Pacote de compra"') && etiqueta.includes('filtro **"Pacote"**'));
   assert.ok(manualSectionById('vagoes-lista-de-pendencia')!.body.includes('"Pacote de compra"'));
-  assert.ok(manualSectionById('longo-prazo-bloco-linhas-restricoes-detalhes')!.body.includes('## Pacotes de compra no painel'));
+  assert.ok(manualSectionById('longo-prazo-bloco-linhas-restricoes-detalhes')!.body.includes('## Pacotes de compra na janela da tarefa'));
   assert.ok(manualSectionById('dashboard-geral-visao-geral')!.body.includes('**"Compras"**'));
   assert.ok(manualSectionById('dashboard-geral-controles-e-sst')!.body.includes('começo atrasado'));
   assert.ok(manualSectionById('dashboard-geral-pdf')!.body.includes('**Compras previstas**'));

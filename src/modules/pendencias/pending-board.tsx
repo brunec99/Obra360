@@ -49,7 +49,8 @@ import {
   type PendingFilters,
 } from './pending-view';
 
-/** Folga entre o pé do quadro e o pé da janela, e a altura mínima do quadro em janela baixa (24rem). */
+/** Folga entre o quadro e a barra fixa de cima (com a página rolada até ele) e entre o pé do quadro e o pé
+ * da janela; e a altura mínima do quadro em janela baixa (24rem). */
 const FIT_GAP = 8;
 const FIT_MIN = 384;
 /** Abaixo de `sm` o quadro fica como era: colunas da altura dos cards e a página rolando. */
@@ -62,13 +63,16 @@ function scrollParent(node: HTMLElement): HTMLElement | null {
   return null;
 }
 
-/** Altura do quadro para ele terminar no pé da janela (16/11/2026, retorno do Atmos: "rolar só os cards,
- * como no Prevision"). Antes nenhuma coluna rolava: quem rolava era a página, levando o cabeçalho, os
- * filtros e os contadores. A conta é a altura visível do contêiner que rola menos o que fica acima do
- * quadro (medido com a página no topo) e o respiro de baixo dos contêineres; com isso a página deixa de
- * rolar e cada coluna rola os próprios cards. Em janela baixa o quadro fica com `FIT_MIN` e a página volta
- * a rolar. Devolve o `ref` do quadro e a altura; `undefined` (celular, ou antes da primeira medida) = sem
- * altura fixa. */
+/** Altura do quadro (16/11/2026, retorno do Atmos: "rolar só os cards, como no Prevision"; 10/12/2026,
+ * pedido da Giovanna, de Suprimentos: "o quadro ocupar toda a altura disponível da tela, com as colunas
+ * indo até a base", como no Pipefy). Cada coluna rola os próprios cards. Até 10/12 o quadro terminava no
+ * pé da janela com a página no topo: num notebook o cabeçalho, os filtros e os contadores tomavam quase
+ * metade da altura e cabiam dois cards por coluna. Agora o quadro tem a altura da janela menos a barra
+ * fixa de cima: a página rola só o cabeçalho e, rolada até o quadro, ele ocupa a tela inteira, com as
+ * colunas até a base. A conta é a altura visível do contêiner que rola menos a barra fixa (`header`
+ * filho direto dele), um respiro em cima e o respiro de baixo dos contêineres. Nunca menos que
+ * `FIT_MIN`. Devolve o `ref` do quadro e a altura; `undefined` (celular, ou antes da primeira medida) =
+ * sem altura fixa. */
 function useFitHeight(): [(node: HTMLDivElement | null) => void, number | undefined] {
   const [node, setNode] = useState<HTMLDivElement | null>(null);
   const [height, setHeight] = useState<number>();
@@ -81,21 +85,20 @@ function useFitHeight(): [(node: HTMLDivElement | null) => void, number | undefi
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (!wide.matches) return setHeight(undefined);
-        const box = node.getBoundingClientRect();
-        // Topo do quadro dentro do conteúdo rolável: não muda quando a página rola.
-        const top = scroller ? box.top - scroller.getBoundingClientRect().top + scroller.scrollTop : box.top + window.scrollY;
         const visible = scroller ? scroller.clientHeight : window.innerHeight;
+        // A barra fixa de cima (trilha, Claudia, ajuda) fica sobre o conteúdo quando a página rola.
+        const bar = scroller ? Array.from(scroller.children).find(el => el.tagName === 'HEADER') : undefined;
+        const sticky = bar instanceof HTMLElement && getComputedStyle(bar).position === 'sticky' ? bar.offsetHeight : 0;
         let below = FIT_GAP;
         for (let el = node.parentElement; el && el !== scroller && el !== document.body; el = el.parentElement)
           below += parseFloat(getComputedStyle(el).paddingBottom) || 0;
-        const next = Math.max(FIT_MIN, Math.floor(visible - top - below));
+        const next = Math.max(FIT_MIN, Math.floor(visible - sticky - FIT_GAP - below));
         setHeight(current => (current === next ? current : next));
       });
     };
     measure();
-    // O que fica acima muda de altura (contadores quebrando linha, aviso do link, filtros): o pai acusa.
+    // A área que rola muda de altura com a janela e o zoom do navegador; a barra de cima, com a fonte.
     const observer = new ResizeObserver(measure);
-    if (node.parentElement) observer.observe(node.parentElement);
     if (scroller) observer.observe(scroller);
     window.addEventListener('resize', measure);
     wide.addEventListener('change', measure);
@@ -114,7 +117,8 @@ function useFitHeight(): [(node: HTMLDivElement | null) => void, number | undefi
  * prazo em dias úteis, responsável, conversa com menções e checklists. Os cards se arrastam entre as
  * colunas e dentro delas; o menu "⋮" de cada card e o seletor "Coluna" do card aberto movem sem
  * arrastar. Pausar e cancelar pedem motivo; concluir com item de checklist aberto pede confirmação.
- * Desde 16/11/2026 o quadro cabe na janela e cada coluna rola os próprios cards (`useFitHeight`).
+ * Desde 16/11/2026 cada coluna rola os próprios cards e, desde 10/12/2026, o quadro tem a altura da janela
+ * abaixo da barra de cima: rolada a página até ele, as colunas vão até a base (`useFitHeight`).
  * `initialCardId` vem do `?card=` do endereço (o link do e-mail de menção). */
 export function PendingBoard({ workId, initialCardId }: { workId: string; initialCardId?: string }) {
   const context = usePlanning();
@@ -440,7 +444,7 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
       )}
 
       {/* O quadro rola de lado dentro da própria caixa em tela estreita; a página não. Com altura medida
-          (a partir de `sm`), ele termina no pé da janela e cada coluna rola os próprios cards. */}
+          (a partir de `sm`), ele tem a altura da janela abaixo da barra de cima e cada coluna rola os próprios cards. */}
       <div
         ref={boardRef}
         data-tour="pendencias-quadro"
@@ -448,7 +452,7 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
         aria-label="Quadro de Restrições"
         tabIndex={0}
         style={fitted ? { height: boardHeight } : undefined}
-        className={`custom-scrollbar mt-4 max-w-full overflow-x-auto pb-2 ${fitted ? 'overflow-y-hidden' : ''}`}
+        className={`custom-scrollbar relative mt-4 max-w-full overflow-x-auto pb-2 ${fitted ? 'overflow-y-hidden' : ''}`}
       >
         <div
           className={`grid min-w-[70rem] grid-cols-5 gap-3 ${fitted ? 'h-full grid-rows-[minmax(0,1fr)] items-stretch' : 'items-start'}`}
@@ -475,10 +479,14 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
                   <span className="text-xs font-semibold tabular-nums text-slate-500">{column.length}</span>
                 </h2>
                 {/* Só esta lista rola; o título fica em cima e o "+ Nova pendência" embaixo, sempre à vista.
-                    A área vazia abaixo do último card continua sendo da coluna: soltar ali é ir para o fim. */}
+                    A área vazia abaixo do último card continua sendo da coluna: soltar ali é ir para o fim.
+                    `relative` (10/12/2026): os textos invisíveis de leitor de tela (`sr-only`, posição absoluta)
+                    de cada card se prendiam à área que rola a página, não à coluna; os dos cards escondidos
+                    no fim de uma coluna longa esticavam a página para baixo, e ela rolava até um vazio (o
+                    quadro do Tauá, relato da Giovanna). Presos à coluna, ficam recortados por ela. */}
                 <div
                   data-column-cards
-                  className={`flex flex-col gap-2 ${fitted ? 'custom-scrollbar -mx-1.5 min-h-0 flex-1 overflow-y-auto px-1.5 py-0.5' : ''}`}
+                  className={`relative flex flex-col gap-2 ${fitted ? 'custom-scrollbar -mx-1.5 min-h-0 flex-1 overflow-y-auto px-1.5 py-0.5' : ''}`}
                 >
                   {column.map(card => (
                     <div key={card.id} className="flex shrink-0 flex-col gap-2">

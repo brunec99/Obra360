@@ -2,7 +2,7 @@ import type { ManualSection } from './types';
 
 /** Manual da central de compras, fase 1 (09/12/2026, modelo aprovado "Central de compras · fase 1", proposta da
  * Giovanna / Suprimentos de 08/12/2026): a aba "Compras" do Dashboard geral, o cadastro de pacotes de compra em
- * Configurações e a ligação serviço × pacote ("Ligar serviços" e painel do bloco da aba 1.1). Escrito a partir das 17
+ * Configurações e a ligação serviço × pacote ("Ligar serviços" e janela "Informações da tarefa" da aba 1.1). Escrito a partir das 17
  * regras numeradas do modelo e das decisões tomadas com ele; descreve só a fase 1. O que fica para as fases 2 e 3
  * está dito como "fora da fase 1", para a assistente não prometer. */
 export const sections: ManualSection[] = [
@@ -129,7 +129,7 @@ Na linha **sem card**, **"Criar card"** abre o formulário do Quadro de Restriç
 - a **origem** "Longo prazo", com o serviço;
 - o **lead time** da ligação, a **entrega** e o **começar até** calculados (se o "começar até" já passou, o aviso diz que o card nasce atrasado).
 
-Só o **responsável** fica para escolher, entre as pessoas com a obra liberada; a descrição é opcional. O card é gravado pelo **mesmo comando do quadro**: entra na aba 1.4 da obra, aparece no painel do bloco da Linha de Balanço e no histórico, e o responsável (e quem for marcado) recebe o e-mail de sempre. Só quem tem o "Quadro de Restrições" da obra vê o botão.
+Só o **responsável** fica para escolher, entre as pessoas com a obra liberada; a descrição é opcional. O card é gravado pelo **mesmo comando do quadro**: entra na aba 1.4 da obra, aparece na janela "Informações da tarefa" da Linha de Balanço (aba Restrições) e no histórico, e o responsável (e quem for marcado) recebe o e-mail de sempre. Só quem tem o "Quadro de Restrições" da obra vê o botão.
 
 Depois de criado, a linha passa a mostrar "A fazer" com o responsável, e o status da compra passa a seguir o card (seção anterior).
 
@@ -158,7 +158,7 @@ Abaixo da lista, só leitura: os **pacotes com compra prevista em mais de uma ob
     id: 'compras-pacotes-e-ligar-servicos',
     title: 'Pacotes de compra e "Ligar serviços": cadastro único, ligação por obra, sugestão e histórico',
     summary:
-      'Cadastro único em Configurações › Pacotes de compra; "Ligar serviços" na aba e no painel do bloco da 1.1; sugestão que nunca liga sozinha; histórico.',
+      'Cadastro único em Configurações › Pacotes de compra; "Ligar serviços" na aba e na janela da tarefa da 1.1; sugestão que nunca liga sozinha; histórico.',
     keywords: [
       'pacote de compra',
       'pacotes de compra',
@@ -195,9 +195,9 @@ A lista mostra também quantos serviços estão ligados a cada pacote. Não dá 
 A ligação serviço × pacote é **por obra**. Cada serviço da Linha de Balanço pode ter **nenhum, um ou vários** pacotes, cada um com o **lead time próprio** (vazio = o padrão do pacote). Há dois lugares para ligar:
 
 1. **Dashboard geral → Compras → "Ligar serviços"**: uma aba por obra (com quantos serviços ainda estão sem pacote), os serviços na ordem da Linha de Balanço com o início do primeiro bloco, o pacote (ou pacotes) de cada um, o lead time e a situação ("Ligado", "Sugerido", "sem pacote", "serviço iniciado"). Cada mudança grava na hora, como no quadro.
-2. **No painel do bloco da aba 1.1** (visão "Linha de Balanço"): clique num bloco do serviço e veja a seção **"Pacotes de compra"**, com cada pacote ligado, o lead time, o "começar até" e o card (ou "sem card", com o botão "Criar card"), e **"+ Ligar outro pacote"**. A data usa o início do **primeiro bloco do serviço**, não o do bloco clicado.
+2. **Na janela "Informações da tarefa" da aba 1.1** (visão "Linha de Balanço"): clique num bloco do serviço, abra a aba **"Restrições"** e veja a seção **"Pacotes de compra"**, com cada pacote ligado, o lead time, o "começar até" e o card (ou "sem card", com o botão "Criar card"), e **"+ Ligar outro pacote"**. A data usa o início do **primeiro bloco do serviço**, não o do bloco clicado.
 
-Quem pode ligar e desligar: quem tem o módulo Compras e quem **edita a Linha de Balanço** da obra (papel consulta não). A sugestão combinada: o Suprimentos liga com a ajuda da sugestão automática e o engenheiro da obra confere no painel do bloco.
+Quem pode ligar e desligar: quem tem o módulo Compras e quem **edita a Linha de Balanço** da obra (papel consulta não). A sugestão combinada: o Suprimentos liga com a ajuda da sugestão automática e o engenheiro da obra confere na janela da tarefa (clique no bloco).
 
 O serviço que não gera compra (escavação com equipe própria, limpeza final) pode ser marcado **"Não precisa de compra"**: ele sai da conta dos "sem pacote" e não vira compra prevista. Ligar um pacote tira a marca.
 

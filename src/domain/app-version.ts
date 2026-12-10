@@ -41,7 +41,19 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.28.1',
+    date: '2026-12-10',
+    level: 'feature',
+    title: 'Longo prazo: clicar no bloco abre as informações da tarefa; Quadro de Restrições na altura da tela',
+    changes: [
+      'Linha de Balanço (1.1): um clique num bloco, no gráfico ou na Tabela, abre a janela “Informações da tarefa”, como no médio prazo. Abas Geral (início, duração e término; mudar o término refaz a duração em dias úteis), Predecessoras (a espera de cada uma, retirar e acrescentar, e as sucessoras), Medição (situação, datas reais e fotos), Restrições e Anotações. O OK grava tudo de uma vez e um Ctrl+Z desfaz datas e ligações juntas.',
+      'Linha de Balanço: acima do gráfico fica só um resumo do bloco selecionado, com o botão para reabrir a janela.',
+      'Quadro de Restrições (1.4): rolando a página até o quadro, as colunas vão até o pé da tela e cada uma rola os próprios cards, como no Pipefy. Saiu também a área em branco que aparecia embaixo do quadro nas obras com colunas longas.',
+    ],
+  },
+  {
     version: '1.27.3',
+    commit: '579ead5e7670',
     date: '2026-12-10',
     level: 'fix',
     title: 'Tela grande: o conteúdo ocupa a largura inteira da janela',
