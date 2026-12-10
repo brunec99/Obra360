@@ -578,7 +578,8 @@ function LobViewInner({ workId }: { workId: string }) {
   // Cada clique num nível de zoom pede o encaixe de novo; entre um e outro a escala do gráfico fica
   // congelada, para uma edição de datas não redesenhar a obra inteira.
   const [fitToken, setFitToken] = useState(0);
-  // Datas travadas: o gráfico não arrasta nem move pelas setas. Evita reprogramar sem querer.
+  // Datas travadas: o gráfico não arrasta nem move pelas setas e, desde 10/12/2026, a janela "Informações da
+  // tarefa" não muda início, duração, término nem predecessoras. Evita reprogramar sem querer.
   const [locked, setLocked] = useState(true);
   const [showCritical, setShowCritical] = useState(false);
   const [showTable, setShowTable] = useState(false);
@@ -2265,6 +2266,8 @@ function LobViewInner({ workId }: { workId: string }) {
           percents={percents}
           today={today}
           readOnly={readOnly}
+          datesLocked={locked}
+          onUnlock={toggleLock}
           onApply={applyTask}
           onDelete={() => deleteBlock(selected)}
           onClose={() => setDetailsOpen(false)}

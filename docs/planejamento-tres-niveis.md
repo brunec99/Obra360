@@ -3045,7 +3045,7 @@ Pedido do usuário: "no longo prazo, ao clicar em uma tarefa, ele deve abrir uma
 ### Decisões
 
 - **OK e Cancelar, não gravação campo a campo.** É como no médio prazo, que é a referência do pedido. Também permite trocar várias predecessoras e a duração de uma vez, com um Ctrl+Z só.
-- **A trava das datas (cadeado) não vale para a janela**, como já não valia para o painel: a mudança ali é deliberada. "Editar o pacote" continua exigindo as datas liberadas.
+- **A trava das datas (cadeado) não vale para a janela**, como já não valia para o painel: a mudança ali é deliberada. "Editar o pacote" continua exigindo as datas liberadas. **Revisto no mesmo dia (V1.28.2), a pedido do usuário:** a trava passou a valer na janela (veja a seção seguinte).
 - **Os pacotes de compra seguem gravando na hora** dentro da aba Restrições, porque são uma ligação do serviço e não do bloco. A aba avisa.
 
 ### Validação
@@ -3058,3 +3058,20 @@ Pedido do usuário: "no longo prazo, ao clicar em uma tarefa, ele deve abrir uma
   - um Ctrl+Z devolveu início, duração e ligações;
   - o clique na linha da Tabela abre a janela, e Cancelar com alteração pergunta.
 - Não verificado: tela real logada, com uma obra grande (Atmos, cerca de 600 blocos).
+
+## Linha de Balanço: o cadeado "Datas travadas" vale também na janela da tarefa (10/12/2026)
+
+Pedido do usuário logo depois da V1.28.1: "pode deixar a trava bloquear a janela também". Até então, a janela "Informações da tarefa" editava as datas mesmo com o cadeado fechado. Era uma decisão minha, já que a mudança na janela é deliberada, e ele preferiu o contrário.
+
+- **O que trava.** Com "Datas travadas", a janela mostra só para ver:
+  - início, duração e término (aba Geral);
+  - as esperas, a lixeira e a busca de predecessora (aba Predecessoras).
+
+  Os campos ficam apagados (`disabled` com fundo cinza, só nesta janela; a classe global `field` não tem estilo de desabilitado e não foi mexida, para não mudar outras telas). As duas abas mostram o aviso "Datas travadas" com o botão **"Liberar datas"**, que chama o mesmo `toggleLock` do cadeado do gráfico. O cadeado fica atrás da janela modal, e abrir por ali também libera o gráfico e grava a escolha no navegador.
+- **O que não trava.** Datas reais (aba Medição), anotações, equipe, unidade, pacotes de compra, "Criar pendência" e "Excluir bloco". Nenhum deles reprograma o cronograma, e o cadeado do gráfico também nunca bloqueou a exclusão. "Editar o pacote" já exigia as datas liberadas.
+- **Código.** Props `datesLocked` e `onUnlock` em `LobTaskDialog` (`src/modules/longo-prazo/lob/lob-task-dialog.tsx`). O valor `scheduling = editing && !datesLocked` decide os campos de reprogramação. A `lob-view.tsx` passa `locked` e `toggleLock`. Os comandos do OK não mudam: sem mexer em data nem ligação, `lobTaskCommands` só manda o que mudou (por exemplo, `update_activity` com a observação).
+- **Validação.** Typecheck, lint e testes. No navegador (`next dev` na 3102, Supabase falso, Playwright, 1600×1000):
+  - com a trava, início, término, duração e espera ficam desabilitados, sem lixeira nem busca, e equipe e início real seguem editáveis;
+  - a anotação gravou só `update_activity`;
+  - "Liberar datas" habilitou tudo sem perder o que estava digitado, e o cadeado do gráfico passou a "Datas liberadas".
+- Manual da Claudia (seções `longo-prazo-linha-de-balanco` e `longo-prazo-bloco-linhas-restricoes-detalhes`) e o passo "Datas travadas" do tour atualizados. Versão V1.28.2.

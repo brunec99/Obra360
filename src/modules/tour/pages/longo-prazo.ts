@@ -77,7 +77,7 @@ export const steps: TourStep[] = [
   {
     target: 'longo-lob-trava',
     title: 'Datas travadas',
-    body: 'A tela abre com as datas travadas, para ninguém reprogramar sem querer: arrastar e as setas não mudam nada. Clique no cadeado para liberar a edição e de novo para travar. A escolha fica guardada neste navegador.',
+    body: 'A tela abre com as datas travadas, para ninguém reprogramar sem querer: arrastar, as setas e as datas e predecessoras da janela da tarefa não mudam nada. Clique no cadeado para liberar a edição e de novo para travar. A escolha fica guardada neste navegador.',
   },
   {
     target: 'lob-drag-mode',

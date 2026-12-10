@@ -41,7 +41,17 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.28.2',
+    date: '2026-12-10',
+    level: 'fix',
+    title: 'Linha de Balanço: o cadeado “Datas travadas” vale também na janela da tarefa',
+    changes: [
+      'Com o cadeado do gráfico fechado, a janela “Informações da tarefa” mostra início, duração, término e predecessoras só para ver, com o aviso “Datas travadas” e o botão “Liberar datas”, que abre o cadeado ali mesmo. Datas reais, anotações, equipe e unidade continuam editáveis.',
+    ],
+  },
+  {
     version: '1.28.1',
+    commit: '6a9dc78d120c',
     date: '2026-12-10',
     level: 'feature',
     title: 'Longo prazo: clicar no bloco abre as informações da tarefa; Quadro de Restrições na altura da tela',

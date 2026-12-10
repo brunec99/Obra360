@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, ClipboardList, Layers, Plus, Trash2, X } from 'lucide-react';
+import { Camera, ClipboardList, Layers, Lock, Plus, Trash2, X } from 'lucide-react';
 import {
   activityFinish,
   baselineDeviation,
@@ -62,6 +62,11 @@ export interface LobTaskDialogProps {
   today: LocalDate;
   /** Consulta: tudo à vista, nada se altera. */
   readOnly: boolean;
+  /** Cadeado do gráfico fechado ("Datas travadas", desde 10/12/2026 também na janela): início, duração,
+   * término e predecessoras ficam só para ver; datas reais, anotações, equipe e unidade seguem editáveis. */
+  datesLocked?: boolean;
+  /** Abre o cadeado de dentro da janela (o botão do gráfico fica atrás dela). */
+  onUnlock?: () => void;
   initialTab?: LobTaskTab;
   /** Manda os comandos do OK, em ordem, como um passo só no "Desfazer". Devolve a mensagem de erro quando
    * nada foi gravado (a janela fica aberta com ela); com parte gravada, quem chamou avisa e a janela fecha. */
@@ -87,6 +92,8 @@ export function LobTaskDialog({
   percents,
   today,
   readOnly,
+  datesLocked = false,
+  onUnlock,
   initialTab = 'geral',
   onApply,
   onDelete,
@@ -133,6 +140,21 @@ export function LobTaskDialog({
   const label = (a: LobActivity) => `${serviceName(a.serviceId)} · ${localName(a.localId)}`;
   const title = label(activity);
   const editing = !readOnly && !saving;
+  // Reprogramar (datas planejadas e ligações) respeita o cadeado do gráfico.
+  const scheduling = editing && !datesLocked;
+  const lockNotice = !readOnly && datesLocked && (
+    <div role="status" className="callout callout-info flex flex-wrap items-center gap-x-3 gap-y-2 text-xs leading-5">
+      <Lock size={14} aria-hidden className="shrink-0" />
+      <span className="min-w-0 flex-1">
+        <b>Datas travadas.</b> Início, duração, término e predecessoras ficam só para ver enquanto o cadeado do gráfico estiver fechado.
+      </span>
+      {onUnlock && (
+        <button type="button" className="button-ghost px-2 py-1 text-xs" disabled={saving} onClick={onUnlock}>
+          Liberar datas
+        </button>
+      )}
+    </div>
+  );
   const unapplied = !readOnly && JSON.stringify(values) !== JSON.stringify(start);
 
   // ─── Datas ──────────────────────────────────────────────────────────────
@@ -248,6 +270,8 @@ export function LobTaskDialog({
   const tabClass = (on: boolean) =>
     `-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-semibold transition-colors ${on ? 'border-primary text-primary-ink' : 'border-transparent text-slate-500 hover:text-slate-800'}`;
   const fieldLabel = 'block text-xs font-semibold text-slate-600';
+  // Campo bloqueado (trava, consulta ou gravando) aparece apagado: o branco de campo editável engana.
+  const off = 'disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500';
   const blockedByChanges = 'Aplique (OK) ou cancele as alterações antes';
 
   return (
@@ -321,15 +345,16 @@ export function LobTaskDialog({
         >
           {tab === 'geral' && (
             <div className="grid gap-4">
+              {lockNotice}
               <div className="grid gap-3 sm:grid-cols-3">
                 <label className={fieldLabel}>
                   Início
                   <input
-                    className="field mt-1.5"
+                    className={`field mt-1.5 ${off}`}
                     type="date"
                     onClick={openNativePicker}
                     value={values.start}
-                    disabled={!editing}
+                    disabled={!scheduling}
                     onChange={e => {
                       setError('');
                       set('start', e.target.value);
@@ -340,13 +365,13 @@ export function LobTaskDialog({
                 <label className={fieldLabel}>
                   Duração (dias úteis)
                   <input
-                    className="field mt-1.5 tabular-nums"
+                    className={`field mt-1.5 tabular-nums ${off}`}
                     type="number"
                     min={1}
                     step={1}
                     inputMode="numeric"
                     value={values.duration}
-                    disabled={!editing}
+                    disabled={!scheduling}
                     onChange={e => {
                       setError('');
                       set('duration', e.target.value);
@@ -356,12 +381,12 @@ export function LobTaskDialog({
                 <label className={fieldLabel}>
                   Término
                   <input
-                    className="field mt-1.5"
+                    className={`field mt-1.5 ${off}`}
                     type="date"
                     onClick={openNativePicker}
                     value={finish}
                     min={isLocalDate(values.start) ? values.start : undefined}
-                    disabled={!editing || !isLocalDate(values.start)}
+                    disabled={!scheduling || !isLocalDate(values.start)}
                     onChange={e => changeFinish(e.target.value)}
                   />
                   {finish && <span className="mt-1 block font-normal text-slate-500">{dateLabel(finish)}</span>}
@@ -453,6 +478,7 @@ export function LobTaskDialog({
 
           {tab === 'predecessoras' && (
             <div>
+              {lockNotice && <div className="mb-3">{lockNotice}</div>}
               <div className="overflow-x-auto rounded-lg border border-slate-200">
                 <table className="w-full min-w-[36rem] text-left text-xs">
                   <thead className="bg-slate-50 text-slate-600">
@@ -507,18 +533,18 @@ export function LobTaskDialog({
                           <td className="px-2 py-1.5">
                             <span className="flex items-center gap-1 text-slate-500">
                               <input
-                                className="field w-16 px-2 py-1 text-right text-xs tabular-nums"
+                                className={`field w-16 px-2 py-1 text-right text-xs tabular-nums ${off}`}
                                 inputMode="numeric"
                                 aria-label={`Espera depois de ${pred ? label(pred) : 'a predecessora'}, em dias úteis`}
                                 value={row.lag}
-                                disabled={!editing}
+                                disabled={!scheduling}
                                 onChange={e => setRow(i, { lag: e.target.value })}
                               />
                               d úteis
                             </span>
                           </td>
                           <td className="px-2 py-1.5 text-right">
-                            {editing && (
+                            {scheduling && (
                               <button
                                 type="button"
                                 className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-danger"
@@ -547,7 +573,7 @@ export function LobTaskDialog({
                   </tbody>
                 </table>
               </div>
-              {editing && (
+              {scheduling && (
                 <div className="mt-3 flex flex-wrap items-center gap-1.5">
                   <label htmlFor="lob-task-new-predecessor" className="sr-only">
                     Adicionar predecessora
