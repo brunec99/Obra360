@@ -5,6 +5,7 @@ import type { FvsNcsResponse } from '@/domain/fvs-ncs';
 import { readFvsNcs } from '@/infrastructure/integrations/fvs/ncs';
 import { loadSiengeLink } from '@/infrastructure/repositories/supabase/daily-report-repository';
 import { loadWorkBasics } from '@/infrastructure/repositories/supabase/presence-repository';
+import { loadContractorLinks } from '@/infrastructure/repositories/supabase/work-contractors-repository';
 import { logRouteError } from '@/infrastructure/log';
 
 export const runtime = 'nodejs';
@@ -19,7 +20,8 @@ const responseError = (error: string, status: number) => NextResponse.json({ err
  * Quem pode ler é quem tem o módulo do curto prazo e a obra: o mesmo crivo da rota de locais. A obra da FVS é
  * encontrada pelo empreendimento do Sienge da ATR, pela sigla ou pelo nome (regra de `matchFvsWork`); obra de outra
  * conta do Sienge (Tauá, na Dreamis) casa pela sigla. Sem chave no servidor ou obra sem correspondente, responde
- * `available: false` com o motivo, e a planilha mostra o aviso no lugar da lista. */
+ * `available: false` com o motivo, e a planilha mostra o aviso no lugar da lista. Desde a etapa 2 (10/12/2026) a
+ * resposta leva também as empresas da obra ligadas ao Hub (`work_contractors`), lidas do banco a cada pedido. */
 export async function GET(request: NextRequest) {
   const workId = request.nextUrl.searchParams.get('workId') ?? '';
   if (!workId) return responseError('Obra não informada.', 400);
@@ -30,13 +32,16 @@ export async function GET(request: NextRequest) {
   if (!profile) return responseError('Perfil não provisionado. Contate o gestor.', 403);
   if (!profile.workIds.includes(workId)) return responseError('Você não tem acesso a esta obra.', 403);
   try {
-    const [basics, siengeBuildingId] = await Promise.all([
+    const [basics, siengeBuildingId, stored] = await Promise.all([
       loadWorkBasics(workId),
       loadSiengeLink(workId).then(atrSiengeBuildingId, () => null),
+      // Sem a migração 0074 (ou com falha na leitura), o painel casa só pelo nome.
+      loadContractorLinks(workId).catch(() => ({ available: false, links: [] })),
     ]);
     if (!basics) return responseError('Obra não encontrada.', 404);
-    const result = await readFvsNcs({ name: basics.name, code: basics.code, siengeBuildingId }, { fresh });
-    return NextResponse.json(result satisfies FvsNcsResponse, { headers });
+    const read = await readFvsNcs({ name: basics.name, code: basics.code, siengeBuildingId }, { fresh });
+    const result: FvsNcsResponse = read.available ? { ...read, links: stored.links } : read;
+    return NextResponse.json(result, { headers });
   } catch (cause) {
     logRouteError('GET /api/curto-prazo/ncs', cause, { actorId: profile.id, workId });
     return responseError('Não foi possível ler as NCs da FVS.', 502);

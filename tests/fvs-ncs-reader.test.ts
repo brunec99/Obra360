@@ -98,7 +98,7 @@ test('lê NCs, fichas e locais da obra, separa abertas e encerradas e nomeia o e
     [['nc-1', 12, 'AJAX Empreiteira de Obras Ltda', 'PAV 05 › AP 503', 'Revestimento cerâmico', 'grave']],
   );
   assert.deepEqual(result.closed, [
-    { id: 'nc-2', numero: 13, status: 'resolvida', tipoEncerramento: null, dataEncerramento: '2026-12-05' },
+    { id: 'nc-2', numero: 13, status: 'resolvida', tipoEncerramento: null, dataEncerramento: '2026-12-05', resolvedBy: null },
   ]);
   // A consulta das NCs vai sem período: todas as registradas até hoje.
   assert.deepEqual(

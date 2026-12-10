@@ -201,7 +201,8 @@ export function usePortfolio(input: PortfolioInput): PortfolioState {
   );
 
   const remoteShown = REMOTE_MODULES.some(module => shown.has(module));
-  const sources = useFetched(SOURCES_URL, ready && remoteShown, parseSources);
+  // Desde 10/12/2026 a rota traz também os empreiteiros ligados ao Hub, mostrados no quadro do curto prazo.
+  const sources = useFetched(SOURCES_URL, ready && (remoteShown || shown.has('curto-prazo')), parseSources);
   // Os quadros de 12/11/2026: uma leitura por período, já calculada no servidor.
   const extrasShown = EXTRA_ROUTE_MODULES.some(module => shown.has(module));
   const hasWeeks = !!period && period.weeks.length > 0;
@@ -318,6 +319,17 @@ export function usePortfolio(input: PortfolioInput): PortfolioState {
     return map;
   }, [extras, included, refs, shown, period, data, today]);
 
+  // Empreiteiros ligados ao Hub de cada obra (10/12/2026), da mesma rota.
+  const hubByWork = useMemo(
+    () =>
+      new Map(
+        (sources.status === 'ready' ? sources.data.works : []).flatMap(entry =>
+          entry.hubLinks ? [[entry.workId, entry.hubLinks] as const] : [],
+        ),
+      ),
+    [sources],
+  );
+
   const rows = useMemo<PortfolioRow[] | undefined>(() => {
     if (!period) return undefined;
     return included.map(work => {
@@ -330,6 +342,7 @@ export function usePortfolio(input: PortfolioInput): PortfolioState {
         reasons: {},
       };
       const fromExtra = extra.get(work.id) ?? HIDDEN_EXTRAS;
+      const hubLinks = shown.has('curto-prazo') ? hubByWork.get(work.id) : undefined;
       return extractRow(
         {
           work,
@@ -350,12 +363,13 @@ export function usePortfolio(input: PortfolioInput): PortfolioState {
           daily: fromExtra.daily,
           cost: fromExtra.cost,
           presence: fromExtra.presence,
+          ...(hubLinks ? { hubLinks } : {}),
           reasons: { ...fromRemote.reasons, ...fromExtra.reasons },
         },
         period,
       );
     });
-  }, [period, included, lines, local, remote, extra]);
+  }, [period, included, lines, local, remote, extra, shown, hubByWork]);
 
   const portfolio = useMemo(() => {
     if (!period || !rows) return undefined;

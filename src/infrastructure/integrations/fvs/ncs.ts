@@ -55,5 +55,6 @@ async function load(work: FvsWorkKey, options: FvsNcsOptions): Promise<FvsNcsRes
       return { available: false, reason: 'error', message: `Não foi possível ler a FVS: ${read.message}.` };
   }
   const { open, closed } = fvsNcItems(read);
-  return { available: true, readAt: read.readAt, fvsWork: read.work.nome, open, closed };
+  // As ligações ao Hub moram no banco do Obra 360 e entram na rota, fora do cache.
+  return { available: true, readAt: read.readAt, fvsWork: read.work.nome, open, closed, links: [] };
 }

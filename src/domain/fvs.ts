@@ -82,6 +82,23 @@ export interface FvsNc {
   data_encerramento: string | null;
   tipo_encerramento: string | null;
   empreiteiro_resolucao_id: string | null;
+  /* Campos novos de 10/12/2026 (etapa 2, e-mail do Thiago): o empreiteiro de quem corrige com id do Hub, nome e CNPJ,
+   * o empreiteiro da ficha, quem resolveu, código e serviço da ficha e o tipo (NC de ficha ou apontamento). Opcionais
+   * e com as grafias pedidas em 09/12: o manual atualizado ainda não chegou (conferir antes de publicar). Sem eles,
+   * o nome do empreiteiro e o serviço continuam vindo das fichas. */
+  empreiteiro_id?: string | null;
+  empreiteiro_nome?: string | null;
+  empreiteiro_cnpj?: string | null;
+  empreiteiro_resolucao_nome?: string | null;
+  empreiteiro_resolucao_cnpj?: string | null;
+  empreiteiro_ficha_id?: string | null;
+  empreiteiro_ficha_nome?: string | null;
+  empreiteiro_ficha_cnpj?: string | null;
+  resolvido_por?: string | null;
+  resolvido_por_nome?: string | null;
+  ficha_codigo?: string | null;
+  servico?: string | null;
+  tipo?: string | null;
 }
 /** Os quadros do painel da FVS de uma obra. */
 export interface FvsPanel {

@@ -1,6 +1,7 @@
 import type { LocalDate, Team, WeeklyCommitment, Work } from '@/domain/entities';
 import { MIN_RANKED_WEEKS, type ClosingRankingResponse } from '@/domain/closing-ranking';
 import { causePareto, ppcSeries, type WeekPpc } from '@/domain/rules';
+import { fvsNcTally, fvsNcTallyText, type FvsNcTally } from '@/domain/fvs-ncs-week';
 import { closingDashboard, closingSummary, type ClosingDashboard, type Segment } from '@/modules/curto-prazo/closing-dashboard';
 import { commitmentCompany } from '@/modules/curto-prazo/justifications';
 import { compareText, distinctValues } from '@/modules/curto-prazo/sheet-view';
@@ -90,6 +91,9 @@ export interface ShortTermPanelData {
   period: ShortTermPeriodView;
   /** O período analisado, para o componente escrever títulos e rótulos sem receber a referência. */
   periodInfo: ShortTermPeriodInfo;
+  /** As linhas que vieram de uma NC da FVS (10/12/2026, pendência C2 da etapa 1) nas semanas do período (na escala
+   * semanal, a semana analisada), já no recorte de empreiteiro: programadas, Sim e Não. */
+  fvsNcs: FvsNcTally;
 }
 
 export interface ShortTermPeriodInfo {
@@ -147,7 +151,15 @@ export function buildShortTermPanel(
     history: buildHistory(rows, ref.week, whole.series[0]?.weekStart ?? ref.week),
     period: buildPeriodView(rows, ref.period),
     periodInfo: periodInfoOf(ref.period),
+    fvsNcs: fvsNcTally(rows, ref.period.weeks),
   };
+}
+
+/** "NCs da FVS na semana 49: 3 programadas · 2 Sim · 1 Não"; fora da escala semanal, "NCs da FVS do mês: …". A linha
+ * sem Status conta só em programadas. Sem nenhuma, "nenhuma programada". */
+export function fvsNcsLine(data: Pick<ShortTermPanelData, 'fvsNcs' | 'periodInfo' | 'weekNumber'>): string {
+  const when = data.periodInfo.scale === 'semana' ? `na semana ${data.weekNumber}` : data.periodInfo.of;
+  return `NCs da FVS ${when}: ${fvsNcTallyText(data.fvsNcs)}`;
 }
 
 // ─── Período (escalas de tempo, regras 5 a 9) ──────────────────────────────────────────────────────────

@@ -285,6 +285,8 @@ async function seedWork(db: PGlite, required: Map<string, Columns>, p: string, c
     status: 'launched',
     created_by: 'u1',
   });
+  // 0074: a ligação das empresas da obra ao Hub também sai pela cascata de work_id.
+  await insert('work_contractors', { work_id: w, company_key: 'alfa', company: 'Alfa', hub_id: `${p}-hub`, hub_name: 'ALFA LTDA' });
   await insert('safety_photos', {
     id: `${p}-sstphoto`,
     item_id: `${p}-sst`,
@@ -398,6 +400,7 @@ test('delete_work apaga a obra e tudo o que é dela, sem tocar a outra obra', as
     assert.deepEqual([before.stock_minimums, after.stock_minimums], [1, 0], 'os mínimos do estoque (0061) saem com a obra');
     assert.deepEqual([before.stock_exits, after.stock_exits], [1, 0], 'os registros de envio da saída (0063) saem com a obra');
     assert.deepEqual([before.stock_entries, after.stock_entries], [1, 0], 'as entradas de nota (0069) saem com a obra');
+    assert.deepEqual([before.work_contractors, after.work_contractors], [1, 0], 'as ligações ao Hub (0074) saem com a obra');
     const catalog = (
       await db.query<{ items: number; codes: number }>(
         "select (select count(*)::int from stock_items where id = 'insumo-del') items, (select count(*)::int from stock_item_codes where item_id = 'insumo-del') codes",

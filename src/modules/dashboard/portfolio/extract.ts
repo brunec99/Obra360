@@ -1,4 +1,5 @@
 import type { LocalDate, Team, WeeklyCommitment } from '@/domain/entities';
+import type { HubLinkCount } from '@/domain/fvs-ncs-week';
 import { MIN_RANKED_WEEKS } from '@/domain/closing-ranking';
 import { deviationTone, type LongTermPanelData } from '../long-term-panel';
 import type { MediumTermPanelData } from '../medium-term-panel';
@@ -60,6 +61,9 @@ export interface PortfolioWorkInput {
   cost?: PortfolioSource<CostBlock>;
   /** Lista de presença (2.2), desde 03/12/2026, da mesma rota. Ausente = escondido. */
   presence?: PortfolioSource<PresenceBlock>;
+  /** Empreiteiros ligados ao Hub (10/12/2026), da rota do geral, só com o quadro do curto prazo mostrado. Ausente =
+   * sem a conta ("—"). */
+  hubLinks?: HubLinkCount;
   /** O motivo do "—" de um módulo ausente, quando o hook sabe mais que o padrão (`ABSENT_REASON`). */
   reasons?: Partial<Record<PortfolioModule, string>>;
 }
@@ -162,6 +166,8 @@ function shortOf(data: ShortTermPanelData, input: PortfolioWorkInput, period: Da
     causes: view.causes.map(item => ({ cause: item.cause, total: item.total })),
     // Empresas só das semanas apuradas do período, como o PPC (regra 7): `periodCompanies` tira as em aberto.
     companies: periodCompanies(input.commitments, input.teams, period.weeks),
+    // NCs da FVS de todas as semanas do período, no recorte (`buildShortTermPanel`); quadro montado à mão pode não ter.
+    ...(data.fvsNcs ? { fvsNcs: data.fvsNcs } : {}),
   };
 }
 
@@ -298,5 +304,6 @@ export function extractRow(input: PortfolioWorkInput, period: DashboardPeriod): 
     ...(daily ? { daily } : {}),
     ...(cost ? { cost } : {}),
     ...(presence ? { presence } : {}),
+    ...(input.hubLinks ? { hubLinks: input.hubLinks } : {}),
   };
 }

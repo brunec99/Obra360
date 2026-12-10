@@ -1,5 +1,6 @@
 import { matchFvsWork, type FvsWorkKey } from '../../../domain/fvs';
 import { toPortalWorker, type PortalRead, type SstWorkerRow } from '../../../domain/presence';
+import { companyForHub, type ContractorLink } from '../../../domain/hub-contractors';
 import { FvsError, fvsCall, fvsTokenFromEnv, fvsWorksList, type FvsFetch } from './client';
 
 /** Os funcionários do portal de documentação (app SST do Hub de Engenharia) alocados numa obra, para a lista de presença
@@ -29,6 +30,9 @@ export const PORTAL_MESSAGES = {
 
 export interface SstWorkersOptions {
   fresh?: boolean;
+  /** Empresas da obra ligadas ao Hub (`work_contractors`, 10/12/2026): o funcionário cai na empresa ligada ao
+   * `empreiteiro_id` antes de se tentar o nome. */
+  links?: readonly ContractorLink[];
   token?: string | null;
   fetcher?: FvsFetch;
 }
@@ -59,7 +63,13 @@ export async function readPortalWorkers(
     const { rows, at } = await pending;
     const workers = rows
       .filter(row => row && typeof row.colaborador_id === 'string' && typeof row.nome === 'string')
-      .map(row => toPortalWorker(row, registeredCompanies))
+      .map(row => {
+        const worker = toPortalWorker(row, registeredCompanies);
+        const linked = options.links?.length
+          ? companyForHub(row.empreiteiro_id, row.razao_social, options.links, registeredCompanies)
+          : null;
+        return linked?.via === 'portal' ? { ...worker, company: linked.company } : worker;
+      })
       .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
     return { status: 'ok', readAt: at, workers };
   } catch (cause) {

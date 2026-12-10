@@ -1315,6 +1315,7 @@ function Sheet({
         weekNumber={weekNumber}
         today={planning.today}
         registeredCompanies={registeredNames}
+        settingsHref={workPath(workId, 'configuracoes')}
         teamsOfCompany={company => teamsOfCompany(company).map(t => ({ id: t.id, name: t.name }))}
         schedule={ncSchedule}
         createHint={ncCreateHint}

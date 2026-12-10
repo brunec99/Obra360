@@ -1,5 +1,6 @@
 import { textKey } from '@/modules/curto-prazo/sheet-view';
 import { SAFETY_CONSEQUENCES } from '@/domain/safety';
+import { EMPTY_FVS_NC_TALLY, sumFvsNcTallies, sumHubLinkCounts } from '@/domain/fvs-ncs-week';
 import { dayMonth, pct, PORTFOLIO_MODULES, signedPoints, type KpiCard, type PortfolioModule, type Segment } from '../model';
 import { presencePortfolioOf } from '../presence-panel';
 import type { DashboardPeriod } from '../period';
@@ -129,6 +130,9 @@ function totalsOf(rows: readonly PortfolioRow[]): PortfolioTotals {
     sum(shorts, item => item.short.overall.fulfilled),
     sum(shorts, item => item.short.overall.planned),
   );
+  // NCs da FVS programadas no período e empreiteiros ligados ao Hub (10/12/2026): somas simples das obras que têm.
+  const fvsNcs = sumFvsNcTallies(shorts.map(item => item.short.fvsNcs ?? EMPTY_FVS_NC_TALLY));
+  const hubRows = rows.flatMap(row => (row.hubLinks ? [row.hubLinks] : []));
 
   const measured = rows.flatMap(row => (row.longTerm?.delta !== undefined ? [{ work: row.work, delta: row.longTerm.delta }] : []));
   const worst = measured.reduce<{ work: PortfolioWork; delta: number } | undefined>(
@@ -166,7 +170,9 @@ function totalsOf(rows: readonly PortfolioRow[]): PortfolioTotals {
       withPpc: withPpc.length,
       below70,
       ...(overallPercent !== undefined ? { overallPercent } : {}),
+      fvsNcs,
     },
+    hubLinks: { works: hubRows.length, ...sumHubLinkCounts(hubRows) },
     longTerm: {
       withMeasurement: measured.length,
       behind: measured.filter(item => item.delta < 0).length,

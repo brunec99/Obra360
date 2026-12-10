@@ -5,6 +5,7 @@ import type { WeekPpc } from '@/domain/rules';
 import { addDays } from '@/domain/validation';
 import { CHART, STATUS } from '@/shared/palette';
 import { formatDate } from '@/shared/format';
+import { fvsNcPpcText, fvsNcTallyText } from '@/domain/fvs-ncs-week';
 import {
   AVERAGE_ALERT,
   closingDashboard,
@@ -246,6 +247,12 @@ function Kpis({ d, label }: { d: ClosingDashboard; label: (weekStart: string) =>
         <span className="pcd-hint">
           {c ? `${c.fulfilled} de ${plural(c.planned, 'compromisso cumprido', 'compromissos cumpridos')}` : 'Semana sem compromissos'}
         </span>
+        {/* As NCs da FVS separadas no PPC (10/12/2026): só quando a semana tem linha que veio do painel "NCs da FVS". */}
+        {d.fvsNcs.planned > 0 && (
+          <span className="pcd-hint" title={`NCs da FVS na semana: ${fvsNcTallyText(d.fvsNcs)}`}>
+            PPC das NCs da FVS: <b>{fvsNcPpcText(d.fvsNcs)}</b>
+          </span>
+        )}
       </div>
       <div className="pcd-kpi">
         <span className="pcd-lbl">

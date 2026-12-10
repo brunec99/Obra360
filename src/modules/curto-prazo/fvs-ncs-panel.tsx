@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { ClipboardList, RefreshCw, X } from 'lucide-react';
+import { formatCnpj, type ContractorVia } from '@/domain/hub-contractors';
 import {
   filterNcs,
   groupNcsByContractor,
@@ -18,6 +20,7 @@ import {
   type FvsNcGroup,
   type FvsNcItem,
   type NcCommitmentDraft,
+  type NcKind,
   type NcSchedule,
   type NcScheduleTone,
 } from '@/domain/fvs-ncs';
@@ -53,6 +56,8 @@ export interface FvsNcsPanelProps {
   today: string;
   /** As empresas do cadastro "Empreiteiros e equipes" da obra, para casar o nome da FVS. */
   registeredCompanies: readonly string[];
+  /** Configurações da obra, onde se liga a empresa ao Hub ou se cadastra o empreiteiro (etapa 2). */
+  settingsHref: string;
   teamsOfCompany: (company: string) => { id: string; name: string }[];
   /** Por NC, as linhas da planilha que a programam (`ncScheduleOf`). */
   schedule: Map<string, NcSchedule[]>;
@@ -70,6 +75,7 @@ export function FvsNcsPanel({
   weekNumber,
   today,
   registeredCompanies,
+  settingsHref,
   teamsOfCompany,
   schedule,
   createHint,
@@ -86,7 +92,13 @@ export function FvsNcsPanel({
 
   const response = state.response;
   const openNcs = useMemo(() => (response?.available ? response.open : []), [response]);
-  const groups = useMemo(() => groupNcsByContractor(openNcs, registeredCompanies, today), [openNcs, registeredCompanies, today]);
+  const links = useMemo(() => (response?.available ? response.links : []), [response]);
+  const groups = useMemo(
+    () => groupNcsByContractor(openNcs, registeredCompanies, today, links),
+    [openNcs, registeredCompanies, today, links],
+  );
+  // O filtro Ficha / Apontamento só aparece quando a FVS informa o tipo (etapa 2, 10/12/2026).
+  const hasKinds = useMemo(() => openNcs.some(item => item.tipo !== null), [openNcs]);
   const pavimentos = useMemo(() => ncPavimentos(openNcs), [openNcs]);
   const itemsById = useMemo(() => new Map(openNcs.map(item => [item.id, item])), [openNcs]);
   const groupOf = useMemo(() => {
@@ -228,6 +240,20 @@ export function FvsNcsPanel({
               ))}
             </select>
           </label>
+          {hasKinds && (
+            <label className="col-span-2 flex flex-col gap-0.5 font-semibold text-slate-600">
+              Tipo
+              <select
+                className="field py-1 text-xs"
+                value={filter.tipo ?? ''}
+                onChange={e => setFilter(f => ({ ...f, tipo: (e.target.value || undefined) as NcKind | undefined }))}
+              >
+                <option value="">NC de ficha e apontamento</option>
+                <option value="ficha">NC de ficha</option>
+                <option value="apontamento">Apontamento</option>
+              </select>
+            </label>
+          )}
           <label className="col-span-2 flex flex-col gap-0.5 font-semibold text-slate-600">
             Buscar
             <input
@@ -279,7 +305,15 @@ export function FvsNcsPanel({
                     />
                   )}
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-bold text-slate-900">{noContractor ? NO_CONTRACTOR_LABEL : group.company}</span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate font-bold text-slate-900">{noContractor ? NO_CONTRACTOR_LABEL : group.company}</span>
+                      {group.via && <ViaBadge via={group.via} />}
+                    </span>
+                    {!noContractor && (group.via === 'portal' || group.cnpj) && (
+                      <span className="block truncate text-[11px] text-slate-500" title="Empreiteiro no cadastro único do Hub">
+                        {[group.fvsName !== group.company ? group.fvsName : '', formatCnpj(group.cnpj)].filter(Boolean).join(' · ')}
+                      </span>
+                    )}
                     <span className="block text-slate-500">
                       {group.counts.open} aberta{group.counts.open === 1 ? '' : 's'}
                       {group.counts.grave ? ` · ${group.counts.grave} grave${group.counts.grave === 1 ? '' : 's'}` : ''}
@@ -288,9 +322,20 @@ export function FvsNcsPanel({
                     </span>
                   </span>
                 </summary>
-                {!noContractor && !group.registered && (
+                {group.via === 'outside' && (
                   <p className="border-t border-slate-100 px-3 py-1.5 text-[11px] text-amber-800">
-                    “{group.fvsName}” não está em Empreiteiros e equipes desta obra: a linha sai com o nome da FVS.
+                    “{group.fvsName}” não está em Empreiteiros e equipes desta obra: a linha sai com o nome do portal.{' '}
+                    <Link className="text-link font-semibold" href={`${settingsHref}#portal-hub`}>
+                      Cadastrar na obra
+                    </Link>
+                  </p>
+                )}
+                {group.via === 'name' && (
+                  <p className="border-t border-slate-100 px-3 py-1.5 text-[11px] text-slate-600">
+                    Achado só pelo nome: confira e ligue ao portal para não depender da grafia.{' '}
+                    <Link className="text-link font-semibold" href={`${settingsHref}#portal-hub`}>
+                      Ligar ao portal
+                    </Link>
                   </p>
                 )}
                 {noContractor && (
@@ -404,5 +449,29 @@ export function FvsNcsPanel({
         </footer>
       )}
     </aside>
+  );
+}
+
+const VIA_BADGE: Record<ContractorVia, { label: string; title: string; className: string }> = {
+  portal: {
+    label: 'pelo portal',
+    title: 'Empresa ligada a este empreiteiro do Hub em Configurações da obra',
+    className: 'bg-success-soft text-emerald-800',
+  },
+  name: {
+    label: 'pelo nome',
+    title: 'Empresa achada pelo nome; ainda não ligada ao Hub',
+    className: 'bg-warning-soft text-amber-900',
+  },
+  outside: { label: 'fora do cadastro', title: 'Empreiteiro sem empresa no cadastro da obra', className: 'bg-danger-soft text-rose-800' },
+};
+
+/** Como a empresa do grupo foi achada (regra B2 do modelo "Empreiteiros ligados ao portal"). */
+function ViaBadge({ via }: { via: ContractorVia }) {
+  const badge = VIA_BADGE[via];
+  return (
+    <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${badge.className}`} title={badge.title}>
+      {badge.label}
+    </span>
   );
 }

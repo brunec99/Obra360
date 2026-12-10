@@ -382,7 +382,7 @@ Escolha "Fechamento" no seletor de seções. Ela lê as linhas da planilha e mai
 
 ## Série do PPC
 
-Barras das últimas 12 semanas, da mais antiga para a mais recente, com o percentual e o rótulo "S<número>". Barra cheia é semana apurada; barra hachurada é semana em aberto (tem linha sem Status) e fica fora da média; a faixa âmbar é a semana analisada; o tracejado é a média das apuradas. Acima, os cartões "PPC médio das semanas apuradas" (em alerta abaixo de 70%) e "Semanas apuradas · em aberto". Sem linhas na obra: "Nenhum compromisso registrado ainda: a série começa na primeira linha da planilha."
+Barras das últimas 12 semanas, da mais antiga para a mais recente, com o percentual e o rótulo "S<número>". Barra cheia é semana apurada; barra hachurada é semana em aberto (tem linha sem Status) e fica fora da média; a faixa âmbar é a semana analisada; o tracejado é a média das apuradas. Acima, os cartões "PPC médio das semanas apuradas" (em alerta abaixo de 70%), "Semanas apuradas · em aberto" e, desde 10/12/2026, "PPC das NCs da FVS · semana N" (Sim ÷ linhas da semana analisada que vieram do painel "NCs da FVS", com quantas tiveram Não; essas linhas continuam no PPC da semana e na média). Sem linhas na obra: "Nenhum compromisso registrado ainda: a série começa na primeira linha da planilha."
 
 ## Pareto das causas
 
@@ -450,14 +450,14 @@ Os outros filtros e a classificação da planilha não vão para o PDF: só a es
 
 A página abre fora do layout do sistema, em A4 paisagem, e chama sozinha o diálogo de impressão do navegador. Nele, escolha "Salvar como PDF" e o modo paisagem; o título da página vira o nome do arquivo. Se o diálogo não abrir, use o botão "Imprimir / Salvar PDF" no topo da aba. Uma linha ao lado diz quantas linhas saíram, a ordem, quem ficou "fora do PDF" e o recorte de local. É preciso estar logado; a página respeita o acesso às obras do usuário e exige o módulo "Curto prazo" liberado para ele. Se a janela recortou por local e a lista de locais não carregar, a aba mostra "Não foi possível carregar os locais da obra…" em vez de imprimir: feche e gere de novo.
 
-O cabeçalho repete em cada folha: os logos da ATR e da Takt, "PLANEJAMENTO DE CURTO PRAZO <NOME DA OBRA>", "Semana analisada: N" e "Semana atual: N"; depois as datas de cada dia e as colunas "Empreiteiro", "Semana", "Início", "Término", "Atividade", "Local" (só quando alguma linha impressa tem local), "Equipe" e "Seg." a "Sáb" com os "x" do calendário. Com locais desmarcados, o título traz embaixo o recorte, por exemplo "Local: Torre A, Torre B" (e "sem local" quando também saem linhas sem local). Semana sem linha imprime "Semana sem linhas no planejamento."
+O cabeçalho repete em cada folha: os logos da ATR e da Takt, "PLANEJAMENTO DE CURTO PRAZO <NOME DA OBRA>", "Semana analisada: N" e "Semana atual: N"; depois as datas de cada dia e as colunas "Empreiteiro", "Semana", "Início", "Término", "Atividade", "Local" (só quando alguma linha impressa tem local), "Equipe" e "Seg." a "Sáb" com os "x" do calendário. Com locais desmarcados, o título traz embaixo o recorte, por exemplo "Local: Torre A, Torre B" (e "sem local" quando também saem linhas sem local). A linha que veio do painel "NCs da FVS" sai com o selo **"NC FVS"** (contornado, em negrito) antes da atividade, nos dois PDFs. Semana sem linha imprime "Semana sem linhas no planejamento."
 
 ## O painel na primeira página do fechamento
 
 Uma folha com o mesmo cabeçalho e "RESULTADOS DA SEMANA N". Tudo conta só até a semana analisada (o PDF de uma semana antiga sai igual depois) e sempre a obra inteira: os empreiteiros e os locais desmarcados na janela saem só da planilha, e o rodapé avisa.
 
 - **Frase de resumo**: o PPC da semana, a diferença para a semana anterior e para a média, a posição no ranking e a principal causa.
-- **Quatro números**: "PPC da semana N" (com "em aberto" se houver linha sem Status), "Em relação à semana N" (em pontos percentuais), "Média das últimas 12 semanas" e "PPC geral da obra", com a posição ("2º de 6") e a média das obras.
+- **Quatro números**: "PPC da semana N" (com "em aberto" se houver linha sem Status e, quando a semana tem NC da FVS programada, "PPC das NCs da FVS: 67% (2 de 3)" embaixo), "Em relação à semana N" (em pontos percentuais), "Média das últimas 12 semanas" e "PPC geral da obra", com a posição ("2º de 6") e a média das obras.
 - **"PPC da semana e das anteriores"**: as 12 semanas até a analisada, como a série do Fechamento.
 - **"Ranking das obras · PPC geral"**: todas as obras ativas pelo nome, ordenadas pelo PPC geral, com a obra do PDF destacada e o PPC de cada uma na mesma semana do calendário. De outra obra só aparecem esses números. Obra com menos de 4 semanas apuradas fica no fim, "em início", sem posição.
 - **"Causas na semana N"**, com a posição de cada causa no Pareto da obra, e **"Principais causas na obra · Pareto"**, com as causas que somam 80% em vermelho.
@@ -493,25 +493,41 @@ Nos dois PDFs, o fim do documento traz a faixa do tempo da semana: seis quadros 
       'sem empreiteiro',
       'fvs no curto prazo',
       'botão ncs da fvs',
+      'ncs programadas',
+      'ppc das ncs da fvs',
+      'selo nc fvs',
+      'pelo portal',
     ],
     screen: 'curto-prazo',
     body: `## NCs da FVS na semana (09/12/2026)
 
 Na barra da planilha, ao lado de "Semanas vizinhas", o botão **"NCs da FVS"** (com a quantidade de NCs abertas, quando já lidas) abre um painel encostado à direita da tela, sem esconder a planilha. Ele lista as **não conformidades abertas da obra na FVS** (o sistema de qualidade, à parte do Obra 360), agrupadas por **empreiteiro**, do que tem mais NC aberta para o que tem menos. Cada grupo mostra quantas estão abertas, graves, vencidas e quantas já estão na semana analisada; cada NC traz número, severidade, local (como "PAV 05 › AP 503"), serviço, descrição, prazo (vencida em vermelho) e data de abertura. Aberto ou fechado, o painel fica lembrado no navegador; Esc fecha.
 
+O painel agrupa as NCs pelo **empreiteiro do cadastro único do Hub** (o mesmo id da FVS e do portal do SST). A empresa da linha é a ligada a esse empreiteiro em **Configurações da obra › Empreiteiros e equipes** (selo "pelo portal"); sem ligação, a que casa pelo nome (selo "pelo nome", com o atalho "Ligar ao portal"); senão, o nome do portal (selo "fora do cadastro").
+
 ### Filtrar
 
-Situação (abertas, vencidas, graves, sem empreiteiro), Pavimento (o primeiro nível do local da FVS) e Buscar (número, descrição, serviço, local ou empreiteiro). "Reler" lê de novo na FVS (a leitura normal fica guardada por 2 minutos no servidor).
+Situação (abertas, vencidas, graves, sem empreiteiro), **Ficha / Apontamento** (NC de ficha ou de apontamento), Pavimento (o primeiro nível do local da FVS) e Buscar (número, descrição, serviço, local ou empreiteiro). "Reler" lê de novo na FVS (a leitura normal fica guardada por 2 minutos no servidor).
 
 ### Levar para a semana
 
 Marque as NCs (ou a caixa do grupo, que marca todas as visíveis), escolha o Início se não for a segunda-feira e clique em **"Levar N para a semana W"** (W é a semana analisada). Cada NC vira uma linha da semana: Atividade "NC 12 · descrição (local)", Empresa na grafia do cadastro da obra, Equipe quando o empreiteiro tem uma só ou a escolhida no grupo, Início o escolhido e Término o prazo da NC quando cai na semana (senão o início); o responsável é quem levou. Um "Desfazer" devolve o lote inteiro. A mesma NC não entra duas vezes na mesma semana (a NC já levada mostra "na semana W" e fica travada); em outra semana pode, e "Levar ›" leva a ligação junto para a semana seguinte.
 
-NC **sem empreiteiro** na FVS fica num grupo à parte e não pode ser levada: informe o empreiteiro na ficha ou na resolução da NC, na FVS. Empreiteiro que não está em "Empreiteiros e equipes" da obra é avisado, e a linha sai com o nome como a FVS escreve.
+NC **sem empreiteiro** na FVS fica num grupo à parte e não pode ser levada: informe o empreiteiro na ficha ou na resolução da NC, na FVS. Empreiteiro "fora do cadastro" é avisado, e a linha sai com o nome do portal.
 
 ### A linha ligada
 
 Ao lado do nome, a linha que veio de uma NC mostra a situação lida da FVS: "NC aberta na FVS", "NC resolvida na FVS em dd/mm" ou "NC encerrada por concessão na FVS" (em verde: confira na obra e marque Sim), "NC cancelada na FVS", ou só "NC da FVS" quando a leitura não está disponível. **Quem encerra a NC é a FVS**, com a foto do depois e a assinatura; o Obra 360 não grava nada nela. O Sim e o Não continuam sendo da obra, e o Não com causa entra no PPC como qualquer linha.
+
+### Onde as NCs programadas aparecem (10/12/2026)
+
+A linha que veio de uma NC conta como qualquer linha no PPC e, além disso, aparece separada:
+
+- **PDF da semana** (planejamento e resultados): selo **"NC FVS"** antes da atividade, legível em preto e branco.
+- **Fechamento da semana**: o cartão **"PPC das NCs da FVS"** ao lado do PPC médio (Sim ÷ NCs programadas na semana, no recorte escolhido); no PDF do fechamento, a mesma conta embaixo do PPC da semana. O PPC geral não muda.
+- **Aba 0** (quadro do curto prazo, tela e PDF): "NCs da FVS na semana N: N programadas · N Sim · N Não" (fora da escala semanal, do mês ou do período). Linha sem Status conta só em programadas.
+- **Dashboard geral**: no quadro do curto prazo, a tabela "NCs da FVS e empreiteiros ligados ao Hub", por obra e somando as obras, também no PDF; e no relatório semanal por e-mail, no detalhe do curto prazo.
+- **Claudia**: ao listar as NCs de uma obra, diz "programada na semana N (Sim, Não ou sem apontamento)".
 
 ### Se o painel não lista nada
 

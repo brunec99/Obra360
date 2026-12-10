@@ -351,7 +351,8 @@ Desde 01/12/2026. Lista cada publicação do Obra 360, da mais nova para a mais 
   {
     id: 'obra-configuracoes-equipes',
     title: 'Configurações da obra: empreiteiros e equipes',
-    summary: 'Cadastrar empreiteiro e equipe com capacidade semanal, editar, buscar, vínculos e por que a exclusão é recusada.',
+    summary:
+      'Cadastrar empreiteiro e equipe com capacidade semanal, editar, buscar, vínculos, exclusão recusada e ligação ao portal do Hub.',
     keywords: [
       'configurações da obra',
       'equipe',
@@ -367,6 +368,9 @@ Desde 01/12/2026. Lista cada publicação do Obra 360, da mais nova para a mais 
       'grafias',
       'adicionar equipe',
       'quem executa',
+      'portal do hub',
+      'ligar ao portal',
+      'cadastrar na obra',
     ],
     screen: 'configuracoes',
     body: `## Configurações da obra
@@ -405,6 +409,17 @@ Em cada equipe:
 - "Equipe já cadastrada nesta obra para esta empresa.": mesmo empreiteiro e mesmo nome de equipe.
 - "Capacidade deve ser um número inteiro positivo de atividades por semana."
 - "Esta equipe tem compromissos na planilha semanal. Remova a alocação antes de excluir a equipe." (e variantes para atividades, médio prazo e linhas de base): troque a equipe nas linhas que a usam ou mantenha o cadastro.
+
+### Ligação ao portal do Hub (10/12/2026)
+
+Cada empresa da lista pode ser ligada ao empreiteiro do **cadastro único do Hub de Engenharia** (o mesmo da FVS e do portal do SST, com CNPJ). Ligada, as NCs da FVS desse empreiteiro chegam a ela no painel "NCs da FVS" do curto prazo mesmo com o nome escrito de outro jeito; sem ligação, valem só os nomes parecidos. A lista do portal é lida no servidor quando a seção aparece na tela.
+
+- **Faixa "Portal do Hub"**, no topo da lista: "N de M ligados" com uma barra, o selo "N sugestões pelo nome", o botão **"Ligar as N sugestões"** (o aviso traz **"Desfazer"**), a caixa **"Só não ligados"** e **"Reler"**, que consulta o portal de novo. Se o portal estiver fora do ar ou faltar a migração, a faixa diz o motivo e a lista funciona como antes, sem as ações.
+- **Na linha de cada empresa**: **"Ligado"** (verde) com razão social, CNPJ e NCs abertas, e os botões **"Trocar"** e **"Desligar"** (pede confirmação); **"Sugestão"** (âmbar), achada pelo nome, com **"Ligar"** direto ou **"Outro…"**; **"Não ligado"**, com **"Ligar ao portal…"** ("vários nomes parecidos no portal · escolha" quando há mais de um candidato); mão de obra própria aparece como "Própria · não se liga ao portal".
+- **"Ligar ao portal…"** e **"Trocar"** abrem uma janela com os empreiteiros do portal nesta obra (razão social, CNPJ, NCs abertas e colaboradores ativos), busca por nome ou CNPJ e os parecidos primeiro. Quem já está ligado a outra empresa aparece como "já ligado a [empresa]" e não pode ser escolhido: **um empreiteiro do portal vai para uma empresa só por obra**.
+- **"No portal desta obra, sem cadastro aqui · N"**, abaixo da lista: empreiteiros que a FVS e o portal do SST têm na obra e que não estão no cadastro. **"Cadastrar na obra"** cria o empreiteiro com a razão social do portal, uma equipe "Geral" de capacidade 1 (ajuste depois) e já liga.
+
+A ligação segue a empresa: renomear só acento ou maiúscula não a perde. Liga e desliga quem edita o cadastro; Consulta só vê.
 
 Embaixo da lista, **"Alocar recursos: Curto prazo"** leva à planilha onde as equipes são usadas; o atalho só aparece para quem tem o curto prazo liberado.`,
   },

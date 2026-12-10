@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { causePareto, ppcSeries, type CauseTally, type WeekPpc } from '@/domain/rules';
 import { addDays, startOfWeek } from '@/domain/validation';
 import { weekNumberFrom } from '@/domain/week-numbering';
+import { fvsNcPending, fvsNcPpc, fvsNcTally, type FvsNcTally } from '@/domain/fvs-ncs-week';
 import { usePlanning } from '@/modules/planejamento/planning-provider';
 import { selectWorkPlanning } from '@/application/use-cases/get-planning';
 import { Callout, Empty, LoadState, Missing, StatCard } from '@/modules/planejamento/ui';
@@ -56,6 +57,9 @@ export function ClosingOverview({ workId }: { workId: string }) {
   const weekNumber = (start: string) => weekNumberFrom(firstWeek, start);
   const weekRows = commitments.filter(c => c.weekStart === week);
   const series = ppcSeries(commitments);
+  // As linhas da semana que vieram de uma NC da FVS (10/12/2026), no mesmo recorte: o PPC delas fica ao lado, sem
+  // mudar a série nem a média.
+  const ncs = fvsNcTally(weekRows);
   const pareto = causePareto(scope === 'semana' ? weekRows : commitments);
   const period = scope === 'semana' ? `na semana ${weekNumber(week)}` : 'na obra';
   const groups = groupByCause(
@@ -132,7 +136,7 @@ export function ClosingOverview({ workId }: { workId: string }) {
           </p>
         )}
         <div className="mt-5 grid gap-5 xl:grid-cols-2">
-          <PpcSeries series={series} week={week} label={weekNumber} />
+          <PpcSeries series={series} week={week} label={weekNumber} ncs={ncs} />
           {/* O filtro de coluna da planilha não chega aqui; o recorte do fechamento (acima), sim. */}
           <CausesPareto tally={pareto} scope={scope} onScope={setScope} period={period} weekLabel={weekNumber(week)} />
         </div>
@@ -152,7 +156,18 @@ export function ClosingOverview({ workId }: { workId: string }) {
   );
 }
 
-function PpcSeries({ series, week, label }: { series: WeekPpc[]; week: string; label: (weekStart: string) => number }) {
+function PpcSeries({
+  series,
+  week,
+  label,
+  ncs,
+}: {
+  series: WeekPpc[];
+  week: string;
+  label: (weekStart: string) => number;
+  /** As linhas da semana analisada que vieram de uma NC da FVS. */
+  ncs: FvsNcTally;
+}) {
   const shown = series.slice(-12);
   // Semana com linha sem Status não é PPC fechado: ela entra no desenho, mas fora da média.
   const closed = shown.filter(point => point.pending === 0);
@@ -177,6 +192,10 @@ function PpcSeries({ series, week, label }: { series: WeekPpc[]; week: string; l
           <p>Cada barra é uma semana da obra, da mais antiga para a mais recente. Barra cheia é semana apurada.</p>
           <p>Barra hachurada e clara é semana ainda em aberto: tem linha sem Status, então aquele PPC não fechou e fica fora da média.</p>
           <p>A faixa âmbar é a semana exibida na planilha, e a linha tracejada é a média das semanas apuradas.</p>
+          <p>
+            O cartão &quot;PPC das NCs da FVS&quot; faz a mesma conta só com as linhas da semana analisada que vieram do painel &quot;NCs da
+            FVS&quot;: Sim dividido pelas NCs programadas. Essas linhas continuam no PPC da semana e na média.
+          </p>
         </HelpNote>
       </div>
       <p className="mt-0.5 text-xs text-slate-500">Cada barra é uma semana da obra, da mais antiga para a mais recente.</p>
@@ -187,13 +206,14 @@ function PpcSeries({ series, week, label }: { series: WeekPpc[]; week: string; l
         </div>
       ) : (
         <>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
             <StatCard
               label="PPC médio das semanas apuradas"
               tone={closed.length > 0 && average < 70 ? 'warning' : 'default'}
               value={closed.length > 0 ? `${Math.round(average)}%` : '—'}
             />
             <StatCard label="Semanas apuradas · em aberto" value={`${closed.length} · ${shown.length - closed.length}`} />
+            <NcPpcCard ncs={ncs} week={label(week)} />
           </div>
 
           <svg viewBox={`0 0 ${W} ${H}`} className="mt-4 w-full" aria-hidden="true">
@@ -322,6 +342,25 @@ function PpcSeries({ series, week, label }: { series: WeekPpc[]; week: string; l
         </>
       )}
     </section>
+  );
+}
+
+/** As NCs da FVS separadas no PPC (10/12/2026, pendência C3 da etapa 1): Sim ÷ linhas da semana que vieram do
+ * painel "NCs da FVS", a mesma conta do PPC. O PPC da semana e a média continuam contando essas linhas. */
+function NcPpcCard({ ncs, week }: { ncs: FvsNcTally; week: number }) {
+  const percent = fvsNcPpc(ncs);
+  const pending = fvsNcPending(ncs);
+  return (
+    <StatCard
+      label={`PPC das NCs da FVS · semana ${week}`}
+      tone={percent !== undefined && pending === 0 && percent < 70 ? 'warning' : 'default'}
+      value={percent === undefined ? '—' : `${Math.round(percent)}%`}
+      hint={
+        ncs.planned
+          ? `${ncs.done} de ${ncs.planned} ${ncs.planned === 1 ? 'NC programada' : 'NCs programadas'} · ${ncs.missed} Não${pending ? ` · ${pending} sem Status` : ''}`
+          : 'Nenhuma NC da FVS programada nesta semana.'
+      }
+    />
   );
 }
 

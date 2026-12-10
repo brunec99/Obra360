@@ -9,6 +9,7 @@ import {
   type OverallPpc,
   type RankingEntry,
 } from '@/domain/closing-ranking';
+import { fvsNcTally, type FvsNcTally } from '@/domain/fvs-ncs-week';
 
 /** Painel da primeira página do PDF do fechamento (30/10/2026, modelo aprovado pelo usuário): o PPC da
  * semana contra as anteriores, o PPC geral da obra contra as outras obras e as principais causas.
@@ -35,6 +36,9 @@ export interface ClosingDashboard {
   failures: number;
   uncaused: number;
   weekCauses: CauseTally[];
+  /** As linhas da semana analisada que vieram de uma NC da FVS (10/12/2026): programadas, Sim e Não. O PPC da semana
+   * continua contando essas linhas; o "PPC das NCs da FVS" é só o recorte delas. */
+  fvsNcs: FvsNcTally;
   /** O Pareto da obra até a semana analisada. */
   pareto: CauseTally[];
   /** Ausente: o ranking não veio do servidor. */
@@ -73,6 +77,7 @@ export function closingDashboard(
     failures: failures.length,
     uncaused: failures.filter(c => !c.cause).length,
     weekCauses: causePareto(weekRows),
+    fvsNcs: fvsNcTally(weekRows),
     pareto: causePareto(upTo),
     ranking: entries,
     position: own?.position,

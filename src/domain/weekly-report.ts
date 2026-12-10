@@ -1,6 +1,7 @@
 import type { LocalDate } from './entities';
 import { planDurationText } from './lob-agent-summary';
 import { formatIdp } from './lob-performance';
+import { fvsNcTallyText } from './fvs-ncs-week';
 import { NO_TAG_LABEL, PENDING_TAG_LABELS, PENDING_TAGS, type PendingTag } from './pending-board';
 import {
   PURCHASE_HORIZON_MONTHS,
@@ -61,7 +62,10 @@ import type { PortfolioRow, PortfolioShort } from '../modules/dashboard/portfoli
  *   para "Sem dado de…": a entrada de nota é nova e ainda não é usada em todas). Colunas: lançadas (com o valor),
  *   divergentes (com os fornecedores), falhas no lançamento (com as recusadas pelo Sienge) e dias da emissão à
  *   entrada (média e máximo). Com duas obras ou mais, uma nota com o total. Divergência e falha viram o 9º ponto de
- *   atenção (o último, o primeiro a sair quando já há oito). Sem a leitura das entradas, a seção some. */
+ *   atenção (o último, o primeiro a sair quando já há oito). Sem a leitura das entradas, a seção some.
+ * - NCs da FVS (10/12/2026, pendência C2 da etapa 1): o detalhe da célula "Curto prazo" ganha "NCs da FVS: 3
+ *   programadas · 2 Sim · 1 Não" quando a obra programou alguma NC na semana (linhas levadas pelo painel "NCs da
+ *   FVS"); sem NC programada, nada muda. */
 
 /** Mais de 10 p.p. atrás do planejado fica vermelho (faixas do Dashboard geral, regra 7). */
 export const PHYSICAL_BAD_PP = 10;
@@ -518,7 +522,14 @@ const shortColumn: Column = {
     const ppc = weekPpcOf(work);
     const recent = recentPpc(work.row?.short);
     const cause = ppc?.kind === 'closed' ? work.row?.short?.causes.find(item => item.total > 0)?.cause : undefined;
-    const detail = [recent ? `${recent.weeks} sem.: ${recent.percent}%` : '', cause ? `causa: ${cause}` : ''].filter(Boolean).join(' · ');
+    const ncs = work.row?.short?.fvsNcs;
+    const detail = [
+      recent ? `${recent.weeks} sem.: ${recent.percent}%` : '',
+      cause ? `causa: ${cause}` : '',
+      ncs?.planned ? `NCs da FVS: ${fvsNcTallyText(ncs)}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
     if (ppc?.kind === 'closed') return filled(`${ppc.percent}%`, { detail, tone: ppcTone(ppc.percent) });
     if (ppc?.kind === 'open') return filled('não apurou', { detail });
     if (ppc?.kind === 'none' && recent) return filled('sem programação', { detail });
