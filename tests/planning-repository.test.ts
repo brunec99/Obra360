@@ -2,7 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { SupabasePlanningRepository } from '../src/infrastructure/repositories/supabase/planning-repository';
-import { planningDataToPayload, type CommitPayload } from '../src/infrastructure/repositories/supabase/mappers';
+import {
+  planningDataToPayload,
+  rowsToPlanningData,
+  type CommitPayload,
+  type Rows,
+} from '../src/infrastructure/repositories/supabase/mappers';
+import { DEFAULT_CALENDAR, parseDuration, planSnapshot, scheduleTasks } from '../src/domain/plan-schedule';
 import { applyCommand, type Command } from '../src/application/use-cases/commands';
 import { commandScope } from '../src/application/use-cases/command-scope';
 import { createMockData, DEMO_DATE } from '../src/mocks/planning';
@@ -269,4 +275,187 @@ test('planejamento inteiro (linha vinculada a atividade): lê pela RPC e ainda a
   );
   onlyTables(commit.payload, ['weekly_commitments', 'history_events']);
   for (const ids of Object.values(commit.deletes)) assert.deepEqual(ids, []);
+});
+
+// ——— Recorte do cronograma do médio prazo (10/12/2026) ———
+// A linha de base não saía: cada gravação do médio prazo lia o planejamento inteiro das obras (15,8 MB
+// para o admin, 13 MB de curto prazo). Agora o salvamento automático, a linha de base e a exclusão leem
+// só o plano, e o que vai ao banco tem de ser exatamente o mesmo que a leitura inteira mandaria.
+
+/** Plano A da obra 1 (três tarefas, um vínculo, recurso da obra), plano B da obra 1 e plano C da obra 2,
+ * mais as linhas de curto prazo do `seed`, que nunca devem ser lidas. */
+function planSeed() {
+  const data = rowsToPlanningData({ ...(seed() as unknown as Rows) });
+  const ctx = context();
+  const run1 = (command: Command) => applyCommand(data, command, ctx);
+  const a = run1({ type: 'create_plan', workId: 'obra-1', month: '2026-09', name: 'Plano A' });
+  const t1 = run1({
+    type: 'create_plan_task',
+    planId: a,
+    name: 'Alvenaria',
+    plannedStart: '2026-09-07',
+    plannedEnd: '2026-09-11',
+    teamId: 'equipe-1',
+  });
+  const t2 = run1({ type: 'create_plan_task', planId: a, name: 'Reboco', plannedStart: '2026-09-14', plannedEnd: '2026-09-18' });
+  run1({ type: 'create_plan_task', planId: a, name: 'Pintura', plannedStart: '2026-09-21', plannedEnd: '2026-09-23' });
+  run1({ type: 'link_plan_tasks', predecessorId: t1, successorId: t2 });
+  // O plano A gravado como a tela grava: com duração e já calculado pela rede.
+  const inA = data.planTasks.filter(t => t.planId === a).map(t => ({ ...t, duration: parseDuration('3d') }));
+  const calculated = scheduleTasks(inA, data.planDependencies, DEFAULT_CALENDAR);
+  data.planTasks = [...data.planTasks.filter(t => t.planId !== a), ...calculated];
+  const b = run1({ type: 'create_plan', workId: 'obra-1', month: '2026-10', name: 'Plano B' });
+  run1({ type: 'create_plan_task', planId: b, name: 'Forro', plannedStart: '2026-10-05', plannedEnd: '2026-10-09' });
+  const c = run1({ type: 'create_plan', workId: 'obra-2', month: '2026-09', name: 'Plano C' });
+  run1({ type: 'create_plan_task', planId: c, name: 'Fundação', plannedStart: '2026-09-07', plannedEnd: '2026-09-11' });
+  data.history = [];
+  return { tables: planningDataToPayload(data) as unknown as Tables, data, a, b, c };
+}
+/** O mesmo comando pelas duas leituras (inteira pela RPC e recortada pelo plano), com ids iguais. */
+async function bothWays(tables: Tables, command: Command, workIds = ['obra-1']) {
+  const full = fakeClient(structuredClone(tables), 3);
+  const scoped = fakeClient(structuredClone(tables), 3);
+  const go = (db: ReturnType<typeof fakeClient>, scope: ReturnType<typeof commandScope>) =>
+    new SupabasePlanningRepository(db.client).transaction(draft => applyCommand(draft, command, context()), scope);
+  const fullId = await go(full, { workIds });
+  const scopedId = await go(scoped, commandScope(command, workIds));
+  return { full, scoped, fullId, scopedId };
+}
+
+test('médio prazo: salvar, linha de base e excluir leem só o plano', () => {
+  const workIds = ['obra-1'];
+  assert.deepEqual(commandScope({ type: 'freeze_plan_baseline', planId: 'p-1', name: 'Base' }, workIds), {
+    workIds,
+    plan: { planId: 'p-1' },
+  });
+  assert.deepEqual(commandScope({ type: 'delete_plan', planId: 'p-1' }, workIds), { workIds, plan: { planId: 'p-1' } });
+  assert.deepEqual(commandScope({ type: 'delete_plan', planId: 7 as unknown as string }, workIds), { workIds, plan: { planId: '' } });
+  // Criar e importar plano continuam com o planejamento inteiro.
+  assert.deepEqual(commandScope({ type: 'create_plan', workId: 'obra-1', month: '2026-09' }, workIds), { workIds });
+});
+
+test('linha de base pelo recorte do plano: sem RPC nem curto prazo, e o mesmo payload da leitura inteira', async () => {
+  const { tables, a } = planSeed();
+  const command: Command = { type: 'freeze_plan_baseline', planId: a, name: 'Base 10/12' };
+  const { full, scoped, fullId, scopedId } = await bothWays(tables, command);
+  assert.equal(scopedId, fullId);
+  assert.deepEqual(full.rpcs, ['planning_snapshot', 'commit_planning']);
+  assert.deepEqual(scoped.rpcs, ['commit_planning'], 'sem planning_snapshot');
+  assert.equal(scoped.reads[0].table, 'planning_meta', 'a versão vem antes das linhas');
+  const tablesRead = [...new Set(scoped.reads.map(r => r.table))].sort();
+  assert.deepEqual(tablesRead, ['medium_term_plans', 'plan_dependencies', 'plan_tasks', 'planning_meta', 'profiles', 'teams', 'works']);
+  assert.deepEqual(readOf(scoped, 'plan_tasks'), [{ plan_id: [a] }]);
+  assert.deepEqual(readOf(scoped, 'works'), [{ id: ['obra-1'] }]);
+  assert.equal(readOf(scoped, 'weekly_commitments').length, 0, 'curto prazo nunca é lido');
+  const [fullCommit] = full.commits;
+  const [scopedCommit] = scoped.commits;
+  assert.deepEqual(scopedCommit.payload, fullCommit.payload);
+  assert.deepEqual(scopedCommit.deletes, fullCommit.deletes);
+  assert.equal(scopedCommit.payload.medium_term_plans.length, 1);
+  assert.equal(scopedCommit.payload.plan_tasks.length, 3);
+  assert.equal(scopedCommit.payload.plan_dependencies.length, 1);
+  onlyTables(scopedCommit.payload, ['medium_term_plans', 'plan_tasks', 'plan_dependencies', 'history_events']);
+});
+
+test('salvamento automático pelo recorte: grava só o plano, igual à leitura inteira', async () => {
+  const { tables, a } = planSeed();
+  // O que a tela tem é o que o banco devolve: a conferência de conflito é sobre essa leitura.
+  const data = rowsToPlanningData({ ...tables, history_events: [] } as unknown as Rows);
+  const plan = data.plans.find(p => p.id === a)!;
+  const tasks = data.planTasks.filter(t => t.planId === a).map(t => (t.name === 'Pintura' ? { ...t, name: 'Pintura externa' } : t));
+  const links = data.planDependencies.filter(l => tasks.some(t => t.id === l.successorId));
+  const command: Command = {
+    type: 'save_plan_revision',
+    planId: a,
+    expectedSnapshot: planSnapshot(plan, data.planTasks, data.planDependencies),
+    reason: 'Salvamento automático',
+    tasks: scheduleTasks(tasks, links, plan.calendar ?? DEFAULT_CALENDAR),
+    links,
+    calendar: plan.calendar ?? DEFAULT_CALENDAR,
+  };
+  const { full, scoped } = await bothWays(tables, command);
+  const [fullCommit] = full.commits;
+  const [scopedCommit] = scoped.commits;
+  assert.deepEqual(scopedCommit.payload, fullCommit.payload);
+  assert.deepEqual(scopedCommit.deletes, fullCommit.deletes);
+  // O salvamento regrava as tarefas do plano (versão por tarefa), nunca as de outro plano.
+  assert.deepEqual(scopedCommit.payload.plan_tasks.map(t => [t.plan_id, t.name]).sort(), [
+    [a, 'Alvenaria'],
+    [a, 'Pintura externa'],
+    [a, 'Reboco'],
+  ]);
+  for (const ids of Object.values(scopedCommit.deletes)) assert.deepEqual(ids, []);
+});
+
+test('excluir cronograma pelo recorte: apaga as tarefas e os vínculos do plano, igual à leitura inteira', async () => {
+  const { tables, a } = planSeed();
+  const { full, scoped } = await bothWays(tables, { type: 'delete_plan', planId: a });
+  const [fullCommit] = full.commits;
+  const [scopedCommit] = scoped.commits;
+  assert.deepEqual(scopedCommit.deletes, fullCommit.deletes);
+  assert.deepEqual(scopedCommit.payload, fullCommit.payload);
+  assert.equal(scopedCommit.deletes.plan_tasks.length, 3);
+  assert.equal(scopedCommit.deletes.plan_dependencies.length, 1);
+  assert.deepEqual(scopedCommit.deletes.medium_term_plans, [a]);
+});
+
+test('recorte do plano: plano de obra sem acesso ou inexistente é recusado como antes', async () => {
+  const { tables, c } = planSeed();
+  const db = fakeClient(structuredClone(tables), 3);
+  await assert.rejects(
+    new SupabasePlanningRepository(db.client).transaction(
+      draft => applyCommand(draft, { type: 'freeze_plan_baseline', planId: c, name: 'Base' }, context()),
+      commandScope({ type: 'freeze_plan_baseline', planId: c, name: 'Base' }, ['obra-1']),
+    ),
+    /Plano não encontrado/,
+  );
+  assert.deepEqual(readOf(db, 'plan_tasks'), [], 'tarefas da obra sem acesso não são lidas');
+  assert.deepEqual(db.commits, []);
+  const missing = fakeClient(structuredClone(tables), 3);
+  await assert.rejects(
+    new SupabasePlanningRepository(missing.client).transaction(
+      draft => applyCommand(draft, { type: 'delete_plan', planId: 'nao-existe' }, context()),
+      commandScope({ type: 'delete_plan', planId: 'nao-existe' }, ['obra-1']),
+    ),
+    /Plano não encontrado/,
+  );
+});
+
+test('recorte do plano: plano grande lê os vínculos em lotes, sem repetir', async () => {
+  const { data, a } = planSeed();
+  // 320 tarefas encadeadas no plano A: três lotes de ids para cada ponta do vínculo.
+  const ctx = context();
+  let previous = data.planTasks.filter(t => t.planId === a).at(-1)!.id;
+  for (let i = 0; i < 317; i++) {
+    const id = applyCommand(
+      data,
+      { type: 'create_plan_task', planId: a, name: `T${i}`, plannedStart: '2026-09-07', plannedEnd: '2026-09-08' },
+      { ...ctx, newId: () => `g-${i}-${Math.random()}` },
+    );
+    applyCommand(
+      data,
+      { type: 'link_plan_tasks', predecessorId: previous, successorId: id },
+      { ...ctx, newId: () => `l-${i}-${Math.random()}` },
+    );
+    previous = id;
+  }
+  data.history = [];
+  const big = planningDataToPayload(data) as unknown as Tables;
+  const db = fakeClient(big, 3);
+  let loaded: PlanningData | undefined;
+  await new SupabasePlanningRepository(db.client).transaction(
+    draft => {
+      loaded = structuredClone(draft);
+      return applyCommand(draft, { type: 'freeze_plan_baseline', planId: a, name: 'Base' }, context());
+    },
+    commandScope({ type: 'freeze_plan_baseline', planId: a, name: 'Base' }, ['obra-1']),
+  );
+  const linkReads = readOf(db, 'plan_dependencies');
+  assert.equal(linkReads.length, 6, 'três lotes de 150 para cada ponta');
+  assert.ok(linkReads.every(where => Object.values(where)[0].length <= 150));
+  const expected = data.planDependencies.filter(l =>
+    data.planTasks.some(t => t.planId === a && (t.id === l.successorId || t.id === l.predecessorId)),
+  );
+  assert.equal(loaded!.planDependencies.length, expected.length, 'cada vínculo uma vez só');
+  assert.equal(db.commits[0].payload.plan_dependencies.length, expected.length);
 });

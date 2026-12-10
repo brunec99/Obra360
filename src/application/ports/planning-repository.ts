@@ -9,6 +9,15 @@ export interface SnapshotScope {
    * vazias. Só serve a quem grava só o que mudou (o adaptador real faz isso): num rascunho assim,
    * linha ausente não quer dizer linha apagada. */
   commitments?: CommitmentScope;
+  /** Recorte de um cronograma do médio prazo (10/12/2026): a obra do plano, `profiles`, as equipes da
+   * obra, os planos da obra, as tarefas do plano e os vínculos delas; as demais coleções vêm vazias.
+   * Serve a quem só mexe num plano (salvamento automático, linha de base, exclusão), que antes lia o
+   * planejamento inteiro das obras: 15,8 MB para o admin, 13 MB disso de curto prazo. */
+  plan?: PlanScope;
+}
+
+export interface PlanScope {
+  planId: string;
 }
 
 export interface CommitmentScope {

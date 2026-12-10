@@ -1,5 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Committed, CommitmentScope, PlanningRepository, SnapshotScope } from '../../../application/ports/planning-repository';
+import type {
+  Committed,
+  CommitmentScope,
+  PlanScope,
+  PlanningRepository,
+  SnapshotScope,
+} from '../../../application/ports/planning-repository';
 import type { PlanningData } from '../../../domain/entities';
 import { getServiceClient } from './client';
 import { diffChangedRows, diffDeletedIds, rowsToPlanningData, type Rows } from './mappers';
@@ -108,10 +114,61 @@ async function fetchShortTermScope(client: SupabaseClient, workIds: string[], sc
   return { data: rowsToPlanningData(rows), version };
 }
 
+/** Ids por leitura de vínculos: o filtro `in` vai na URL, e 150 UUIDs dão uns 6 KB. */
+const LINK_CHUNK = 150;
+
+/** Recorte de um cronograma do médio prazo (10/12/2026): o salvamento automático, a linha de base e a
+ * exclusão só leem o plano, a obra dele, os perfis, as equipes da obra (o salvamento confere o recurso
+ * de cada tarefa), os planos da obra (a exclusão confere as linhas de base) e as tarefas e vínculos do
+ * plano. Antes cada gravação lia o planejamento inteiro das obras da pessoa: 15,8 MB para o admin, dos
+ * quais 13 MB eram as 24 mil linhas de curto prazo; a linha de base demorava e podia não sair. Plano de
+ * obra sem acesso (ou inexistente) volta sem planos, e o comando recusa como antes ("Plano não encontrado."). */
+async function fetchPlanScope(client: SupabaseClient, workIds: string[], scope: PlanScope): Promise<Snapshot> {
+  // A versão antes das linhas, como no curto prazo: gravação concorrente vira `version_conflict` e releitura.
+  const version = await fetchVersion(client);
+  const [target] = (scope.planId && workIds.length ? await fetchAll(client, 'medium_term_plans', { id: [scope.planId] }) : []) as {
+    work_id: string;
+  }[];
+  const workId = target && workIds.includes(target.work_id) ? target.work_id : undefined;
+  if (!workId) return { data: rowsToPlanningData({ ...emptyRows(), profiles: await fetchAll(client, 'profiles') } as Rows), version };
+  const [works, profiles, teams, plans, tasks] = await Promise.all([
+    fetchAll(client, 'works', { id: [workId] }),
+    fetchAll(client, 'profiles'),
+    fetchAll(client, 'teams', { work_id: [workId] }),
+    fetchAll(client, 'medium_term_plans', { work_id: [workId] }),
+    fetchAll(client, 'plan_tasks', { plan_id: [scope.planId] }),
+  ]);
+  // Vínculos que chegam ou saem das tarefas do plano: a exclusão apaga os dois lados, e a chave
+  // estrangeira não deixaria apagar a tarefa com um vínculo de fora apontando para ela.
+  const taskIds = tasks.map(task => (task as { id: string }).id);
+  const chunks: string[][] = [];
+  for (let i = 0; i < taskIds.length; i += LINK_CHUNK) chunks.push(taskIds.slice(i, i + LINK_CHUNK));
+  const found = await Promise.all(
+    chunks.flatMap(ids => [
+      fetchAll(client, 'plan_dependencies', { successor_id: ids }),
+      fetchAll(client, 'plan_dependencies', { predecessor_id: ids }),
+    ]),
+  );
+  const links = new Map<string, unknown>();
+  for (const row of found.flat()) links.set((row as { id: string }).id, row);
+  const rows = {
+    ...emptyRows(),
+    works,
+    profiles,
+    teams,
+    medium_term_plans: plans,
+    plan_tasks: tasks,
+    plan_dependencies: [...links.values()],
+  } as Rows;
+  return { data: rowsToPlanningData(rows), version };
+}
+
 /** Uma ida só ao banco, já recortada pelas obras do usuário (migração 0027). Sem a função no
- * banco, cai na leitura por tabela. Com recorte de compromissos, lê só o curto prazo. */
+ * banco, cai na leitura por tabela. Com recorte de compromissos, lê só o curto prazo; com recorte de
+ * plano, só o cronograma do médio prazo. */
 async function fetchSnapshotWithVersion(client: SupabaseClient, scope?: SnapshotScope): Promise<Snapshot> {
   if (scope?.commitments) return fetchShortTermScope(client, scope.workIds, scope.commitments);
+  if (scope?.plan) return fetchPlanScope(client, scope.workIds, scope.plan);
   const probe = rpcMissingSince === undefined || Date.now() - rpcMissingSince > PROBE_AGAIN_AFTER;
   if (scope && probe) {
     const { data, error } = await client.rpc('planning_snapshot', { p_work_ids: scope.workIds });

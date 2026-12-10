@@ -3075,3 +3075,39 @@ Pedido do usuário logo depois da V1.28.1: "pode deixar a trava bloquear a janel
   - a anotação gravou só `update_activity`;
   - "Liberar datas" habilitou tudo sem perder o que estava digitado, e o cadeado do gráfico passou a "Datas liberadas".
 - Manual da Claudia (seções `longo-prazo-linha-de-balanco` e `longo-prazo-bloco-linhas-restricoes-detalhes`) e o passo "Datas travadas" do tour atualizados. Versão V1.28.2.
+
+## Médio prazo: a gravação lê só o cronograma (10/12/2026)
+
+**Pedido:** "Não está dando para salvar linhas de base no médio prazo. Como está no curto prazo?"
+
+**O que foi medido em produção (só leitura, logado como admin, 10/12/2026 à noite):**
+- O botão "Definir linha de base" aparece e a janela abre normalmente. Simulada no navegador com dados de exemplo, a gravação sai ("Linha de base definida").
+- A tela e as linhas de base de 27 cronogramas estão íntegras. As últimas linhas de base manuais são de 04/12 (ATM) e 01/12 (BLT). Em 09 e 10/12 só entraram as "Linha de base do Project" de importações (TAU, MZN, BIO, ESZ).
+- **Para o admin, `/api/planning` tem 15,8 MB e leva 7,2 s.** São 24.783 linhas de curto prazo (13 MB), 3.614 tarefas de médio prazo (1,5 MB) e 3.152 vínculos (0,9 MB).
+- A mensagem exata da recusa não foi vista. Testar a gravação de verdade criaria uma linha de base real, e a leitura direta do banco foi barrada nesta sessão.
+
+**Causa provável.** Todo comando do médio prazo, inclusive o salvamento automático (`save_plan_revision`) e a linha de base (`freeze_plan_baseline`), lia o planejamento inteiro das obras da pessoa pela `planning_snapshot`, com todo o curto prazo, antes de gravar. A cada tentativa eram até 15,8 MB lidos, copiados e comparados linha a linha. Isso dá alguns segundos por tentativa e até cinco tentativas quando outra gravação entra no meio (`version_conflict`). Depois do "sim" do servidor, a tela ainda espera a recarga inteira para fechar a janela. A janela fica em "Salvando…" por muito tempo e pode terminar em "Conflito de concorrência" ou em falha de rede.
+
+**Como está no curto prazo.** Lá não há linha de base. A semana planejada é a própria referência: o PPC compara planejado com realizado e o histórico guarda cada apontamento. Desde 12/10/2026 os comandos do curto prazo leem só o recorte deles (`fetchShortTermScope`: obra, perfis, equipes e as linhas da semana, ~10 KB). Por isso o curto prazo não sofre com o tamanho do planejamento.
+
+**O que mudou (mesma receita do curto prazo):**
+- `commandScope` manda `save_plan_revision`, `freeze_plan_baseline` e `delete_plan` para um recorte de plano (`{ plan: { planId } }`, em `src/application/ports/planning-repository.ts`).
+- `fetchPlanScope` (`src/infrastructure/repositories/supabase/planning-repository.ts`) lê primeiro a versão e depois o plano. Com a obra dele (se a pessoa tem acesso), lê em paralelo:
+  - a obra, os perfis e as equipes da obra (o salvamento confere o recurso);
+  - os planos da obra (a exclusão confere as linhas de base);
+  - as tarefas do plano;
+  - os vínculos que chegam ou saem dessas tarefas, em lotes de 150 ids, sem repetir.
+- Curto prazo, Linha de Balanço, vagões e as outras obras não são lidos.
+- Plano de obra sem acesso, ou inexistente, volta sem planos e o comando recusa como antes ("Plano não encontrado.").
+- Criar, importar e copiar cronograma, os comandos de tarefa avulsa e os do Gantt de legalização continuam lendo o planejamento inteiro.
+- Sem migração. A `commit_planning` e as travas da linha de base no banco (gatilhos da 0023) não mudam.
+- Versão **V1.28.3** em `src/domain/app-version.ts`, que sobe com a V1.28.2 (cadeado da LOB, de outra sessão) ainda não publicada. O manual da Claudia não muda: o que a pessoa faz na tela é o mesmo.
+
+**Validação:**
+- `tests/planning-repository.test.ts` ganhou 6 testes. O mesmo comando passa pela leitura inteira (RPC) e pela recortada, e as duas mandam ao banco exatamente o mesmo payload e as mesmas exclusões. Vale para a linha de base, o salvamento automático e a exclusão.
+- Os testes também conferem as tabelas lidas (nunca `weekly_commitments`), a recusa de plano de outra obra ou inexistente sem ler tarefas, e o plano de 320 tarefas, com vínculos lidos em 3 lotes por ponta e cada vínculo uma vez só.
+- No navegador (`next dev` na 3102, Supabase falso, Playwright aplicando `applyCommand` e conferindo as travas do banco), "Definir linha de base" gravou e mostrou "Linha de base definida", com e sem alteração antes.
+
+**Pendências:**
+- Conferir em produção, depois de publicar, com uma linha de base de verdade.
+- A recarga de `/api/planning` (15,8 MB para o admin, por causa do curto prazo de todas as obras) continua depois de cada gravação do médio prazo, inclusive no salvamento automático. Ela atrasa o fechamento da janela e pesa o navegador. O próximo passo é a tela do médio prazo pedir só o que usa, ou a gravação do plano ser projetada na tela sem a recarga inteira.

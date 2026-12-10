@@ -41,7 +41,17 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.28.3',
+    date: '2026-12-10',
+    level: 'fix',
+    title: 'Médio prazo: “Definir linha de base” e o salvamento automático gravam muito mais rápido',
+    changes: [
+      'A linha de base, o salvamento automático e a exclusão do cronograma passam a ler só o cronograma que está sendo gravado. Antes cada gravação lia o planejamento inteiro das obras, inclusive todo o curto prazo (15,8 MB para quem é administrador), e a linha de base demorava e podia não sair.',
+    ],
+  },
+  {
     version: '1.28.2',
+    commit: '2932315d26c8',
     date: '2026-12-10',
     level: 'fix',
     title: 'Linha de Balanço: o cadeado “Datas travadas” vale também na janela da tarefa',
