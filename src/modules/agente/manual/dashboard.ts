@@ -205,7 +205,9 @@ O quadro lê as linhas da planilha da semana (aba 1.3) até o fim do período es
 - **Causas na semana**: as causas das linhas com Não na semana analisada, com a posição de cada uma no Pareto da obra. Nas outras escalas, **"Causas do mês"** (do trimestre, do ano, do período): as causas das linhas com Não de todas as semanas do período, inclusive as em aberto, também com a posição no Pareto da obra.
 - **Pareto da obra**: as causas de todas as falhas até a semana analisada (fora do Semanal, até o fim do período), da mais frequente para a menos; as que somam 80% ficam em vermelho e as demais se agrupam em "Outras N causas".
 
-Com o filtro "Empreiteiro", PPC da semana, série, média, PPC geral, causas e Pareto passam a contar só as linhas daquelas empresas; o ranking continua da obra inteira, e o quadro diz isso.
+- **NCs da FVS** (10/12/2026): embaixo do ranking, "NCs da FVS na semana N: 3 programadas · 2 Sim · 1 Não" (fora do Semanal, "do mês", "do trimestre"…, somando as semanas do período): as linhas levadas pelo painel "NCs da FVS" da planilha, com o Status delas. Linha sem Status conta só em programadas; sem nenhuma, "nenhuma programada". Sai também no PDF da aba 0. Essas linhas continuam no PPC como qualquer outra.
+
+Com o filtro "Empreiteiro", PPC da semana, série, média, PPC geral, causas, Pareto e NCs da FVS passam a contar só as linhas daquelas empresas; o ranking continua da obra inteira, e o quadro diz isso.
 
 ## "Histórico desde a semana 1"
 

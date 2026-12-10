@@ -411,6 +411,14 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
     critical: false,
   },
   {
+    migration: '0074_work_contractors',
+    label: 'Empreiteiros e equipes: cada empresa da obra ligada ao empreiteiro do cadastro único do Hub (id e CNPJ)',
+    probe: { kind: 'table', table: 'work_contractors' },
+    effect:
+      'Configurações da obra não liga os empreiteiros ao portal do Hub e o painel "NCs da FVS" do curto prazo continua achando a empresa só pelo nome. O resto segue normal.',
+    critical: false,
+  },
+  {
     migration: '0073_safety_reopen',
     label: 'Segurança do trabalho: justificativa da reabertura do apontamento (quando, quem, por quê e quantas vezes)',
     probe: { kind: 'column', table: 'safety_items', column: 'reopen_reason' },

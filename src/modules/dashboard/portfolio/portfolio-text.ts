@@ -9,6 +9,7 @@ import {
 import { FREQUENCY_LABEL } from '@/domain/equipment-checklist';
 import { lobDurationsText, planDurationText } from '@/domain/lob-agent-summary';
 import { formatDate } from '@/shared/format';
+import { fvsNcTallyText } from '@/domain/fvs-ncs-week';
 import { blockDurations } from '../extras/extras-summary';
 import { dayMonth, monthShort, pct, PORTFOLIO_MODULES, signedDays, signedPoints, type PortfolioModule } from '../model';
 import { scaleLabel } from '../period';
@@ -40,6 +41,10 @@ import type { PortfolioData, PortfolioRow, PortfolioWork } from './types';
  * presentes, marcas, quem trabalhou bloqueado, marcas à mão, listas do grupo e e-mails; na versão curta, só o
  * essencial; com o detalhe, os primeiros nomes de quem trabalhou bloqueado) e o fim do texto, a soma das obras, sem
  * nomes. A lista inteira, com os nomes, sai pela ferramenta `consultar_lista_presenca`.
+ *
+ * Desde 10/12/2026 (pendências C2 e C5 da etapa 1 das NCs da FVS): o curto prazo de cada obra diz as NCs da FVS
+ * programadas no período (só quando há alguma) e a parte do curto prazo somando as obras diz as NCs de todas e os
+ * empreiteiros ligados ao Hub (empresas do cadastro de equipes ligadas ao portal), no total e por obra.
  *
  * Se o texto completo passar do limite, sai a versão curta (sem os detalhes secundários de cada quadro e com as
  * listas menores); se ainda passar, as últimas obras saem com o aviso de quantas ficaram de fora. Puro. */
@@ -109,6 +114,7 @@ function shortText(row: PortfolioRow, compact: boolean): string {
   const failures = s.causes.reduce((total, item) => total + item.total, 0);
   const top = [...s.causes].sort((a, b) => b.total - a.total || a.cause.localeCompare(b.cause, 'pt-BR'))[0];
   parts.push(failures ? `Não com causa ${int(failures)} (principal: ${top.cause}, ${int(top.total)})` : 'nenhum Não com causa');
+  if (s.fvsNcs?.planned) parts.push(`NCs da FVS ${fvsNcTallyText(s.fvsNcs)}`);
   return parts.join(', ');
 }
 
@@ -534,6 +540,21 @@ function compose(data: PortfolioData & PortfolioTextExtras, compact: boolean, wo
         out.push(`- ${row.name}: ${total}${compact ? '' : `; ${works}`}`);
       }
     } else out.push('Empreiteiros em mais de uma obra: nenhum no período.');
+    out.push(
+      `NCs da FVS no período (linhas levadas pelo painel "NCs da FVS" da planilha; sem Status conta só em programadas), somando as obras: ${fvsNcTallyText(data.totals.short.fvsNcs)}.`,
+    );
+    const hub = data.totals.hubLinks;
+    if (!hub.works) out.push('Empreiteiros ligados ao Hub: sem a conta (migração 0074 não aplicada ou leitura indisponível).');
+    else {
+      const byWork = data.rows
+        .flatMap(row =>
+          row.hubLinks ? [`${row.work.code || row.work.name} ${int(row.hubLinks.linked)} de ${int(row.hubLinks.companies)}`] : [],
+        )
+        .join(', ');
+      out.push(
+        `Empreiteiros ligados ao Hub hoje (empresas do cadastro de equipes, sem mão de obra própria, ligadas ao empreiteiro do portal): ${int(hub.linked)} de ${int(hub.companies)} em ${plural(hub.works, 'obra', 'obras')}${compact ? '' : `; ${byWork}`}.`,
+      );
+    }
   }
 
   if (shown.includes('terminalidade') && data.responsibles.rows.length) {

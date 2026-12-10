@@ -16,6 +16,8 @@ import { useToast } from '@/modules/layout/toast';
 import { useConfirm } from '@/modules/layout/confirm';
 import { workPath } from '@/shared/format';
 import { groupTeamsByCompany, parseCapacity, searchCompanies } from './work-resources-view';
+import { HubColumnHeader, HubCompanyCell, HubOnlyList, HubPicker, HubPortalBand, useHubPortal } from './hub-contractors';
+import { needsLink } from './hub-contractors-view';
 
 /** Cabeçalho único da página de configurações da obra. Vive aqui, e não na página, porque o
  * código e o nome da obra vêm do planejamento carregado no cliente; enquanto ele carrega, o
@@ -86,6 +88,8 @@ export function WorkResources({ workId }: { workId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [inlineError, setInlineError] = useState('');
+  // Ligação ao portal do Hub (10/12/2026): a leitura só começa quando a faixa aparece na tela.
+  const portal = useHubPortal(workId);
   if (context.state !== 'ready') return <LoadState error={context.state === 'error'} />;
   const { data } = context.planning;
   const actor = data.users.find(u => u.id === context.actorId);
@@ -95,7 +99,11 @@ export function WorkResources({ workId }: { workId: string }) {
   const teams = data.teams.filter(t => t.workId === workId);
   const usages = new Map(teams.map(t => [t.id, teamUsage(data, t.id)]));
   const groups = groupTeamsByCompany(teams, teamId => usages.get(teamId)?.total ?? 0);
-  const shown = searchCompanies(groups, query);
+  const searched = searchCompanies(groups, query);
+  const hubView = portal.viewOf(groups);
+  // A coluna "Portal do Hub" aparece com o portal lido, ou sem ele quando já há ligação gravada (só para mostrar).
+  const portalColumn = !!hubView && (hubView.linkable || hubView.counts.linked > 0);
+  const shown = hubView?.linkable && portal.onlyUnlinked ? searched.filter(hit => needsLink(hubView, hit.group.key)) : searched;
   // Uma grafia por empreiteiro na sugestão do formulário, para não multiplicar variantes.
   const companies = groups.filter(g => g.key).map(g => g.company);
   const allocated = teams.filter(t => usages.get(t.id)!.total > 0).length;
@@ -199,6 +207,13 @@ export function WorkResources({ workId }: { workId: string }) {
                 Equipes com vínculos permanecem no cadastro para preservar as referências; a edição mantém os vínculos e não altera o
                 fornecedor registrado nos compromissos semanais.
               </p>
+              <p>
+                <strong>Portal do Hub</strong>: cada empresa pode ser ligada ao empreiteiro do cadastro único do Hub (o da FVS e do portal
+                do SST, com CNPJ). Ligada, as NCs da FVS chegam a ela no curto prazo mesmo com o nome escrito diferente. O sistema sugere
+                pelo nome; confirme em &quot;Ligar&quot; ou escolha em &quot;Ligar ao portal…&quot;. Um empreiteiro do portal vai para uma
+                empresa só por obra, e a mão de obra própria não se liga. Quem está no portal sem cadastro aqui aparece no fim da lista, com
+                &quot;Cadastrar na obra&quot;.
+              </p>
             </HelpNote>
           </div>
         </div>
@@ -257,6 +272,8 @@ export function WorkResources({ workId }: { workId: string }) {
         </Drawer>
       )}
 
+      <HubPicker portal={portal} view={hubView} editable={!readOnly} />
+
       <div className="panel overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4">
           <div>
@@ -278,7 +295,16 @@ export function WorkResources({ workId }: { workId: string }) {
             />
           </label>
         </div>
-        {shown.length === 0 ? (
+        <HubPortalBand portal={portal} view={hubView} editable={!readOnly} />
+        {portalColumn && shown.length > 0 && <HubColumnHeader />}
+        {shown.length === 0 && searched.length > 0 ? (
+          <div className="p-6 text-center">
+            <p className="text-sm font-semibold text-slate-800">Todos os empreiteiros desta lista estão ligados ao portal.</p>
+            <button type="button" className="text-link mt-2 min-h-10 text-sm" onClick={() => portal.setOnlyUnlinked(false)}>
+              Mostrar todos
+            </button>
+          </div>
+        ) : shown.length === 0 ? (
           <div className="p-8 text-center">
             <Users className="mx-auto mb-3 text-slate-300" size={30} aria-hidden />
             <p className="mb-1 text-sm font-semibold text-slate-800">
@@ -313,8 +339,8 @@ export function WorkResources({ workId }: { workId: string }) {
               const panelId = `${id}-${encodeURIComponent(group.key) || 'sem-empresa'}`;
               const label = group.company || 'Empresa não informada';
               return (
-                <li key={group.key || '∅'}>
-                  <h4>
+                <li key={group.key || '∅'} className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center">
+                  <h4 className="min-w-0 lg:flex-1">
                     <button
                       data-tour="obra-config-company"
                       type="button"
@@ -344,8 +370,11 @@ export function WorkResources({ workId }: { workId: string }) {
                       </span>
                     </button>
                   </h4>
+                  {portalColumn && (
+                    <HubCompanyCell portal={portal} view={hubView} row={hubView.byKey.get(group.key)} editable={!readOnly} />
+                  )}
                   {expanded && (
-                    <div id={panelId} className="border-t border-slate-100 bg-slate-50/60 px-4 py-2 sm:pl-11">
+                    <div id={panelId} className="w-full border-t border-slate-100 bg-slate-50/60 px-4 py-2 sm:pl-11">
                       {group.spellings.length > 1 && (
                         <p className="py-2 text-xs text-warning">
                           O mesmo empreiteiro está escrito de formas diferentes ({group.spellings.join(', ')}). Edite as equipes para
@@ -410,6 +439,7 @@ export function WorkResources({ workId }: { workId: string }) {
             })}
           </ul>
         )}
+        <HubOnlyList portal={portal} view={hubView} editable={!readOnly} companies={groups} execute={context.execute} />
       </div>
 
       <div data-tour="obra-config-allocate" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">

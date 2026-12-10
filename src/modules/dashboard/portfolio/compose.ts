@@ -138,10 +138,12 @@ export function composePortfolio(input: ComposePortfolioInput): ComposedPortfoli
   const picked = PORTFOLIO_MODULES.filter(m => access[m.id] && (!input.shown || input.shown.has(m.id))).map(m => m.id);
   const shown = new Set(picked.length ? picked : PORTFOLIO_MODULES.filter(m => access[m.id]).map(m => m.id));
 
-  // A leitura remota, como o `useFetched` do hook depois de terminar.
+  // A leitura remota, como o `useFetched` do hook depois de terminar. Desde 10/12/2026 a rota traz também os
+  // empreiteiros ligados ao Hub, que aparecem no quadro do curto prazo: ela é lida com o curto prazo mostrado.
   const remoteShown = REMOTE_MODULES.some(module => shown.has(module));
+  const sourcesWanted = remoteShown || shown.has('curto-prazo');
   const sources: SourcesState =
-    !remoteShown || !input.sources
+    !sourcesWanted || !input.sources
       ? { status: 'absent' }
       : 'error' in input.sources
         ? { status: 'error', message: input.sources.error }
@@ -240,6 +242,7 @@ export function composePortfolio(input: ComposePortfolioInput): ComposedPortfoli
       shown,
       ...(legalization ? { legalization } : {}),
     });
+    const hubLinks = shown.has('curto-prazo') ? entries.get(work.id)?.hubLinks : undefined;
     return extractRow(
       {
         work,
@@ -260,6 +263,7 @@ export function composePortfolio(input: ComposePortfolioInput): ComposedPortfoli
         daily: fromExtra.daily,
         cost: fromExtra.cost,
         presence: fromExtra.presence,
+        ...(hubLinks ? { hubLinks } : {}),
         reasons: { ...fromRemote.reasons, ...fromExtra.reasons },
       },
       period,

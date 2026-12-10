@@ -189,6 +189,16 @@ try {
   await commit(9, withNc); // a 9 anterior foi recusada, então a versão segue 8 → 9.
   assert.equal((await snapshot()).weekly_commitments.find(c => c.id === 'c2').fvs_nc_id, 'nc-fvs-1');
   assert.equal((await snapshot()).weekly_commitments.find(c => c.id === 'c1').fvs_nc_id, null);
+  // Empreiteiros ligados ao Hub (0074): uma ligação por empresa e por id do Hub na obra, e CNPJ só com 14 dígitos.
+  await db.exec(
+    "insert into work_contractors (work_id, company_key, company, hub_id, cnpj, hub_name) values ('w', 'alfa', 'Alfa', 'h1', '12345678000190', 'ALFA LTDA')",
+  );
+  await assert.rejects(db.exec("insert into work_contractors (work_id, company_key, company, hub_id) values ('w', 'beta', 'Beta', 'h1')"));
+  await assert.rejects(db.exec("insert into work_contractors (work_id, company_key, company, hub_id) values ('w', 'alfa', 'Alfa', 'h2')"));
+  await assert.rejects(
+    db.exec("insert into work_contractors (work_id, company_key, company, hub_id, cnpj) values ('w', 'gama', 'Gama', 'h3', '123')"),
+  );
+  assert.equal((await db.query("select count(*)::int n from work_contractors where work_id = 'w'")).rows[0].n, 1);
   // Acessos (0051): sessão nova depois de 30 min sem uso, nunca mais que o relógio (duas abas), leitura numa ida só,
   // guarda de 13 meses e funções só para a chave de serviço.
   const person = '00000000-0000-4000-8000-000000000051';
@@ -241,7 +251,7 @@ try {
   assert.equal((await db.query("select access_report('2027-12-20', '2027-12-20') r")).rows[0].r.usage.length, 1);
   await db.exec('reset role');
   console.log(
-    'PostgreSQL isolado: migrações, metadados, conflito de versão, rollback, base imutável, histórico append-only, exclusão autorizada, snapshot por obra (0027), gravação parcial (só o que mudou), ordem da planilha (0036), local da linha (0039), acessos (0051) e RPCs sem acesso público: OK',
+    'PostgreSQL isolado: migrações, metadados, conflito de versão, rollback, base imutável, histórico append-only, exclusão autorizada, snapshot por obra (0027), gravação parcial (só o que mudou), ordem da planilha (0036), local da linha (0039), acessos (0051), empreiteiros ligados ao Hub (0074) e RPCs sem acesso público: OK',
   );
 } finally {
   await db.close();

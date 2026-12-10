@@ -14,6 +14,7 @@ import { useWorkLocals } from '@/modules/curto-prazo/use-work-locals';
 import { NO_LOCAL, localKeyOf } from '@/modules/curto-prazo/commitment-local';
 import { localCutLabel, printableRows, type PrintKind, type PrintOrder } from '@/modules/curto-prazo/print-options';
 import { formatDate } from '@/shared/format';
+import { FVS_NC_TAG, fromFvsNc } from '@/domain/fvs-ncs-week';
 
 /** Os dois PDFs da semana no formato da planilha "Planejamento de curto prazo" da obra (exemplos do
  * usuário, 08/10/2026: "PCP-BLT - Semana 115" e "PCP-BLT - Resultados Semana 114"). A página abre numa
@@ -209,6 +210,8 @@ export function PrintSheet({
         .pcp-x { background: #c9daf8; text-align: center; font-weight: 700; }
         .pcp-sim { background: #d9ead3; color: #38761d; }
         .pcp-nao { background: #f4cccc; color: #cc0000; }
+        /* Selo da linha que veio de uma NC da FVS (10/12/2026): contorno preto e texto em negrito, legível em preto e branco. */
+        .pcp-nc { display: inline-block; margin-right: 4px; padding: 0 3px; border: 1px solid #111; border-radius: 2px; font-size: 0.82em; font-weight: 700; line-height: 1.25; letter-spacing: .02em; white-space: nowrap; vertical-align: 1px; }
         .pcp-toolbar { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; font-size: 13px; }
         .pcp-logos { display: inline-flex; align-items: center; gap: 8px; background: #fff; border-radius: 6px; padding: 3px 8px; }
         .pcp-logos img { height: ${closing ? '16px' : '22px'}; width: auto; display: block; }
@@ -338,7 +341,11 @@ export function PrintSheet({
               </td>
               <td style={{ textAlign: 'center' }}>{dayMonth(row.startDate)}</td>
               <td style={{ textAlign: 'center' }}>{dayMonth(row.endDate)}</td>
-              <td>{row.name}</td>
+              <td>
+                {/* A linha que veio do painel "NCs da FVS" (`fvsNcId`) sai com o selo antes da atividade. */}
+                {fromFvsNc(row) && <span className="pcp-nc">{FVS_NC_TAG}</span>}
+                {row.name}
+              </td>
               {showLocal && <td style={{ textAlign: 'center' }}>{workLocals.nameOf(row.localId)}</td>}
               <td style={{ textAlign: 'center' }}>{teamOf(row)?.name ?? ''}</td>
               {DAYS.map(d => (

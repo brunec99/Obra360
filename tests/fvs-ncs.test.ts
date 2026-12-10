@@ -109,8 +109,8 @@ test('fvsNcItems: abertas com empreiteiro da resolução ou da ficha, local pelo
   assert.equal(open[2].descricao, 'Rejunte do box incompleto');
   assert.equal(open[3].contractorId, null);
   assert.deepEqual(closed, [
-    { id: 'n1', numero: 1, status: 'corrigida', tipoEncerramento: 'resolucao', dataEncerramento: '2026-12-05' },
-    { id: 'n2', numero: 2, status: 'cancelada', tipoEncerramento: null, dataEncerramento: null },
+    { id: 'n1', numero: 1, status: 'corrigida', tipoEncerramento: 'resolucao', dataEncerramento: '2026-12-05', resolvedBy: null },
+    { id: 'n2', numero: 2, status: 'cancelada', tipoEncerramento: null, dataEncerramento: null, resolvedBy: null },
   ]);
 });
 
@@ -224,10 +224,11 @@ test('fvsNcLinkLabel: aberta, resolvida em dd/mm, concessão, cancelada e descon
     fvsWork: 'Atmos',
     open: items,
     closed: [
-      { id: 'r', numero: 1, status: 'corrigida', tipoEncerramento: 'resolucao', dataEncerramento: '2026-12-05' },
-      { id: 'c', numero: 2, status: 'fechada', tipoEncerramento: 'concessao', dataEncerramento: '2026-12-06' },
-      { id: 'x', numero: 3, status: 'cancelada', tipoEncerramento: null, dataEncerramento: null },
+      { id: 'r', numero: 1, status: 'corrigida', tipoEncerramento: 'resolucao', dataEncerramento: '2026-12-05', resolvedBy: null },
+      { id: 'c', numero: 2, status: 'fechada', tipoEncerramento: 'concessao', dataEncerramento: '2026-12-06', resolvedBy: null },
+      { id: 'x', numero: 3, status: 'cancelada', tipoEncerramento: null, dataEncerramento: null, resolvedBy: null },
     ],
+    links: [],
   };
   assert.deepEqual(fvsNcLinkLabel('n3', response), { tone: 'open', label: 'NC aberta na FVS', suggestDone: false });
   assert.deepEqual(fvsNcLinkLabel('r', response), { tone: 'resolved', label: 'NC resolvida na FVS em 05/12', suggestDone: true });

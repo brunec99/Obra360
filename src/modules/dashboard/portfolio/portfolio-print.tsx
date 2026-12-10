@@ -34,6 +34,7 @@ import {
   type ModuleBoard,
 } from './portfolio-charts';
 import { SafetyColumns, SafetyConsequencePie, SafetyKpis, SafetyTypePie, SafetyWorksTable } from './safety-charts';
+import { FvsNcsTable } from './fvs-ncs-table';
 import {
   presenceAuthorColumns,
   PresenceAuthorsTable,
@@ -391,6 +392,26 @@ export function PortfolioSheets({
             <p className="dsh-desc">PPC de cada empresa em cada obra no período (coluna Empresa, nome comparado sem acento).</p>
             <CompaniesHeat companies={data.companies} />
             <NoDataNote module="curto-prazo" data={data} />
+          </div>
+        </div>
+      ),
+    });
+  // NCs da FVS no período e empreiteiros ligados ao Hub (10/12/2026, pendências C2 e C5): folha própria, porque a do
+  // curto prazo já está cheia; a tabela tem uma linha por obra.
+  if (shown('curto-prazo') && data.rows.length)
+    sheets.push({
+      title: 'CURTO PRAZO · NCS DA FVS E EMPREITEIROS LIGADOS AO HUB',
+      aside: `NCs ${period.of} · empreiteiros ligados hoje`,
+      body: (
+        <div className="dsh-row" style={{ gridTemplateColumns: '1fr', gridTemplateRows: 'auto' }}>
+          <div className="dsh-panel">
+            <h3>NCs da FVS {period.of} e empreiteiros ligados ao Hub</h3>
+            <p className="dsh-desc">
+              Linhas da planilha levadas pelo painel &quot;NCs da FVS&quot;, em todas as semanas do período: programadas, Sim e Não (sem
+              Status conta só em programadas). Empreiteiros ligados ao Hub: empresas do cadastro de equipes, sem mão de obra própria,
+              ligadas ao empreiteiro do portal (Configurações da obra › Empreiteiros e equipes).
+            </p>
+            <FvsNcsTable data={data} />
           </div>
         </div>
       ),

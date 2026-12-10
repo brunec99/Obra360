@@ -8,6 +8,7 @@ import { PeriodPpcBars } from '@/modules/dashboard/charts-period';
 import { monthLong, monthOf, monthsBetween, pct, plural, signedPoints, type Segment } from '@/modules/dashboard/model';
 import { GROUPING_NOUN, SCALE_OF } from '@/modules/dashboard/period';
 import {
+  fvsNcsLine,
   periodDelta,
   periodNoun,
   yearsSentence,
@@ -87,6 +88,7 @@ function Screen({ data, workId }: { data: ShortTermPanelData; workId: string }) 
             </>
           )}
           <RankingNote d={d} />
+          <FvsNcsNote data={data} />
         </div>
         <div className="dsh-blk">
           <h5>Principais causas na obra · Pareto</h5>
@@ -256,6 +258,17 @@ function RankingNote({ d }: { d: ClosingDashboard }) {
         no PPC geral
       </span>
       {d.mean !== undefined && <span>Média das obras: {pct(d.mean)}</span>}
+    </p>
+  );
+}
+
+/** As linhas que vieram do painel "NCs da FVS" no período (10/12/2026, pendência C2 da etapa 1): programadas, Sim e
+ * Não, na tela e no papel. A linha sem Status conta só em programadas. */
+function FvsNcsNote({ data }: { data: ShortTermPanelData }) {
+  return (
+    <p className="dsh-legend" title={'Linhas do curto prazo levadas pelo painel "NCs da FVS" da planilha.'}>
+      {fvsNcsLine(data)}
+      {data.companyFiltered ? ' (no recorte de empreiteiro)' : ''}
     </p>
   );
 }
@@ -534,6 +547,7 @@ function Paper({ data }: { data: ShortTermPanelData }) {
           </>
         )}
         <RankingNote d={d} />
+        <FvsNcsNote data={data} />
       </div>
       <div className="dsh-panel">
         <h3>Aba 1.3 · Principais causas na obra · Pareto</h3>

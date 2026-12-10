@@ -4,6 +4,8 @@ import type { TerminalityData } from '../../domain/terminality';
 import type { SafetyData } from '../../domain/safety';
 import type { StockRead } from '../../domain/stock';
 import type { FvsRead, FvsRequest } from '../../domain/fvs';
+import { ncScheduleOf } from '../../domain/fvs-ncs';
+import { workWeekOne } from '../../domain/fvs-ncs-week';
 import {
   closedMeasurements,
   delayDays,
@@ -47,7 +49,7 @@ import {
   type StockEntriesState,
   type StockReportData,
 } from './agent-module-reports';
-import { FVS_TOOL_SPEC, fvsReport, parseFvsInput } from './agent-fvs-report';
+import { FVS_TOOL_SPEC, fvsReport, parseFvsInput, type FvsNcPlanning } from './agent-fvs-report';
 import { parsePresenceInput, PRESENCE_TOOL_SPEC, presenceReport, type PresenceInput, type PresenceRead } from './agent-presence-report';
 import { parsePurchasesInput, PURCHASES_TOOL_SPEC, purchasesReport } from './agent-purchases-report';
 import type { PurchasesPortfolioResponse } from '../../domain/purchases';
@@ -306,7 +308,7 @@ const VAGOES_FILTERS = ['em_producao', 'atrasados', 'todos'] as const;
 /** O "até 3 obras" da descrição é o `DETAIL_MAX_WORKS` de `portfolio-text.ts` (um teste confere os dois). */
 const PANORAMA_SPEC: AgentToolSpec = {
   name: 'panorama_obras',
-  description: `Compara as obras lado a lado, uma linha por obra, com os mesmos números do Dashboard geral: PPC do curto prazo e posição entre as obras, avanço físico medido × previsto do longo prazo, vagões (takt e restrições vencidas), plano do mês, terminalidade e segurança do trabalho; e os quadros de controles: Linha de Balanço (IDP e, desde 02/12/2026, a duração da linha de base e a do planejamento, em meses) e legalização, Quadro de Restrições (cards em aberto e vencidos), histograma de mão de obra (efetivo médio, dias lançados no período e a data do último lançamento), controle de produtividade (dias lançados, produção medida e a data do último lançamento) e checklist de equipamentos (vencidos hoje e não conformidades). Desde 01/12/2026 traz também os pilares Prazo · Custo · Qualidade · SST de cada obra, o Diário de Obra (diários enviados ao Sienge, rascunhos, dias com diário, clima, ocorrências, equipamentos, fotos), o custo (orçamento carregado, % apropriado aos pacotes, valor agregado × planejado; reais só para quem não é do papel consulta) e as listas inteiras somando as obras: empresas e funções do histograma, serviços medidos, empreiteiros e serviços a medir da produtividade. É a única ferramenta que lê histograma, produtividade, Diário de Obra, custo, checklist de equipamentos e legalização: use-a também para uma obra só (passe-a em "obras"). Desde 03/12/2026, também a lista de presença do histograma (listas copiadas, dias com lista, presentes, marcas ✅ ⭕ ❌ 🟡, quem trabalhou bloqueado, marcas à mão, listas do grupo e e-mails à SST) de cada obra e somando as obras; os nomes e as listas inteiras saem por consultar_lista_presenca. Com até 3 obras, cada uma sai com o detalhe: as empresas com mais homens-dia no histograma, os serviços medidos da produtividade, os equipamentos com checklist vencido hoje, os cards do Quadro de Restrições por coluna, por responsável e por etiqueta (MAT, MO, SST, Método) e a entrega contratual × prevista da legalização. Use para perguntas que cruzam obras ("qual obra está pior", "como foram as obras em outubro", "quando cada obra lançou o histograma pela última vez"). Sem escala, vale o personalizado com as ${PANORAMA_DEFAULT_WEEKS} últimas semanas: da segunda-feira de ${PANORAMA_DEFAULT_WEEKS - 1} semanas atrás até hoje.`,
+  description: `Compara as obras lado a lado, uma linha por obra, com os mesmos números do Dashboard geral: PPC do curto prazo e posição entre as obras, avanço físico medido × previsto do longo prazo, vagões (takt e restrições vencidas), plano do mês, terminalidade e segurança do trabalho; e os quadros de controles: Linha de Balanço (IDP e, desde 02/12/2026, a duração da linha de base e a do planejamento, em meses) e legalização, Quadro de Restrições (cards em aberto e vencidos), histograma de mão de obra (efetivo médio, dias lançados no período e a data do último lançamento), controle de produtividade (dias lançados, produção medida e a data do último lançamento) e checklist de equipamentos (vencidos hoje e não conformidades). Desde 01/12/2026 traz também os pilares Prazo · Custo · Qualidade · SST de cada obra, o Diário de Obra (diários enviados ao Sienge, rascunhos, dias com diário, clima, ocorrências, equipamentos, fotos), o custo (orçamento carregado, % apropriado aos pacotes, valor agregado × planejado; reais só para quem não é do papel consulta) e as listas inteiras somando as obras: empresas e funções do histograma, serviços medidos, empreiteiros e serviços a medir da produtividade. É a única ferramenta que lê histograma, produtividade, Diário de Obra, custo, checklist de equipamentos e legalização: use-a também para uma obra só (passe-a em "obras"). Desde 03/12/2026, também a lista de presença do histograma (listas copiadas, dias com lista, presentes, marcas ✅ ⭕ ❌ 🟡, quem trabalhou bloqueado, marcas à mão, listas do grupo e e-mails à SST) de cada obra e somando as obras; os nomes e as listas inteiras saem por consultar_lista_presenca. Desde 10/12/2026, o curto prazo traz também as NCs da FVS programadas no período (linhas levadas pelo painel "NCs da FVS", com Sim e Não) e os empreiteiros ligados ao Hub de cada obra (empresas do cadastro de equipes ligadas ao portal, "N de M"). Com até 3 obras, cada uma sai com o detalhe: as empresas com mais homens-dia no histograma, os serviços medidos da produtividade, os equipamentos com checklist vencido hoje, os cards do Quadro de Restrições por coluna, por responsável e por etiqueta (MAT, MO, SST, Método) e a entrega contratual × prevista da legalização. Use para perguntas que cruzam obras ("qual obra está pior", "como foram as obras em outubro", "quando cada obra lançou o histograma pela última vez"). Sem escala, vale o personalizado com as ${PANORAMA_DEFAULT_WEEKS} últimas semanas: da segunda-feira de ${PANORAMA_DEFAULT_WEEKS - 1} semanas atrás até hoje.`,
   input_schema: {
     type: 'object',
     properties: {
@@ -910,6 +912,21 @@ async function loadStockWithEntries(workId: string, ctx: GlobalToolContext, tool
 
 /** Uma obra ou "todas": lê cada obra em paralelo, pula as sem o módulo (e diz quais) e passa as entradas ao
  * relatório do módulo, com a entrada da ferramenta sem `obra`. */
+/** A programação das NCs da FVS no curto prazo de uma obra (10/12/2026): as linhas ligadas a uma NC (`ncScheduleOf`) e a
+ * numeração de semanas da planilha (semana 1 das configurações; sem ela, a primeira semana com linha). A falha da
+ * leitura não derruba a resposta da FVS: vira "indisponível" no texto. */
+async function fvsNcPlanning(workId: string, ctx: GlobalToolContext, tool: string): Promise<FvsNcPlanning> {
+  try {
+    const work = await ctx.loader.workContext(workId);
+    const rows = work.data.commitments.filter(c => c.workId === workId);
+    const weekOne = workWeekOne(rows, work.weekOne, ctx.today);
+    return { status: 'ok', schedule: ncScheduleOf(rows), weekNumber: weekStart => weekNumberFrom(weekOne, weekStart) };
+  } catch (cause) {
+    ctx.onError?.(cause, { tool, workId });
+    return { status: 'unavailable' };
+  }
+}
+
 async function runModuleTool<T>(m: ModuleTool<T>, args: Record<string, unknown>, ctx: GlobalToolContext): Promise<GlobalToolOutcome> {
   const all = isAllWorks(args.obra);
   let targets: AgentWorkRef[];
@@ -1044,13 +1061,21 @@ async function dispatch(name: string, args: Record<string, unknown>, ctx: Global
       const asked = parsed.value.request;
       const period = asked.foco !== 'evolucao' && asked.de && asked.ate ? { de: asked.de, ate: asked.ate } : {};
       const request: FvsRequest = isAllWorks(args.obra) ? { foco: 'resumo', light: true, ...period } : asked;
+      // NCs de uma obra (10/12/2026): as linhas do curto prazo ligadas a cada NC, para dizer "programada na semana N".
+      const planningOf = new Map<string, FvsNcPlanning>();
       return runModuleTool<FvsRead>(
         {
           tool: name,
           label: 'FVS',
           what: 'a FVS',
-          load: async id => (ctx.loader.fvs ? ctx.loader.fvs(id, request) : null),
-          report: fvsReport,
+          load: async id => {
+            if (!ctx.loader.fvs) return null;
+            const read = await ctx.loader.fvs(id, request);
+            if (request.foco === 'ncs' && read.status === 'ok' && read.ncs?.length) planningOf.set(id, await fvsNcPlanning(id, ctx, name));
+            return read;
+          },
+          report: (entries, input, today) =>
+            fvsReport(entries, input, today, entries.length === 1 ? planningOf.get(entries[0].workId) : undefined),
         },
         args,
         ctx,

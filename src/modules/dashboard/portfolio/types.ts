@@ -1,4 +1,5 @@
 import type { LocalDate } from '@/domain/entities';
+import type { FvsNcTally, HubLinkCount } from '@/domain/fvs-ncs-week';
 import type { LongTermPlanDocument } from '@/domain/long-term-plan';
 import type { SafetyItem, SafetyType } from '@/domain/safety';
 import type { TerminalityData } from '@/domain/terminality';
@@ -53,6 +54,9 @@ export interface PortfolioShort {
   causes: { cause: string; total: number }[];
   /** Linhas das semanas apuradas do período por empresa (coluna Empresa; `key` sem acento nem caixa). */
   companies: { name: string; key: string; planned: number; fulfilled: number }[];
+  /** NCs da FVS programadas no período (10/12/2026, pendência C2 da etapa 1): as linhas ligadas a uma NC em todas as
+   * semanas do período (apuradas ou não), no recorte de empreiteiro, com Sim e Não. Ausente em linha montada à mão. */
+  fvsNcs?: FvsNcTally;
 }
 export interface PortfolioLongTerm {
   /** Acumulado medido (última medição até o sábado final) e planejado no sábado final. */
@@ -174,6 +178,10 @@ export interface PortfolioRow {
   cost?: CostBlock;
   /** Lista de presença (2.2), desde 03/12/2026 (premissa do usuário: todo dado no Dashboard geral). */
   presence?: PresenceBlock;
+  /** Empreiteiros ligados ao Hub (10/12/2026, pendência C5 da etapa 1): empresas do cadastro "Empreiteiros e equipes"
+   * sem mão de obra própria e, delas, as ligadas ao empreiteiro do portal; retrato de hoje, da rota do geral. Ausente =
+   * sem a migração 0074, leitura com falha ou quadro do curto prazo escondido ("—"). */
+  hubLinks?: HubLinkCount;
 }
 
 export interface PortfolioTotals {
@@ -189,7 +197,11 @@ export interface PortfolioTotals {
     withPpc: number;
     below70: PortfolioWork[];
     overallPercent?: number;
+    /** NCs da FVS programadas no período, somando as obras com curto prazo. */
+    fvsNcs: FvsNcTally;
   };
+  /** Empreiteiros ligados ao Hub somando as obras que têm a conta (`works`). */
+  hubLinks: HubLinkCount & { works: number };
   longTerm: { withMeasurement: number; behind: number; worst?: { work: PortfolioWork; delta: number } };
   wagons: {
     works: number;
@@ -582,5 +594,10 @@ export interface PortfolioSourcesResponse {
      * indisponível ou erro. */
     safety?: PortfolioSafetyItem[];
     safetyError?: string;
+    /** Empreiteiros ligados ao Hub (10/12/2026): a conta da obra; ausente = indisponível ou erro. */
+    hubLinks?: HubLinkCount;
+    hubLinksError?: string;
   }[];
+  /** Migração 0074 (`work_contractors`) aplicada. Ausente em resposta antiga = indisponível. */
+  hubLinksAvailable?: boolean;
 }

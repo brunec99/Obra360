@@ -45,6 +45,7 @@ import {
   WeatherRows,
 } from './extras-charts';
 import { coverageText, LONG_LIST_SHOWN } from './extras';
+import { FvsNcsTable } from './fvs-ncs-table';
 import {
   PresenceAuthorsTable,
   PresenceBlockedTable,
@@ -594,6 +595,15 @@ function Ready({
                     PPC de cada empresa em cada obra no período, pela coluna Empresa da planilha (nome comparado sem acento).
                   </p>
                   <CompaniesHeat companies={data.companies} />
+                </div>
+                <div className="dsh-blk pf-span2">
+                  <h5>NCs da FVS {period.of} e empreiteiros ligados ao Hub</h5>
+                  <p className="dsh-d">
+                    Linhas da planilha levadas pelo painel &quot;NCs da FVS&quot;, em todas as semanas do período: programadas, Sim e Não
+                    (sem Status conta só em programadas). Empreiteiros ligados ao Hub: empresas do cadastro de equipes (sem mão de obra
+                    própria) ligadas ao empreiteiro do portal em Configurações da obra › Empreiteiros e equipes, hoje.
+                  </p>
+                  <FvsNcsTable data={data} />
                 </div>
               </div>
               {hasNoDataNote('curto-prazo', data) && (

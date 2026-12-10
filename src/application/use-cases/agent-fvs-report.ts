@@ -23,6 +23,8 @@ import {
   type FvsSheet,
   type FvsWork,
 } from '../../domain/fvs';
+import type { NcSchedule } from '../../domain/fvs-ncs';
+import { ncScheduleText } from '../../domain/fvs-ncs-week';
 import type { AgentToolSpec } from './agent-tools';
 import type { ModuleReportEntry } from './agent-module-reports';
 
@@ -30,7 +32,12 @@ import type { ModuleReportEntry } from './agent-module-reports';
  * parte (feito pelo Thiago, no Hub de Engenharia). Só leitura, pela consulta que o Thiago publicou; o servidor do
  * Obra 360 guarda a chave e devolve aqui o que leu (`FvsRead`). Funções puras: a despachante
  * (`agent-global-tools.ts`) resolve a obra, valida a entrada com `parseFvsInput` antes de ler e passa as entradas a
- * `fvsReport`. Uma obra = o detalhe do foco pedido; "todas" = o resumo de cada obra. */
+ * `fvsReport`. Uma obra = o detalhe do foco pedido; "todas" = o resumo de cada obra.
+ *
+ * Desde 10/12/2026 (pendência C4 da etapa 1 das NCs da FVS): no foco "ncs" de uma obra, a despachante lê também as
+ * linhas do curto prazo da obra ligadas a uma NC (`fvsNcId`) e passa `FvsNcPlanning`; cada NC programada sai com
+ * "programada na semana N (Sim/Não/sem apontamento)", na numeração de semanas da obra, e o cabeçalho diz quantas da
+ * seleção estão programadas. Sem essa leitura, o texto avisa que a programação está indisponível. */
 
 // ─── Limites ────────────────────────────────────────────────────────────────────
 
@@ -56,7 +63,7 @@ const DEFAULT_SITUATION = { fichas: 'em_andamento', ncs: 'abertas', liberacoes: 
 export const FVS_TOOL_SPEC: AgentToolSpec = {
   name: 'consultar_fvs',
   description:
-    'Consulta a FVS (Fichas de Verificação de Serviço), o sistema de qualidade que fica à parte do Obra 360 (fvs.atrincorporadora.com.br, mesmo login do Portal), de uma obra ou de todas. Só leitura: fichas, NCs e datas são lançadas na própria FVS. Escolha o "foco": resumo (padrão: o painel da FVS — fichas abertas, fechadas, em andamento e aguardando assinatura com vencidas e sem data de liberação; NCs registradas, resolvidas e em aberto, com graves, vencidas e prazo médio para resolver; risco assumido; NCs em aberto por empreiteiro; auditoria PQT do mês), fichas (cada ficha: serviço, local, empreiteiro, situação, liberação, vencimento e assinatura), ncs (cada NC: severidade, local, serviço, empreiteiro, descrição, abertura, prazo e origem), liberacoes (o cronograma da FVS: cada par local × serviço com a data de liberação digitada na FVS, a meta em dias e se a ficha saiu em dia), evolucao (mês a mês: fichas assinadas, NCs abertas e resolvidas, itens inspecionados, locais com ficha) ou pqt (auditorias PQT: mês, situação, nota e classificação). Com "todas" as obras sai o resumo de cada uma; o detalhe é de uma obra por vez. Os locais e serviços da FVS são cadastros dela, diferentes dos locais e serviços da Linha de Balanço: não misture. A data de liberação da FVS é digitada na tela de cronograma da FVS, não vem do planejamento do Obra 360. Obra sem correspondente na FVS ou consulta não configurada no servidor voltam com o motivo: repasse-o e não estime números. As NCs abertas também aparecem no painel "NCs da FVS" do curto prazo (1.3), de onde o planejador as leva para a semana como linhas da planilha; esta ferramenta não diz se uma NC já está programada.',
+    'Consulta a FVS (Fichas de Verificação de Serviço), o sistema de qualidade que fica à parte do Obra 360 (fvs.atrincorporadora.com.br, mesmo login do Portal), de uma obra ou de todas. Só leitura: fichas, NCs e datas são lançadas na própria FVS. Escolha o "foco": resumo (padrão: o painel da FVS — fichas abertas, fechadas, em andamento e aguardando assinatura com vencidas e sem data de liberação; NCs registradas, resolvidas e em aberto, com graves, vencidas e prazo médio para resolver; risco assumido; NCs em aberto por empreiteiro; auditoria PQT do mês), fichas (cada ficha: serviço, local, empreiteiro, situação, liberação, vencimento e assinatura), ncs (cada NC: severidade, local, serviço, empreiteiro, descrição, abertura, prazo e origem), liberacoes (o cronograma da FVS: cada par local × serviço com a data de liberação digitada na FVS, a meta em dias e se a ficha saiu em dia), evolucao (mês a mês: fichas assinadas, NCs abertas e resolvidas, itens inspecionados, locais com ficha) ou pqt (auditorias PQT: mês, situação, nota e classificação). Com "todas" as obras sai o resumo de cada uma; o detalhe é de uma obra por vez. Os locais e serviços da FVS são cadastros dela, diferentes dos locais e serviços da Linha de Balanço: não misture. A data de liberação da FVS é digitada na tela de cronograma da FVS, não vem do planejamento do Obra 360. Obra sem correspondente na FVS ou consulta não configurada no servidor voltam com o motivo: repasse-o e não estime números. As NCs abertas também aparecem no painel "NCs da FVS" do curto prazo (1.3), de onde o planejador as leva para a semana como linhas da planilha. No foco ncs de uma obra, cada NC que tem linha na planilha do curto prazo da obra sai com "programada na semana N (Sim/Não/sem apontamento)" (número da semana da obra, como a planilha mostra; sem apontamento = a linha ainda sem Status) e o cabeçalho diz quantas da seleção estão programadas; NC sem essa marca não tem linha na planilha. Quem marca Sim/Não é a obra no curto prazo: NC resolvida na FVS não vira Sim sozinha.',
   input_schema: {
     type: 'object',
     properties: {
@@ -419,7 +426,26 @@ function ncMatches(nc: FvsNc, situacao: string, today: string): boolean {
   }
 }
 const SEVERITY_RANK: Record<string, number> = { grave: 0, media: 1, leve: 2 };
-function ncsReport(read: Extract<FvsRead, { status: 'ok' }>, input: FvsInput, today: string): string {
+
+/** A programação das NCs no curto prazo da obra (10/12/2026): por id da NC, as linhas que a programam (`ncScheduleOf`)
+ * e o número da semana da obra; ou a leitura indisponível. */
+export type FvsNcPlanning =
+  | { status: 'ok'; schedule: ReadonlyMap<string, readonly NcSchedule[]>; weekNumber: (weekStart: string) => number }
+  | { status: 'unavailable' };
+
+/** A linha do cabeçalho sobre a programação no curto prazo: quantas da seleção têm linha e o Status da mais recente. */
+function planningLine(chosen: readonly FvsNc[], planning: FvsNcPlanning): string {
+  if (planning.status !== 'ok')
+    return 'Programação no curto prazo (1.3): indisponível agora (não foi possível ler a planilha da obra); não diga se as NCs estão programadas.';
+  const lasts = chosen.flatMap(nc => planning.schedule.get(nc.id)?.at(-1) ?? []);
+  if (!lasts.length) return 'Programação no curto prazo (1.3): nenhuma NC da seleção tem linha na planilha da obra.';
+  const done = lasts.filter(entry => entry.fulfilled === true).length;
+  const missed = lasts.filter(entry => entry.fulfilled === false).length;
+  const pending = lasts.length - done - missed;
+  return `Programação no curto prazo (1.3): ${plural(lasts.length, 'NC da seleção tem', 'NCs da seleção têm')} linha na planilha da obra; na semana mais recente de cada uma, ${done} Sim, ${missed} Não e ${pending} sem apontamento. NC sem "programada na semana" não está na planilha.`;
+}
+
+function ncsReport(read: Extract<FvsRead, { status: 'ok' }>, input: FvsInput, today: string, planning?: FvsNcPlanning): string {
   const situacao = input.situacao ?? DEFAULT_SITUATION.ncs;
   const path = fvsLocalPath(read.locais ?? []);
   const names = contractorNames(read.fichas);
@@ -443,6 +469,8 @@ function ncsReport(read: Extract<FvsRead, { status: 'ok' }>, input: FvsInput, to
   );
   lines.push(`Na seleção${input.busca ? ` (busca "${input.busca}")` : ''}: ${plural(chosen.length, 'NC', 'NCs')}.`);
   if (!chosen.length) return lines.join('\n');
+  if (planning) lines.push(planningLine(chosen, planning));
+  const scheduled = (nc: FvsNc) => (planning?.status === 'ok' ? ncScheduleText(planning.schedule.get(nc.id), planning.weekNumber) : '');
   for (const line of [
     groupsLine(
       'Por severidade',
@@ -473,7 +501,9 @@ function ncsReport(read: Extract<FvsRead, { status: 'ok' }>, input: FvsInput, to
     }
     return compareText(b.data_encerramento ?? b.data_abertura ?? '', a.data_encerramento ?? a.data_abertura ?? '');
   });
-  lines.push('NCs (número | severidade | local | serviço | empreiteiro | descrição | abertura e prazo | situação | origem):');
+  lines.push(
+    `NCs (número | severidade | local | serviço | empreiteiro | descrição | abertura e prazo | situação | origem${planning?.status === 'ok' ? ' | curto prazo, só as programadas' : ''}):`,
+  );
   pushList(
     lines,
     sorted.map(nc => {
@@ -490,7 +520,10 @@ function ncsReport(read: Extract<FvsRead, { status: 'ok' }>, input: FvsInput, to
         `aberta em ${day(nc.data_abertura)}, ${due}`,
         `${fvsNcStatusLabel(nc)}${nc.data_encerramento ? ` em ${day(nc.data_encerramento)}` : ''}`,
         fvsOriginLabel(nc.origem) || 'sem origem',
-      ].join(' | ');
+        scheduled(nc),
+      ]
+        .filter(Boolean)
+        .join(' | ');
     }),
     input.limite,
     'filtre por situação, busca ou período',
@@ -623,8 +656,14 @@ export function unreadMessage(read: Exclude<FvsRead, { status: 'ok' }>): string 
   }
 }
 
-/** Para a despachante: uma obra = o detalhe do foco; "todas" = o resumo de cada obra. */
-export function fvsReport(entries: ModuleReportEntry<FvsRead>[], input: Record<string, unknown>, today: string): string {
+/** Para a despachante: uma obra = o detalhe do foco; "todas" = o resumo de cada obra. `planning`: a programação das
+ * NCs no curto prazo da obra, só no foco "ncs" de uma obra (sem ela, o texto não fala de programação). */
+export function fvsReport(
+  entries: ModuleReportEntry<FvsRead>[],
+  input: Record<string, unknown>,
+  today: string,
+  planning?: FvsNcPlanning,
+): string {
   const parsed = parseFvsInput(input, today);
   if (!parsed.ok) return parsed.error;
   const value = parsed.value;
@@ -639,7 +678,7 @@ export function fvsReport(entries: ModuleReportEntry<FvsRead>[], input: Record<s
       case 'fichas':
         return sheetsReport(read, value, today);
       case 'ncs':
-        return ncsReport(read, value, today);
+        return ncsReport(read, value, today, planning);
       case 'liberacoes':
         return releasesReport(read, value);
       case 'evolucao':

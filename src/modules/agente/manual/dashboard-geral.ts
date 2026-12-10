@@ -250,7 +250,14 @@ O Pareto das linhas com Não de todas as obras no período, da causa mais freque
 
 As empresas que aparecem na coluna **Empresa** da planilha da semana de **duas obras ou mais** no período, da que tem mais linhas para a que tem menos. Para cada uma, o PPC dela em cada obra e no total. O nome é comparado sem acento nem maiúscula ("Elétrica São José" e "eletrica sao jose" são a mesma empresa), e aparece na grafia que tem mais linhas; grafias diferentes ("Elétrica S. José") contam como empresas diferentes. Corrija o nome na planilha da semana (aba 1.3) para elas se juntarem.
 
-Com o filtro "Empreiteiro" do topo marcado, o quadro mostra só as empresas escolhidas.`,
+Com o filtro "Empreiteiro" do topo marcado, o quadro mostra só as empresas escolhidas.
+
+## NCs da FVS e empreiteiros ligados ao Hub (10/12/2026)
+
+Uma tabela por obra, com a linha "Todas as obras" no fim (no PDF, numa folha própria logo depois da do curto prazo):
+
+- **NCs da FVS do período**: as linhas da planilha levadas pelo painel "NCs da FVS" em todas as semanas do período (apuradas ou não), em **Programadas**, **Sim** e **Não**; linha sem Status conta só em programadas. Segue o filtro "Empreiteiro". Obra sem linha no curto prazo no período fica com "—".
+- **Empreiteiros ligados ao Hub**, retrato de hoje: "N de M", em que M são as empresas do cadastro "Empreiteiros e equipes" da obra, sem a mão de obra própria (ATR, própria), e N as que estão ligadas ao empreiteiro do portal do Hub em Configurações da obra › Empreiteiros e equipes. Fica âmbar quando falta ligar alguma. "—" quando a ligação ainda não está disponível no servidor (migração 0074) ou a leitura falhou.`,
   },
   {
     id: 'dashboard-geral-outros-quadros',
@@ -469,7 +476,7 @@ Por obra: diários do período (enviados ao Sienge, rascunhos e recusados pelo S
 - **Cabeçalho**: "DASHBOARD GERAL DAS OBRAS", com a escala e o período.
 - **Folha 1**: a frase de resumo, os cartões (até nove, em duas linhas), o Comparativo das obras (com as três colunas de segurança; as colunas de 12/11/2026 saem na folha de controles) e o PPC do período por obra.
 - **Prazo · Custo · Qualidade · SST** (desde 01/12/2026, logo depois do resumo): o quadro dos quatro pilares e o quadro Custo.
-- **Folha 2, curto prazo**: a evolução do PPC (mapa de calor), as causas somando as obras e os empreiteiros em mais de uma obra.
+- **Folha 2, curto prazo**: a evolução do PPC (mapa de calor), as causas somando as obras e os empreiteiros em mais de uma obra. Desde 10/12/2026, logo depois, a folha "NCs da FVS e empreiteiros ligados ao Hub", com a tabela por obra.
 - **Folha 3, longo prazo e vagões**: medido × planejado por obra, avanço no período, prazo contra a linha de base, vagões por status e restrições vencidas.
 - **Quadro de Restrições e Linha de Balanço** (desde 12/11/2026, depois da folha 3): o IDP de cada obra com real × planejado, o Gantt de legalização (marcos, atrasadas, próximo marco), os cards em aberto por coluna com vencidos e começo atrasado, a linha "Por etiqueta" de cada obra e de "Todas" (desde 01/12/2026; a tabela por etiqueta fica só na tela) e os responsáveis com mais cards vencidos. Com mais de cinco obras no Quadro de Restrições, ele sai numa folha só dele, com as obras em duas colunas, e a Linha de Balanço fica na folha anterior; desde 02/12/2026 o mesmo acontece quando as obras com Linha de Balanço mais as com Gantt de legalização passam de dez (as durações ocupam uma linha a mais por obra).
 - **Médio prazo e terminalidade**: tarefas por situação, atrasadas e variação contra a linha de base; pendências abertas × resolvidas e responsáveis terceiros.
