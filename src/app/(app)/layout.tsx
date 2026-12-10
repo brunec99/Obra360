@@ -150,7 +150,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
         />
         <WorkTabsMobile />
         <ConnectionBanner />
-        {/* O quadro lê o endereço para liberar o teto de 1600 px no curto prazo (23/11/2026). */}
+        {/* Sem teto de largura desde 10/12/2026: o conteúdo ocupa a janela inteira em toda tela. */}
         <AppMain>{children}</AppMain>
       </div>
       <TourOverlay />

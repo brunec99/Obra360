@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fitWidths, layoutWidths, parseStoredWidths, rescaleWidths, serializeStoredWidths } from '../src/modules/curto-prazo/column-widths';
-import { isFullWidthPath } from '../src/modules/curto-prazo/full-width';
 
 const base = { empresa: 200, atividade: 400, dia: 100 };
 const min = { empresa: 100, atividade: 150, dia: 40 };
@@ -105,22 +104,4 @@ test('O que se grava volta igual na leitura, com ou sem a largura do painel', ()
   const antigo = { widths: { empresa: 300 } };
   assert.equal(serializeStoredWidths(antigo), '{"empresa":300}');
   assert.deepEqual(parseStoredWidths(serializeStoredWidths(antigo), defaults), antigo);
-});
-
-test('Largura inteira da janela: só a aba Curto prazo da obra', () => {
-  assert.equal(isFullWidthPath('/obras/atm/curto-prazo'), true);
-  assert.equal(isFullWidthPath('/obras/atm/curto-prazo/'), true);
-  assert.equal(isFullWidthPath('/obras/obra%20nova/curto-prazo'), true);
-  for (const path of [
-    '/obras',
-    '/obras/atm',
-    '/obras/atm/medio-prazo',
-    '/obras/atm/curto-prazo-antigo',
-    '/dashboard',
-    '/curto-prazo',
-    '',
-    null,
-    undefined,
-  ])
-    assert.equal(isFullWidthPath(path), false, String(path));
 });

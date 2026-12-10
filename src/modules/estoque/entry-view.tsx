@@ -534,7 +534,7 @@ export function EntryView(props: {
           ];
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 lg:gap-5">
+    <div className="flex w-full flex-col gap-4 lg:gap-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="eyebrow">{step === 'scan' ? 'Aba 2.5 · Estoque' : 'Entrada de nota'}</p>

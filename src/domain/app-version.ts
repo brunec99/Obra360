@@ -41,7 +41,18 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.27.3',
+    date: '2026-12-10',
+    level: 'fix',
+    title: 'Tela grande: o conteúdo ocupa a largura inteira da janela',
+    changes: [
+      'Em monitor grande ou na TV, as telas paravam em 1.600 px de largura e sobrava uma faixa branca dos dois lados. Agora toda tela vai de borda a borda: cronogramas, tabelas, gráficos e dashboards usam a janela inteira. Antes só o curto prazo fazia isso.',
+      'Estoque (2.5): a leitura dos códigos e a entrada de nota também deixaram de ter largura máxima.',
+    ],
+  },
+  {
     version: '1.27.2',
+    commit: '4ab9928380dd',
     date: '2026-12-09',
     level: 'fix',
     title: 'Linha de Balanço: IDP do Essenza contra a linha de base ativa do Prevision',

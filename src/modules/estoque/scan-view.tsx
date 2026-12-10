@@ -457,7 +457,7 @@ export function ScanView(props: {
   const pickerLine = pickerFor ? batch.lines.find(line => line.itemId === pickerFor) : undefined;
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 lg:gap-5">
+    <div className="flex w-full flex-col gap-4 lg:gap-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="eyebrow">Aba 2.5 · Estoque</p>
