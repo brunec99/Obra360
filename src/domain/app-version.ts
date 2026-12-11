@@ -41,7 +41,20 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.30.1',
+    date: '2026-12-11',
+    level: 'feature',
+    title: 'Empreiteiros ligados ao cadastro único do Hub e NCs da FVS por empreiteiro',
+    changes: [
+      'Configurações da obra, Empreiteiros e equipes: cada empresa pode ser ligada ao empreiteiro do cadastro único do Hub (o mesmo da FVS e do portal do SST, com CNPJ). Sugestões pelo nome com um clique, janela “Ligar ao portal…” com busca por nome ou CNPJ e “Cadastrar na obra” para quem está no portal desta obra e ainda não está no cadastro.',
+      'Cronograma de curto prazo (1.3), painel “NCs da FVS”: as NCs se agrupam pelo empreiteiro que corrige, com os selos “pelo portal”, “pelo nome” e “fora do cadastro”, a razão social e o CNPJ. A NC em correção também entra e conta como aberta. A NC sem empreiteiro mostra quem responde por ela (ATR ou o nome digitado na FVS). O filtro Ficha / Apontamento passa a funcionar.',
+      'As NCs da FVS levadas para a semana aparecem no PDF da planilha, no quadro do curto prazo da aba 0, no Dashboard geral, no fechamento da semana, no e-mail de sábado e nas respostas da Claudia (“programada na semana N”).',
+      'Lista de presença: o funcionário do portal cai na empresa ligada ao Hub antes de se tentar o nome.',
+    ],
+  },
+  {
     version: '1.29.1',
+    commit: '3374b9df9737',
     date: '2026-12-10',
     level: 'feature',
     title: 'Medições: relatório da medição em PDF, com avanço, IDP, serviços e fotos',

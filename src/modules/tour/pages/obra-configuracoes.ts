@@ -31,6 +31,11 @@ export const steps: TourStep[] = [
     body: 'Filtra pelo nome do empreiteiro ou da equipe. Se a busca bater só numa equipe, o empreiteiro dela abre sozinho para mostrá-la.',
   },
   {
+    target: 'obra-config-portal',
+    title: 'Portal do Hub',
+    body: 'Liga cada empreiteiro ao cadastro único do Hub (o mesmo da FVS e do portal do SST, com CNPJ), para as NCs da FVS chegarem a ele no curto prazo mesmo com o nome escrito de outro jeito. "Ligar as N sugestões" liga as achadas pelo nome; "Reler" consulta o portal de novo.',
+  },
+  {
     target: 'obra-config-company',
     title: 'Empreiteiro',
     body: 'Clique para abrir ou fechar as equipes dele. A linha soma equipes, capacidade (atividades por semana) e vínculos; "grafias" avisa que o mesmo empreiteiro foi escrito de jeitos diferentes — edite as equipes para unificar.',
