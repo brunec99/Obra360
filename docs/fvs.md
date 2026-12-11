@@ -121,7 +121,7 @@ Pedido do usuário em 09/12/2026 ("pode começar a etapa 1"), logo depois do e-m
 
 **Pendências:** uso real logado numa obra com NCs (o usuário foi avisado para abrir a 1.3 e testar o painel); contagem de NCs programadas/feitas no Dashboard geral, na aba 0 e no PDF da semana (hoje a linha sai como linha comum, com o "NC 12 ·" no nome); a `consultar_fvs` dizer "programada na semana N" (lê só a FVS); etapa 2 (cadastro único pelo CNPJ) e etapa 3 (`ncs_programadas` para a FVS), que dependem das respostas do Thiago e do Wissner.
 
-### Etapa 2: retorno do Thiago, modelo e implementação do lado do Obra 360 (10/12/2026, implementada, não publicada)
+### Etapa 2: retorno do Thiago, modelo e implementação do lado do Obra 360 (10/12/2026, publicada em 11/12/2026 como V1.30.1)
 
 **Retorno do Thiago (e-mails de 10/12/2026, na conversa "FVS: proposta de UX do campo…"):**
 
@@ -135,7 +135,7 @@ Pedido do usuário em 09/12/2026 ("pode começar a etapa 1"), logo depois do e-m
 
 **Bloqueio para o código (resolvido em 11/12/2026):** os nomes exatos dos campos novos. A `FVS_OBRA360_TOKEN` desta máquina continua respondendo 401 (conferido em 10/12/2026) e o manual atualizado não está acessível. **E-mail enviado ao Thiago em 10/12/2026** (mesma conversa, Wissner em cópia) pedindo o manual em anexo ou uma chave de leitura separada para desenvolvimento, passada por fora do e-mail, e perguntando se a consulta `empreiteiros` devolve todos os empreiteiros da obra no Hub ou só os que têm ficha/NC (regra A6). O Thiago respondeu no mesmo dia, 16h01, com o manual (`FVS-CONSULTA-OBRA360.md`) anexado: a conferência está em "Conferência com o manual" abaixo.
 
-#### Implementação (10/12/2026, ramo `ncs-fvs-etapa2`, não publicada)
+#### Implementação (10/12/2026, ramo `ncs-fvs-etapa2`, publicada em 11/12/2026 como V1.30.1)
 
 Feita depois da aprovação do modelo, sem esperar o manual: tudo que não depende dos nomes dos campos novos está pronto e testado; o que depende está isolado e marcado. **Não publicar antes de conferir os campos com o manual do Thiago** (ou com uma leitura real) **e de aplicar a migração 0074.**
 
@@ -172,5 +172,5 @@ Em aberto com o Thiago: o manual não define o que separa `corrigida` de `verifi
 
 **Validação (11/12/2026):** testes novos e ajustados em `tests/hub-contractors.test.ts` (campos do manual, "Sem empreiteiro" sem cair na ficha, NC escondida, em correção no grupo, leitura antiga), `tests/hub-contractors-reader.test.ts` (`fromEmpreiteiros`, `fromSstEmpresas` filtrando a obra, `pendingNcsByContractor`, `sst_empresas` sem parâmetro e `ncs` com o filtro de status), `tests/fvs-ncs.test.ts` (contagem `correcting`) e `tests/agent-fvs.test.ts` (relatório da Claudia com em correção, tipo, "responsável: ATR" e NC escondida). Leitura real ainda não conferida: a chave da FVS só existe no servidor.
 
-**Antes de publicar:** (1) ~~conferir os campos com o manual~~ feito em 11/12/2026; tirar a leitura das fichas do painel (B6) continua opcional; (2) aplicar a 0074 no takt-hub (pedido explícito do usuário); (3) versão nova em `src/domain/app-version.ts` (V1.29.1 se ninguém publicar antes; rebasear e conferir a numeração da migração com `git fetch`); (4) ~~passo do tour para a faixa~~ feito em 11/12/2026 ("Portal do Hub", em `src/modules/tour/pages/obra-configuracoes.ts`); (5) de-para inicial das 8 obras (E2: pelo botão, ou daqui se a chave de desenvolvimento chegar).
+**Publicação (11/12/2026, a pedido do usuário: "pode aplicar a 0074 e publicar"):** ramo rebaseado sobre a V1.29.1 sem conflito; passo "Portal do Hub" no tour de Configurações da obra (`src/modules/tour/pages/obra-configuracoes.ts`); entrada **V1.30.1** em `src/domain/app-version.ts` (commit da V1.29.1 preenchido: `3374b9df9737`). Roteiro do `PUBLICAR.md`: `npm audit` sem alerta alto ou crítico; sequência do `ci.yml` local verde (2.579 testes, build, e2e 12); nenhuma variável nem pacote novo; rota nova `/api/work-contractors` confere perfil e acesso à obra (Consulta não grava). **Migração 0074 aplicada no `takt-hub`** pelo pooler, numa transação, antes de publicar (tabela, índices, RLS, cascata e grants conferidos; grants iguais aos das tabelas existentes). CI e Imagem `success` em `30f2a27d3750`; `ver` logo antes (no ar `3374b9df9737`, ancestral) e **publicado `30f2a27d3750`**; `ver` depois confirmou. **Falta:** uso real logado (abrir Configurações › Empreiteiros e equipes de uma obra e o painel "NCs da FVS" da 1.3), a primeira ligação ao Hub (de-para das obras pelo botão, decisão E2) e a pergunta ao Thiago sobre `corrigida` × `verificada`. Tirar a leitura das fichas do painel (B6) continua opcional.
 
