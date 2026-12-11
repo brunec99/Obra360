@@ -115,6 +115,14 @@ export function openNcsLabel(openNcs: number | null | undefined) {
   return openNcs === 0 ? 'nenhuma NC aberta' : plural(openNcs, 'NC aberta', 'NCs abertas');
 }
 
+/** As marcas do Hub: "inativo no Hub" (continua vinculado à obra) e "sem vínculo com a obra no Hub" (tem NC na obra
+ * sem estar vinculado a ela). Vazio sem marca. */
+export function hubFlagsLabel(contractor: Pick<HubContractor, 'inactive' | 'unlinked'> | null | undefined) {
+  return [contractor?.inactive ? 'inativo no Hub' : '', contractor?.unlinked ? 'sem vínculo com a obra no Hub' : '']
+    .filter(Boolean)
+    .join(' · ');
+}
+
 /** Colaboradores ativos no portal do SST; vazio quando a consulta não informou. */
 export function activeWorkersLabel(activeWorkers: number | null | undefined) {
   if (activeWorkers === null || activeWorkers === undefined) return '';

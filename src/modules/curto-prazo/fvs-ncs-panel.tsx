@@ -316,6 +316,7 @@ export function FvsNcsPanel({
                     )}
                     <span className="block text-slate-500">
                       {group.counts.open} aberta{group.counts.open === 1 ? '' : 's'}
+                      {group.counts.correcting ? ` (${group.counts.correcting} em correção)` : ''}
                       {group.counts.grave ? ` · ${group.counts.grave} grave${group.counts.grave === 1 ? '' : 's'}` : ''}
                       {group.counts.overdue ? ` · ${group.counts.overdue} vencida${group.counts.overdue === 1 ? '' : 's'}` : ''}
                       {inWeek ? ` · ${inWeek} na semana ${weekNumber(week)}` : ''}
@@ -340,7 +341,8 @@ export function FvsNcsPanel({
                 )}
                 {noContractor && (
                   <p className="border-t border-slate-100 px-3 py-1.5 text-[11px] text-slate-500">
-                    NC sem empreiteiro na FVS não pode ser levada: informe o empreiteiro na ficha ou na resolução da NC.
+                    NC sem empreiteiro na FVS não pode ser levada: o responsável é da ATR, foi digitado sem cadastro ou não foi definido.
+                    Escolha o empreiteiro responsável na FVS.
                   </p>
                 )}
                 {!noContractor && teams.length > 1 && (
@@ -389,6 +391,11 @@ export function FvsNcsPanel({
                                 {ncSeverityLabel(item.severidade)}
                               </span>
                             )}
+                            {item.status === 'em_correcao' && (
+                              <span className="border-warning-ring bg-warning-soft text-warning rounded-full border px-1.5 py-px text-[10px] font-semibold">
+                                em correção
+                              </span>
+                            )}
                             {item.local && <span className="text-slate-600">{item.local}</span>}
                             {item.servico && <span className="text-slate-500">· {item.servico}</span>}
                           </span>
@@ -401,6 +408,7 @@ export function FvsNcsPanel({
                               </span>
                             )}
                             {item.dataAbertura && <span>aberta em {dayMonth(item.dataAbertura)}</span>}
+                            {item.otherResponsible && <span>responsável: {item.otherResponsible}</span>}
                             {mark && (
                               <span className={`rounded-full border px-1.5 py-px text-[10px] font-semibold ${SCHEDULE_TONE[mark.tone]}`}>
                                 {mark.label}

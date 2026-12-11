@@ -37,10 +37,14 @@ export interface HubContractor {
   hubId: string;
   name: string;
   cnpj: string | null;
-  /** NCs abertas na FVS; nulo quando a consulta não informou. */
+  /** NCs pendentes na FVS em que ele é quem corrige (aberta e em correção); nulo quando a consulta não informou. */
   openNcs: number | null;
   /** Colaboradores ativos no portal do SST; nulo quando a consulta não informou. */
   activeWorkers: number | null;
+  /** O Hub marca o empreiteiro como inativo, mas ele continua vinculado à obra (`ativo = false`). */
+  inactive?: boolean;
+  /** Tem NC na obra sem estar vinculado a ela no Hub (`vinculado_a_obra = false`) nem ter gente no portal do SST. */
+  unlinked?: boolean;
 }
 
 export type HubContractorsRead =
@@ -107,7 +111,8 @@ export interface CompanyLinkRow {
 
 export interface ContractorLinksView {
   rows: CompanyLinkRow[];
-  /** Empreiteiros do Hub ligados à obra que não estão ligados nem sugeridos a nenhuma empresa do cadastro. */
+  /** Empreiteiros do Hub ligados à obra que não estão ligados nem sugeridos a nenhuma empresa do cadastro (os
+   * inativos no Hub por último). */
   hubOnly: HubContractor[];
   counts: { companies: number; linked: number; suggested: number };
 }
@@ -153,7 +158,7 @@ export function contractorLinksView(
   const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
   const hubOnly = free
     .filter(h => !suggested.has(h.hubId) && !resembles(h))
-    .sort((a, b) => (b.openNcs ?? 0) - (a.openNcs ?? 0) || collator.compare(a.name, b.name));
+    .sort((a, b) => Number(!!a.inactive) - Number(!!b.inactive) || (b.openNcs ?? 0) - (a.openNcs ?? 0) || collator.compare(a.name, b.name));
   const counted = rows.filter(r => r.state !== 'own');
   return {
     rows,

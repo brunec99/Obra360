@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { FvsLocal, FvsNc, FvsRead, FvsWork } from '../src/domain/fvs';
-import { fvsNcItems, fvsNcLinkLabel, groupNcsByContractor, ncKind, type FvsNcItem } from '../src/domain/fvs-ncs';
+import type { FvsLocal, FvsNc, FvsRead, FvsSheet, FvsWork } from '../src/domain/fvs';
+import { fvsNcItems, fvsNcLinkLabel, groupNcsByContractor, type FvsNcItem } from '../src/domain/fvs-ncs';
 import {
   cnpjDigits,
   companyForHub,
@@ -207,7 +207,7 @@ const read = (ncs: FvsNc[]): Extract<FvsRead, { status: 'ok' }> => ({
   locais,
 });
 
-test('fvsNcItems: nome, CNPJ, código, serviço e tipo vindos da própria NC (sem ficha) e quem resolveu', () => {
+test('fvsNcItems: campos do manual (10/12/2026) — quem corrige, CNPJ, código, serviço, tipo_fvs e quem resolveu', () => {
   const { open, closed } = fvsNcItems(
     read([
       nc({
@@ -216,42 +216,113 @@ test('fvsNcItems: nome, CNPJ, código, serviço e tipo vindos da própria NC (se
         empreiteiro_id: 'h-alfa',
         empreiteiro_nome: 'ALFA FORMAS LTDA',
         empreiteiro_cnpj: '12.345.678/0001-90',
+        empreiteiro_ficha_id: 'h-outro',
         ficha_codigo: '003',
         servico: 'Formas',
-        tipo: 'ficha',
+        tipo_fvs: 'a',
       }),
-      nc({ id: 'b', numero: 6, empreiteiro_resolucao_id: 'h-gesso', empreiteiro_resolucao_nome: 'GESSO MINAS', tipo: 'apontamento' }),
-      nc({ id: 'c', numero: 7, status: 'corrigida', data_encerramento: '2026-12-08', resolvido_por_nome: 'Fulano de Tal' }),
-      nc({ id: 'd', numero: 8, status: 'corrigida', resolvido_por: '0b7e4c1e-1111-4a2b-9c3d-123456789abc' }),
+      nc({ id: 'b', numero: 6, status: 'em_correcao', empreiteiro_id: 'h-gesso', empreiteiro_nome: 'GESSO MINAS', tipo_fvs: 'b' }),
+      nc({
+        id: 'c',
+        numero: 7,
+        status: 'corrigida',
+        data_encerramento: '2026-12-08',
+        empreiteiro_resolucao_id: 'h-alfa',
+        empreiteiro_resolucao_nome: 'ALFA FORMAS LTDA',
+      }),
+      nc({ id: 'd', numero: 8, status: 'verificada', empreiteiro_id: null }),
     ]),
   );
   assert.deepEqual(
-    open.map(i => [i.id, i.contractorId, i.contractorName, i.contractorCnpj, i.fichaCodigo, i.servico, i.tipo]),
+    open.map(i => [i.id, i.status, i.contractorId, i.contractorName, i.contractorCnpj, i.fichaCodigo, i.servico, i.tipo]),
     [
-      ['a', 'h-alfa', 'ALFA FORMAS LTDA', '12345678000190', '003', 'Formas', 'ficha'],
-      ['b', 'h-gesso', 'GESSO MINAS', null, null, null, 'apontamento'],
+      ['a', 'aberta', 'h-alfa', 'ALFA FORMAS LTDA', '12345678000190', '003', 'Formas', 'ficha'],
+      ['b', 'em_correcao', 'h-gesso', 'GESSO MINAS', null, null, null, 'apontamento'],
     ],
   );
   assert.deepEqual(
-    closed.map(c => [c.id, c.resolvedBy]),
+    closed.map(c => [c.id, c.status, c.resolvedBy]),
     [
-      ['c', 'Fulano de Tal'],
-      ['d', null],
+      ['c', 'corrigida', 'ALFA FORMAS LTDA'],
+      ['d', 'verificada', null],
     ],
   );
-  assert.equal(
-    fvsNcLinkLabel('c', { available: true, readAt: '', fvsWork: 'Atmos', open, closed, links: [] }).label,
-    'NC resolvida na FVS em 08/12 por Fulano de Tal',
+  const response = { available: true as const, readAt: '', fvsWork: 'Atmos', open, closed, links: [] };
+  assert.equal(fvsNcLinkLabel('c', response).label, 'NC resolvida na FVS em 08/12 por ALFA FORMAS LTDA');
+  assert.equal(fvsNcLinkLabel('d', response).tone, 'resolved');
+  assert.equal(fvsNcLinkLabel('b', response).label, 'NC em correção na FVS');
+  assert.equal(fvsNcLinkLabel('a', response).label, 'NC aberta na FVS');
+});
+
+test('fvsNcItems: empreiteiro_id vazio é "Sem empreiteiro" (ATR ou nome digitado), sem cair no empreiteiro da ficha', () => {
+  const { open } = fvsNcItems(
+    read([
+      nc({ id: 'atr', numero: 1, empreiteiro_id: null, empreiteiro_ficha_id: 'h-alfa', responsavel_tipo: 'interno' }),
+      nc({ id: 'dig', numero: 2, empreiteiro_id: null, responsavel_tipo: 'terceiro', responsavel_nome: ' João  Eletricista ' }),
+      nc({ id: 'nin', numero: 3, empreiteiro_id: null }),
+    ]),
   );
-  assert.equal(ncKind('Apontamento'), 'apontamento');
-  assert.equal(ncKind('nc_ficha'), 'ficha');
-  assert.equal(ncKind('outro'), null);
+  assert.deepEqual(
+    open.map(i => [i.id, i.contractorId, i.contractorName, i.otherResponsible]),
+    [
+      ['atr', null, '', 'ATR'],
+      ['dig', null, '', 'João Eletricista'],
+      ['nin', null, '', null],
+    ],
+  );
+  const groups = groupNcsByContractor(open, ['Alfa'], '2026-12-10');
+  assert.deepEqual(
+    groups.map(g => [g.key, g.counts.open]),
+    [['', 3]],
+  );
+});
+
+test('fvsNcItems: NC que a FVS esconde (nas_leituras_da_fvs = false) fica fora; em correção conta no grupo', () => {
+  const { open, closed } = fvsNcItems(
+    read([
+      nc({ id: 'v', numero: 1, empreiteiro_id: 'h-alfa', empreiteiro_nome: 'ALFA', nas_leituras_da_fvs: true }),
+      nc({ id: 'x', numero: 2, empreiteiro_id: 'h-alfa', empreiteiro_nome: 'ALFA', nas_leituras_da_fvs: false }),
+      nc({ id: 'y', numero: 3, status: 'corrigida', nas_leituras_da_fvs: false }),
+      nc({ id: 'z', numero: 4, status: 'em_correcao', empreiteiro_id: 'h-alfa', empreiteiro_nome: 'ALFA' }),
+    ]),
+  );
+  assert.deepEqual(
+    open.map(i => i.id),
+    ['v', 'z'],
+  );
+  assert.equal(closed.length, 0);
+  const [group] = groupNcsByContractor(open, ['Alfa'], '2026-12-10');
+  assert.deepEqual(group.counts, { open: 2, correcting: 1, grave: 0, overdue: 0 });
+});
+
+test('fvsNcItems: leitura antiga, sem os campos de 10/12/2026, usa o empreiteiro da ficha', () => {
+  const sheet: FvsSheet = {
+    ficha_id: 'f1',
+    ficha_modelo_id: null,
+    ficha_codigo: '010',
+    ficha_nome: 'Alvenaria',
+    local_id: null,
+    empreiteiro_id: 'h-beta',
+    empreiteiro_nome: 'BETA',
+    status: 'assinada',
+    situacao: null,
+    data_ref: null,
+    data_liberacao: null,
+    vencimento: null,
+    assinado_em: null,
+  };
+  const { open } = fvsNcItems({ ...read([nc({ id: 'old', ficha_id: 'f1' })]), fichas: [sheet] });
+  assert.deepEqual(
+    open.map(i => [i.contractorId, i.contractorName, i.servico, i.tipo]),
+    [['h-beta', 'BETA', 'Alvenaria', null]],
+  );
 });
 
 test('groupNcsByContractor: com ligação o grupo usa a empresa ligada e o CNPJ dela; sem, pelo nome ou fora', () => {
   const item = (id: string, contractorId: string, contractorName: string): FvsNcItem => ({
     id,
     numero: 1,
+    status: 'aberta',
     descricao: 'x',
     severidade: 'leve',
     dataAbertura: null,
@@ -262,6 +333,7 @@ test('groupNcsByContractor: com ligação o grupo usa a empresa ligada e o CNPJ 
     contractorId,
     contractorName,
     contractorCnpj: null,
+    otherResponsible: null,
     tipo: null,
     origem: null,
   });

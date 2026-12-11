@@ -4,8 +4,12 @@ import {
   FVS_FOCI,
   fvsLocalPath,
   fvsNcClosed,
+  fvsNcContractor,
+  fvsNcKind,
   fvsNcOpen,
+  fvsNcOtherResponsible,
   fvsNcStatusLabel,
+  fvsNcVisible,
   fvsOriginLabel,
   fvsPhaseLabel,
   fvsReleaseSituationLabel,
@@ -63,7 +67,7 @@ const DEFAULT_SITUATION = { fichas: 'em_andamento', ncs: 'abertas', liberacoes: 
 export const FVS_TOOL_SPEC: AgentToolSpec = {
   name: 'consultar_fvs',
   description:
-    'Consulta a FVS (Fichas de Verificação de Serviço), o sistema de qualidade que fica à parte do Obra 360 (fvs.atrincorporadora.com.br, mesmo login do Portal), de uma obra ou de todas. Só leitura: fichas, NCs e datas são lançadas na própria FVS. Escolha o "foco": resumo (padrão: o painel da FVS — fichas abertas, fechadas, em andamento e aguardando assinatura com vencidas e sem data de liberação; NCs registradas, resolvidas e em aberto, com graves, vencidas e prazo médio para resolver; risco assumido; NCs em aberto por empreiteiro; auditoria PQT do mês), fichas (cada ficha: serviço, local, empreiteiro, situação, liberação, vencimento e assinatura), ncs (cada NC: severidade, local, serviço, empreiteiro, descrição, abertura, prazo e origem), liberacoes (o cronograma da FVS: cada par local × serviço com a data de liberação digitada na FVS, a meta em dias e se a ficha saiu em dia), evolucao (mês a mês: fichas assinadas, NCs abertas e resolvidas, itens inspecionados, locais com ficha) ou pqt (auditorias PQT: mês, situação, nota e classificação). Com "todas" as obras sai o resumo de cada uma; o detalhe é de uma obra por vez. Os locais e serviços da FVS são cadastros dela, diferentes dos locais e serviços da Linha de Balanço: não misture. A data de liberação da FVS é digitada na tela de cronograma da FVS, não vem do planejamento do Obra 360. Obra sem correspondente na FVS ou consulta não configurada no servidor voltam com o motivo: repasse-o e não estime números. As NCs abertas também aparecem no painel "NCs da FVS" do curto prazo (1.3), de onde o planejador as leva para a semana como linhas da planilha. No foco ncs de uma obra, cada NC que tem linha na planilha do curto prazo da obra sai com "programada na semana N (Sim/Não/sem apontamento)" (número da semana da obra, como a planilha mostra; sem apontamento = a linha ainda sem Status) e o cabeçalho diz quantas da seleção estão programadas; NC sem essa marca não tem linha na planilha. Quem marca Sim/Não é a obra no curto prazo: NC resolvida na FVS não vira Sim sozinha.',
+    'Consulta a FVS (Fichas de Verificação de Serviço), o sistema de qualidade que fica à parte do Obra 360 (fvs.atrincorporadora.com.br, mesmo login do Portal), de uma obra ou de todas. Só leitura: fichas, NCs e datas são lançadas na própria FVS. Escolha o "foco": resumo (padrão: o painel da FVS — fichas abertas, fechadas, em andamento e aguardando assinatura com vencidas e sem data de liberação; NCs registradas, resolvidas e em aberto, com graves, vencidas e prazo médio para resolver; risco assumido; NCs em aberto por empreiteiro; auditoria PQT do mês), fichas (cada ficha: serviço, local, empreiteiro, situação, liberação, vencimento e assinatura), ncs (cada NC: severidade, local, serviço, empreiteiro que corrige, descrição, abertura, prazo, situação e origem; NC de ficha ou apontamento da Terminalização), liberacoes (o cronograma da FVS: cada par local × serviço com a data de liberação digitada na FVS, a meta em dias e se a ficha saiu em dia), evolucao (mês a mês: fichas assinadas, NCs abertas e resolvidas, itens inspecionados, locais com ficha) ou pqt (auditorias PQT: mês, situação, nota e classificação). Com "todas" as obras sai o resumo de cada uma; o detalhe é de uma obra por vez. Os locais e serviços da FVS são cadastros dela, diferentes dos locais e serviços da Linha de Balanço: não misture. A data de liberação da FVS é digitada na tela de cronograma da FVS, não vem do planejamento do Obra 360. Obra sem correspondente na FVS ou consulta não configurada no servidor voltam com o motivo: repasse-o e não estime números. As NCs abertas também aparecem no painel "NCs da FVS" do curto prazo (1.3), de onde o planejador as leva para a semana como linhas da planilha. No foco ncs de uma obra, cada NC que tem linha na planilha do curto prazo da obra sai com "programada na semana N (Sim/Não/sem apontamento)" (número da semana da obra, como a planilha mostra; sem apontamento = a linha ainda sem Status) e o cabeçalho diz quantas da seleção estão programadas; NC sem essa marca não tem linha na planilha. Quem marca Sim/Não é a obra no curto prazo: NC resolvida na FVS não vira Sim sozinha.',
   input_schema: {
     type: 'object',
     properties: {
@@ -76,7 +80,7 @@ export const FVS_TOOL_SPEC: AgentToolSpec = {
         type: 'string',
         enum: [...new Set([...SITUATIONS.fichas, ...SITUATIONS.ncs, ...SITUATIONS.liberacoes])],
         description:
-          'Filtro da lista. fichas: em_andamento (padrão; ainda não assinadas), vencidas, sem_liberacao, aguardando (preenchidas, aguardando a assinatura do engenheiro), assinadas, todas. ncs: abertas (padrão), vencidas (abertas com prazo passado), graves (abertas e graves), encerradas (resolvidas ou por concessão), canceladas, todas. liberacoes: pendentes (padrão; liberado e sem ficha assinada), atrasadas, sem_liberacao, concluidas, todas.',
+          'Filtro da lista. fichas: em_andamento (padrão; ainda não assinadas), vencidas, sem_liberacao, aguardando (preenchidas, aguardando a assinatura do engenheiro), assinadas, todas. ncs: abertas (padrão; inclui as em correção), vencidas (abertas com prazo passado), graves (abertas e graves), encerradas (resolvidas, verificadas ou por concessão), canceladas, todas. No foco ncs, NC em correção conta como aberta; o resumo repete a conta do painel da própria FVS. liberacoes: pendentes (padrão; liberado e sem ficha assinada), atrasadas, sem_liberacao, concluidas, todas.',
       },
       busca: {
         type: 'string',
@@ -452,20 +456,26 @@ function ncsReport(read: Extract<FvsRead, { status: 'ok' }>, input: FvsInput, to
   const sheets = new Map((read.fichas ?? []).map(f => [f.ficha_id, f]));
   const service = (nc: FvsNc) => {
     const sheet = nc.ficha_id ? sheets.get(nc.ficha_id) : undefined;
-    return sheet ? sheetService(sheet) : '';
+    return (nc.servico ?? '').trim() || (sheet ? sheetService(sheet) : '');
   };
+  // Quem corrige (empreiteiro_id da consulta); sem empreiteiro, a ATR ou o nome digitado na FVS.
   const contractor = (nc: FvsNc) => {
     const sheet = nc.ficha_id ? sheets.get(nc.ficha_id) : undefined;
-    return (nc.empreiteiro_resolucao_id && names.get(nc.empreiteiro_resolucao_id)) || sheet?.empreiteiro_nome?.trim() || '';
+    const who = fvsNcContractor(nc, sheet, names).name;
+    if (who) return who;
+    const other = fvsNcOtherResponsible(nc);
+    return other ? `sem empreiteiro (responsável: ${other})` : '';
   };
-  const all = read.ncs ?? [];
+  // As NCs que a FVS esconde das telas dela (nas_leituras_da_fvs = false) também ficam fora daqui.
+  const all = (read.ncs ?? []).filter(fvsNcVisible);
   const open = all.filter(fvsNcOpen);
+  const correcting = open.filter(nc => nc.status === 'em_correcao').length;
   const chosen = all
     .filter(nc => ncMatches(nc, situacao, today))
     .filter(nc => matches(input.busca, path(nc.local_id), service(nc), contractor(nc), nc.descricao));
   const lines = [header(read, `NCs (${situacao})`)];
   lines.push(
-    `NCs ${read.request.de ? 'abertas no período' : 'registradas até hoje'}: ${all.length} — ${open.length} abertas (${open.filter(nc => nc.severidade === 'grave').length} graves, ${open.filter(nc => nc.data_prazo && nc.data_prazo < today).length} vencidas), ${all.filter(nc => fvsNcStatusLabel(nc) === 'resolvida').length} resolvidas, ${all.filter(nc => nc.tipo_encerramento === 'concessao' || nc.status === 'fechada').length} por concessão, ${all.filter(nc => nc.status === 'cancelada').length} canceladas.`,
+    `NCs ${read.request.de ? 'abertas no período' : 'registradas até hoje'}: ${all.length} — ${open.length} abertas (${correcting ? `${correcting} delas em correção, ` : ''}${open.filter(nc => nc.severidade === 'grave').length} graves, ${open.filter(nc => nc.data_prazo && nc.data_prazo < today).length} vencidas), ${all.filter(nc => fvsNcStatusLabel(nc) === 'resolvida').length} resolvidas, ${all.filter(nc => nc.tipo_encerramento === 'concessao' || nc.status === 'fechada').length} por concessão, ${all.filter(nc => nc.status === 'cancelada').length} canceladas.`,
   );
   lines.push(`Na seleção${input.busca ? ` (busca "${input.busca}")` : ''}: ${plural(chosen.length, 'NC', 'NCs')}.`);
   if (!chosen.length) return lines.join('\n');
@@ -487,6 +497,13 @@ function ncsReport(read: Extract<FvsRead, { status: 'ok' }>, input: FvsInput, to
     groupsLine(
       'Por origem',
       countBy(chosen, nc => fvsOriginLabel(nc.origem) || 'sem origem'),
+    ),
+    groupsLine(
+      'Por tipo',
+      countBy(
+        chosen.filter(nc => fvsNcKind(nc)),
+        nc => (fvsNcKind(nc) === 'apontamento' ? 'apontamento da Terminalização' : 'NC de ficha'),
+      ),
     ),
   ])
     if (line) lines.push(line);

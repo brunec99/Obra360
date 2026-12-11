@@ -5,11 +5,13 @@ import { contractorKey, type ContractorLink } from '../src/domain/hub-contractor
 import type { SstWorkerRow } from '../src/domain/presence';
 import { resetFvsWorksCache, type FvsFetch } from '../src/infrastructure/integrations/fvs/client';
 import {
+  fromEmpreiteiros,
+  fromSstEmpresas,
   hubRowsFromWorkers,
   mergeHubRows,
+  pendingNcsByContractor,
   readHubContractors,
   resetHubContractorsCache,
-  toHubRow,
 } from '../src/infrastructure/integrations/fvs/hub-contractors';
 import { readPortalWorkers, resetSstWorkersCache } from '../src/infrastructure/integrations/fvs/sst-workers';
 
@@ -53,20 +55,44 @@ test.beforeEach(() => {
   resetSstWorkersCache();
 });
 
-test('toHubRow aceita as grafias prováveis e descarta linha sem id ou sem nome', () => {
+test('fromEmpreiteiros e fromSstEmpresas: os campos do manual; a sst_empresas fica só com a linha da obra', () => {
   assert.deepEqual(
-    toHubRow({ empreiteiro_id: 'h1', empreiteiro_nome: ' ALFA  LTDA ', empreiteiro_cnpj: '12.345.678/0001-90', ncs_abertas: 3 }),
-    {
-      hubId: 'h1',
-      name: 'ALFA LTDA',
-      cnpj: '12345678000190',
-      openNcs: 3,
-      activeWorkers: null,
-    },
+    fromEmpreiteiros({ id: 'h1', nome: ' ALFA  LTDA ', cnpj: '12.345.678/0001-90', ativo: true, vinculado_a_obra: true, ncs_abertas: 3 }),
+    { hubId: 'h1', name: 'ALFA LTDA', cnpj: '12345678000190', openNcs: 3, activeWorkers: null },
   );
-  assert.equal(toHubRow({ id: 'h2', razao_social: 'BETA', colaboradores_ativos: '4' })?.activeWorkers, 4);
-  assert.equal(toHubRow({ id: 'h3' }), null);
-  assert.equal(toHubRow({ nome: 'SEM ID' }), null);
+  assert.deepEqual(fromEmpreiteiros({ id: 'h2', nome: 'BETA', cnpj: null, ativo: false, vinculado_a_obra: false, ncs_abertas: 0 }), {
+    hubId: 'h2',
+    name: 'BETA',
+    cnpj: null,
+    openNcs: 0,
+    activeWorkers: null,
+    inactive: true,
+    unlinked: true,
+  });
+  assert.equal(fromEmpreiteiros({ id: 'h3' }), null);
+  assert.equal(fromEmpreiteiros({ nome: 'SEM ID' }), null);
+  const sst = { obra_id: 'f-atm', empreiteiro_id: 'h4', razao_social: 'GAMA', cnpj: '98765432000110', colaboradores_ativos: '4' };
+  assert.equal(fromSstEmpresas(sst, 'f-atm')?.activeWorkers, 4);
+  assert.equal(fromSstEmpresas({ ...sst, obra_id: 'f-outra' }, 'f-atm'), null);
+  assert.equal(fromSstEmpresas({ ...sst, obra_id: undefined }, 'f-atm'), null);
+});
+
+test('pendingNcsByContractor: aberta e em correção por quem corrige, sem as escondidas e sem as sem empreiteiro', () => {
+  const counts = pendingNcsByContractor([
+    { status: 'aberta', empreiteiro_id: 'h1', empreiteiro_nome: 'ALFA' },
+    { status: 'em_correcao', empreiteiro_id: 'h1', empreiteiro_nome: 'ALFA' },
+    { status: 'aberta', empreiteiro_id: 'h1', empreiteiro_nome: 'ALFA', nas_leituras_da_fvs: false },
+    { status: 'corrigida', empreiteiro_id: 'h1', empreiteiro_nome: 'ALFA' },
+    { status: 'aberta', empreiteiro_id: null, responsavel_tipo: 'interno' },
+    { status: 'em_correcao', empreiteiro_id: 'h7', empreiteiro_nome: 'SETE', empreiteiro_cnpj: '11222333000144' },
+  ]);
+  assert.deepEqual(
+    [...counts.entries()],
+    [
+      ['h1', { name: 'ALFA', cnpj: null, count: 2 }],
+      ['h7', { name: 'SETE', cnpj: '11222333000144', count: 1 }],
+    ],
+  );
 });
 
 test('hubRowsFromWorkers conta os funcionários por empreiteiro; mergeHubRows junta pelo id', () => {
@@ -92,11 +118,12 @@ test('hubRowsFromWorkers conta os funcionários por empreiteiro; mergeHubRows ju
   );
 });
 
-test('readHubContractors: junta as três consultas, aguenta a falha de duas e guarda 10 minutos', async () => {
+test('readHubContractors: junta as consultas, aguenta a falha de algumas e guarda 10 minutos', async () => {
   const { fetcher, calls } = fakeFetch(body => {
     if (body.consulta === 'obras') return rows(WORKS);
     if (body.consulta === 'empreiteiros')
-      return rows([{ empreiteiro_id: 'h1', empreiteiro_nome: 'ALFA', ncs_abertas: 2 }], '2026-12-10T10:05:00.000Z');
+      return rows([{ id: 'h1', nome: 'ALFA', ncs_abertas: 2, ativo: true, vinculado_a_obra: true }], '2026-12-10T10:05:00.000Z');
+    if (body.consulta === 'ncs') return fail;
     if (body.consulta === 'sst_empresas') return fail;
     return rows([worker('1', 'h1', 'ALFA'), worker('2', 'h9', 'NOVA')]);
   });
@@ -117,6 +144,49 @@ test('readHubContractors: junta as três consultas, aguenta a falha de duas e gu
   assert.equal(calls.length, before, 'segunda leitura vem do cache');
   await readHubContractors(ATMOS, { token: 't', fetcher, fresh: true });
   assert.ok(calls.length > before, 'fresh relê');
+});
+
+test('readHubContractors: sst_empresas sem parâmetro e filtrada pela obra; NCs pendentes no lugar do ncs_abertas', async () => {
+  const { fetcher, calls } = fakeFetch(body => {
+    if (body.consulta === 'obras') return rows(WORKS);
+    if (body.consulta === 'empreiteiros')
+      return rows([
+        { id: 'h1', nome: 'ALFA', cnpj: '12345678000190', ncs_abertas: 1, ativo: true, vinculado_a_obra: true },
+        { id: 'h2', nome: 'BETA', cnpj: null, ncs_abertas: 0, ativo: false, vinculado_a_obra: true },
+        { id: 'h3', nome: 'GAMA', cnpj: null, ncs_abertas: 1, ativo: true, vinculado_a_obra: false },
+      ]);
+    if (body.consulta === 'ncs')
+      return rows([
+        { status: 'aberta', empreiteiro_id: 'h1', empreiteiro_nome: 'ALFA' },
+        { status: 'em_correcao', empreiteiro_id: 'h1', empreiteiro_nome: 'ALFA' },
+        { status: 'aberta', empreiteiro_id: 'h3', empreiteiro_nome: 'GAMA' },
+        { status: 'em_correcao', empreiteiro_id: 'h8', empreiteiro_nome: 'OITO', empreiteiro_cnpj: null },
+      ]);
+    if (body.consulta === 'sst_empresas')
+      return rows([
+        { obra_id: 'f-atm', empreiteiro_id: 'h1', razao_social: 'ALFA LTDA', cnpj: '12345678000190', colaboradores_ativos: 7 },
+        { obra_id: 'f-outra', empreiteiro_id: 'h5', razao_social: 'DE OUTRA OBRA', cnpj: null, colaboradores_ativos: 3 },
+      ]);
+    return rows([]);
+  });
+  const result = await readHubContractors(ATMOS, { token: 't', fetcher });
+  assert.equal(result.status, 'ok');
+  if (result.status !== 'ok') return;
+  assert.deepEqual(
+    result.contractors.map(h => [h.hubId, h.openNcs, h.activeWorkers, !!h.inactive, !!h.unlinked]),
+    [
+      ['h1', 2, 7, false, false],
+      ['h2', 0, null, true, false],
+      ['h3', 1, null, false, true],
+      ['h8', 1, null, false, true],
+    ],
+  );
+  const sst = calls.find(c => c.consulta === 'sst_empresas');
+  assert.deepEqual(sst, { consulta: 'sst_empresas' }, 'sst_empresas vai sem parâmetro');
+  assert.deepEqual(
+    calls.find(c => c.consulta === 'ncs'),
+    { consulta: 'ncs', obra_id: 'f-atm', status: ['aberta', 'em_correcao'] },
+  );
 });
 
 test('readHubContractors: sem chave, obra fora da FVS ou as três consultas falhando', async () => {

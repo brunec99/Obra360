@@ -11,6 +11,7 @@ import { useConfirm } from '@/modules/layout/confirm';
 import { formatTimestamp } from '@/shared/format';
 import {
   activeWorkersLabel,
+  hubFlagsLabel,
   hubPortalView,
   linkedLabel,
   linkedManyLabel,
@@ -217,13 +218,15 @@ function Seal({ tone, children, title }: { tone: SealTone; children: ReactNode; 
   );
 }
 
-/** CNPJ, NCs abertas (em destaque quando há) e colaboradores, separados por ponto. */
+/** CNPJ, NCs abertas (em destaque quando há), colaboradores e as marcas do Hub (inativo, sem vínculo com a obra),
+ * separados por ponto. */
 function Facts({ contractor, cnpj, extra }: { contractor?: HubContractor; cnpj?: string | null; extra?: string }) {
   const parts = [
     { text: extra ?? '', alert: false },
     { text: formatCnpj(cnpj ?? contractor?.cnpj), alert: false },
     { text: openNcsLabel(contractor?.openNcs), alert: !!contractor?.openNcs },
     { text: activeWorkersLabel(contractor?.activeWorkers), alert: false },
+    { text: hubFlagsLabel(contractor), alert: !!contractor?.unlinked },
   ].filter(part => part.text);
   if (!parts.length) return null;
   return (

@@ -56,7 +56,7 @@ Na FVS, cada data de liberação é digitada na **tela de cronograma da FVS**, p
 
 ### NCs da FVS no curto prazo (09/12/2026)
 
-No Cronograma de curto prazo (1.3), o botão **"NCs da FVS"** abre as não conformidades abertas da obra, por empreiteiro, e "Levar para a semana" transforma cada NC marcada numa linha da semana (Atividade "NC 12 · descrição (local)", empresa do cadastro da obra, término no prazo da NC). A linha mostra a situação lida da FVS (aberta, resolvida, por concessão, cancelada), mas quem encerra a NC continua sendo a FVS; o Obra 360 só lê. Detalhes na seção "NCs da FVS" do manual do curto prazo.
+No Cronograma de curto prazo (1.3), o botão **"NCs da FVS"** abre as não conformidades abertas da obra, por empreiteiro, e "Levar para a semana" transforma cada NC marcada numa linha da semana (Atividade "NC 12 · descrição (local)", empresa do cadastro da obra, término no prazo da NC). O painel inclui as NCs em correção, que contam como abertas. A linha mostra a situação lida da FVS (aberta, em correção, resolvida, por concessão, cancelada), mas quem encerra a NC continua sendo a FVS; o Obra 360 só lê. Detalhes na seção "NCs da FVS" do manual do curto prazo.
 
 Desde 10/12/2026, quando a Claudia lista as NCs de uma obra, cada NC que tem linha na planilha do curto prazo sai com **"programada na semana N (Sim, Não ou sem apontamento)"**, no número de semana da obra, e o começo da lista diz quantas da seleção estão programadas. NC sem essa marca não está na planilha. NC resolvida na FVS não vira Sim sozinha: o Sim e o Não são da obra. As NCs programadas também aparecem contadas na aba 0, no Dashboard geral, no fechamento da semana e no PDF da semana (selo "NC FVS").
 

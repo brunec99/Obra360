@@ -72,7 +72,8 @@ export interface FvsNc {
   numero: number | null;
   ficha_id: string | null;
   local_id: string | null;
-  /** aberta, corrigida (resolvida), fechada (concessão) ou cancelada. */
+  /** aberta, em_correcao, corrigida (resolvida), verificada (resolvida), fechada (concessão) ou cancelada (manual da
+   * consulta, seção "NCs e empreiteiros", recebido em 10/12/2026). */
   status: string;
   severidade: string | null;
   descricao: string | null;
@@ -82,23 +83,29 @@ export interface FvsNc {
   data_encerramento: string | null;
   tipo_encerramento: string | null;
   empreiteiro_resolucao_id: string | null;
-  /* Campos novos de 10/12/2026 (etapa 2, e-mail do Thiago): o empreiteiro de quem corrige com id do Hub, nome e CNPJ,
-   * o empreiteiro da ficha, quem resolveu, código e serviço da ficha e o tipo (NC de ficha ou apontamento). Opcionais
-   * e com as grafias pedidas em 09/12: o manual atualizado ainda não chegou (conferir antes de publicar). Sem eles,
-   * o nome do empreiteiro e o serviço continuam vindo das fichas. */
+  /* Campos de 10/12/2026 (etapa 2), conferidos em 11/12/2026 contra o manual da consulta (FVS-CONSULTA-OBRA360.md,
+   * enviado pelo Thiago em 10/12). Opcionais: sem eles (leitura antiga), o empreiteiro e o serviço vêm das fichas. */
+  /** Quem corrige: o responsável terceiro do cadastro ou, sem responsável, o empreiteiro da ficha (id do Hub). Vazio
+   * quando o responsável é da ATR, quando é só um nome digitado ou quando não há ninguém. */
   empreiteiro_id?: string | null;
   empreiteiro_nome?: string | null;
   empreiteiro_cnpj?: string | null;
+  /** O empreiteiro da ficha, mesmo que o responsável seja outro. Só o id. */
+  empreiteiro_ficha_id?: string | null;
+  /** `interno` (ATR) ou `terceiro`. */
+  responsavel_tipo?: string | null;
+  /** O nome, só quando o responsável foi digitado sem cadastro. */
+  responsavel_nome?: string | null;
+  /** Quem resolveu, gravado no encerramento. */
   empreiteiro_resolucao_nome?: string | null;
   empreiteiro_resolucao_cnpj?: string | null;
-  empreiteiro_ficha_id?: string | null;
-  empreiteiro_ficha_nome?: string | null;
-  empreiteiro_ficha_cnpj?: string | null;
-  resolvido_por?: string | null;
-  resolvido_por_nome?: string | null;
+  item_id?: string | null;
   ficha_codigo?: string | null;
   servico?: string | null;
-  tipo?: string | null;
+  /** `a` NC de ficha; `b` apontamento da Terminalização. */
+  tipo_fvs?: string | null;
+  /** `false` quando a NC não aparece nas telas da FVS (NC antiga de envio cuja ficha ainda não foi assinada). */
+  nas_leituras_da_fvs?: boolean | null;
 }
 /** Os quadros do painel da FVS de uma obra. */
 export interface FvsPanel {
@@ -307,13 +314,54 @@ export const fvsReleaseSituationLabel = (situation: string) => RELEASE_SITUATION
 export const fvsSeverityLabel = (severity: string | null) => (severity ? (NC_SEVERITY[severity] ?? humanize(severity)) : 'sem severidade');
 export const fvsOriginLabel = (origin: string | null) => (origin ? (NC_ORIGIN[origin] ?? humanize(origin)) : '');
 export const fvsPhaseLabel = (phase: string | null) => (phase ? (WORK_PHASE[phase] ?? humanize(phase)) : '');
-/** A situação da NC pelo status e pelo tipo de encerramento: corrigida = resolvida; fechada = concessão. */
+/** A situação da NC pelo status e pelo tipo de encerramento: em correção continua pendente; corrigida e verificada =
+ * resolvida; fechada = concessão. */
 export function fvsNcStatusLabel(nc: Pick<FvsNc, 'status' | 'tipo_encerramento'>): string {
   if (nc.status === 'aberta') return 'aberta';
+  if (nc.status === 'em_correcao') return 'em correção';
   if (nc.status === 'cancelada') return 'cancelada';
   if (nc.tipo_encerramento === 'concessao' || nc.status === 'fechada') return 'encerrada por concessão (risco assumido)';
-  if (nc.tipo_encerramento === 'resolucao' || nc.status === 'corrigida') return 'resolvida';
+  if (nc.tipo_encerramento === 'resolucao' || nc.status === 'corrigida' || nc.status === 'verificada') return 'resolvida';
   return humanize(nc.status);
 }
-export const fvsNcOpen = (nc: Pick<FvsNc, 'status'>) => nc.status === 'aberta';
-export const fvsNcClosed = (nc: Pick<FvsNc, 'status'>) => nc.status !== 'aberta' && nc.status !== 'cancelada';
+/** As situações em que a NC ainda espera correção. "Em correção" participa (decisão do usuário em 11/12/2026): conta
+ * como aberta no painel do curto prazo, nos dashboards e na Claudia. Atenção: o `ncs_abertas` da consulta
+ * `empreiteiros` e o painel da FVS contam só `aberta`. */
+export const FVS_NC_PENDING_STATUSES = ['aberta', 'em_correcao'] as const;
+export const fvsNcOpen = (nc: Pick<FvsNc, 'status'>) => (FVS_NC_PENDING_STATUSES as readonly string[]).includes(nc.status);
+export const fvsNcClosed = (nc: Pick<FvsNc, 'status'>) => !fvsNcOpen(nc) && nc.status !== 'cancelada';
+/** A NC aparece nas telas da FVS: as que a FVS esconde (`nas_leituras_da_fvs = false`) também ficam fora do Obra 360. */
+export const fvsNcVisible = (nc: Pick<FvsNc, 'nas_leituras_da_fvs'>) => nc.nas_leituras_da_fvs !== false;
+/** "ficha" ou "apontamento" pelo `tipo_fvs` (`a`/`b`); nulo quando não veio. */
+export function fvsNcKind(nc: Pick<FvsNc, 'tipo_fvs'>): 'ficha' | 'apontamento' | null {
+  const code = (nc.tipo_fvs ?? '').trim().toLowerCase();
+  return code === 'a' ? 'ficha' : code === 'b' ? 'apontamento' : null;
+}
+/** Quem corrige a NC. Com os campos de 10/12/2026 vale o `empreiteiro_id` da consulta, mesmo vazio (vazio = ATR, nome
+ * digitado ou ninguém: grupo "Sem empreiteiro"). Na leitura antiga, sem o campo, a regra da etapa 1: o da resolução
+ * ou o da ficha, com o nome pelas fichas (`namesById`). */
+export function fvsNcContractor(
+  nc: FvsNc,
+  sheet: Pick<FvsSheet, 'empreiteiro_id' | 'empreiteiro_nome'> | undefined,
+  namesById?: ReadonlyMap<string, string>,
+): { id: string | null; name: string; cnpj: string | null } {
+  const clean = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
+  const none = { id: null, name: '', cnpj: null };
+  if ('empreiteiro_id' in nc) {
+    if (!nc.empreiteiro_id) return none;
+    const name =
+      clean(nc.empreiteiro_nome) ||
+      clean(namesById?.get(nc.empreiteiro_id)) ||
+      (sheet?.empreiteiro_id === nc.empreiteiro_id ? clean(sheet.empreiteiro_nome) : '');
+    return name ? { id: nc.empreiteiro_id, name, cnpj: nc.empreiteiro_cnpj ?? null } : none;
+  }
+  const id = nc.empreiteiro_resolucao_id || sheet?.empreiteiro_id || null;
+  const name = clean(id ? namesById?.get(id) : '') || clean(sheet?.empreiteiro_nome);
+  return name ? { id, name, cnpj: null } : none;
+}
+/** Quem responde pela NC sem empreiteiro: "ATR" (responsável interno, com o nome quando veio) ou o nome digitado. */
+export function fvsNcOtherResponsible(nc: Pick<FvsNc, 'responsavel_tipo' | 'responsavel_nome'>): string | null {
+  const name = (nc.responsavel_nome ?? '').replace(/\s+/g, ' ').trim();
+  if (nc.responsavel_tipo === 'interno') return name ? `ATR · ${name}` : 'ATR';
+  return name || null;
+}
