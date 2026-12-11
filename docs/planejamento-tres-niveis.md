@@ -3114,7 +3114,7 @@ Pedido do usuário logo depois da V1.28.1: "pode deixar a trava bloquear a janel
 
 ## Medições: relatório da medição em PDF (10/12/2026)
 
-**Pedido.** Jonatan (Atmos), por e-mail em 10/12/2026: "Conseguimos criar a opção de gerar um pdf de nossas medições contendo os avanços, IDP, fotos... Como era feito no Prevision?". O usuário pediu para acrescentar o "Gerar PDF" no longo prazo. Versão **V1.29.1**, sem migração.
+**Pedido.** Jonatan (Atmos), por e-mail em 10/12/2026: "Conseguimos criar a opção de gerar um pdf de nossas medições contendo os avanços, IDP, fotos... Como era feito no Prevision?". O usuário pediu para acrescentar o "Gerar PDF" no longo prazo. Versão **V1.29.1**, sem migração, **publicada em 11/12/2026 em `3374b9df9737`** (no ar antes: `ff892406b294`, V1.28.3). O Jonatan foi avisado por e-mail no mesmo fio do pedido.
 
 **Comportamento entregue:**
 - Visão **Medições** da aba 1.1: botão **"Gerar PDF"** entre "Exportar CSV" e "Nova medição". Gera o relatório da medição selecionada na lista "Rodadas", aberta ou salva, para qualquer perfil que veja a obra (consulta incluída, porque só lê).
