@@ -3074,7 +3074,7 @@ Pedido do usuário logo depois da V1.28.1: "pode deixar a trava bloquear a janel
   - com a trava, início, término, duração e espera ficam desabilitados, sem lixeira nem busca, e equipe e início real seguem editáveis;
   - a anotação gravou só `update_activity`;
   - "Liberar datas" habilitou tudo sem perder o que estava digitado, e o cadeado do gráfico passou a "Datas liberadas".
-- Manual da Claudia (seções `longo-prazo-linha-de-balanco` e `longo-prazo-bloco-linhas-restricoes-detalhes`) e o passo "Datas travadas" do tour atualizados. **Publicada em 10/12/2026 como V1.28.2, commit `2932315d26c8`** (anterior no ar `6a9dc78d120c`, V1.28.1), sem migração e sem variável nova; CI e Imagem verdes. A V1.28.3 (`ff89240`, médio prazo, de outra sessão) ficou no main sem publicar. Falta uso real logado.
+- Manual da Claudia (seções `longo-prazo-linha-de-balanco` e `longo-prazo-bloco-linhas-restricoes-detalhes`) e o passo "Datas travadas" do tour atualizados. **Publicada em 10/12/2026 como V1.28.2, commit `2932315d26c8`** (anterior no ar `6a9dc78d120c`, V1.28.1), sem migração e sem variável nova; CI e Imagem verdes. A V1.28.3 (`ff89240`, médio prazo, de outra sessão) foi publicada logo depois. Falta uso real logado.
 
 ## Médio prazo: a gravação lê só o cronograma (10/12/2026)
 
@@ -3101,7 +3101,7 @@ Pedido do usuário logo depois da V1.28.1: "pode deixar a trava bloquear a janel
 - Plano de obra sem acesso, ou inexistente, volta sem planos e o comando recusa como antes ("Plano não encontrado.").
 - Criar, importar e copiar cronograma, os comandos de tarefa avulsa e os do Gantt de legalização continuam lendo o planejamento inteiro.
 - Sem migração. A `commit_planning` e as travas da linha de base no banco (gatilhos da 0023) não mudam.
-- Versão **V1.28.3** em `src/domain/app-version.ts`, que sobe com a V1.28.2 (cadeado da LOB, de outra sessão) ainda não publicada. O manual da Claudia não muda: o que a pessoa faz na tela é o mesmo.
+- Versão **V1.28.3** em `src/domain/app-version.ts`. O manual da Claudia não muda: o que a pessoa faz na tela é o mesmo. **Publicada em 10/12/2026, commit `ff892406b294`** (anterior no ar `2932315d26c8`, V1.28.2, publicada minutos antes), sem migração e sem variável nova; CI e Imagem verdes. Falta conferir uma linha de base real gravada em produção.
 
 **Validação:**
 - `tests/planning-repository.test.ts` ganhou 6 testes. O mesmo comando passa pela leitura inteira (RPC) e pela recortada, e as duas mandam ao banco exatamente o mesmo payload e as mesmas exclusões. Vale para a linha de base, o salvamento automático e a exclusão.
