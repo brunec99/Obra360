@@ -12,7 +12,9 @@ import {
   postInvoiceHeader,
   postInvoiceItems,
   readBuildingCompanyId,
+  readInvoiceStockItems,
   readNfeNote,
+  readPurchaseInvoice,
   readPurchaseOrderItems,
   readUnitsOfMovement,
 } from '../src/infrastructure/integrations/sienge/stock-entry';
@@ -756,4 +758,35 @@ test('itens da nota de compra: POST no endereço das entregas do pedido com o co
   calls = [];
   await assert.rejects(() => postInvoiceItems(0, body, 'atr'));
   assert.equal(calls.length, 0);
+});
+
+// ─── Depois do lançamento e na exclusão (11/12/2026) ───────────────────────────
+
+test('itens da nota de compra: GET dos itens com o movimento de estoque de cada um, sem memória', async () => {
+  reply = call => {
+    assert.equal(call.method, 'GET');
+    assert.equal(call.path, '/purchase-invoices/35451/items');
+    return json({
+      results: [{ resourceId: 995, detailItemDescription: 'Detergente', flagStockMovement: 'N', stockMovementNumber: null }],
+      resultSetMetadata: { count: 1, offset: 0, limit: 100 },
+    });
+  };
+  assert.deepEqual(await readInvoiceStockItems(35451, 'atr'), [{ resourceId: 995, moved: false }]);
+  await readInvoiceStockItems(35451, 'atr');
+  assert.equal(calls.length, 2, 'lida de novo a cada lançamento');
+  await assert.rejects(readInvoiceStockItems(0, 'atr'), /inválido/);
+});
+
+test('nota de compra pelo número interno: achada, 404 vira "não achada" e outro erro sobe; sem memória, por conta', async () => {
+  reply = () => json({ sequentialNumber: 35451, number: '71660', supplierId: 1361, companyId: 13 });
+  assert.deepEqual(await readPurchaseInvoice(35451, 'atr'), { found: true, number: '71660', supplierId: 1361 });
+  assert.equal(calls[0].path, '/purchase-invoices/35451');
+
+  reply = () => notFound();
+  assert.deepEqual(await readPurchaseInvoice(35451, 'dreamis'), { found: false });
+  assert.equal(calls.at(-1)!.account, 'dreamis');
+  assert.equal(calls.at(-1)!.auth, DREAMIS_AUTH);
+
+  reply = () => forbidden();
+  await assert.rejects(readPurchaseInvoice(35451, 'atr'), (error: unknown) => error instanceof SiengeError);
 });

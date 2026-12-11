@@ -5,8 +5,10 @@ import { roundQuantity, STOCK_READ_ONLY_MESSAGE, stockDay } from '@/domain/stock
 import {
   buildInvoiceDeliveries,
   buildInvoiceHeader,
+  canExcludeStockEntry,
   confrontEntry,
   entryLinesOf,
+  invoiceStillInSienge,
   isOpenPurchaseOrder,
   nfeNoteRefusal,
   pairEntryItems,
@@ -19,6 +21,7 @@ import {
   STOCK_ENTRY_MESSAGES,
   STOCK_ENTRY_OFF_MESSAGE,
   STOCK_ENTRY_VIA_SIENGE,
+  unmovedResourcesOf,
   type Confront,
   type NfeKey,
   type NfeNote,
@@ -27,6 +30,7 @@ import {
   type PurchaseOrderSummary,
   type StockEntryCheck,
   type StockEntryError,
+  type StockEntryExcludeResponse,
   type StockEntryLaunchResponse,
   type StockEntryListResponse,
   type StockEntryNoticeResponse,
@@ -49,7 +53,9 @@ import {
   postInvoiceHeader,
   postInvoiceItems,
   readBuildingCompanyId,
+  readInvoiceStockItems,
   readNfeNote,
+  readPurchaseInvoice,
   readPurchaseOrderItems,
   readUnitsOfMovement,
 } from '@/infrastructure/integrations/sienge/stock-entry';
@@ -58,6 +64,7 @@ import { loadSiengeLink } from '@/infrastructure/repositories/supabase/daily-rep
 import { loadStockWorks } from '@/infrastructure/repositories/supabase/stock-repository';
 import {
   claimStockEntry,
+  excludeStockEntry,
   findActiveStockEntry,
   finishStockEntry,
   getStockEntry,
@@ -94,7 +101,14 @@ import { logRouteError } from '@/infrastructure/log';
  *    depois do cabeçalho aceito: `failed` com o número da nota criada, para excluí-la no Sienge (a API não
  *    exclui nota). O Obra 360 não tenta de novo sozinho em nenhum caso;
  * 5. lançada: a posição do estoque e os pedidos guardados são descartados e a posição é relida, para a tela
- *    mostrar o saldo de antes e o de agora. */
+ *    mostrar o saldo de antes e o de agora. Desde 11/12/2026 a rota lê também os itens da nota criada
+ *    (`readInvoiceStockItems`): o insumo que o Sienge lançou sem movimento de estoque vai para `stock_unmoved` e
+ *    a tela avisa (a nota e a baixa do pedido valem; só a posição não muda). Falhando essa leitura, segue sem o aviso.
+ *
+ * - `excluir` (11/12/2026), com `{ entryId, reason }`: a API do Sienge não exclui nota de compra. Quem tem a
+ *   liberação de movimentar o estoque confirma, depois de a nota ser excluída no Sienge; a rota relê a nota de
+ *   compra pelo número interno e só marca a entrada `excluded` se ela sumiu (404, ou outra nota naquele número). A
+ *   chave da NF-e fica livre para nova entrada. Nada vai ao Sienge. */
 
 export const runtime = 'nodejs';
 // Um pedido com muitos itens são dezenas de leituras no Sienge (uma por entrega), a 185 por minuto.
@@ -323,6 +337,11 @@ function entryRecord(
     siengeStatus: null,
     error: '',
     notifiedAt: null,
+    stockUnmoved: null,
+    excludedAt: null,
+    excludedBy: null,
+    excludedByName: '',
+    exclusionReason: '',
     createdBy: input.actorId,
     createdByName: input.actorName,
     createdAt: input.now,
@@ -337,6 +356,7 @@ function stockLines(
   confront: Confront,
   before: SiengeInventoryResource[] | null,
   after: SiengeInventoryResource[] | null,
+  unmoved: readonly number[] | null,
 ): StockEntryStockLine[] {
   const byResource = new Map<number, StockEntryStockLine>();
   for (const line of confront.lines) {
@@ -350,6 +370,7 @@ function stockLines(
       unitNet: order.netPrice,
       before: before ? (before.find(resource => resource.resourceId === order.resourceId)?.quantity ?? 0) : null,
       after: after ? (after.find(resource => resource.resourceId === order.resourceId)?.quantity ?? 0) : null,
+      moved: unmoved ? !unmoved.includes(order.resourceId) : null,
     };
     current.entered = roundQuantity(current.entered + (line.conversion?.quantity ?? line.item.quantity));
     byResource.set(order.resourceId, current);
@@ -388,6 +409,7 @@ function storedLaunch(record: StockEntryRecord): NextResponse {
       headers,
     });
   if (record.status === 'sending') return fail(STOCK_ENTRY_MESSAGES.sending, 409, { reason: 'lancamento-incerto' });
+  if (record.status === 'excluded') return fail(STOCK_ENTRY_MESSAGES.excluded, 409);
   return fail('Esta tentativa foi registrada como divergência. Bipe a nota de novo.', 409);
 }
 
@@ -432,6 +454,35 @@ export async function POST(request: NextRequest) {
           logRouteError('POST /api/estoque/entrada: marcar o aviso', cause, { ...context, entryId: saved.record.id }),
         );
       return NextResponse.json({ entryId: saved.record.id, ...sent } satisfies StockEntryNoticeResponse, { headers });
+    }
+
+    if (entry.action === 'excluir') {
+      const record = await getStockEntry(entry.entryId!);
+      if (!record || record.workId !== workId) return fail('Entrada não encontrada nesta obra. Recarregue a página.', 404);
+      if (record.status === 'excluded') return NextResponse.json({ entry: record } satisfies StockEntryExcludeResponse, { headers });
+      if (!canExcludeStockEntry(record) || (record.status !== 'launched' && record.status !== 'failed'))
+        return fail(STOCK_ENTRY_MESSAGES.excludeNotAllowed, 409);
+      const sequential = record.invoiceSequential!;
+      if (!siengeAccountConfigured(record.account)) return fail(siengeNotConfiguredMessage(record.account), 503, { reason: 'preparo' });
+      let still: boolean;
+      try {
+        still = invoiceStillInSienge(await readPurchaseInvoice(sequential, record.account), record);
+      } catch (cause) {
+        return siengeStop(cause, 'conferir se a nota de compra foi excluída');
+      }
+      if (still) return fail(STOCK_ENTRY_MESSAGES.stillInSienge(sequential), 409);
+      const excluded = await excludeStockEntry(record.id, {
+        from: record.status,
+        at: now(),
+        by: profile.id,
+        byName: profile.name,
+        reason: entry.reason!,
+      });
+      if (!excluded) return fail('A entrada mudou enquanto a exclusão era conferida. Recarregue a página e confira de novo.', 409);
+      // A nota saiu do Sienge: a posição e os pedidos guardados (o saldo do pedido voltou) são descartados.
+      stockInventoryReader().invalidate(record.costCenterId, record.account);
+      invalidatePurchaseOrders(record.costCenterId, record.account);
+      return NextResponse.json({ entry: excluded } satisfies StockEntryExcludeResponse, { headers });
     }
 
     // lancar
@@ -500,7 +551,7 @@ export async function POST(request: NextRequest) {
     // Daqui em diante a entrada está reservada: toda saída deste trecho grava como o lançamento terminou.
     const finish = (
       status: 'launched' | 'failed' | 'refused',
-      patch: { invoiceSequential?: number | null; siengeStatus: number | null; error: string },
+      patch: { invoiceSequential?: number | null; stockUnmoved?: number[] | null; siengeStatus: number | null; error: string },
     ) =>
       finishStockEntry(entryId, { status, ...patch, now: now() }).catch(cause =>
         // A entrada fica em `sending`: por 15 minutos a nota não pode ser bipada de novo, e depois a conferência do
@@ -553,7 +604,16 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    await finish('launched', { invoiceSequential: sequential, siengeStatus: 201, error: '' });
+    // Que insumo o Sienge deixou fora do estoque (11/12/2026). Falhando a leitura, a entrada fica "não conferida"
+    // (nula) e a tela segue sem o aviso: a nota já está lançada.
+    let unmoved: number[] | null = null;
+    try {
+      unmoved = unmovedResourcesOf(await readInvoiceStockItems(sequential, built.account));
+    } catch (cause) {
+      if (!(cause instanceof SiengeError))
+        logRouteError('POST /api/estoque/entrada: itens da nota', cause, { ...context, entryId, sequential });
+    }
+    await finish('launched', { invoiceSequential: sequential, stockUnmoved: unmoved, siengeStatus: 201, error: '' });
     reader.invalidate(built.buildingId, built.account);
     invalidatePurchaseOrders(built.buildingId, built.account);
     let after: SiengeInventoryResource[] | null = null;
@@ -571,7 +631,7 @@ export async function POST(request: NextRequest) {
         launchedAt: now(),
         total: built.check.confront.totals.nfe,
         purchaseOrderIds: built.selected,
-        stock: stockLines(built.confront, before, after),
+        stock: stockLines(built.confront, before, after, unmoved),
         ...(stockError ? { stockError } : {}),
       } satisfies StockEntryLaunchResponse,
       { headers },

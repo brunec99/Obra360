@@ -28,6 +28,6 @@ export const steps: TourStep[] = [
   {
     target: 'stock-portfolio-entries',
     title: 'Entradas de nota',
-    body: 'As notas que entraram pela aba 2.5 nos últimos 90 dias: por obra, quantas foram lançadas no Sienge (e o valor), quantas divergiram do pedido, quantas falharam e quantos dias passaram da emissão à entrada; os fornecedores com divergência, somando as obras; e as últimas entradas, com "Ver todas".',
+    body: 'As notas que entraram pela aba 2.5 nos últimos 90 dias: por obra, quantas foram lançadas no Sienge (e o valor, e quantas com insumo fora do estoque), quantas divergiram do pedido, quantas falharam, quantas foram excluídas e quantos dias passaram da emissão à entrada; os fornecedores com divergência, somando as obras; e as últimas entradas, com "Ver todas".',
   },
 ];

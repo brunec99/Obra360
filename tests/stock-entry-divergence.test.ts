@@ -132,6 +132,11 @@ const record = (over: Partial<StockEntryRecord> = {}): StockEntryRecord => ({
   siengeStatus: null,
   error: '',
   notifiedAt: null,
+  stockUnmoved: null,
+  excludedAt: null,
+  excludedBy: null,
+  excludedByName: '',
+  exclusionReason: '',
   createdBy: 'u-tito',
   createdByName: 'Silvio Tito',
   // 14:32 em Brasília.

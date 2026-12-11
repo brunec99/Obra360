@@ -19,7 +19,8 @@ import { postgrestInList } from './stock-repository';
  *
  * Tudo pelo cliente de serviço (RLS ligada sem política). Sem a 0069 (tabela ou coluna faltando), toda função
  * lança `StockEntryUnavailableError`, menos `stockEntriesReady`, que só responde se a tabela existe: a entrada de
- * nota fica indisponível e o resto do estoque segue. */
+ * nota fica indisponível e o resto do estoque segue. Desde 11/12/2026 a leitura pede também as colunas da 0075
+ * (`stock_unmoved` e a exclusão): sem ela, o mesmo "indisponível", por isso a 0075 vai antes da publicação. */
 
 const ENTRIES = 'stock_entries';
 /** O nome do índice único parcial da 0069: é ele que aparece na mensagem do 23505 quando a nota já está ativa. */
@@ -80,13 +81,18 @@ export type StockEntryRow = {
   sienge_status: number | string | null;
   error: string;
   notified_at: string | null;
+  stock_unmoved: (number | string)[] | null;
+  excluded_at: string | null;
+  excluded_by: string | null;
+  excluded_by_name: string | null;
+  exclusion_reason: string | null;
   created_by: string;
   created_by_name: string;
   created_at: string;
   updated_at: string;
 };
 const COLUMNS =
-  'id,work_id,sienge_account,cost_center_id,company_id,nfe_key,nfe_number,nfe_series,issue_date,supplier_id,supplier_cnpj,supplier_name,purchase_order_ids,total,status,lines,failing,invoice_sequential,payload,sienge_status,error,notified_at,created_by,created_by_name,created_at,updated_at';
+  'id,work_id,sienge_account,cost_center_id,company_id,nfe_key,nfe_number,nfe_series,issue_date,supplier_id,supplier_cnpj,supplier_name,purchase_order_ids,total,status,lines,failing,invoice_sequential,payload,sienge_status,error,notified_at,stock_unmoved,excluded_at,excluded_by,excluded_by_name,exclusion_reason,created_by,created_by_name,created_at,updated_at';
 
 const toNumber = (value: unknown): number => {
   const parsed = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN;
@@ -128,6 +134,11 @@ export const stockEntryToRow = (r: StockEntryRecord): StockEntryRow => ({
   sienge_status: r.siengeStatus,
   error: r.error,
   notified_at: r.notifiedAt,
+  stock_unmoved: r.stockUnmoved === null ? null : [...r.stockUnmoved],
+  excluded_at: r.excludedAt,
+  excluded_by: r.excludedBy,
+  excluded_by_name: r.excludedByName,
+  exclusion_reason: r.exclusionReason,
   created_by: r.createdBy,
   created_by_name: r.createdByName,
   created_at: r.createdAt,
@@ -157,6 +168,11 @@ export const stockEntryFromRow = (r: StockEntryRow): StockEntryRecord => ({
   siengeStatus: toNullableNumber(r.sienge_status),
   error: r.error ?? '',
   notifiedAt: r.notified_at ? toIso(r.notified_at) : null,
+  stockUnmoved: Array.isArray(r.stock_unmoved) ? r.stock_unmoved.map(toNumber).filter(id => id > 0) : null,
+  excludedAt: r.excluded_at ? toIso(r.excluded_at) : null,
+  excludedBy: r.excluded_by ?? null,
+  excludedByName: r.excluded_by_name ?? '',
+  exclusionReason: r.exclusion_reason ?? '',
   createdBy: r.created_by,
   createdByName: r.created_by_name ?? '',
   createdAt: toIso(r.created_at),
@@ -306,12 +322,14 @@ export async function claimStockEntry(record: StockEntryRecord): Promise<StockEn
 }
 
 /** Grava como o lançamento terminou. Só troca um registro que está em `sending`: um lançamento já encerrado (pelo
- * prazo de 15 minutos, por exemplo) não é reescrito. O número da nota de compra só é gravado quando vem. */
+ * prazo de 15 minutos, por exemplo) não é reescrito. O número da nota de compra só é gravado quando vem; os insumos
+ * fora do estoque (`stockUnmoved`, 0075), só quando foram conferidos (lista, mesmo vazia). */
 export async function finishStockEntry(
   id: string,
   patch: {
     status: 'launched' | 'failed' | 'refused';
     invoiceSequential?: number | null;
+    stockUnmoved?: number[] | null;
     siengeStatus: number | null;
     error: string;
     now: string;
@@ -324,6 +342,7 @@ export async function finishStockEntry(
     updated_at: patch.now,
   };
   if (typeof patch.invoiceSequential === 'number') changes.invoice_sequential = patch.invoiceSequential;
+  if (Array.isArray(patch.stockUnmoved)) changes.stock_unmoved = patch.stockUnmoved;
   const { error } = await getServiceClient().from(ENTRIES).update(changes).eq('id', id).eq('status', 'sending');
   check(error, 'gravar o resultado do lançamento da nota');
 }
@@ -347,4 +366,30 @@ export async function saveDivergentStockEntry(record: StockEntryRecord): Promise
 export async function markStockEntryNotified(id: string, at: string): Promise<void> {
   const { error } = await getServiceClient().from(ENTRIES).update({ notified_at: at, updated_at: at }).eq('id', id);
   check(error, 'marcar o aviso da divergência');
+}
+
+/** Marca a entrada como excluída (11/12/2026, 0075), DEPOIS de a rota conferir que a nota de compra sumiu do
+ * Sienge. Só troca a linha que ainda está na situação lida (`from`): duas pessoas excluindo ao mesmo tempo, ou a
+ * entrada mudando no meio, não reescrevem nada, e a função devolve nulo. Devolve a entrada como ficou. */
+export async function excludeStockEntry(
+  id: string,
+  patch: { from: 'launched' | 'failed'; at: string; by: string; byName: string; reason: string },
+): Promise<StockEntryRecord | null> {
+  const excluded: StockEntryStatus = 'excluded';
+  const { data, error } = await getServiceClient()
+    .from(ENTRIES)
+    .update({
+      status: excluded,
+      excluded_at: patch.at,
+      excluded_by: patch.by,
+      excluded_by_name: patch.byName.slice(0, 200),
+      exclusion_reason: patch.reason.slice(0, 500),
+      updated_at: patch.at,
+    })
+    .eq('id', id)
+    .eq('status', patch.from)
+    .select(COLUMNS);
+  check(error, 'excluir a entrada de nota');
+  const [row] = (data ?? []) as unknown as StockEntryRow[];
+  return row ? stockEntryFromRow(row) : null;
 }

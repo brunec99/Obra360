@@ -25,6 +25,7 @@ import {
   type StockEntryCheck,
   type StockEntryLaunchResponse,
   type StockEntryNoticeResponse,
+  type StockEntryStockLine,
   type UnitOfMovement,
 } from '@/domain/stock-entry';
 import { usePlanning } from '@/modules/planejamento/planning-provider';
@@ -1574,7 +1575,12 @@ function NoticeResult({ notice }: { notice: StockEntryNoticeResponse }) {
   );
 }
 
-/** Passo D: lançada (verde, com o que entrou no estoque), falha (âmbar) ou recusada (rosa). */
+/** Passo D: lançada (verde, com o que entrou no estoque), falha (âmbar) ou recusada (rosa).
+ *
+ * Desde 11/12/2026 a lançada distingue o insumo que o Sienge deixou FORA do estoque (`moved: false`): a nota e a baixa
+ * do pedido valem, mas a posição não muda, porque o Sienge decide por insumo se movimenta estoque. No primeiro
+ * lançamento real a tela dizia "+10 un" com saldo 0; agora diz "Não entrou" e explica (`STOCK_ENTRY_MESSAGES.unmoved`).
+ * `moved: null` (a leitura dos itens da nota falhou) mostra como antes. */
 function ResultPanel({ result, check, actorName }: { result: StockEntryLaunchResponse; check: StockEntryCheck; actorName: string }) {
   const ids = useId();
   if (result.status === 'failed')
@@ -1595,7 +1601,17 @@ function ResultPanel({ result, check, actorName }: { result: StockEntryLaunchRes
       </div>
     );
   const count = result.stock.length || check.confront.lines.length;
-  const entered = count === 1 ? 'O insumo entrou no estoque.' : `Os ${quantity(count)} insumos entraram no estoque.`;
+  const unmoved = result.stock.filter(line => line.moved === false);
+  const entered =
+    unmoved.length === 0
+      ? count === 1
+        ? 'O insumo entrou no estoque.'
+        : `Os ${quantity(count)} insumos entraram no estoque.`
+      : unmoved.length >= count
+        ? count === 1
+          ? 'O insumo não entrou no estoque do Sienge.'
+          : 'Nenhum dos insumos entrou no estoque do Sienge.'
+        : `${quantity(count - unmoved.length)} de ${quantity(count)} insumos entraram no estoque.`;
   const when = result.duplicate ? `em ${formatTimestamp(result.launchedAt)}` : `às ${stockTime(result.launchedAt)}`;
   return (
     <>
@@ -1629,6 +1645,20 @@ function ResultPanel({ result, check, actorName }: { result: StockEntryLaunchRes
         <p className="text-[13px]">Falta o financeiro, no Sienge: parcelas, vencimento, boleto e título.</p>
       </div>
 
+      {unmoved.length > 0 && (
+        <div role="status" className="callout callout-warning flex flex-col gap-1.5">
+          <p className="text-[15px] font-semibold">{unmoved.length === 1 ? 'Insumo fora do estoque' : 'Insumos fora do estoque'}</p>
+          <p>{STOCK_ENTRY_MESSAGES.unmoved(unmoved.length)}</p>
+          <ul className="list-disc pl-5 text-[13.5px]">
+            {unmoved.map(line => (
+              <li key={line.resourceId}>
+                {line.description} <span className="text-slate-600 tabular-nums">(insumo {line.resourceId})</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {result.stockError && (
         <p role="status" className="callout callout-warning">
           A nota entrou no Sienge, mas a posição não pôde ser relida agora: {result.stockError} Confira a posição em alguns minutos.
@@ -1653,9 +1683,7 @@ function ResultPanel({ result, check, actorName }: { result: StockEntryLaunchRes
                 </p>
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[13px] tabular-nums">
                   <dt className="text-slate-500">Entrou</dt>
-                  <dd className="text-right font-bold text-emerald-700">
-                    +{quantity(line.entered)} {line.unit}
-                  </dd>
+                  <EnteredCell line={line} as="dd" className="text-right" />
                   <dt className="text-slate-500">Custo unitário</dt>
                   <dd className="text-right text-slate-700">{money(line.unitNet)}</dd>
                   <dt className="text-slate-500">Saldo antes</dt>
@@ -1694,9 +1722,7 @@ function ResultPanel({ result, check, actorName }: { result: StockEntryLaunchRes
                       {line.description}
                       <span className="block text-xs font-normal text-slate-500 tabular-nums">insumo {line.resourceId}</span>
                     </th>
-                    <td className="text-right font-bold whitespace-nowrap text-emerald-700 tabular-nums">
-                      +{quantity(line.entered)} {line.unit}
-                    </td>
+                    <EnteredCell line={line} as="td" className="text-right whitespace-nowrap" />
                     <td className="text-right whitespace-nowrap tabular-nums">{money(line.unitNet)}</td>
                     <td className="text-right whitespace-nowrap tabular-nums">
                       {line.before === null ? '—' : `${quantity(line.before)} ${line.unit}`}
@@ -1713,4 +1739,18 @@ function ResultPanel({ result, check, actorName }: { result: StockEntryLaunchRes
       )}
     </>
   );
+}
+
+/** A célula "Entrou" da tela D: a quantidade em verde; o insumo que o Sienge deixou fora do estoque (11/12/2026) diz
+ * "Não entrou" em âmbar, com a quantidade que a nota baixou do pedido embaixo. */
+function EnteredCell({ line, as: Tag, className }: { line: StockEntryStockLine; as: 'td' | 'dd'; className: string }) {
+  const amount = `${quantity(line.entered)} ${line.unit}`;
+  if (line.moved === false)
+    return (
+      <Tag className={`${className} tabular-nums`}>
+        <span className="font-bold text-amber-800">Não entrou</span>
+        <span className="block text-xs font-normal text-slate-500">{amount} baixados do pedido</span>
+      </Tag>
+    );
+  return <Tag className={`${className} font-bold text-emerald-700 tabular-nums`}>+{amount}</Tag>;
 }

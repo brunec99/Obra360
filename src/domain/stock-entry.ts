@@ -7,9 +7,16 @@ import type { SiengeAccount } from './sienge-account';
  * cada item a um item de pedido de compra autorizado do mesmo fornecedor na obra e confronta quantidade, custo
  * unitário, custo total e frete. Batendo, "Salvar entrada" lança a nota de compra no Sienge em duas chamadas:
  * o cabeçalho (`POST /purchase-invoices`) e os itens a partir das entregas do pedido
- * (`POST /purchase-invoices/{n}/items/purchase-orders/delivery-schedules`). É essa ligação com o pedido que
- * dá a entrada no estoque do Sienge. Não batendo, nada vai ao Sienge: a tela diz o erro de cada linha e
- * "Avisar o Suprimentos" grava a divergência e manda o e-mail.
+ * (`POST /purchase-invoices/{n}/items/purchase-orders/delivery-schedules`). Essa ligação baixa o pedido; se o
+ * insumo entra na posição do estoque quem decide é o Sienge, por insumo (`flagStockMovement` do item da nota de
+ * compra: achado de 11/12/2026, no primeiro lançamento real, em que o detergente do Atmos não movimentou estoque,
+ * como também não movimenta o aço CA-50 8 mm em notas lançadas à mão). Por isso, depois de lançar, a rota lê os
+ * itens da nota criada e a tela avisa o insumo que ficou fora (`unmovedResourcesOf`). Não batendo, nada vai ao
+ * Sienge: a tela diz o erro de cada linha e "Avisar o Suprimentos" grava a divergência e manda o e-mail.
+ *
+ * Excluir o lançamento (11/12/2026): a API do Sienge não exclui nota de compra. O Suprimentos exclui no Sienge e
+ * "Excluir lançamento" confere que a nota sumiu de lá (`invoiceStillInSienge`) antes de marcar a entrada como
+ * `excluded`, o que libera a chave da NF-e para ser bipada de novo (`canExcludeStockEntry`).
  *
  * Regras do modelo (numeração da seção "Entrada de nota" de `docs/estoque.md`):
  *   2  chave de 44 dígitos com o dígito verificador conferido, só modelo 55 (`parseNfeKey`);
@@ -1105,8 +1112,10 @@ export function invoiceSequentialOf(body: unknown, location: string | null): num
 // ----- O registro de cada entrada (tabela `stock_entries`, migração 0069) -----
 
 /** Situações (regra 14). A tela mostra três para quem acompanha: Divergente, Lançada no Sienge e Falha no
- * lançamento; "lançando" só existe durante a gravação e "recusada" é a recusa do Sienge sem nada criado lá. */
-export const STOCK_ENTRY_STATUSES = ['divergent', 'sending', 'launched', 'failed', 'refused'] as const;
+ * lançamento; "lançando" só existe durante a gravação e "recusada" é a recusa do Sienge sem nada criado lá.
+ * "Excluída" (11/12/2026, migração 0075): a nota de compra foi excluída no Sienge e a exclusão conferida pelo
+ * Obra 360; a chave da NF-e fica livre para ser bipada de novo. */
+export const STOCK_ENTRY_STATUSES = ['divergent', 'sending', 'launched', 'failed', 'refused', 'excluded'] as const;
 export type StockEntryStatus = (typeof STOCK_ENTRY_STATUSES)[number];
 export const STOCK_ENTRY_STATUS_LABEL: Record<StockEntryStatus, string> = {
   divergent: 'Divergente',
@@ -1114,6 +1123,7 @@ export const STOCK_ENTRY_STATUS_LABEL: Record<StockEntryStatus, string> = {
   launched: 'Lançada no Sienge',
   failed: 'Falha no lançamento',
   refused: 'Recusada pelo Sienge',
+  excluded: 'Excluída',
 };
 
 /** Uma linha do confronto como fica gravada (e como o e-mail e a visão "Entradas" a mostram). */
@@ -1200,15 +1210,87 @@ export interface StockEntryRecord {
   error: string;
   /** Quando o e-mail da divergência entrou na fila (só nas divergentes). */
   notifiedAt: string | null;
+  /** Insumos (id do Sienge) que o Sienge lançou na nota de compra SEM movimento de estoque (0075, 11/12/2026).
+   * Nulo: não conferido (entrada anterior à 0075 ou leitura que falhou); vazio: tudo entrou no estoque. */
+  stockUnmoved: number[] | null;
+  /** Exclusão do lançamento (0075, 11/12/2026): quando, quem e por quê. Nulos/vazios fora de `excluded`. */
+  excludedAt: string | null;
+  excludedBy: string | null;
+  excludedByName: string;
+  exclusionReason: string;
   createdBy: string;
   createdByName: string;
   createdAt: string;
   updatedAt: string;
 }
 
+/** Os insumos da entrada que ficaram fora do estoque do Sienge, com a descrição do pedido (para a tela, o e-mail
+ * e a Claudia). Vazio quando não foi conferido ou tudo entrou. */
+export function unmovedLinesOf(record: Pick<StockEntryRecord, 'stockUnmoved' | 'lines'>): { resourceId: number; description: string }[] {
+  if (!record.stockUnmoved?.length) return [];
+  return record.stockUnmoved.map(resourceId => {
+    const line = record.lines.find(item => item.resourceId === resourceId);
+    return { resourceId, description: line?.orderDescription || line?.description || `insumo ${resourceId}` };
+  });
+}
+
+// ----- Movimento de estoque da nota lançada (11/12/2026) -----
+
+/** Um item da nota de compra como `GET /purchase-invoices/{n}/items` o devolve, reduzido ao que o aviso usa. */
+export interface InvoiceStockItem {
+  resourceId: number;
+  /** O Sienge deu entrada no estoque por este item (`flagStockMovement = 'S'` ou número do movimento). */
+  moved: boolean;
+}
+
+/** Os itens da nota de compra lida do Sienge. Conferido na leitura real de 11/12/2026: o item que movimentou vem
+ * com `flagStockMovement: "S"` e `stockMovementNumber` preenchido; o que não movimentou, `"N"` e nulo. Item sem
+ * insumo é ignorado. Puro. */
+export function normalizeInvoiceStockItems(body: unknown): InvoiceStockItem[] {
+  return resultsOf(body).flatMap(entry => {
+    if (!isRecord(entry)) return [];
+    const resourceId = int(entry.resourceId);
+    if (!resourceId) return [];
+    const flag = typeof entry.flagStockMovement === 'string' ? entry.flagStockMovement.trim().toUpperCase() : '';
+    return [{ resourceId, moved: flag === 'S' || int(entry.stockMovementNumber) !== null }];
+  });
+}
+
+/** Os insumos em que algum item da nota não movimentou estoque, sem repetir, na ordem em que aparecem. Um insumo em
+ * duas linhas da nota com uma só movimentada entrou pela metade: conta como fora. Puro. */
+export function unmovedResourcesOf(items: readonly InvoiceStockItem[]): number[] {
+  const out: number[] = [];
+  for (const item of items) if (!item.moved && !out.includes(item.resourceId)) out.push(item.resourceId);
+  return out;
+}
+
+// ----- Excluir o lançamento (11/12/2026) -----
+
+/** Pode excluir: a lançada, e a falha em que o Sienge chegou a criar a nota de compra (sem os itens). Nos dois
+ * casos a nota existe no Sienge e só o Suprimentos a exclui lá; o Obra 360 confere e marca. */
+export const canExcludeStockEntry = (record: Pick<StockEntryRecord, 'status' | 'invoiceSequential'>) =>
+  record.invoiceSequential !== null && (record.status === 'launched' || record.status === 'failed');
+
+/** Motivo da exclusão: obrigatório, de 5 a 500 caracteres (fica na auditoria da entrada). */
+export const EXCLUSION_REASON_MIN = 5;
+export const EXCLUSION_REASON_MAX = 500;
+
+/** A nota de compra ainda está no Sienge? `found` falso é a leitura que voltou 404. Achada, ainda é a mesma nota
+ * quando número e fornecedor batem com a entrada (o Sienge não deveria reaproveitar o número interno, mas uma nota
+ * diferente naquele número quer dizer que a da entrada já não existe). Puro. */
+export function invoiceStillInSienge(
+  read: { found: false } | { found: true; number: string; supplierId: number | null },
+  record: Pick<StockEntryRecord, 'nfeNumber' | 'supplierId'>,
+): boolean {
+  if (!read.found) return false;
+  const sameNumber = Number(read.number.replace(/\D/g, '')) === record.nfeNumber;
+  const sameSupplier = read.supplierId === null || record.supplierId === null || read.supplierId === record.supplierId;
+  return sameNumber && sameSupplier;
+}
+
 // ----- Pedidos e respostas da rota /api/estoque/entrada -----
 
-export const STOCK_ENTRY_ACTIONS = ['conferir', 'avisar', 'lancar'] as const;
+export const STOCK_ENTRY_ACTIONS = ['conferir', 'avisar', 'lancar', 'excluir'] as const;
 export type StockEntryAction = (typeof STOCK_ENTRY_ACTIONS)[number];
 
 export interface StockEntryRequest {
@@ -1218,8 +1300,10 @@ export interface StockEntryRequest {
   purchaseOrderIds?: number[];
   /** Pares e unidades de movimento escolhidos na tela. */
   pairs?: EntryPairChoice[];
-  /** `avisar` e `lancar`: identificador da tentativa, gerado pela tela. */
+  /** `avisar` e `lancar`: identificador da tentativa, gerado pela tela. `excluir`: a entrada a excluir. */
   entryId?: string;
+  /** `excluir`: o motivo (obrigatório, de 5 a 500 caracteres). */
+  reason?: string;
 }
 
 /** Valida o corpo do POST. Lança `Error` com a mensagem para a tela. */
@@ -1256,6 +1340,12 @@ export function parseStockEntryRequest(body: unknown): StockEntryRequest {
     if (typeof body.entryId !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(body.entryId))
       throw new Error('Identificador da entrada inválido.');
     request.entryId = body.entryId;
+  }
+  if (action === 'excluir') {
+    const reason = typeof body.reason === 'string' ? body.reason.replace(/\s+/g, ' ').trim() : '';
+    if (reason.length < EXCLUSION_REASON_MIN) throw new Error('Escreva o motivo da exclusão (pelo menos 5 caracteres).');
+    if (reason.length > EXCLUSION_REASON_MAX) throw new Error('O motivo da exclusão passa de 500 caracteres.');
+    request.reason = reason;
   }
   return request;
 }
@@ -1297,6 +1387,9 @@ export interface StockEntryStockLine {
   unitNet: number;
   before: number | null;
   after: number | null;
+  /** O Sienge deu entrada no estoque deste insumo (11/12/2026)? Falso: a nota baixou o pedido, mas o insumo não
+   * entrou na posição (regra do Sienge por insumo). Nulo: a leitura dos itens da nota falhou. */
+  moved: boolean | null;
 }
 
 export type StockEntryLaunchResponse =
@@ -1321,6 +1414,11 @@ export interface StockEntryNoticeResponse {
   /** Quantos e-mails entraram na fila. */
   notified: number;
   recipients: number;
+}
+
+/** Resposta de `excluir`: a entrada como ficou gravada, já `excluded`. */
+export interface StockEntryExcludeResponse {
+  entry: StockEntryRecord;
 }
 
 export interface StockEntryListResponse {
@@ -1367,6 +1465,13 @@ export const STOCK_ENTRY_MESSAGES = {
   itemsFailed: (sequential: number | null, reason: string) =>
     `O Sienge criou a nota de compra${sequential ? ` ${sequential}` : ''} e recusou os itens: ${reason} Peça ao Suprimentos para excluí-la no Sienge antes de bipar de novo. O Obra 360 não tenta de novo sozinho.`,
   refused: (reason: string) => `O Sienge não lançou a nota: ${reason} Nada entrou no estoque.`,
+  /** O aviso da tela D e do detalhe da entrada (11/12/2026). */
+  unmoved: (count: number) =>
+    `O Sienge lançou a nota e baixou o pedido, mas não deu entrada no estoque de ${count === 1 ? '1 insumo' : `${count} insumos`}. Isso é regra do cadastro do insumo no Sienge (o mesmo acontece em nota lançada à mão), não falha do Obra 360. Se o insumo deveria entrar no estoque desta obra, fale com o Suprimentos.`,
+  excludeNotAllowed: 'Só dá para excluir uma entrada lançada no Sienge, ou uma falha em que o Sienge criou a nota de compra.',
+  stillInSienge: (sequential: number) =>
+    `A nota de compra ${sequential} ainda está no Sienge. A API do Sienge não exclui nota: exclua-a no Sienge primeiro (ou peça ao Suprimentos) e depois confirme aqui. Nada foi alterado.`,
+  excluded: 'Esta entrada foi excluída: a nota de compra foi excluída no Sienge e a chave da NF-e está livre para ser bipada de novo.',
 } as const;
 
 /** "já entrou pelo Obra 360 em 07/12 às 14:32 por Silvio Tito". */
@@ -1396,6 +1501,10 @@ export interface StockEntrySummary {
   divergent: number;
   failed: number;
   refused: number;
+  /** Entradas excluídas (11/12/2026): a nota de compra foi excluída no Sienge e a exclusão conferida. */
+  excluded: number;
+  /** Lançadas em que o Sienge deixou ao menos um insumo fora do estoque (11/12/2026). */
+  unstocked: number;
   /** Soma dos totais das lançadas. */
   launchedValue: number;
   /** Média de dias entre a emissão da nota e a entrada (só lançadas com data de emissão). */
@@ -1438,6 +1547,8 @@ export function summarizeStockEntries(records: readonly StockEntryRecord[], peri
     divergent: divergentKeys.size,
     failed: inPeriod.filter(record => record.status === 'failed').length,
     refused: inPeriod.filter(record => record.status === 'refused').length,
+    excluded: inPeriod.filter(record => record.status === 'excluded').length,
+    unstocked: launched.filter(record => (record.stockUnmoved?.length ?? 0) > 0).length,
     launchedValue: roundMoney(launched.reduce((sum, record) => sum + record.total, 0)),
     averageDays: days.length ? Math.round((days.reduce((sum, value) => sum + value, 0) / days.length) * 10) / 10 : null,
     maxDays: days.length ? Math.max(...days) : null,

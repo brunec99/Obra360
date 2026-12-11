@@ -39,13 +39,17 @@ export type StockWeek =
  *   avisada de novo conta uma vez);
  * - `failed`: falhas no lançamento (o Sienge criou a nota e recusou os itens, ou não confirmou); `refused`: recusadas
  *   pelo Sienge sem nada criado lá;
+ * - `excluded` (11/12/2026): excluídas (a nota de compra foi excluída no Sienge e a exclusão conferida no Obra 360;
+ *   não contam como lançadas nem somam valor);
+ * - `unstocked` (11/12/2026): lançadas em que o Sienge deixou ao menos um insumo fora do estoque (regra do cadastro
+ *   do insumo no Sienge);
  * - `averageDays` e `maxDays`: dias da emissão da nota ao registro da entrada, só das lançadas com data de emissão
  *   (nulos sem nenhuma);
  * - `bySupplier`: os fornecedores com divergência na semana, do que mais diverge para o que menos.
  * Só a obra com alguma entrada na semana tem a chave. */
 export type StockEntryWeek = Pick<
   StockEntrySummary,
-  'launched' | 'divergent' | 'failed' | 'refused' | 'launchedValue' | 'averageDays' | 'maxDays' | 'bySupplier'
+  'launched' | 'divergent' | 'failed' | 'refused' | 'excluded' | 'unstocked' | 'launchedValue' | 'averageDays' | 'maxDays' | 'bySupplier'
 >;
 
 /** Uso do sistema na semana (segunda a sábado, `access_usage`), por obra, e a Claudia. */

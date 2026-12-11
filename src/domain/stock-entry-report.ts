@@ -2,6 +2,7 @@ import { addStockDays, daysBetween, stockDay } from './stock';
 import {
   formatCnpj,
   summarizeStockEntries,
+  unmovedLinesOf,
   type StockEntryRecord,
   type StockEntryStatus,
   type StockEntrySummary,
@@ -21,7 +22,12 @@ import {
  * - o bloco da aba 0 e o da semana do resumo semanal.
  *
  * Dia de cada entrada = o dia de Brasília em que ela foi registrada (`stockDay(createdAt)`), como em
- * `summarizeStockEntries`. A lista mostra todas as situações (inclusive "Lançando"); as contas seguem as de lá. */
+ * `summarizeStockEntries`. A lista mostra todas as situações (inclusive "Lançando"); as contas seguem as de lá.
+ *
+ * 11/12/2026 (primeiro lançamento real): as contas ganharam as excluídas (`excluded`: a nota de compra foi excluída no
+ * Sienge e a exclusão conferida; não conta como lançada nem soma valor) e as lançadas com insumo fora do estoque
+ * (`unstocked`: o Sienge baixou o pedido sem dar entrada do insumo, regra do cadastro do insumo lá). A linha da lista
+ * leva os insumos fora do estoque da lançada e, na excluída, quando, quem e o motivo. */
 
 /** Janela do Dashboard geral, que não tem filtro de período: os últimos 90 dias corridos, hoje incluído. */
 export const STOCK_ENTRY_WINDOW_DAYS = 90;
@@ -84,6 +90,13 @@ export interface StockEntryListItem {
   days: number | null;
   /** O motivo da falha ou da recusa, como ficou gravado; vazio nas demais. */
   error: string;
+  /** Só na lançada (11/12/2026): os insumos que o Sienge deixou fora do estoque, pela descrição do pedido
+   * (`unmovedLinesOf`); vazio quando tudo entrou ou não foi conferido. */
+  unmoved: string[];
+  /** Só na excluída (11/12/2026): quando, por quem e por quê. Nulo e vazios nas demais. */
+  excludedAt: string | null;
+  excludedByName: string;
+  exclusionReason: string;
 }
 
 export function stockEntryListItem(record: StockEntryRecord): StockEntryListItem {
@@ -103,6 +116,10 @@ export function stockEntryListItem(record: StockEntryRecord): StockEntryListItem
     createdByName: record.createdByName,
     days: stockEntryDays(record),
     error: record.status === 'failed' || record.status === 'refused' ? record.error : '',
+    unmoved: record.status === 'launched' ? unmovedLinesOf(record).map(line => line.description) : [],
+    excludedAt: record.status === 'excluded' ? record.excludedAt : null,
+    excludedByName: record.status === 'excluded' ? record.excludedByName : '',
+    exclusionReason: record.status === 'excluded' ? record.exclusionReason : '',
   };
 }
 
@@ -205,16 +222,29 @@ export function buildStockEntryBlock(records: readonly StockEntryRecord[], perio
 // ----- Resumo semanal -----
 
 /** Os números de uma obra na semana do resumo semanal (o contrato `StockEntryWeek` de `weekly-report-types.ts`):
- * notas lançadas, divergentes, falhas no lançamento, recusadas pelo Sienge, valor lançado, média e máximo de dias da
- * emissão à entrada e os fornecedores com divergência. `undefined` sem nenhuma entrada na semana. */
+ * notas lançadas, divergentes, falhas no lançamento, recusadas pelo Sienge, excluídas e lançadas com insumo fora do
+ * estoque (as duas desde 11/12/2026), valor lançado, média e máximo de dias da emissão à entrada e os fornecedores com
+ * divergência. `undefined` sem nenhuma entrada na semana. */
 export function stockEntryWeekOf(
   records: readonly StockEntryRecord[],
   period: StockEntryPeriod,
 ):
-  | Pick<StockEntrySummary, 'launched' | 'divergent' | 'failed' | 'refused' | 'launchedValue' | 'averageDays' | 'maxDays' | 'bySupplier'>
+  | Pick<
+      StockEntrySummary,
+      | 'launched'
+      | 'divergent'
+      | 'failed'
+      | 'refused'
+      | 'excluded'
+      | 'unstocked'
+      | 'launchedValue'
+      | 'averageDays'
+      | 'maxDays'
+      | 'bySupplier'
+    >
   | undefined {
   const summary = summarizeStockEntries(records, period);
   if (!hasStockEntries(summary)) return undefined;
-  const { launched, divergent, failed, refused, launchedValue, averageDays, maxDays, bySupplier } = summary;
-  return { launched, divergent, failed, refused, launchedValue, averageDays, maxDays, bySupplier };
+  const { launched, divergent, failed, refused, excluded, unstocked, launchedValue, averageDays, maxDays, bySupplier } = summary;
+  return { launched, divergent, failed, refused, excluded, unstocked, launchedValue, averageDays, maxDays, bySupplier };
 }

@@ -1,14 +1,18 @@
 'use client';
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { formatStockMoney, formatStockQuantity, stockDay } from '@/domain/stock';
 import {
+  canExcludeStockEntry,
   entryLineConversion,
+  EXCLUSION_REASON_MAX,
+  EXCLUSION_REASON_MIN,
   formatCnpj,
   PAIR_ORIGIN_LABEL,
   STOCK_ENTRY_MESSAGES,
   STOCK_ENTRY_STATUS_LABEL,
   UNIT_ORIGIN_LABEL,
+  unmovedLinesOf,
   type StockEntryListResponse,
   type StockEntryRecord,
   type StockEntryStatus,
@@ -16,13 +20,13 @@ import {
 import { Drawer } from '@/modules/layout/drawer';
 import { Empty } from '@/modules/planejamento/ui';
 import { formatDate } from '@/shared/format';
-import { listStockEntries } from './entry-api';
+import { excludeStockEntry, listStockEntries } from './entry-api';
 import { formatNfeKeyGroups } from './entry-view';
 import { BADGE_TONE, formatStockWhen, stockTime } from './stock-ui';
 
 /** Visão "Entradas" da aba 2.5 (07/12/2026, modelo aprovado, tela E): as entradas de nota da obra, como o
- * Obra 360 as gravou (tabela `stock_entries`), da mais nova para a mais antiga. O filtro mostra as três
- * situações de quem acompanha, com a contagem de cada uma (Divergente, Falha no lançamento, Lançada no Sienge),
+ * Obra 360 as gravou (tabela `stock_entries`), da mais nova para a mais antiga. O filtro mostra as situações
+ * de quem acompanha, com a contagem de cada uma (Divergente, Falha no lançamento, Lançada no Sienge, Excluída),
  * e "Todas"; "Recusada pelo Sienge" e "Lançando" só aparecem em "Todas", porque não pedem ação de ninguém
  * (a recusa não criou nada no Sienge; "lançando" é passageiro ou um envio interrompido, que o detalhe explica).
  *
@@ -31,13 +35,24 @@ import { BADGE_TONE, formatStockWhen, stockTime } from './stock-ui';
  * conteúdo. A cor dos selos só reforça: a situação vai sempre escrita.
  *
  * Desde 09/12/2026 (unidade de movimento), a linha convertida mostra a conta na unidade do pedido ("5 un = 25 l",
- * `entryLineConversion`) e de onde veio a unidade; a entrada gravada antes não tem a conversão e sai como antes. */
+ * `entryLineConversion`) e de onde veio a unidade; a entrada gravada antes não tem a conversão e sai como antes.
+ *
+ * Desde 11/12/2026 (primeiro lançamento real, pedidos do Suprimentos):
+ * - a lançada em que o Sienge baixou o pedido sem dar entrada de algum insumo no estoque (`stockUnmoved`, regra do
+ *   Sienge por insumo) leva o selo "N insumos fora do estoque" na lista e, no detalhe, o aviso com os insumos.
+ *   `stockUnmoved` nulo (entrada anterior, ou leitura que falhou) não mostra nada;
+ * - "Excluir lançamento", no detalhe, para quem movimenta o estoque (`canMove`, a mesma liberação que a rota
+ *   confere): a API do Sienge não exclui nota de compra, então a pessoa exclui lá e confirma aqui com o motivo; a
+ *   rota confere que a nota sumiu do Sienge, marca a entrada "Excluída" e libera a chave da NF-e. A confirmação é
+ *   a própria seção (os dois passos escritos, o motivo obrigatório e "Conferir e excluir"); a recusa do servidor
+ *   (por exemplo, a nota ainda no Sienge) aparece na frase dele, sem fechar nada. */
 
-type Filter = 'divergent' | 'failed' | 'launched' | 'all';
+type Filter = 'divergent' | 'failed' | 'launched' | 'excluded' | 'all';
 const FILTERS: { id: Filter; label: string }[] = [
   { id: 'divergent', label: STOCK_ENTRY_STATUS_LABEL.divergent },
   { id: 'failed', label: STOCK_ENTRY_STATUS_LABEL.failed },
   { id: 'launched', label: STOCK_ENTRY_STATUS_LABEL.launched },
+  { id: 'excluded', label: STOCK_ENTRY_STATUS_LABEL.excluded },
   { id: 'all', label: 'Todas' },
 ];
 const STATUS_TONE: Record<StockEntryStatus, keyof typeof BADGE_TONE> = {
@@ -46,11 +61,14 @@ const STATUS_TONE: Record<StockEntryStatus, keyof typeof BADGE_TONE> = {
   launched: 'good',
   failed: 'warning',
   refused: 'danger',
+  // Excluída já não pede ação: tom neutro, como "lançando".
+  excluded: 'neutral',
 };
 const FILTER_TONE: Record<Filter, string> = {
   divergent: 'border-danger-ring bg-danger-soft text-rose-800',
   failed: 'border-warning-ring bg-warning-soft text-amber-800',
   launched: 'border-success-ring bg-success-soft text-emerald-700',
+  excluded: 'border-slate-300 bg-white text-slate-600',
   all: 'border-slate-200 bg-slate-100 text-slate-700',
 };
 
@@ -67,12 +85,20 @@ const shorten = (text: string, size = 110) => (text.length > size ? `${text.slic
 const orders = (ids: readonly number[]) => (ids.length ? ids.map(id => `PP ${id}`).join(', ') : '—');
 const supplierOf = (entry: StockEntryRecord) => entry.supplierName || `CNPJ ${formatCnpj(entry.supplierCnpj)}`;
 const items = (count: number) => (count === 1 ? '1 item' : `${quantity(count)} itens`);
+/** Quantos insumos o Sienge deixou fora do estoque numa lançada; 0 quando não foi conferido ou tudo entrou. */
+const unmovedCount = (entry: StockEntryRecord) => (entry.status === 'launched' ? (entry.stockUnmoved?.length ?? 0) : 0);
+/** O motivo como a rota o grava (espaços juntados): é por ele que o mínimo e o máximo contam. */
+const cleanReason = (text: string) => text.replace(/\s+/g, ' ').trim();
 /** "07/12/2026 às 14:32", no fuso de Brasília. */
 const fullWhen = (iso: string) => `${formatDate(stockDay(iso))} às ${stockTime(iso)}`;
 const sortEntries = (entries: readonly StockEntryRecord[]) => [...entries].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
+/** Quem excluiu: o nome gravado na entrada, ou o do cadastro. */
+const excluderOf = (entry: StockEntryRecord, userName: (profileId: string) => string) =>
+  entry.excludedByName || (entry.excludedBy ? userName(entry.excludedBy) : 'pessoa não registrada');
+
 /** A linha de baixo da situação: o que dela importa para quem acompanha. */
-function statusDetail(entry: StockEntryRecord, today: string): string {
+function statusDetail(entry: StockEntryRecord, today: string, userName: (profileId: string) => string): string {
   switch (entry.status) {
     case 'launched':
       return entry.invoiceSequential ? `nota de compra ${entry.invoiceSequential}` : 'nota de compra sem número informado';
@@ -91,6 +117,11 @@ function statusDetail(entry: StockEntryRecord, today: string): string {
       }`;
     case 'sending':
       return 'lançamento em andamento ou interrompido: confira no Sienge';
+    case 'excluded':
+      // "nota de compra 35451 excluída hoje 14:32 por Fabiana Mildemberg · lançada no pedido errado"
+      return `${entry.invoiceSequential ? `nota de compra ${entry.invoiceSequential} ` : ''}excluída${
+        entry.excludedAt ? ` ${formatStockWhen(entry.excludedAt, today)}` : ''
+      } por ${excluderOf(entry, userName)}${entry.exclusionReason ? ` · ${shorten(entry.exclusionReason, 60)}` : ''}`;
   }
 }
 
@@ -98,7 +129,27 @@ function StatusBadge({ status }: { status: StockEntryStatus }) {
   return <span className={BADGE_TONE[STATUS_TONE[status]]}>{STOCK_ENTRY_STATUS_LABEL[status]}</span>;
 }
 
-export function EntriesView({ workId, today, userName }: { workId: string; today: string; userName: (profileId: string) => string }) {
+/** Selo da lançada com insumo que o Sienge deixou fora do estoque (some quando não há nenhum). */
+function UnmovedBadge({ entry }: { entry: StockEntryRecord }) {
+  const count = unmovedCount(entry);
+  if (!count) return null;
+  return (
+    <span className={BADGE_TONE.warning}>{count === 1 ? '1 insumo fora do estoque' : `${quantity(count)} insumos fora do estoque`}</span>
+  );
+}
+
+export function EntriesView({
+  workId,
+  today,
+  userName,
+  canMove,
+}: {
+  workId: string;
+  today: string;
+  userName: (profileId: string) => string;
+  /** Pode movimentar o estoque da obra (`canEdit` de /api/estoque, a mesma regra da rota): mostra "Excluir lançamento". */
+  canMove: boolean;
+}) {
   const ids = useId();
   const [state, setState] = useState<ListState>({ status: 'loading' });
   const [filter, setFilter] = useState<Filter>('all');
@@ -135,12 +186,24 @@ export function EntriesView({ workId, today, userName }: { workId: string; today
     }
   };
 
+  /** A entrada devolvida pela rota (por exemplo, a excluída) toma o lugar da que estava na lista. */
+  const replace = useCallback(
+    (next: StockEntryRecord) =>
+      setState(current =>
+        current.status === 'ready'
+          ? { status: 'ready', entries: sortEntries(current.entries.map(entry => (entry.id === next.id ? next : entry))) }
+          : current,
+      ),
+    [],
+  );
+
   const entries = useMemo(() => (state.status === 'ready' ? state.entries : []), [state]);
   const counts = useMemo(
     () => ({
       divergent: entries.filter(entry => entry.status === 'divergent').length,
       failed: entries.filter(entry => entry.status === 'failed').length,
       launched: entries.filter(entry => entry.status === 'launched').length,
+      excluded: entries.filter(entry => entry.status === 'excluded').length,
       all: entries.length,
     }),
     [entries],
@@ -236,7 +299,10 @@ export function EntriesView({ workId, today, userName }: { workId: string; today
                   className="flex min-h-11 w-full flex-col gap-1.5 px-4 py-3 text-left hover:bg-brand-50/60"
                 >
                   <span className="flex w-full flex-wrap items-center justify-between gap-2">
-                    <StatusBadge status={entry.status} />
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <StatusBadge status={entry.status} />
+                      <UnmovedBadge entry={entry} />
+                    </span>
                     <span className="text-xs text-slate-500 tabular-nums">{formatStockWhen(entry.createdAt, today)}</span>
                   </span>
                   <span className="text-sm font-semibold text-slate-900 tabular-nums">
@@ -245,7 +311,7 @@ export function EntriesView({ workId, today, userName }: { workId: string; today
                   <span className="text-[13px] text-slate-600 tabular-nums">
                     {orders(entry.purchaseOrderIds)} · {money(entry.total)} · {items(entry.lines.length)} · {who(entry)}
                   </span>
-                  <span className="text-xs text-slate-500">{statusDetail(entry, today)}</span>
+                  <span className="text-xs text-slate-500">{statusDetail(entry, today, userName)}</span>
                   <span className="text-xs font-semibold text-brand-700">Ver detalhes</span>
                 </button>
               </li>
@@ -290,8 +356,11 @@ export function EntriesView({ workId, today, userName }: { workId: string; today
                     <td className="text-right whitespace-nowrap tabular-nums">{money(entry.total)}</td>
                     <td>{who(entry)}</td>
                     <td className="max-w-[320px]">
-                      <StatusBadge status={entry.status} />
-                      <span className="mt-1 block text-xs text-slate-500">{statusDetail(entry, today)}</span>
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        <StatusBadge status={entry.status} />
+                        <UnmovedBadge entry={entry} />
+                      </span>
+                      <span className="mt-1 block text-xs text-slate-500">{statusDetail(entry, today, userName)}</span>
                     </td>
                   </tr>
                 ))}
@@ -314,15 +383,50 @@ export function EntriesView({ workId, today, userName }: { workId: string; today
         description={selected ? supplierOf(selected) : undefined}
         width="lg"
       >
-        {selected && <EntryDetail entry={selected} today={today} who={who(selected)} />}
+        {selected && (
+          <EntryDetail
+            key={selected.id}
+            workId={workId}
+            entry={selected}
+            today={today}
+            who={who(selected)}
+            userName={userName}
+            canMove={canMove}
+            onChanged={replace}
+          />
+        )}
       </Drawer>
     </section>
   );
 }
 
-/** A entrada como foi gravada: chave, pedido, confronto item a item, resposta do Sienge e o aviso. */
-function EntryDetail({ entry, today, who }: { entry: StockEntryRecord; today: string; who: string }) {
+/** A entrada como foi gravada: chave, pedido, confronto item a item, resposta do Sienge e o aviso. Desde
+ * 11/12/2026, o aviso do insumo fora do estoque, a exclusão (quando dá) e, na excluída, quando, quem e por quê. */
+function EntryDetail({
+  workId,
+  entry,
+  today,
+  who,
+  userName,
+  canMove,
+  onChanged,
+}: {
+  workId: string;
+  entry: StockEntryRecord;
+  today: string;
+  who: string;
+  userName: (profileId: string) => string;
+  canMove: boolean;
+  onChanged: (entry: StockEntryRecord) => void;
+}) {
   const ids = useId();
+  const unmoved = entry.status === 'launched' ? unmovedLinesOf(entry) : [];
+  /** Acabou de ser excluída aqui: o foco vai para o aviso de "Excluída", porque a seção (e o botão) somem. */
+  const [excludedNow, setExcludedNow] = useState(false);
+  const excludedNotice = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (excludedNow && entry.status === 'excluded') excludedNotice.current?.focus();
+  }, [excludedNow, entry.status]);
   const field = (label: string, value: string, extra?: string) => (
     <div className="min-w-0">
       <dt className="text-xs font-semibold text-slate-500">{label}</dt>
@@ -330,14 +434,19 @@ function EntryDetail({ entry, today, who }: { entry: StockEntryRecord; today: st
       {extra && <dd className="text-xs break-words text-slate-500 tabular-nums">{extra}</dd>}
     </div>
   );
-  const siengeTone = entry.status === 'refused' ? 'callout-danger' : entry.status === 'launched' ? 'callout-info' : 'callout-warning';
+  const siengeTone =
+    entry.status === 'refused'
+      ? 'callout-danger'
+      : entry.status === 'launched' || entry.status === 'excluded'
+        ? 'callout-info'
+        : 'callout-warning';
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
         <span className="self-start">
           <StatusBadge status={entry.status} />
         </span>
-        <p className="text-sm text-slate-600">{statusDetail(entry, today)}</p>
+        <p className="text-sm text-slate-600">{statusDetail(entry, today, userName)}</p>
       </div>
 
       {entry.status === 'sending' && (
@@ -346,18 +455,50 @@ function EntryDetail({ entry, today, who }: { entry: StockEntryRecord; today: st
         </p>
       )}
 
+      {entry.status === 'excluded' && (
+        <p ref={excludedNotice} tabIndex={-1} role="status" className="callout callout-info focus:outline-none">
+          {STOCK_ENTRY_MESSAGES.excluded}
+        </p>
+      )}
+
+      {unmoved.length > 0 && (
+        <div className="callout callout-warning flex flex-col gap-1.5">
+          <p className="font-semibold">{unmoved.length === 1 ? 'Insumo fora do estoque' : 'Insumos fora do estoque'}</p>
+          <p>{STOCK_ENTRY_MESSAGES.unmoved(unmoved.length)}</p>
+          <ul className="list-disc pl-5">
+            {unmoved.map(line => (
+              <li key={line.resourceId} className="break-words">
+                {line.description} <span className="text-amber-800/80 tabular-nums">(insumo {line.resourceId} no Sienge)</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <dl className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
         {field('Bipada em', fullWhen(entry.createdAt), `por ${who}`)}
         {field('Fornecedor', supplierOf(entry), entry.supplierName ? `CNPJ ${formatCnpj(entry.supplierCnpj)}` : undefined)}
         {field('Emitida em', entry.issueDate ? formatDate(entry.issueDate) : '—')}
         {field('Valor dos itens', money(entry.total))}
         {field(entry.purchaseOrderIds.length > 1 ? 'Pedidos' : 'Pedido', orders(entry.purchaseOrderIds))}
-        {field('Nota de compra no Sienge', entry.invoiceSequential ? String(entry.invoiceSequential) : '—')}
+        {field(
+          'Nota de compra no Sienge',
+          entry.invoiceSequential ? String(entry.invoiceSequential) : '—',
+          entry.status === 'excluded' && entry.invoiceSequential ? 'excluída no Sienge' : undefined,
+        )}
+        {entry.status === 'excluded' &&
+          field('Excluída em', entry.excludedAt ? fullWhen(entry.excludedAt) : '—', `por ${excluderOf(entry, userName)}`)}
         {field('Aviso ao Suprimentos', entry.notifiedAt ? fullWhen(entry.notifiedAt) : entry.status === 'divergent' ? 'não enviado' : '—')}
         <div className="min-w-0 sm:col-span-2">
           <dt className="text-xs font-semibold text-slate-500">Chave de acesso</dt>
           <dd className="text-[13px] break-all text-slate-700 tabular-nums">{formatNfeKeyGroups(entry.nfeKey)}</dd>
         </div>
+        {entry.status === 'excluded' && (
+          <div className="min-w-0 sm:col-span-2">
+            <dt className="text-xs font-semibold text-slate-500">Motivo da exclusão</dt>
+            <dd className="text-sm break-words whitespace-pre-line text-slate-900">{entry.exclusionReason || '—'}</dd>
+          </div>
+        )}
       </dl>
 
       {entry.error && (
@@ -430,6 +571,127 @@ function EntryDetail({ entry, today, who }: { entry: StockEntryRecord; today: st
           </ol>
         )}
       </section>
+
+      {canMove && canExcludeStockEntry(entry) && (
+        <ExcludeSection
+          workId={workId}
+          entry={entry}
+          onExcluded={next => {
+            setExcludedNow(true);
+            onChanged(next);
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+/** "Excluir lançamento" (11/12/2026). A API do Sienge não exclui nota de compra: a seção diz os dois passos
+ * (excluir lá, confirmar aqui), pede o motivo e manda conferir. A própria seção é a confirmação: sem
+ * `window.confirm`, e nada muda no Obra 360 enquanto a nota estiver no Sienge (a rota responde 409 com a frase,
+ * que aparece aqui sem fechar o detalhe). */
+function ExcludeSection({
+  workId,
+  entry,
+  onExcluded,
+}: {
+  workId: string;
+  entry: StockEntryRecord;
+  onExcluded: (entry: StockEntryRecord) => void;
+}) {
+  const ids = useId();
+  const reasonField = useRef<HTMLTextAreaElement>(null);
+  const [reason, setReason] = useState('');
+  const [sending, setSending] = useState(false);
+  /** Motivo curto demais ao confirmar: o campo fica marcado até a pessoa escrever o bastante. */
+  const [tooShort, setTooShort] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const size = cleanReason(reason).length;
+  const shortNow = tooShort && size < EXCLUSION_REASON_MIN;
+  const sequential = entry.invoiceSequential;
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (sending) return;
+    setError(null);
+    if (size < EXCLUSION_REASON_MIN) {
+      setTooShort(true);
+      reasonField.current?.focus();
+      return;
+    }
+    setSending(true);
+    try {
+      const response = await excludeStockEntry(workId, { entryId: entry.id, key: entry.nfeKey, reason: cleanReason(reason) });
+      onExcluded(response.entry);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Não foi possível excluir o lançamento. Tente novamente.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <section aria-labelledby={`${ids}title`} className="flex flex-col gap-3 rounded-xl border border-danger-ring bg-white px-4 py-4">
+      <h3 id={`${ids}title`} className="text-sm font-semibold text-slate-900">
+        Excluir lançamento
+      </h3>
+      <p className="text-sm text-slate-600">
+        A API do Sienge não exclui nota de compra. Por isso a exclusão tem dois passos, e o Obra 360 só marca a entrada depois de conferir
+        no Sienge:
+      </p>
+      <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-sm text-slate-700">
+        <li>
+          Exclua no Sienge a nota de compra <span className="font-semibold tabular-nums">Nº {sequential}</span> (ou peça ao Suprimentos para
+          excluí-la).
+        </li>
+        <li>
+          Volte aqui, escreva o motivo e confirme. O Obra 360 confere no Sienge que a nota sumiu, marca a entrada como “Excluída” e libera a
+          chave da NF-e para ser bipada de novo.
+        </li>
+      </ol>
+      <form className="flex flex-col gap-3" onSubmit={event => void submit(event)} noValidate>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={`${ids}reason`} className="text-sm font-semibold text-slate-800">
+            Motivo da exclusão <span className="font-normal text-slate-500">(obrigatório)</span>
+          </label>
+          <textarea
+            ref={reasonField}
+            id={`${ids}reason`}
+            className="field min-h-24 resize-y"
+            value={reason}
+            onChange={event => setReason(event.target.value)}
+            maxLength={EXCLUSION_REASON_MAX}
+            disabled={sending}
+            required
+            aria-invalid={shortNow || undefined}
+            aria-describedby={`${ids}count${shortNow ? ` ${ids}short` : ''}`}
+            placeholder="Ex.: nota lançada no pedido errado; o Suprimentos excluiu no Sienge para lançar de novo."
+          />
+          <p id={`${ids}count`} className="text-xs text-slate-500 tabular-nums">
+            {size} de {EXCLUSION_REASON_MAX} caracteres · mínimo {EXCLUSION_REASON_MIN}
+          </p>
+          {shortNow && (
+            <p id={`${ids}short`} className="text-xs font-semibold text-rose-800">
+              Escreva o motivo da exclusão (pelo menos {EXCLUSION_REASON_MIN} caracteres).
+            </p>
+          )}
+        </div>
+        {error && (
+          <p role="alert" className="callout callout-danger">
+            {error}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="submit" className="button-danger min-h-11" disabled={sending}>
+            {sending ? 'Conferindo no Sienge…' : 'Conferir e excluir'}
+          </button>
+          {sending && (
+            <span role="status" className="text-xs text-slate-500">
+              Conferindo se a nota de compra {sequential} ainda está no Sienge…
+            </span>
+          )}
+        </div>
+      </form>
+    </section>
   );
 }

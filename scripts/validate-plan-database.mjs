@@ -199,6 +199,22 @@ try {
     db.exec("insert into work_contractors (work_id, company_key, company, hub_id, cnpj) values ('w', 'gama', 'Gama', 'h3', '123')"),
   );
   assert.equal((await db.query("select count(*)::int n from work_contractors where work_id = 'w'")).rows[0].n, 1);
+  // Entrada de nota excluída (0075): `excluded` passa pela verificação da situação, situação inventada não, e a
+  // excluída não segura a chave da NF-e (o índice único parcial da 0069 só olha `sending` e `launched`).
+  const nfe = '4'.repeat(44);
+  const entryRow = (id, status) =>
+    db.query(
+      'insert into stock_entries (id, work_id, cost_center_id, nfe_key, nfe_number, nfe_series, status, created_by) values ($1, $2, 32, $3, 71660, 1, $4, $5)',
+      [id, 'w', nfe, status, 'u'],
+    );
+  await entryRow('entrada-excluida', 'excluded');
+  await assert.rejects(entryRow('entrada-invalida', 'apagada'));
+  await entryRow('entrada-nova-1', 'launched');
+  await assert.rejects(entryRow('entrada-nova-2', 'sending'));
+  await db.exec(
+    "update stock_entries set stock_unmoved = '{995}', excluded_by_name = 'Fabiana', exclusion_reason = 'teste' where id = 'entrada-excluida'",
+  );
+  assert.deepEqual((await db.query("select stock_unmoved from stock_entries where id = 'entrada-excluida'")).rows[0].stock_unmoved, [995]);
   // Acessos (0051): sessão nova depois de 30 min sem uso, nunca mais que o relógio (duas abas), leitura numa ida só,
   // guarda de 13 meses e funções só para a chave de serviço.
   const person = '00000000-0000-4000-8000-000000000051';
@@ -251,7 +267,7 @@ try {
   assert.equal((await db.query("select access_report('2027-12-20', '2027-12-20') r")).rows[0].r.usage.length, 1);
   await db.exec('reset role');
   console.log(
-    'PostgreSQL isolado: migrações, metadados, conflito de versão, rollback, base imutável, histórico append-only, exclusão autorizada, snapshot por obra (0027), gravação parcial (só o que mudou), ordem da planilha (0036), local da linha (0039), acessos (0051), empreiteiros ligados ao Hub (0074) e RPCs sem acesso público: OK',
+    'PostgreSQL isolado: migrações, metadados, conflito de versão, rollback, base imutável, histórico append-only, exclusão autorizada, snapshot por obra (0027), gravação parcial (só o que mudou), ordem da planilha (0036), local da linha (0039), acessos (0051), empreiteiros ligados ao Hub (0074), entrada de nota excluída (0075) e RPCs sem acesso público: OK',
   );
 } finally {
   await db.close();

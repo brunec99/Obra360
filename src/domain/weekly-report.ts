@@ -62,7 +62,10 @@ import type { PortfolioRow, PortfolioShort } from '../modules/dashboard/portfoli
  *   para "Sem dado de…": a entrada de nota é nova e ainda não é usada em todas). Colunas: lançadas (com o valor),
  *   divergentes (com os fornecedores), falhas no lançamento (com as recusadas pelo Sienge) e dias da emissão à
  *   entrada (média e máximo). Com duas obras ou mais, uma nota com o total. Divergência e falha viram o 9º ponto de
- *   atenção (o último, o primeiro a sair quando já há oito). Sem a leitura das entradas, a seção some.
+ *   atenção (o último, o primeiro a sair quando já há oito). Sem a leitura das entradas, a seção some. Desde
+ *   11/12/2026 o detalhe de "Lançadas" diz as lançadas com insumo fora do estoque do Sienge (em âmbar; também entram
+ *   no 9º ponto de atenção, para conferir com o Suprimentos) e as excluídas (a nota de compra excluída no Sienge e a
+ *   exclusão conferida; não contam como lançadas nem somam valor), e a nota do total também.
  * - NCs da FVS (10/12/2026, pendência C2 da etapa 1): o detalhe da célula "Curto prazo" ganha "NCs da FVS: 3
  *   programadas · 2 Sim · 1 Não" quando a obra programou alguma NC na semana (linhas levadas pelo painel "NCs da
  *   FVS"); sem NC programada, nada muda. */
@@ -696,8 +699,19 @@ const daysLabel = (value: number) => `${formatDecimal(roundTo(value, 1), 1)} ${v
 
 function entryCells(entries: StockEntryWeek): ReportCell[] {
   const cell = (main: string, extra: Omit<ReportCell, 'main'> = {}): ReportCell => filled(main, extra).cell;
+  // O valor das lançadas, as lançadas com insumo fora do estoque e as excluídas (as duas desde 11/12/2026).
+  const launchedDetail = [
+    entries.launched ? formatStockMoney(entries.launchedValue) : '',
+    entries.unstocked ? `${formatInt(entries.unstocked)} com insumo fora do estoque` : '',
+    entries.excluded ? count(entries.excluded, 'excluída', 'excluídas') : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return [
-    cell(formatInt(entries.launched), entries.launched ? { detail: formatStockMoney(entries.launchedValue) } : {}),
+    cell(formatInt(entries.launched), {
+      ...(launchedDetail ? { detail: launchedDetail } : {}),
+      ...(entries.unstocked ? { detailTone: 'warn' as const } : {}),
+    }),
     cell(formatInt(entries.divergent), {
       ...(entries.divergent ? { tone: 'bad' as const } : {}),
       ...(entries.bySupplier.length ? { detail: supplierList(entries.bySupplier) } : {}),
@@ -725,8 +739,14 @@ function entriesSection(list: readonly WorkContext[]): ReportSection | undefined
     const total = (pick: (entries: StockEntryWeek) => number) => sum(used, item => pick(item.entries));
     const launched = total(entries => entries.launched);
     const refused = total(entries => entries.refused);
+    const excluded = total(entries => entries.excluded);
+    const unstocked = total(entries => entries.unstocked);
+    const launchedNote = [
+      launched ? formatStockMoney(total(entries => entries.launchedValue)) : '',
+      unstocked ? `${formatInt(unstocked)} com insumo fora do estoque` : '',
+    ].filter(Boolean);
     footnotes.push(
-      `Total: ${count(launched, 'nota lançada', 'notas lançadas')}${launched ? ` (${formatStockMoney(total(entries => entries.launchedValue))})` : ''}, ${count(
+      `Total: ${count(launched, 'nota lançada', 'notas lançadas')}${launchedNote.length ? ` (${launchedNote.join('; ')})` : ''}, ${count(
         total(entries => entries.divergent),
         'divergente',
         'divergentes',
@@ -734,7 +754,7 @@ function entriesSection(list: readonly WorkContext[]): ReportSection | undefined
         total(entries => entries.failed),
         'falha',
         'falhas',
-      )} no lançamento${refused ? `, ${count(refused, 'recusada', 'recusadas')} pelo Sienge` : ''}.`,
+      )} no lançamento${refused ? `, ${count(refused, 'recusada', 'recusadas')} pelo Sienge` : ''}${excluded ? `, ${count(excluded, 'excluída', 'excluídas')}` : ''}.`,
     );
   }
   return {
@@ -1068,10 +1088,12 @@ function attentionOf(list: readonly WorkContext[], sources: WeeklyReportSources,
     } else out.push(`Estoque abaixo do mínimo: ${count(total, 'item', 'itens')} ${byWorkList(below)}.`);
   }
 
-  // 9. Entradas de nota divergentes (com os fornecedores) e falhas no lançamento (07/12/2026).
+  // 9. Entradas de nota divergentes (com os fornecedores), falhas no lançamento (07/12/2026) e lançadas com insumo fora
+  // do estoque do Sienge (11/12/2026).
   const divergent = ranked(list.map(work => ({ name: work.name, count: work.entries?.divergent ?? 0 })));
   const failed = ranked(list.map(work => ({ name: work.name, count: work.entries?.failed ?? 0 })));
-  if (divergent.length || failed.length) {
+  const unstocked = ranked(list.map(work => ({ name: work.name, count: work.entries?.unstocked ?? 0 })));
+  if (divergent.length || failed.length || unstocked.length) {
     const suppliers = suppliersOf(list);
     const shown = suppliers.slice(0, 3);
     const parts = [
@@ -1088,6 +1110,13 @@ function attentionOf(list: readonly WorkContext[], sources: WeeklyReportSources,
             'falha no lançamento',
             'falhas no lançamento',
           )} ${byWorkList(failed)}, a conferir no Sienge`
+        : '',
+      unstocked.length
+        ? `${count(
+            sum(unstocked, item => item.count),
+            'nota lançada',
+            'notas lançadas',
+          )} com insumo fora do estoque do Sienge ${byWorkList(unstocked)}, a conferir com o Suprimentos`
         : '',
     ].filter(Boolean);
     out.push(`Entradas de nota: ${parts.join('; ')}.`);

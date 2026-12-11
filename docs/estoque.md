@@ -865,6 +865,148 @@ diferente é erro"), a NF-e de 5 un de desinfetante contra o pedido em litros tr
 - Pendente: QA logado em produção com a NF-e 54351 e o primeiro
   lançamento real (só com OK). A resposta ao grupo da Coordenação de Suprimentos não foi enviada.
 
+### Insumo fora do estoque e excluir o lançamento (11/12/2026)
+
+**Situação: V1.31.1. Migração `0075_stock_entry_exclusion.sql` aplicada no `takt-hub` em 11/12/2026, antes da
+publicação, com o OK do dono do produto.**
+
+#### De onde veio
+
+Em 11/12/2026 a Fabiana (Suprimentos) fez o primeiro lançamento real pela tela: NF-e 71660 da URCONSIL, Atmos, PP 31894,
+nota de compra 35451, R$ 124,20 (10 un de detergente). No mesmo dia a Giovanna aprovou o fluxo pelo WhatsApp e mandou
+quatro pontos. Este trabalho atende dois deles; os outros dois (lançar pela chave de acesso, por causa do NCM, e
+quantidade do pedido editável em pedido parcial) seguem abertos. A resposta a ela foi enviada no mesmo dia, com o OK do
+dono do produto, e já anunciava as duas mudanças.
+
+A tela de resultado mostrou "+10 un" com "Saldo agora 0 un". A leitura do Sienge, feita só para consulta em 11/12/2026,
+explicou o caso:
+
+- A nota 35451 existe e o PP 31894 ficou atendido com 10 un (`GET /purchase-invoices/deliveries-attended`). O corpo
+  enviado (empresa 10, fornecedor 1361, entrega do item 1, saldo mantido) estava certo.
+- O item da nota veio com `flagStockMovement: "N"` e sem `stockMovementNumber`. Não houve movimento de estoque: dos
+  2.350 movimentos do centro de custo 32 em 12 meses, nenhum é de detergente (insumo 995).
+- Isso não é coisa da API. Notas lançadas à mão também deixam insumo fora do estoque. Na nota 35366 (INTEGRADOR, sem
+  chave) o arame entrou e o aço CA-50 8 mm não. Na 35449 (TIFANY.SANTOS) o CA-50 10 mm entrou e o 8 mm e o CA-60 não.
+  Nos dois casos o pedido e a apropriação são iguais. O que decide é o cadastro do insumo no Sienge, que a API não
+  mostra (`building-cost-estimations/{obra}/resources` só traz id, descrição, unidade e categoria). Nas notas lançadas
+  pela chave pelos almoxarifes (35403 e 35411) todos os itens movimentaram.
+- Consequência para o código: o comentário "é essa ligação que dá a entrada no estoque do Sienge" estava errado. A
+  ligação baixa o pedido; quem decide se o insumo entra na posição é o Sienge.
+- Achado lateral, sem efeito: `GET /purchase-invoices/{n}` devolve `companyId` diferente da lista
+  (`GET /purchase-invoices?...`): 13 × 10 na 35451, 8 × 7 em outras. A lista bate com a empresa do empreendimento.
+
+#### Comportamento
+
+1. **Aviso de insumo fora do estoque.** Depois de lançar, a rota lê os itens da nota criada
+   (`GET /purchase-invoices/{n}/items`, sem memória). Os insumos com algum item `flagStockMovement` diferente de "S" e
+   sem número de movimento vão para `stock_entries.stock_unmoved`. Na tela D, a coluna "Entrou" desses insumos diz
+   "Não entrou", com a quantidade "baixada do pedido" embaixo. A frase de cima passa a "1 de 2 insumos entraram no
+   estoque" ou "O insumo não entrou no estoque do Sienge". Uma caixa âmbar explica que é regra do cadastro do insumo
+   no Sienge, e não falha do Obra 360, e manda falar com o Suprimentos se o insumo deveria entrar. Se essa leitura
+   falhar, a entrada fica "não conferida" (nulo) e a tela mostra como antes: a nota já está lançada.
+2. **Excluir o lançamento.** A API do Sienge não exclui nota de compra. No detalhe da entrada (visão "Entradas"),
+   "Excluir lançamento" explica os dois passos: excluir a nota de compra no Sienge e depois confirmar aqui, com motivo
+   obrigatório (5 a 500 caracteres). A rota relê a nota pelo número interno (`GET /purchase-invoices/{n}`). Se ainda
+   existe (mesmo número e fornecedor), recusa: "A nota de compra 35451 ainda está no Sienge…". Se voltou 404, ou se o
+   número interno agora é de outra nota, marca a entrada como `excluded` ("Excluída"), com quando, quem e o motivo, e
+   descarta a posição e os pedidos guardados, porque o saldo do pedido voltou. Pode excluir a lançada e a falha em que
+   o Sienge criou a nota sem os itens.
+3. **A chave fica livre.** O índice único parcial da chave (0069) só olha `sending` e `launched`, e a conferência de
+   nota repetida no Sienge não acha mais a nota. Por isso a mesma NF-e pode ser bipada de novo, sem mexer no índice.
+4. A excluída aparece como "Excluída" (tom neutro) na visão "Entradas", com filtro próprio, e no Dashboard geral, na
+   aba 0, no PDF, no resumo semanal e na Claudia. Ela não conta como lançada nem soma valor. O resumo ganhou
+   `excluded` e `unstocked` (lançadas com insumo fora do estoque).
+
+#### Decisões tomadas na implementação, a conferir com o dono do produto
+
+- **Quem exclui:** quem pode movimentar o estoque (`canWriteStock`: módulo, obra e papel diferente de consulta), o
+  mesmo que lança. A proteção é o Sienge: o Obra 360 só marca depois de conferir que a nota sumiu de lá, e a exclusão
+  no Sienge tem as permissões dele. Não criei permissão nova.
+- **Insumo em duas linhas da nota com só uma movimentada:** conta como fora do estoque (entrou pela metade).
+- **Nota diferente no mesmo número interno:** vale como excluída. O Sienge não deveria reaproveitar o número.
+- **Entrada lançada antes desta versão:** fica "não conferida" (sem aviso). A única, a da NF-e 71660, foi preenchida
+  à mão com `stock_unmoved = '{995}'` logo depois da 0075 (11/12/2026, com o OK do dono do produto), e passa a mostrar
+  o detergente fora do estoque.
+
+#### Código
+
+- Migração `0075_stock_entry_exclusion.sql`:
+  - troca a verificação da situação (sai toda check de `status`, qualquer que seja o nome, e entra
+    `stock_entries_status_check` com `excluded`);
+  - cria `stock_unmoved integer[]`, `excluded_at`, `excluded_by`, `excluded_by_name` e `exclusion_reason`.
+  - Sem ela, a leitura das entradas responde "indisponível" (a lista pede as colunas novas): **aplicar antes de
+    publicar**. A versão no ar continua funcionando com ela.
+  - Sonda em `migrations.ts` (coluna `exclusion_reason`).
+- `src/domain/stock-entry.ts`:
+  - situação `excluded`;
+  - campos novos em `StockEntryRecord`;
+  - `normalizeInvoiceStockItems`, `unmovedResourcesOf`, `unmovedLinesOf`, `canExcludeStockEntry` e
+    `invoiceStillInSienge`;
+  - ação `excluir` com `reason` em `parseStockEntryRequest`;
+  - `moved` em `StockEntryStockLine`;
+  - mensagens `unmoved`, `stillInSienge`, `excludeNotAllowed` e `excluded`;
+  - `excluded` e `unstocked` no resumo.
+- `src/infrastructure/integrations/sienge/stock-entry.ts`: `readInvoiceStockItems` e `readPurchaseInvoice` (404 vira
+  `found: false`; outro erro sobe).
+- Repositório: colunas novas na leitura e nos conversores, `stockUnmoved` em `finishStockEntry` e `excludeStockEntry`.
+  A troca só vale se a entrada ainda estiver na situação lida; senão devolve nulo.
+- Rota `/api/estoque/entrada`:
+  - leitura dos itens depois de lançar e `moved` nas linhas da tela D;
+  - ação `excluir`;
+  - `storedLaunch` responde a entrada excluída.
+- Telas:
+  - `entry-view.tsx`: aviso e célula "Não entrou";
+  - `entries-view.tsx`: filtro Excluída, selo de insumo fora do estoque, caixa no detalhe e seção "Excluir
+    lançamento" para quem movimenta o estoque;
+  - `stock-overview.tsx`: passa a liberação.
+- Dashboards e PDF (`stock-entry-report.ts`, `stock-portfolio.tsx`, `stock-entry-panel.tsx`,
+  `dashboard-overview.tsx`): coluna "Excluídas" e a linha "N com insumo fora do estoque" no quadro de entradas do
+  Dashboard geral, na aba 0 e no PDF; a lista leva `unmoved`, `excludedAt`, `excludedByName` e `exclusionReason`.
+- Resumo semanal (`weekly-report-types.ts`, `weekly-report.ts`, `stockEntryWeekOf`): a semana conta as excluídas e as
+  lançadas com insumo fora do estoque, e entra o 9º ponto de atenção "N notas lançadas com insumo fora do estoque do
+  Sienge (obra), a conferir com o Suprimentos". O manual do resumo (`manual/resumo-semanal.ts`) explica.
+  `docs/resumo-semanal.md` não foi mexido neste ramo (há edição de outra sessão na pasta principal); o registro fica
+  aqui.
+- Claudia (`agent-module-reports.ts`, `STOCK_TOOL_SPEC`): `consultar_estoque` aceita `situacao: excluida`; a excluída
+  sai com quando, quem e o motivo; a lançada ganha "sem entrada no estoque do Sienge: {insumos}" e passa a pedir
+  atenção em "todas" as obras; a busca acha quem excluiu e o motivo. A descrição explica os dois passos e que a
+  Claudia não lança, não refaz nem exclui nota. "cancelada" não virou sinônimo de "excluida", para não confundir
+  com nota cancelada na SEFAZ. Manual: seção `estoque-entradas` com "Insumo fora do estoque" e "Excluir o
+  lançamento", e ajustes em `estoque-entrada-nota`, `estoque-visao-geral`, `estoque-quem-faz-o-que` e
+  `estoque-dashboard-geral`.
+- Tour: passos "Entradas" da aba 2.5 (`tour/pages/estoque.ts`) e do Dashboard geral (`tour/pages/estoque-geral.ts`)
+  citam a Excluída.
+- **Ficou de fora de propósito:** o prompt do sistema da Claudia (`infrastructure/agent/chat.ts`) e o manual
+  `agente.ts` ainda listam as situações sem "Excluída". A sessão da FVS tem edição não commitada nessas mesmas linhas;
+  acrescentar depois que aquele trabalho entrar no main. O sentido atual continua certo ("você não exclui nota").
+
+#### Validações
+
+- Leituras reais, só consulta (11/12/2026): nota 35451 e itens, PP 31894 (itens, apropriação e entregas atendidas),
+  posição e movimentos do centro de custo 32, notas 35366, 35403, 35411 e 35449, 666 notas de compra de 01/11 a 11/12
+  (348 sem chave) e registro `stock_entries` da NF-e 71660. **Nenhuma gravação** no Sienge nem no banco.
+- Testes de unidade novos:
+  - domínio: itens da nota com as amostras reais, insumos fora, quem pode excluir, nota ainda no Sienge, motivo e
+    resumo;
+  - repositório: conversores da 0075, `stock_unmoved` no fim do lançamento, exclusão condicionada à situação e chave
+    livre depois;
+  - Sienge: itens sem memória, 404 da nota como "não achada" e outra conta.
+- CI completa no worktree (11/12/2026): `verify:portal-kit`, `typecheck`, `lint`, `format:check`, 2.597 testes (0
+  falhas), `validate:migrations` (com as conferências da 0075: `excluded` aceita, situação inventada recusada, a
+  excluída não segura a chave e `stock_unmoved` grava), `build` e e2e (12 de 12).
+- Navegador com APIs simuladas (`next dev`, Supabase falso, Playwright), 1366 px e 390 px:
+  - lista: selo "1 insumo fora do estoque", filtro "Excluída · 1", a excluída com quando, quem e o motivo;
+  - detalhe: caixa "Insumo fora do estoque"; motivo curto barrado; a primeira tentativa recusada ("A nota de
+    compra 35451 ainda está no Sienge…", nada muda); a segunda marca "Excluída", o foco vai para o aviso e a lista
+    se atualiza;
+  - tela D: "1 de 2 insumos entraram no estoque", a caixa âmbar e "Não entrou · 10 un baixados do pedido";
+  - nenhum erro no console além do 409 simulado.
+- 0075 aplicada em 11/12/2026 numa transação, pelo pooler: verificação nova da situação com `excluded`, as cinco
+  colunas no catálogo e a leitura REST com a chave de serviço devolvendo as colunas novas. A NF-e 71660 ficou com
+  `stock_unmoved = {995}`.
+- Pendente: a primeira exclusão real (depende de o Suprimentos excluir uma nota no Sienge) e conferir se o 404 é
+  mesmo a resposta do Sienge para nota excluída.
+
 ## Decisões
 
 1. **Posição sempre do Sienge, sem saldo próprio** (dono do produto, 30/11/2026).

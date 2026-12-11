@@ -62,6 +62,11 @@ const entry = (over: Partial<StockEntryRecord>): StockEntryRecord => {
     siengeStatus: null,
     error: '',
     notifiedAt: null,
+    stockUnmoved: null,
+    excludedAt: null,
+    excludedBy: null,
+    excludedByName: '',
+    exclusionReason: '',
     createdBy: 'u1',
     createdByName: 'Silvio Tito',
     createdAt: '2026-12-01T12:00:00.000Z',
@@ -166,7 +171,7 @@ test('a descrição de consultar_estoque cita as entradas de nota, as situaçõe
     assert.ok(description.includes(piece), piece);
   const properties = STOCK_TOOL_SPEC.input_schema.properties as Record<string, { enum?: string[] }>;
   assert.ok(properties.foco.enum?.includes('notas'));
-  assert.deepEqual(properties.situacao.enum, ['todas', 'lancada', 'divergente', 'falha', 'recusada']);
+  assert.deepEqual(properties.situacao.enum, ['todas', 'lancada', 'divergente', 'falha', 'recusada', 'excluida']);
 });
 
 test('stockReport: a linha das entradas de nota dos últimos 90 dias, com as contas de summarizeStockEntries', () => {
@@ -370,4 +375,113 @@ test('stockModuleReport, todas as obras: a linha das entradas de cada obra e, no
   assert.equal(attention[6], `Atmos. Entradas de nota: ${STOCK_ENTRY_UNAVAILABLE_TEXT}`);
   assert.match(attention[7], /^Com todas as obras saem a linha das entradas de nota/);
   assert.equal(attention.length, 8);
+});
+
+/** 11/12/2026, primeiro lançamento real (NF-e 71660 do Atmos): a nota de compra 35451 foi excluída no Sienge e a
+ * exclusão conferida; bipada de novo, virou a 35452, em que o Sienge baixou o pedido sem dar entrada do detergente. */
+function december11(): StockEntryRecord[] {
+  const detergente = line({
+    index: 2,
+    description: 'DETERGENTE NEUTRO 5L',
+    resourceId: 9801,
+    orderDescription: 'Detergente neutro 5 l',
+    itemNumber: 2,
+  });
+  return [
+    entry({
+      nfeKey: 'K-71660',
+      nfeNumber: 71660,
+      supplierName: 'Comercial Exemplo',
+      purchaseOrderIds: [31700],
+      total: 120,
+      lines: [line({ purchaseOrderId: 31700 }), { ...detergente, purchaseOrderId: 31700 }],
+      invoiceSequential: 35452,
+      stockUnmoved: [9801],
+      createdAt: '2026-12-11T19:00:00.000Z',
+    }),
+    entry({
+      nfeKey: 'K-71660',
+      nfeNumber: 71660,
+      supplierName: 'Comercial Exemplo',
+      purchaseOrderIds: [31700],
+      total: 120,
+      lines: [line({ purchaseOrderId: 31700 }), { ...detergente, purchaseOrderId: 31700 }],
+      invoiceSequential: 35451,
+      status: 'excluded',
+      stockUnmoved: [9801],
+      excludedAt: '2026-12-11T18:20:00.000Z',
+      excludedBy: 'u2',
+      excludedByName: 'Fabiana Mildemberg',
+      exclusionReason: 'Nota lançada no pedido errado; o Suprimentos excluiu no Sienge para lançar de novo.',
+      createdAt: '2026-12-11T13:00:00.000Z',
+    }),
+  ];
+}
+const DEC_11 = '2026-12-11';
+const okDec11 = (list = december11()): StockEntriesState => ({ status: 'ok', from: stockEntryWindow(DEC_11).from, records: list });
+
+test('Excluída e insumo fora do estoque (11/12/2026): a linha do resumo, a situação e as linhas de cada entrada', () => {
+  const lines = stockReport(data(okDec11(), SIENGE_OK), { foco: 'notas' }, DEC_11).split('\n');
+  // A excluída não conta como lançada nem soma valor; a lançada com insumo fora do estoque é contada à parte.
+  assert.equal(
+    lines[2],
+    'Entradas de nota de 13/09/2026 a 11/12/2026 (90 dias): 1 nota lançada no Sienge (R$ 120,00) · 1 lançada com insumo fora do estoque do Sienge (regra do cadastro do insumo) · 0 divergentes · 0 falhas no lançamento · 1 excluída (nota de compra excluída no Sienge) · última em 11/12 16:00.',
+  );
+  assert.ok(lines[3].includes('os insumos "sem entrada no estoque do Sienge"'));
+  assert.ok(lines[3].includes('embaixo da excluída, quando, por quem e o motivo'));
+  assert.deepEqual(lines.slice(4), [
+    '- 11/12 16:00 | NF-e 71660 série 1 | Comercial Exemplo | PP 31700 | R$ 120,00 (2 itens) | Lançada no Sienge (nota de compra 35452) | Silvio Tito',
+    '  - sem entrada no estoque do Sienge: Detergente neutro 5 l',
+    '- 11/12 10:00 | NF-e 71660 série 1 | Comercial Exemplo | PP 31700 | R$ 120,00 (2 itens) | Excluída (a nota de compra 35451 foi excluída no Sienge; a chave da NF-e ficou livre para bipar de novo) | Silvio Tito',
+    '  - excluída em 11/12 15:20 por Fabiana Mildemberg: Nota lançada no pedido errado; o Suprimentos excluiu no Sienge para lançar de novo.',
+  ]);
+  const summary = summarizeStockEntries(december11());
+  assert.deepEqual([summary.launched, summary.excluded, summary.unstocked, summary.launchedValue], [1, 1, 1, 120]);
+});
+
+test('Excluída (11/12/2026): o filtro "situacao" e a busca por quem excluiu e pelo motivo', () => {
+  const excluded = stockReport(data(okDec11(), SIENGE_OK), { foco: 'notas', situacao: 'excluida' }, DEC_11);
+  assert.ok(excluded.includes('Entradas (situação "Excluída"): 1,'));
+  assert.ok(!excluded.includes('| Lançada no Sienge (nota'));
+  assert.ok(stockReport(data(okDec11(), SIENGE_OK), { foco: 'notas', situacao: 'excluídas' }, DEC_11).includes('situação "Excluída"'));
+  const byWho = stockReport(data(okDec11(), SIENGE_OK), { foco: 'notas', busca: 'fabiana' }, DEC_11);
+  assert.ok(byWho.includes('Entradas (com "fabiana"): 1,') && byWho.includes('| Excluída ('));
+  assert.ok(stockReport(data(okDec11(), SIENGE_OK), { foco: 'notas', busca: 'pedido errado' }, DEC_11).includes('| Excluída ('));
+  // Sem nenhuma excluída nem insumo fora do estoque, a linha do resumo fica como era.
+  assert.ok(!stockReport(data(ok(), SIENGE_OK), {}, TODAY).includes('excluída'));
+  assert.ok(!stockReport(data(ok(), SIENGE_OK), {}, TODAY).includes('fora do estoque'));
+});
+
+test('Insumo fora do estoque (11/12/2026): a lançada pede atenção em "todas"; nulo (não conferido) não avisa', () => {
+  const works = [
+    { workId: 'w1', workName: 'Atmos', data: data(okDec11(), SIENGE_OK) },
+    { workId: 'w2', workName: 'Mozine', data: data(ok([]), SIENGE_OK) },
+  ];
+  const attention = stockModuleReport(works, { foco: 'notas' }, DEC_11).split('\n');
+  assert.match(attention[2], /^ {2}- 11\/12 16:00 \| NF-e 71660 .* Lançada no Sienge \(nota de compra 35452\)/);
+  assert.equal(attention[3], '    - sem entrada no estoque do Sienge: Detergente neutro 5 l');
+  // A excluída não pede atenção.
+  assert.ok(!attention.some(item => item.includes('| Excluída (')));
+  assert.match(attention.at(-1) ?? '', /lançada com insumo fora do estoque do Sienge/);
+  // Não conferido (entrada anterior à 0075) ou tudo no estoque: nada a avisar.
+  const unchecked = december11().map(record => ({ ...record, stockUnmoved: null }));
+  assert.ok(!stockReport(data(okDec11(unchecked), SIENGE_OK), { foco: 'notas' }, DEC_11).includes('- sem entrada no estoque'));
+  const allIn = december11().map(record => ({ ...record, stockUnmoved: [] }));
+  assert.ok(!stockReport(data(okDec11(allIn), SIENGE_OK), { foco: 'notas' }, DEC_11).includes('- sem entrada no estoque'));
+});
+
+test('a descrição de consultar_estoque explica a exclusão em dois passos e o insumo fora do estoque', () => {
+  const description = STOCK_TOOL_SPEC.description;
+  for (const piece of [
+    'Excluída',
+    'a API do Sienge não exclui nota de compra',
+    'Excluir lançamento',
+    'não conta como lançada nem soma valor',
+    'sem entrada no estoque do Sienge',
+    'pelo cadastro do insumo',
+    'não lança, não refaz nem exclui nota',
+  ])
+    assert.ok(description.includes(piece), piece);
+  const properties = STOCK_TOOL_SPEC.input_schema.properties as Record<string, { description: string }>;
+  assert.match(properties.situacao.description, /excluida = Excluída/);
 });

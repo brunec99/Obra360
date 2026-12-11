@@ -53,6 +53,11 @@ const entry = (over: Partial<StockEntryRecord> = {}): StockEntryRecord => ({
   siengeStatus: 201,
   error: '',
   notifiedAt: null,
+  stockUnmoved: null,
+  excludedAt: null,
+  excludedBy: null,
+  excludedByName: '',
+  exclusionReason: '',
   createdBy: 'u-1',
   createdByName: 'Silvio Tito',
   createdAt: '2026-12-03T15:00:00.000Z',
@@ -129,6 +134,67 @@ test('linha da lista: enxuta, fornecedor pelo CNPJ quando sem nome, motivo só n
   assert.equal(stockEntryListItem(entry({ status: 'failed', error: 'recusou' })).error, 'recusou');
   assert.equal(stockEntryListItem(entry({ status: 'refused', error: 'recusou' })).error, 'recusou');
   assert.equal(stockEntryListItem(entry({ status: 'launched', error: 'resto' })).error, '');
+  // Nas outras situações, nada de insumo fora do estoque nem de exclusão.
+  assert.deepEqual([item.unmoved, item.excludedAt, item.excludedByName, item.exclusionReason], [[], null, '', '']);
+});
+
+/** 11/12/2026, primeiro lançamento real: a NF-e 71660 lançada (nota de compra 35451), excluída no Sienge e conferida;
+ * bipada de novo como a 35452, em que o Sienge baixou o pedido sem dar entrada do detergente no estoque. */
+const DETERGENTE = {
+  index: 1,
+  description: 'DETERGENTE NEUTRO 5L',
+  unit: 'UN',
+  quantity: 2,
+  unitNet: 60,
+  totalNet: 120,
+  purchaseOrderId: 31700,
+  itemNumber: 1,
+  resourceId: 9801,
+  orderDescription: 'Detergente neutro 5 l',
+  orderUnit: 'un',
+  orderNetPrice: 60,
+  open: 2,
+  pairOrigin: 'nota' as const,
+  issues: [],
+};
+const EXCLUDED = entry({
+  id: 'x-35451',
+  nfeKey: 'K-71660',
+  status: 'excluded',
+  total: 120,
+  lines: [DETERGENTE],
+  invoiceSequential: 35451,
+  stockUnmoved: [9801],
+  excludedAt: '2026-12-04T18:20:00.000Z',
+  excludedBy: 'u-2',
+  excludedByName: 'Fabiana Mildemberg',
+  exclusionReason: 'Nota lançada no pedido errado.',
+  createdAt: '2026-12-04T13:00:00.000Z',
+});
+const UNSTOCKED = entry({
+  id: 'l-35452',
+  nfeKey: 'K-71660',
+  total: 120,
+  lines: [DETERGENTE],
+  invoiceSequential: 35452,
+  stockUnmoved: [9801],
+  createdAt: '2026-12-04T19:00:00.000Z',
+});
+
+test('linha da lista (11/12/2026): insumos fora do estoque na lançada; quando, quem e o motivo na excluída', () => {
+  const launched = stockEntryListItem(UNSTOCKED);
+  assert.deepEqual(launched.unmoved, ['Detergente neutro 5 l']);
+  assert.equal(launched.excludedAt, null);
+  const excluded = stockEntryListItem(EXCLUDED);
+  // A excluída não leva o aviso do estoque (a nota já não está no Sienge).
+  assert.deepEqual(excluded.unmoved, []);
+  assert.deepEqual(
+    [excluded.status, excluded.excludedAt, excluded.excludedByName, excluded.exclusionReason],
+    ['excluded', '2026-12-04T18:20:00.000Z', 'Fabiana Mildemberg', 'Nota lançada no pedido errado.'],
+  );
+  // Não conferido (nulo) ou tudo no estoque (vazio): nada a avisar.
+  assert.deepEqual(stockEntryListItem(entry({ stockUnmoved: null })).unmoved, []);
+  assert.deepEqual(stockEntryListItem(entry({ stockUnmoved: [] })).unmoved, []);
 });
 
 test('entradas do período da mais nova para a mais antiga; divergências por fornecedor com as obras', () => {
@@ -149,6 +215,8 @@ test('Dashboard geral: números por obra, soma, fornecedores e todas as entradas
       divergent: 1,
       failed: 0,
       refused: 0,
+      excluded: 0,
+      unstocked: 0,
       launchedValue: 100,
       averageDays: 2,
       maxDays: 2,
@@ -194,6 +262,8 @@ test('semana: os campos do resumo; só "lançando" ainda conta como uso; sem ent
     divergent: 1,
     failed: 1,
     refused: 0,
+    excluded: 0,
+    unstocked: 0,
     launchedValue: 0,
     averageDays: null,
     maxDays: null,
@@ -293,6 +363,34 @@ test('resumo semanal: seção "Entradas de nota (2.5)" depois de Controles, só 
   // A ordem das seções: prazo, controles (sem dado aqui), entradas, sst, uso.
   const keys = report.sections.map(item => item.key);
   assert.ok(keys.indexOf('entradas') > keys.indexOf('prazo'));
+});
+
+test('resumo semanal (11/12/2026): lançadas com insumo fora do estoque e excluídas no detalhe, no total e na atenção', () => {
+  const base = sources(true);
+  const records = [...RECORDS, EXCLUDED, UNSTOCKED];
+  const week = stockEntryWeeks(['atm', 'brz', 'tau'], records, { start: WEEK, end: '2026-12-05' });
+  assert.deepEqual([week.atm.launched, week.atm.unstocked, week.atm.excluded, week.atm.launchedValue], [2, 1, 1, 220]);
+  const report = buildWeeklyReport({ ...base, current: { ...base.current, entries: week } });
+  const section = sectionOf(report.sections, 'entradas');
+  assert.ok(section);
+  assert.deepEqual(section.rows[0].cells[0], {
+    main: '2',
+    detail: `${formatStockMoney(220)} · 1 com insumo fora do estoque · 1 excluída`,
+    detailTone: 'warn',
+  });
+  // Brizz não teve nenhuma das duas: a célula fica como era.
+  assert.deepEqual(section.rows[1].cells[0], { main: '0' });
+  assert.deepEqual(section.footnotes, [
+    `Total: 2 notas lançadas (${formatStockMoney(220)}; 1 com insumo fora do estoque), 2 divergentes, 1 falha no lançamento, 1 excluída.`,
+  ]);
+  assert.ok(
+    report.attention.includes(
+      'Entradas de nota: 2 notas divergentes (Atmos 1, Brizz 1), de Strobel (2); 1 falha no lançamento (Brizz), a conferir no Sienge; 1 nota lançada com insumo fora do estoque do Sienge (Atmos), a conferir com o Suprimentos.',
+    ),
+  );
+  const email = renderWeeklyReport(report);
+  assert.ok(email.text.includes('1 com insumo fora do estoque · 1 excluída'));
+  assert.ok(email.html.includes('1 com insumo fora do estoque'));
 });
 
 test('resumo semanal: sem a leitura das entradas, a seção e o ponto de atenção somem', () => {

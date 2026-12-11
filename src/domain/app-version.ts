@@ -41,7 +41,19 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.31.1',
+    date: '2026-12-11',
+    level: 'feature',
+    title: 'Estoque: aviso de insumo que não entrou no estoque e excluir o lançamento de uma nota',
+    changes: [
+      'Entrada de nota (2.5): depois de lançar, o Obra 360 confere no Sienge o que de fato entrou no estoque. O insumo que o Sienge deixou fora aparece como “Não entrou”, com a quantidade baixada do pedido, e um aviso explica que isso é regra do cadastro do insumo no Sienge.',
+      'Visão “Entradas”: “Excluir lançamento”. Primeiro exclua a nota de compra no Sienge, porque a API dele não exclui. Depois confirme aqui com o motivo: o Obra 360 confere que a nota sumiu, marca a entrada como “Excluída” e libera a chave da NF-e para nova entrada.',
+      'A situação “Excluída” e as lançadas com insumo fora do estoque aparecem também no Dashboard geral, na aba 0, no resumo semanal e nas respostas da Claudia.',
+    ],
+  },
+  {
     version: '1.30.1',
+    commit: '30f2a27d3750',
     date: '2026-12-11',
     level: 'feature',
     title: 'Empreiteiros ligados ao cadastro único do Hub e NCs da FVS por empreiteiro',

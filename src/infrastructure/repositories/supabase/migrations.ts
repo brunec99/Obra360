@@ -411,6 +411,15 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
     critical: false,
   },
   {
+    migration: '0075_stock_entry_exclusion',
+    label:
+      'Estoque: excluir o lançamento de uma entrada de nota (depois de excluída no Sienge) e insumos que o Sienge lançou sem entrada no estoque',
+    probe: { kind: 'column', table: 'stock_entries', column: 'exclusion_reason' },
+    effect:
+      'A entrada de nota do módulo 2.5 (Estoque) fica indisponível: não lista as entradas, não avisa o Suprimentos nem lança a nota no Sienge. Posição, saída bipada, movimentações e análises seguem normais.',
+    critical: false,
+  },
+  {
     migration: '0074_work_contractors',
     label: 'Empreiteiros e equipes: cada empresa da obra ligada ao empreiteiro do cadastro único do Hub (id e CNPJ)',
     probe: { kind: 'table', table: 'work_contractors' },

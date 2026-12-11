@@ -34,7 +34,12 @@ import { DashboardTabs, type DashboardExtraTab } from '../dashboard-tabs';
  * dias (a aba não tem filtro de período): por obra, notas lançadas, valor lançado, divergentes, falhas, média e
  * máximo de dias da emissão à entrada e a última entrada; as divergências por fornecedor juntando as obras; e as
  * entradas do período, as 10 mais novas com "Ver todas (N)". As entradas vêm do banco do Obra 360 e aparecem mesmo
- * com a obra sem leitura do Sienge; sem a migração 0069 o quadro diz isso e o resto da aba segue. A aba não tem PDF. */
+ * com a obra sem leitura do Sienge; sem a migração 0069 o quadro diz isso e o resto da aba segue. A aba não tem PDF.
+ *
+ * 11/12/2026 (primeiro lançamento real): a coluna "Excluídas" (a nota de compra foi excluída no Sienge e a exclusão
+ * conferida no Obra 360; não conta como lançada nem soma valor) e, embaixo das lançadas, as lançadas com insumo fora
+ * do estoque do Sienge. Na lista, a excluída diz quando, por quem e o motivo (resumido; inteiro ao passar o mouse) e a
+ * lançada com insumo fora do estoque ganha o aviso com os insumos. */
 
 type PortfolioWorks = StockPortfolioWork[];
 const TIME = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
@@ -204,7 +209,11 @@ const ENTRY_TONE: Record<StockEntryStatus, string> = {
   failed: 'bg-rose-50 text-rose-800',
   refused: 'bg-rose-50 text-rose-800',
   sending: 'bg-slate-100 text-slate-600',
+  excluded: 'bg-slate-100 text-slate-600',
 };
+/** O motivo da exclusão na lista: resumido (o inteiro vai no `title`). */
+const REASON_CHARS = 90;
+const brief = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 const TH = 'px-3 py-2.5 font-semibold';
 const TD = 'px-3 py-2';
 
@@ -228,14 +237,24 @@ function ExpandButton({ open, total, gender, onClick }: { open: boolean; total: 
 function SummaryCells({ summary }: { summary: StockEntrySummary | undefined }) {
   if (!summary)
     return (
-      <td colSpan={6} className={`${TD} text-slate-400`}>
+      <td colSpan={7} className={`${TD} text-slate-400`}>
         —
       </td>
     );
   const muted = (value: number) => (value ? 'font-semibold text-slate-900' : 'text-slate-400');
   return (
     <>
-      <td className={`${TD} text-right tabular-nums ${muted(summary.launched)}`}>{summary.launched}</td>
+      <td className={`${TD} text-right tabular-nums`}>
+        <span className={muted(summary.launched)}>{summary.launched}</span>
+        {summary.unstocked > 0 && (
+          <small
+            className="block text-xs text-amber-800"
+            title="O Sienge lançou a nota e baixou o pedido sem dar entrada do insumo no estoque"
+          >
+            {summary.unstocked} com insumo fora do estoque
+          </small>
+        )}
+      </td>
       <td className={`${TD} text-right tabular-nums ${summary.launchedValue ? 'text-slate-900' : 'text-slate-400'}`}>
         {summary.launchedValue ? formatStockMoney(summary.launchedValue) : '—'}
       </td>
@@ -249,6 +268,9 @@ function SummaryCells({ summary }: { summary: StockEntrySummary | undefined }) {
             +{summary.refused} {summary.refused === 1 ? 'recusada' : 'recusadas'} pelo Sienge
           </small>
         )}
+      </td>
+      <td className={`${TD} text-right tabular-nums ${summary.excluded ? 'font-semibold text-slate-600' : 'text-slate-400'}`}>
+        {summary.excluded}
       </td>
       <td className={`${TD} text-right tabular-nums`}>
         {summary.averageDays === null ? (
@@ -280,8 +302,9 @@ function Entries({ works, entries }: { works: PortfolioWorks; entries?: StockPor
         )}
       </h2>
       <p className="mt-0.5 text-xs text-slate-500">
-        Notas bipadas na aba 2.5: lançadas no Sienge, divergentes (avisadas ao Suprimentos) e falhas no lançamento. Dias = da emissão da
-        nota ao registro da entrada.
+        Notas bipadas na aba 2.5: lançadas no Sienge, divergentes (avisadas ao Suprimentos), falhas no lançamento e excluídas (a nota de
+        compra foi excluída no Sienge e a exclusão conferida aqui). Insumo fora do estoque = o Sienge lançou a nota e baixou o pedido sem
+        dar entrada do insumo (regra do cadastro do insumo no Sienge). Dias = da emissão da nota ao registro da entrada.
       </p>
     </div>
   );
@@ -307,7 +330,7 @@ function Entries({ works, entries }: { works: PortfolioWorks; entries?: StockPor
       ) : (
         <>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] border-collapse text-sm" aria-label="Entradas de nota por obra">
+            <table className="w-full min-w-[900px] border-collapse text-sm" aria-label="Entradas de nota por obra">
               <thead>
                 <tr className="text-xs text-slate-500">
                   <th scope="col" className={`${TH} px-4 text-left`}>
@@ -324,6 +347,9 @@ function Entries({ works, entries }: { works: PortfolioWorks; entries?: StockPor
                   </th>
                   <th scope="col" className={`${TH} text-right`}>
                     Falhas
+                  </th>
+                  <th scope="col" className={`${TH} text-right`} title="Nota de compra excluída no Sienge e exclusão conferida no Obra 360">
+                    Excluídas
                   </th>
                   <th scope="col" className={`${TH} text-right`} title="Média das lançadas, da emissão da nota ao registro da entrada">
                     Emissão → entrada
@@ -444,6 +470,9 @@ function Entries({ works, entries }: { works: PortfolioWorks; entries?: StockPor
 }
 
 function EntryRow({ entry, work }: { entry: StockEntryListItem; work: string }) {
+  const excludedBy = [entry.excludedAt ? `em ${dateTime(entry.excludedAt)}` : '', entry.excludedByName ? `por ${entry.excludedByName}` : '']
+    .filter(Boolean)
+    .join(' ');
   const detail =
     entry.status === 'divergent'
       ? `${entry.failing} ${entry.failing === 1 ? 'linha' : 'linhas'} com erro`
@@ -451,7 +480,13 @@ function EntryRow({ entry, work }: { entry: StockEntryListItem; work: string }) 
         ? `nota de compra ${entry.invoiceSequential}`
         : entry.status === 'failed' && entry.invoiceSequential
           ? `excluir a nota ${entry.invoiceSequential} no Sienge`
-          : '';
+          : entry.status === 'excluded'
+            ? `excluída${excludedBy ? ` ${excludedBy}` : ''}`
+            : '';
+  // O motivo inteiro e os insumos fora do estoque ficam também no `title` da célula.
+  const title = [entry.error, entry.exclusionReason, entry.unmoved.length ? `Fora do estoque no Sienge: ${entry.unmoved.join('; ')}` : '']
+    .filter(Boolean)
+    .join('\n');
   return (
     <tr className="border-t border-slate-100">
       <td className="whitespace-nowrap px-4 py-2 text-slate-600">{dateTime(entry.createdAt)}</td>
@@ -467,11 +502,19 @@ function EntryRow({ entry, work }: { entry: StockEntryListItem; work: string }) 
       </td>
       <td className={`${TD} text-slate-900`}>{entry.supplier || '—'}</td>
       <td className={`${TD} text-right tabular-nums text-slate-900`}>{formatStockMoney(entry.total)}</td>
-      <td className={TD} title={entry.error || undefined}>
+      <td className={`${TD} max-w-[280px]`} title={title || undefined}>
         <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${ENTRY_TONE[entry.status]}`}>
           {STOCK_ENTRY_STATUS_LABEL[entry.status]}
         </span>
         {detail && <small className="block text-xs text-slate-500">{detail}</small>}
+        {entry.exclusionReason && (
+          <small className="block text-xs italic text-slate-500">“{brief(entry.exclusionReason, REASON_CHARS)}”</small>
+        )}
+        {entry.unmoved.length > 0 && (
+          <small className="block text-xs font-semibold text-amber-800">
+            Fora do estoque no Sienge: {brief(entry.unmoved.join('; '), REASON_CHARS)}
+          </small>
+        )}
       </td>
       <td className={`${TD} text-right tabular-nums`}>
         {entry.days === null ? (

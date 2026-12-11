@@ -16,9 +16,12 @@ import type { ManualSection } from './types';
  * seção `estoque-unidade-de-movimento` explica (separada da `estoque-entrada-nota` para nenhuma das duas passar do
  * limite de uma consulta ao manual).
  *
- * Atenção ao atualizar: em 07/12/2026 a entrada de nota dependia de o Sienge liberar ao usuário de API a leitura de
- * "Notas Fiscais Eletrônicas" e a gravação de "Nota Fiscal de Compra", e nenhuma nota real tinha sido lançada por
- * ela. Depois da liberação e do primeiro uso real, reveja a "Situação" de `estoque-entradas`.
+ * Em 07/12/2026 a entrada de nota dependia de o Sienge liberar ao usuário de API a leitura de "Notas Fiscais
+ * Eletrônicas" e a gravação de "Nota Fiscal de Compra". O primeiro lançamento real foi em 11/12/2026 (NF-e 71660 do
+ * Atmos, nota de compra 35451 no Sienge), e dele vieram dois pedidos do Suprimentos, descritos em `estoque-entradas`
+ * (a "Situação" foi revista): o aviso do insumo que o Sienge lança na nota sem dar entrada no estoque (regra do
+ * cadastro do insumo lá) e "Excluir lançamento" (a API do Sienge não exclui nota de compra: o Suprimentos exclui lá e o
+ * Obra 360 confere e marca a entrada "Excluída", liberando a chave da NF-e).
  *
  * Atenção ao atualizar: até 30/11/2026 nenhum lançamento real de saída tinha sido feito pelo Obra 360 (a
  * tela foi conferida com dados simulados). Depois do primeiro uso real, reveja a seção `estoque-bipar`.
@@ -82,7 +85,7 @@ No cabeçalho ficam três botões: **"Insumos e etiquetas"** (o cadastro de insu
 
 ### Bipagem
 
-A **saída** pode ser bipada no Obra 360 (câmera do celular ou leitor de código de barras), pelo botão **"Bipar saída"**: ao registrar, o sistema **lança o movimento de saída no Sienge**, e esse lançamento não pode ser desfeito pelo Obra 360. A **entrada** é a nota fiscal: pelo botão **"Entrada de nota"** (desde 07/12/2026) o almoxarife bipa a chave da NF-e, o Obra 360 confere a nota com o pedido de compra e, só se bater, lança a nota de compra no Sienge, e os insumos entram no estoque (veja a seção da entrada de nota); a nota também pode ser lançada direto no Sienge, como antes. **Ajuste de contagem** não existe aqui: é lançado no Sienge (veja a seção da bipagem).
+A **saída** pode ser bipada no Obra 360 (câmera do celular ou leitor de código de barras), pelo botão **"Bipar saída"**: ao registrar, o sistema **lança o movimento de saída no Sienge**, e esse lançamento não pode ser desfeito pelo Obra 360. A **entrada** é a nota fiscal: pelo botão **"Entrada de nota"** (desde 07/12/2026) o almoxarife bipa a chave da NF-e, o Obra 360 confere a nota com o pedido de compra e, só se bater, lança a nota de compra no Sienge, e os insumos entram no estoque conforme o cadastro de cada um no Sienge (veja a seção da entrada de nota); a nota também pode ser lançada direto no Sienge, como antes. **Ajuste de contagem** não existe aqui: é lançado no Sienge (veja a seção da bipagem).
 
 ### Quando o Sienge não pode ser lido
 
@@ -207,7 +210,7 @@ Até 30/11/2026 nenhum lançamento real tinha sido feito por esta tela: se algo 
     screen: 'estoque',
     body: `## Entrada de nota
 
-Desde 07/12/2026 o botão **"Entrada de nota"**, no cabeçalho da aba 2.5, ao lado de "Bipar saída", dá entrada no estoque pela **nota fiscal do fornecedor**. O almoxarife bipa a chave da nota; o Obra 360 traz a nota do Sienge, liga cada item ao pedido de compra, leva a quantidade da nota para a unidade do pedido (desde 09/12/2026, pela unidade de movimento do cadastro do Sienge) e confere, insumo por insumo, a quantidade, o custo unitário, o custo total e o frete. **Se bater**, "Salvar entrada" lança a nota de compra no Sienge, ligada ao pedido, e os insumos entram no estoque. **Se não bater**, nada vai ao Sienge: cada linha diz o erro e a tela oferece "Avisar o Suprimentos".
+Desde 07/12/2026 o botão **"Entrada de nota"**, no cabeçalho da aba 2.5, ao lado de "Bipar saída", dá entrada no estoque pela **nota fiscal do fornecedor**. O almoxarife bipa a chave da nota; o Obra 360 traz a nota do Sienge, liga cada item ao pedido de compra, leva a quantidade da nota para a unidade do pedido (desde 09/12/2026, pela unidade de movimento do cadastro do Sienge) e confere, insumo por insumo, a quantidade, o custo unitário, o custo total e o frete. **Se bater**, "Salvar entrada" lança a nota de compra no Sienge, ligada ao pedido (que é baixado), e os insumos entram no estoque conforme o cadastro de cada um no Sienge. **Se não bater**, nada vai ao Sienge: cada linha diz o erro e a tela oferece "Avisar o Suprimentos".
 
 **Quem pode**: quem tem o módulo Estoque e a obra, menos o papel consulta (a mesma liberação do "Bipar saída"). O botão só aparece na obra ligada a um empreendimento do Sienge (Configurações da obra). O papel consulta vê a visão "Entradas", mas não dá entrada.
 
@@ -251,10 +254,10 @@ Cada erro vem com os dois valores e a diferença, como em "Custo unitário difer
 
 - Clique em **"Salvar entrada"**. O Obra 360 lança a **nota de compra** no Sienge (documento NFE, número, série, fornecedor, empresa, tipo de movimento Compra, data de emissão da nota e, como data de entrada, o dia do lançamento) e os itens a partir das **entregas do pedido**, com as quantidades conferidas **na unidade do pedido** (a quantidade convertida: 25 l, e não 5 un) e o **saldo do pedido mantido**.
 - A **chave da NF-e vai escrita na observação** da nota de compra, junto com o pedido e quem conferiu: a integração do Sienge não aceita a chave no lançamento.
-- Os insumos **entram no estoque na hora**: a tela mostra o que entrou, com o saldo antes e o de agora, relido do Sienge.
+- Os insumos **entram no estoque na hora**: a tela mostra o que entrou, com o saldo antes e o de agora, relido do Sienge. O insumo que o Sienge deixou fora do estoque (regra do cadastro dele no Sienge) sai como **"Não entrou"**, com o aviso (veja a seção da visão Entradas).
 - **Falta o financeiro, no Sienge**: parcelas, vencimento, boleto e título. A Central de Faturas e o Suprimentos seguem como hoje.
 - Se o Sienge **recusar**, a tela mostra o motivo que ele deu e **nada entra no estoque**. Se ele **criar a nota e recusar os itens**, a entrada fica como **"Falha no lançamento"**, com o número da nota no Sienge (veja a seção da visão Entradas).
-- O Obra 360 **nunca tenta de novo sozinho** e não lança a mesma nota duas vezes.
+- O Obra 360 **nunca tenta de novo sozinho** e não lança a mesma nota duas vezes. Para lançar de novo, o lançamento tem de ser **excluído** antes (no Sienge e depois em "Excluir lançamento": veja a seção da visão Entradas).
 
 ### 6. Não bateu
 
@@ -318,9 +321,9 @@ Até 09/12/2026 nenhuma nota real tinha sido lançada com conversão: se algo es
   },
   {
     id: 'estoque-entradas',
-    title: 'Estoque: visão Entradas, nota divergente, falha no lançamento e aviso ao Suprimentos',
+    title: 'Estoque: visão Entradas, nota divergente, falha, excluir o lançamento, insumo fora do estoque e aviso ao Suprimentos',
     summary:
-      'Visão Entradas: situação de cada nota (Divergente, Lançada no Sienge, Falha no lançamento), e-mail ao Suprimentos e o que falta.',
+      'Visão Entradas: situações (Lançada, Divergente, Falha, Excluída), excluir o lançamento, insumo fora do estoque e aviso ao Suprimentos.',
     keywords: [
       'visão entradas',
       'entradas de nota',
@@ -340,21 +343,42 @@ Até 09/12/2026 nenhuma nota real tinha sido lançada com conversão: se algo es
       'notas fiscais eletrônicas',
       'dias da emissão à entrada',
       'fornecedor com divergência',
+      'excluir lançamento',
+      'excluir a entrada',
+      'entrada excluída',
+      'lançar a nota de novo',
+      'insumo fora do estoque',
+      'não entrou no estoque',
+      'nota lançada sem entrada no estoque',
     ],
     screen: 'estoque',
     body: `## A visão "Entradas"
 
-É a quarta visão do alternador da aba 2.5, ao lado de Posição, Movimentações e Análises (desde 07/12/2026). Lista as **entradas de nota da obra feitas pelo Obra 360**, a mais recente primeiro: quando foi bipada, a nota (número e fornecedor), o pedido, o valor, quem bipou e a **situação**. No alto, o filtro das situações que pedem acompanhamento, com a contagem de cada uma (**Divergente**, **Falha no lançamento** e **Lançada no Sienge**), e **"Todas"**: "Recusada pelo Sienge" e "Lançando" só aparecem em "Todas". Clicar numa linha abre a entrada como foi gravada: a chave, o pedido, o confronto item a item com os erros (e, na linha convertida, a conta na unidade do pedido, como "Na unidade do pedido: 5 un = 25 l"), a resposta do Sienge e quando o Suprimentos foi avisado. A visão abre para quem tem o módulo, inclusive o papel consulta. A nota lançada direto no Sienge não aparece aqui: aparece em Movimentações.
+É a quarta visão do alternador da aba 2.5, ao lado de Posição, Movimentações e Análises (desde 07/12/2026). Lista as **entradas de nota da obra feitas pelo Obra 360**, a mais recente primeiro: quando foi bipada, a nota (número e fornecedor), o pedido, o valor, quem bipou e a **situação**. No alto, o filtro das situações, com a contagem de cada uma (**Divergente**, **Falha no lançamento**, **Lançada no Sienge** e, desde 11/12/2026, **Excluída**), e **"Todas"**: "Recusada pelo Sienge" e "Lançando" só aparecem em "Todas". Clicar numa linha abre a entrada como foi gravada: a chave, o pedido, o confronto item a item com os erros (e, na linha convertida, a conta na unidade do pedido, como "Na unidade do pedido: 5 un = 25 l"), a resposta do Sienge e quando o Suprimentos foi avisado. A visão abre para quem tem o módulo, inclusive o papel consulta. A nota lançada direto no Sienge não aparece aqui: aparece em Movimentações.
 
 ### As situações
 
-- **Lançada no Sienge**: a nota de compra foi criada no Sienge, com os itens, e os insumos entraram no estoque. A linha traz o número da nota de compra no Sienge.
+- **Lançada no Sienge**: a nota de compra foi criada no Sienge, com os itens, e o pedido foi baixado. A linha traz o número da nota de compra no Sienge e, se algum insumo ficou fora do estoque, o selo **"1 insumo fora do estoque"** (veja abaixo).
 - **Divergente**: o confronto não bateu e alguém clicou em "Avisar o Suprimentos". Nada foi ao Sienge. Corrigida, a mesma nota pode ser bipada de novo; se bater, ganha uma linha "Lançada no Sienge" e a divergente fica na lista como histórico.
-- **Falha no lançamento**: o Sienge **criou a nota de compra e recusou os itens** (a linha traz o número da nota criada), ou **não confirmou** o lançamento. No primeiro caso, o Suprimentos **exclui a nota no Sienge** antes de bipar de novo: a integração não exclui nota. No segundo, confira no Sienge se a nota foi criada antes de qualquer nova tentativa.
+- **Falha no lançamento**: o Sienge **criou a nota de compra e recusou os itens** (a linha traz o número da nota criada), ou **não confirmou** o lançamento. No primeiro caso, o Suprimentos **exclui a nota no Sienge** e depois alguém confirma em **"Excluir lançamento"** (veja abaixo), e aí a nota pode ser bipada de novo. No segundo, confira no Sienge se a nota foi criada antes de qualquer nova tentativa.
 - **Recusada pelo Sienge**: o Sienge recusou a nota e nada foi criado lá; a resposta dele fica gravada. Resolva o que ele apontou (em geral com o Suprimentos) e bipe de novo.
 - **Lançando**: só durante a gravação. Se ficar assim, o lançamento foi interrompido: confira no Sienge antes de bipar de novo.
+- **Excluída** (desde 11/12/2026): a nota de compra foi excluída no Sienge e a exclusão foi conferida pelo Obra 360. O detalhe mostra quando, quem excluiu e o motivo. Ela fica na lista como histórico, **não conta como lançada nem soma valor**, e a chave da NF-e fica **livre para ser bipada de novo**.
 
 Em nenhum caso o Obra 360 tenta de novo sozinho.
+
+### Insumo fora do estoque
+
+O Sienge pode lançar a nota e **baixar o pedido sem dar entrada do insumo no estoque**: quem decide é o **cadastro do insumo no Sienge**, insumo por insumo (o mesmo acontece em nota lançada à mão). Visto no primeiro lançamento real, em 11/12/2026. Por isso, depois de lançar, o Obra 360 lê a nota no Sienge e avisa: na tela do lançamento o insumo sai como **"Não entrou"**; na lista, a lançada ganha o selo **"N insumos fora do estoque"**; no detalhe, o aviso diz quais. **Não é falha do Obra 360** e nada precisa ser refeito aqui. Se o insumo deveria entrar no estoque desta obra, **fale com o Suprimentos**, que acerta o cadastro no Sienge.
+
+### Excluir o lançamento
+
+A **API do Sienge não exclui nota de compra**. Por isso a exclusão tem dois passos, nesta ordem:
+
+1. **Excluir a nota de compra no Sienge**: quem faz é o Suprimentos (ou quem tem acesso a isso no Sienge).
+2. **Confirmar no Obra 360**: no detalhe da entrada, **"Excluir lançamento"**, escreva o **motivo** (obrigatório, de 5 a 500 caracteres) e clique em **"Conferir e excluir"**. O Obra 360 confere no Sienge que a nota sumiu e marca a entrada como **Excluída**.
+
+Se a nota ainda estiver no Sienge, a tela diz isso e **nada muda**: exclua lá primeiro. Dá para excluir a **lançada** e a **falha no lançamento** em que o Sienge chegou a criar a nota de compra. O botão aparece para quem movimenta o estoque da obra (a mesma liberação de "Bipar saída"; o papel consulta não vê). Excluída a entrada, a nota pode ser bipada e lançada de novo. A assistente não exclui: ela só diz quais foram excluídas, quando, por quem e o motivo.
 
 ### "Avisar o Suprimentos" e o e-mail
 
@@ -363,15 +387,16 @@ Em nenhum caso o Obra 360 tenta de novo sozinho.
 
 ### Os números da entrada de nota
 
-Contam as entradas pelo dia em que foram bipadas: **notas lançadas** e o valor, **divergentes** (a mesma nota avisada várias vezes conta uma; a que divergiu e depois foi lançada conta nas duas), **falhas no lançamento**, a **média de dias entre a emissão da nota e a entrada** (só das lançadas) e os **fornecedores com divergência**. Aparecem no Dashboard geral (aba Estoque), na aba 0 da obra, no relatório semanal de sábado (bloco "Entradas de nota" da semana) e na assistente, que lê as entradas de cada obra e só lê.
+Contam as entradas pelo dia em que foram bipadas: **notas lançadas** e o valor (e, desde 11/12/2026, quantas tiveram **insumo fora do estoque**), **divergentes** (a mesma nota avisada várias vezes conta uma; a que divergiu e depois foi lançada conta nas duas), **falhas no lançamento**, **excluídas** (desde 11/12/2026; não entram nas lançadas nem no valor), a **média de dias entre a emissão da nota e a entrada** (só das lançadas) e os **fornecedores com divergência**. Aparecem no Dashboard geral (aba Estoque), na aba 0 da obra, no relatório semanal de sábado (bloco "Entradas de nota" da semana) e na assistente, que lê as entradas de cada obra e só lê.
 
-### Situação em 07/12/2026
+### Situação em 11/12/2026
 
-- O Sienge precisa liberar ao usuário de integração do Obra 360 a **leitura de "Notas Fiscais Eletrônicas"** e a **gravação de "Nota Fiscal de Compra"** (pedido ao TI do Sienge em 07/12/2026). Até lá, a tela avisa ("O Sienge ainda não liberou a leitura de notas fiscais eletrônicas…" ou "…a gravação de nota fiscal de compra…") e nada é lançado: lance a nota direto no Sienge.
+- O **primeiro lançamento real** foi em 11/12/2026, no Atmos (NF-e 71660, nota de compra 35451 no Sienge). Dele vieram o aviso do insumo fora do estoque e "Excluir lançamento".
+- Se a tela avisar que o Sienge **não liberou** a leitura de notas fiscais eletrônicas ou a gravação de nota fiscal de compra, nada é lançado: lance a nota direto no Sienge.
 - O fiscal precisa aceitar a nota lançada **sem a chave no campo próprio** (a chave vai na observação).
-- Se a tela disser que a entrada de nota está **indisponível**, falta preparar o banco de dados (uma atualização a aplicar); o resto do estoque segue normal.
+- Se a tela disser que a entrada de nota (ou a exclusão) está **indisponível**, falta preparar o banco de dados (uma atualização a aplicar); o resto do estoque segue normal.
 - No Tauá, a nota e os pedidos são lidos, e a nota é lançada, no **Sienge da Dreamis**, como o resto do estoque da obra.
-- Até 07/12/2026 nenhuma nota real tinha sido lançada por esta tela: se algo estiver diferente deste manual, vale a tela.
+- Se algo estiver diferente deste manual, vale a tela.
 
 ### Fica fora desta etapa
 
@@ -649,6 +674,7 @@ Não existe um papel "almoxarife" no sistema: o almoxarife é a pessoa que tem o
 - Traz um insumo do cadastro da empresa para a obra.
 - **Bipa a saída**, que é lançada no Sienge (veja a seção da bipagem).
 - Dá **entrada de nota** (desde 07/12/2026): bipa a chave da NF-e e, se a nota bater com o pedido de compra, a nota de compra é lançada no Sienge; se não bater, avisa o Suprimentos (veja a seção da entrada de nota).
+- Confirma a **exclusão do lançamento** (desde 11/12/2026), depois que a nota de compra foi excluída no Sienge (veja a seção da visão Entradas).
 
 ### O papel consulta
 
@@ -807,10 +833,10 @@ A matriz mostra onde está o material, mas **não transfere**: a transferência 
 
 ### Entradas de nota
 
-Desde 07/12/2026 os números das **entradas de nota** de cada obra também entram no Dashboard geral (aba Estoque), na aba 0 da obra e no relatório semanal: notas lançadas no Sienge, divergentes, falhas no lançamento, a média de dias entre a emissão da nota e a entrada e os fornecedores com divergência. Eles vêm do registro do Obra 360, não do Sienge, e por isso aparecem mesmo quando a posição de uma obra não pôde ser lida (veja a seção da visão Entradas).
+Desde 07/12/2026 os números das **entradas de nota** de cada obra também entram no Dashboard geral (aba Estoque), na aba 0 da obra e no relatório semanal: notas lançadas no Sienge, divergentes, falhas no lançamento, a média de dias entre a emissão da nota e a entrada e os fornecedores com divergência. Desde 11/12/2026 entram também as **excluídas** (coluna própria; na lista, quando, por quem e o motivo) e as lançadas com **insumo fora do estoque** do Sienge (embaixo das lançadas; na lista, quais insumos). Eles vêm do registro do Obra 360, não do Sienge, e por isso aparecem mesmo quando a posição de uma obra não pôde ser lida (veja a seção da visão Entradas).
 
 ### Pela assistente
 
-Também dá para perguntar à assistente pela posição, pelos alertas e pelo valor do estoque de uma obra, pelas entradas de nota (quais divergiram, quais falharam, de que fornecedor), ou pelo resumo de todas. Ela consulta o mesmo dado do Sienge e o registro das entradas de nota e responde; quando uma obra não pôde ser lida, ela diz o motivo em vez de um número.`,
+Também dá para perguntar à assistente pela posição, pelos alertas e pelo valor do estoque de uma obra, pelas entradas de nota (quais divergiram, quais falharam, quais foram excluídas e por quê, quais tiveram insumo fora do estoque, de que fornecedor), ou pelo resumo de todas. Ela consulta o mesmo dado do Sienge e o registro das entradas de nota e responde; quando uma obra não pôde ser lida, ela diz o motivo em vez de um número.`,
   },
 ];

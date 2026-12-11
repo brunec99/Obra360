@@ -6,6 +6,7 @@ import {
   STOCK_ENTRY_MOVEMENT_TYPE,
   buildInvoiceDeliveries,
   buildInvoiceHeader,
+  canExcludeStockEntry,
   citedPurchaseOrder,
   confrontEntry,
   descriptionSimilarity,
@@ -14,10 +15,12 @@ import {
   entryUnitOptions,
   formatCnpj,
   invoiceSequentialOf,
+  invoiceStillInSienge,
   isOpenPurchaseOrder,
   nfeKeyDigit,
   nfeNoteRefusal,
   normalizeDeliverySchedules,
+  normalizeInvoiceStockItems,
   normalizeNfeItems,
   normalizeNfeNote,
   normalizePurchaseInvoices,
@@ -35,6 +38,8 @@ import {
   sameUnit,
   summarizeStockEntries,
   unitFactorLabel,
+  unmovedLinesOf,
+  unmovedResourcesOf,
   withSchedules,
   withUnits,
   type DeliverySchedule,
@@ -1201,6 +1206,11 @@ const entry = (over: Partial<StockEntryRecord>): StockEntryRecord => ({
   siengeStatus: null,
   error: '',
   notifiedAt: null,
+  stockUnmoved: null,
+  excludedAt: null,
+  excludedBy: null,
+  excludedByName: '',
+  exclusionReason: '',
   createdBy: 'u-tito',
   createdByName: 'Silvio Tito',
   createdAt: '2026-12-07T12:00:00.000Z',
@@ -1249,6 +1259,8 @@ test('summarizeStockEntries: período em dias de Brasília, divergente repetida 
     divergent: 3,
     failed: 1,
     refused: 1,
+    excluded: 0,
+    unstocked: 0,
     launchedValue: 8304.61,
     // 6, 2 e 0 dias: 2,67 arredondado a uma casa.
     averageDays: 2.7,
@@ -1280,6 +1292,8 @@ test('summarizeStockEntries: sem período conta tudo; sem registro, tudo zerado'
     divergent: 0,
     failed: 0,
     refused: 0,
+    excluded: 0,
+    unstocked: 0,
     launchedValue: 0,
     averageDays: null,
     maxDays: null,
@@ -1641,4 +1655,107 @@ test('parseStockEntryRequest: unidade de movimento escolhida, com ou sem trocar 
     [{ nfeIndex: 1, orderItem: 'x', unit: 'un' }],
   ])
     assert.throws(() => parseStockEntryRequest({ action: 'conferir', key, pairs }), /Pares inválidos\./);
+});
+
+// ----- Insumo fora do estoque e exclusão do lançamento (11/12/2026) -----
+
+test('itens da nota de compra: movimentou pelo flag "S" ou pelo número do movimento; sem insumo fica de fora', () => {
+  // Amostras reais de 11/12/2026: a nota 35451 (detergente do Atmos, sem movimento) e a 35366 (arame entrou, aço não).
+  const items = normalizeInvoiceStockItems({
+    results: [
+      { resourceId: 995, detailItemDescription: 'Detergente', flagStockMovement: 'N', stockMovementNumber: null },
+      { resourceId: 176, detailItemDescription: 'Arame Recozido 18 BWG', flagStockMovement: 'S', stockMovementNumber: 92997 },
+      { resourceId: 162, detailItemDescription: 'Aço CA-50 8,0 mm', flagStockMovement: 'N', stockMovementNumber: null },
+      { resourceId: '7503', flagStockMovement: ' s ', stockMovementNumber: null },
+      { resourceId: 64, flagStockMovement: null, stockMovementNumber: 93060 },
+      { resourceId: null, flagStockMovement: 'S' },
+      'lixo',
+    ],
+  });
+  assert.deepEqual(items, [
+    { resourceId: 995, moved: false },
+    { resourceId: 176, moved: true },
+    { resourceId: 162, moved: false },
+    { resourceId: 7503, moved: true },
+    { resourceId: 64, moved: true },
+  ]);
+  assert.deepEqual(normalizeInvoiceStockItems(null), []);
+});
+
+test('insumos fora do estoque: sem repetir, na ordem; o insumo em duas linhas com uma só movimentada conta como fora', () => {
+  assert.deepEqual(
+    unmovedResourcesOf([
+      { resourceId: 995, moved: false },
+      { resourceId: 176, moved: true },
+      { resourceId: 162, moved: false },
+      { resourceId: 162, moved: false },
+      { resourceId: 176, moved: false },
+    ]),
+    [995, 162, 176],
+  );
+  assert.deepEqual(unmovedResourcesOf([{ resourceId: 1, moved: true }]), []);
+  assert.deepEqual(unmovedResourcesOf([]), []);
+});
+
+test('insumos fora do estoque com a descrição do pedido; nulo ou vazio não lista nada', () => {
+  const record = {
+    stockUnmoved: [995, 7],
+    lines: [
+      { resourceId: 995, orderDescription: 'Detergente', description: 'DETERGENTE NEUTRO 5L' },
+      { resourceId: 8, orderDescription: '', description: 'Outro' },
+    ] as unknown as StockEntryRecord['lines'],
+  };
+  assert.deepEqual(unmovedLinesOf(record), [
+    { resourceId: 995, description: 'Detergente' },
+    { resourceId: 7, description: 'insumo 7' },
+  ]);
+  assert.deepEqual(unmovedLinesOf({ ...record, stockUnmoved: null }), []);
+  assert.deepEqual(unmovedLinesOf({ ...record, stockUnmoved: [] }), []);
+});
+
+test('excluir: só a lançada ou a falha em que o Sienge criou a nota de compra', () => {
+  assert.equal(canExcludeStockEntry({ status: 'launched', invoiceSequential: 35451 }), true);
+  assert.equal(canExcludeStockEntry({ status: 'failed', invoiceSequential: 35452 }), true);
+  assert.equal(canExcludeStockEntry({ status: 'failed', invoiceSequential: null }), false);
+  assert.equal(canExcludeStockEntry({ status: 'launched', invoiceSequential: null }), false);
+  for (const status of ['divergent', 'sending', 'refused', 'excluded'] as const)
+    assert.equal(canExcludeStockEntry({ status, invoiceSequential: 35451 }), false, status);
+});
+
+test('excluir: a nota ainda está no Sienge só se o número interno trouxer a mesma nota do mesmo fornecedor', () => {
+  const record = { nfeNumber: 71660, supplierId: 1361 };
+  assert.equal(invoiceStillInSienge({ found: false }, record), false);
+  assert.equal(invoiceStillInSienge({ found: true, number: '71660', supplierId: 1361 }, record), true);
+  assert.equal(invoiceStillInSienge({ found: true, number: ' 71660 ', supplierId: null }, record), true);
+  assert.equal(invoiceStillInSienge({ found: true, number: '71661', supplierId: 1361 }, record), false);
+  assert.equal(invoiceStillInSienge({ found: true, number: '71660', supplierId: 99 }, record), false);
+});
+
+test('excluir: o pedido exige o id da entrada e o motivo de 5 a 500 caracteres, com espaços normalizados', () => {
+  const base = { action: 'excluir', key: '', entryId: '5f625a8f-4dd9-4cd5-9f4e-d7dadf5e49d4' };
+  assert.deepEqual(parseStockEntryRequest({ ...base, reason: '  Nota   lançada em duplicidade ' }), {
+    action: 'excluir',
+    key: '',
+    entryId: base.entryId,
+    reason: 'Nota lançada em duplicidade',
+  });
+  assert.throws(() => parseStockEntryRequest({ ...base }), /motivo da exclusão/);
+  assert.throws(() => parseStockEntryRequest({ ...base, reason: ' erro ' }), /pelo menos 5/);
+  assert.throws(() => parseStockEntryRequest({ ...base, reason: 'x'.repeat(501) }), /500 caracteres/);
+  assert.throws(() => parseStockEntryRequest({ action: 'excluir', key: '', reason: 'motivo bom' }), /Identificador/);
+  // As outras ações ignoram o motivo.
+  assert.equal(parseStockEntryRequest({ action: 'conferir', key: 'x', reason: 'qualquer' }).reason, undefined);
+});
+
+test('resumo: excluída não conta como lançada nem soma valor; lançada com insumo fora do estoque conta em "unstocked"', () => {
+  const summary = summarizeStockEntries([
+    entry({ nfeKey: 'X1', status: 'launched', total: 124.2, stockUnmoved: [995] }),
+    entry({ nfeKey: 'X2', status: 'launched', total: 100, stockUnmoved: [] }),
+    entry({ nfeKey: 'X3', status: 'launched', total: 50, stockUnmoved: null }),
+    entry({ nfeKey: 'X4', status: 'excluded', total: 300, stockUnmoved: [7], excludedAt: '2026-12-11T17:00:00.000Z' }),
+  ]);
+  assert.equal(summary.launched, 3);
+  assert.equal(summary.launchedValue, 274.2);
+  assert.equal(summary.excluded, 1);
+  assert.equal(summary.unstocked, 1);
 });

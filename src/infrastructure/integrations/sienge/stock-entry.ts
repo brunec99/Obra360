@@ -3,6 +3,7 @@ import {
   invoiceSequentialOf,
   isOpenPurchaseOrder,
   normalizeDeliverySchedules,
+  normalizeInvoiceStockItems,
   normalizeNfeNote,
   normalizePurchaseInvoices,
   normalizePurchaseOrderItems,
@@ -13,6 +14,7 @@ import {
   withSchedules,
   type InvoiceDelivery,
   type InvoiceHeaderBody,
+  type InvoiceStockItem,
   type NfeKey,
   type NfeNote,
   type PurchaseOrderItem,
@@ -36,6 +38,10 @@ import { enviarConsumo, novoContador, type ContadorSienge } from './consumo';
  *   conversão, 15 minutos (o cadastro muda pouco, e o Suprimentos que cadastrar uma unidade espera no máximo isso);
  * - `findPurchaseInvoices`: as notas de compra já lançadas com o mesmo número, SEM memória, porque é a
  *   conferência de nota repetida (regra 4) e uma resposta velha deixaria lançar em dobro.
+ * - `readInvoiceStockItems` (11/12/2026): os itens da nota de compra recém-lançada, para saber que insumo o Sienge
+ *   deixou fora do estoque (`flagStockMovement`), SEM memória;
+ * - `readPurchaseInvoice` (11/12/2026): a nota de compra pelo número interno, para "Excluir lançamento" conferir
+ *   que ela sumiu do Sienge (404), SEM memória.
  *
  * Gravações (`postInvoiceHeader` e `postInvoiceItems`): uma tentativa só, como toda gravação do
  * `siengeRequest`. Erro de rede ou 5xx sobe como `SiengeError(WRITE_UNCERTAIN)`; recusa 4xx sobe com o
@@ -403,6 +409,33 @@ export async function findPurchaseInvoices(
   return [...bySequential.values()];
 }
 
+/** Os itens da nota de compra criada (`GET /purchase-invoices/{n}/items`), com o movimento de estoque de cada um.
+ * Sem memória: é lida logo depois do lançamento. Erro sobe como `SiengeError`; quem chama segue sem o aviso. */
+export async function readInvoiceStockItems(sequential: number, account: SiengeAccount): Promise<InvoiceStockItem[]> {
+  assertId(sequential, 'Número da nota de compra');
+  return counted(account, async contador =>
+    normalizeInvoiceStockItems({ results: await readList(contador, `/purchase-invoices/${sequential}/items`) }),
+  );
+}
+
+/** A nota de compra pelo número interno (`GET /purchase-invoices/{n}`), sem memória. `found: false` só no 404 (a
+ * nota foi excluída no Sienge); qualquer outro erro sobe como `SiengeError`, e "Excluir lançamento" não marca nada. */
+export async function readPurchaseInvoice(
+  sequential: number,
+  account: SiengeAccount,
+): Promise<{ found: false } | { found: true; number: string; supplierId: number | null }> {
+  assertId(sequential, 'Número da nota de compra');
+  return counted(account, async contador => {
+    try {
+      const body = firstRecord(await getBody(contador, `/purchase-invoices/${sequential}`));
+      return { found: true as const, number: text(body?.number), supplierId: positiveInt(body?.supplierId) };
+    } catch (cause) {
+      if (cause instanceof SiengeError && cause.upstream === 404) return { found: false as const };
+      throw cause;
+    }
+  });
+}
+
 /** Cria o cabeçalho da nota de compra (1ª gravação). O número interno (`sequential`) vem no corpo do 201 ou no
  * `Location`; nulo quando o Sienge não disse nenhum dos dois, e aí quem chama não tem como seguir para os itens.
  * Os `SiengeError` sobem como vieram (`WRITE_UNCERTAIN` em erro de rede ou 5xx). */
@@ -413,8 +446,9 @@ export async function postInvoiceHeader(body: InvoiceHeaderBody, account: Sienge
   });
 }
 
-/** Lança os itens da nota a partir das entregas dos pedidos (2ª gravação): é essa ligação que dá a entrada no
- * estoque do Sienge. Uma tentativa só; os `SiengeError` sobem como vieram. */
+/** Lança os itens da nota a partir das entregas dos pedidos (2ª gravação): essa ligação baixa o pedido. A entrada
+ * no estoque é decisão do Sienge por insumo (`readInvoiceStockItems` diz o que entrou; achado de 11/12/2026). Uma
+ * tentativa só; os `SiengeError` sobem como vieram. */
 export async function postInvoiceItems(
   sequential: number,
   body: { deliveriesOrder: InvoiceDelivery[] },

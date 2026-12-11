@@ -296,7 +296,7 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
           {view === 'insumos' ? (
             <ItemsView {...props} />
           ) : view === 'entradas' ? (
-            <EntriesView workId={workId} today={planning.today} userName={props.userName} />
+            <EntriesView workId={workId} today={planning.today} userName={props.userName} canMove={data.canEdit} />
           ) : sienge.status !== 'ok' ? (
             <SiengeNotice workId={workId} sienge={sienge} retrying={retrying} onRetry={retry} />
           ) : (

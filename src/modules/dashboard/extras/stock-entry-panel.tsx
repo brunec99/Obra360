@@ -32,7 +32,12 @@ import {
  *
  * Na tela as duas listas mostram 5 linhas e "Ver todas (N)"; no papel, as primeiras `STOCK_ENTRY_PAPER_ROWS` e, se
  * passarem disso, a lista inteira nas folhas "Entradas de nota · listas completas" (`stockEntryDetailItems`). O
- * quadro não segue o recorte de empreiteiro nem de pavimento (a nota não tem um nem outro). */
+ * quadro não segue o recorte de empreiteiro nem de pavimento (a nota não tem um nem outro).
+ *
+ * 11/12/2026 (primeiro lançamento real): o número "Excluídas" (a nota de compra foi excluída no Sienge e a exclusão
+ * conferida; não conta como lançada nem soma valor) e, na dica das lançadas, as com insumo fora do estoque do Sienge.
+ * Na lista, embaixo do fornecedor, a excluída diz quando, por quem e o motivo (resumido) e a lançada com insumo fora
+ * do estoque diz quais; a linha quebra para caber, na tela e no papel. */
 
 /** Linhas de cada lista na folha do quadro; passando disso, a lista inteira vai para as listas completas. */
 export const STOCK_ENTRY_PAPER_ROWS = 8;
@@ -53,7 +58,26 @@ const STATUS_TONE: Record<StockEntryStatus, string> = {
   failed: 'bad',
   refused: 'bad',
   sending: 'neutral',
+  excluded: 'neutral',
 };
+/** O motivo da exclusão e os insumos fora do estoque embaixo do fornecedor: resumidos (o inteiro vai no `title`). */
+const NOTE_CHARS = 110;
+const brief = (text: string) => (text.length > NOTE_CHARS ? `${text.slice(0, NOTE_CHARS - 1).trimEnd()}…` : text);
+/** A linha embaixo do fornecedor quebra (a célula da grade não quebra). */
+const NOTE_STYLE = { display: 'block', whiteSpace: 'normal', fontSize: '0.9em', lineHeight: 1.3, marginTop: 1 } as const;
+
+/** O que a entrada pede a mais na lista (11/12/2026): a excluída, quando, por quem e o motivo; a lançada com insumo
+ * fora do estoque do Sienge, quais. Vazio nas demais. */
+function entryNote(entry: StockEntryListItem): { text: string; tone: 'warn' | 'muted' } | null {
+  if (entry.status === 'excluded') {
+    const who = [entry.excludedAt ? `em ${dateTime(entry.excludedAt)}` : '', entry.excludedByName ? `por ${entry.excludedByName}` : '']
+      .filter(Boolean)
+      .join(' ');
+    return { text: `Excluída${who ? ` ${who}` : ''}${entry.exclusionReason ? `: ${entry.exclusionReason}` : ''}`, tone: 'muted' };
+  }
+  if (entry.unmoved.length) return { text: `Sem entrada no estoque do Sienge: ${entry.unmoved.join('; ')}`, tone: 'warn' };
+  return null;
+}
 
 export function stockEntrySuppliersTable(data: StockEntryBlock): GridTable {
   return {
@@ -70,6 +94,7 @@ const entryTitle = (entry: StockEntryListItem) =>
     entry.invoiceSequential ? `nota de compra ${entry.invoiceSequential} no Sienge` : '',
     entry.createdByName ? `por ${entry.createdByName}` : '',
     entry.error,
+    entryNote(entry)?.text ?? '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -85,20 +110,32 @@ export function stockEntriesTable(data: StockEntryBlock): GridTable {
       { label: 'Situação', width: '120px', kind: 'txt' },
       { label: 'Dias', width: '40px', kind: 'plain' },
     ],
-    rows: data.entries.map(entry => ({
-      key: entry.id,
-      title: entryTitle(entry),
-      cells: [
-        dateTime(entry.createdAt),
-        `${entry.nfeNumber}/${entry.nfeSeries}`,
-        entry.supplier || '—',
-        formatStockMoney(entry.total),
-        <span key="situacao" className={`dsh-tag ${STATUS_TONE[entry.status]}`}>
-          {STOCK_ENTRY_STATUS_LABEL[entry.status]}
-        </span>,
-        entry.days === null ? '—' : entry.days,
-      ],
-    })),
+    rows: data.entries.map(entry => {
+      const note = entryNote(entry);
+      return {
+        key: entry.id,
+        title: entryTitle(entry),
+        cells: [
+          dateTime(entry.createdAt),
+          `${entry.nfeNumber}/${entry.nfeSeries}`,
+          note ? (
+            <span key="fornecedor" title={note.text}>
+              {entry.supplier || '—'}
+              <span className={note.tone === 'warn' ? 't-warn' : 'muted'} style={NOTE_STYLE}>
+                {brief(note.text)}
+              </span>
+            </span>
+          ) : (
+            entry.supplier || '—'
+          ),
+          formatStockMoney(entry.total),
+          <span key="situacao" className={`dsh-tag ${STATUS_TONE[entry.status]}`}>
+            {STOCK_ENTRY_STATUS_LABEL[entry.status]}
+          </span>,
+          entry.days === null ? '—' : entry.days,
+        ],
+      };
+    }),
   };
 }
 
@@ -123,7 +160,7 @@ export function StockEntryPanel({ data, variant, ctx }: { data: StockEntryBlock;
     <Frame
       variant={variant}
       title="Aba 2.5 · Entradas de nota"
-      desc={`Notas bipadas na aba 2.5 e registradas de ${dayMonth(data.from)} a ${dayMonth(data.to)}: lançadas no Sienge, divergentes (avisadas ao Suprimentos) e falhas no lançamento. Dias = da emissão da nota ao registro da entrada.`}
+      desc={`Notas bipadas na aba 2.5 e registradas de ${dayMonth(data.from)} a ${dayMonth(data.to)}: lançadas no Sienge, divergentes (avisadas ao Suprimentos), falhas no lançamento e excluídas (nota de compra excluída no Sienge e exclusão conferida aqui). Dias = da emissão da nota ao registro da entrada.`}
       columns="wide"
       more={
         // A lista ocupa a largura toda, na tela e no papel.
@@ -140,13 +177,24 @@ export function StockEntryPanel({ data, variant, ctx }: { data: StockEntryBlock;
       paperColumns={2}
       ctx={ctx}
     >
-      <Block title={`Notas ${ctx.periodOf}`} desc="Divergente = o confronto com o pedido não bateu e nada foi lançado no Sienge.">
+      <Block
+        title={`Notas ${ctx.periodOf}`}
+        desc="Divergente = o confronto com o pedido não bateu e nada foi lançado no Sienge. Insumo fora do estoque = o Sienge lançou a nota e baixou o pedido sem dar entrada do insumo (regra do cadastro do insumo lá)."
+      >
         <div className={`dsh-mini${paper ? ' compact' : ''}`}>
           <Mini
             label="Lançadas no Sienge"
             value={s.launched}
             tone={s.launched > 0 ? 'good' : undefined}
-            hint={formatStockMoney(s.launchedValue)}
+            hint={
+              s.unstocked ? (
+                <>
+                  {formatStockMoney(s.launchedValue)} · <span className="t-warn">{s.unstocked} com insumo fora do estoque</span>
+                </>
+              ) : (
+                formatStockMoney(s.launchedValue)
+              )
+            }
           />
           <Mini label="Divergentes" value={s.divergent} tone={s.divergent > 0 ? 'warn' : undefined} hint="avisadas ao Suprimentos" />
           <Mini
@@ -155,6 +203,7 @@ export function StockEntryPanel({ data, variant, ctx }: { data: StockEntryBlock;
             tone={failTone}
             hint={s.refused ? `${plural(s.refused, 'recusada', 'recusadas')} pelo Sienge` : 'nenhuma recusa do Sienge'}
           />
+          <Mini label="Excluídas" value={s.excluded} hint="nota de compra excluída no Sienge" />
           <Mini
             label="Emissão → entrada"
             value={s.averageDays === null ? '—' : daysText(s.averageDays)}
@@ -205,7 +254,12 @@ export function StockEntryModule({ workId, state, ctx }: { workId: string; state
   if (state.status === 'absent') return null;
   const data = state.status === 'ready' ? state.data : undefined;
   const subtitle = data
-    ? `${dayMonth(data.from)} a ${dayMonth(data.to)} · ${plural(data.summary.launched, 'nota lançada', 'notas lançadas')} · ${plural(data.summary.divergent, 'divergente', 'divergentes')}`
+    ? [
+        `${dayMonth(data.from)} a ${dayMonth(data.to)}`,
+        plural(data.summary.launched, 'nota lançada', 'notas lançadas'),
+        plural(data.summary.divergent, 'divergente', 'divergentes'),
+        ...(data.summary.excluded ? [plural(data.summary.excluded, 'excluída', 'excluídas')] : []),
+      ].join(' · ')
     : '';
   return (
     <section className="dsh-mod" aria-labelledby="dash-entradas-de-nota">

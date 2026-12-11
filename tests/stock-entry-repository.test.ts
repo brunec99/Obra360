@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { StockEntryLine, StockEntryRecord } from '../src/domain/stock-entry';
 import {
   claimStockEntry,
+  excludeStockEntry,
   findActiveStockEntry,
   finishStockEntry,
   getStockEntry,
@@ -108,7 +109,9 @@ beforeEach(() => {
     if (method === 'PATCH') {
       const changed = filtered(params);
       for (const row of changed) Object.assign(row, body);
-      return params.has('select') ? json(changed.map(row => ({ id: row.id }))) : json(undefined, 204);
+      // `select=id` (o encerramento da sending vencida) devolve só os ids; uma lista de colunas, as linhas inteiras.
+      if (!params.has('select')) return json(undefined, 204);
+      return params.get('select') === 'id' ? json(changed.map(row => ({ id: row.id }))) : json(changed);
     }
     let list = filtered(params);
     const order = params.get('order');
@@ -171,6 +174,11 @@ const entry = (over: Partial<StockEntryRecord> = {}): StockEntryRecord => ({
   siengeStatus: null,
   error: '',
   notifiedAt: null,
+  stockUnmoved: null,
+  excludedAt: null,
+  excludedBy: null,
+  excludedByName: '',
+  exclusionReason: '',
   createdBy: 'u-1',
   createdByName: 'Silvio Tito',
   createdAt: '2026-12-07T14:00:00.000Z',
@@ -468,4 +476,92 @@ test('prontidão: outro erro do banco não vira "indisponível"', async () => {
   globalThis.fetch = (async () => json({ code: '57014', message: 'canceling statement due to statement timeout' }, 500)) as typeof fetch;
   assert.equal(await stockEntriesReady(), true);
   await assert.rejects(getStockEntry('entrada-0001'), /Falha ao ler a entrada de nota: canceling statement/);
+});
+
+test('conversores da 0075: insumos fora do estoque como número e exclusão; linha sem as colunas fica "não conferida"', () => {
+  const row = stockEntryToRow(
+    entry({
+      status: 'excluded',
+      stockUnmoved: [995],
+      excludedAt: '2026-12-11T17:00:00.000Z',
+      excludedBy: 'u-2',
+      excludedByName: 'Fabiana Mildemberg',
+      exclusionReason: 'Nota lançada em duplicidade',
+    }),
+  );
+  assert.deepEqual(row.stock_unmoved, [995]);
+  assert.equal(row.exclusion_reason, 'Nota lançada em duplicidade');
+  const back = stockEntryFromRow({ ...row, stock_unmoved: ['995', '0'], excluded_at: '2026-12-11T17:00:00.123456+00:00' });
+  assert.deepEqual(back.stockUnmoved, [995]);
+  assert.equal(back.excludedAt, '2026-12-11T17:00:00.123Z');
+  assert.equal(back.excludedByName, 'Fabiana Mildemberg');
+  const old = { ...row } as Partial<StockEntryRow>;
+  for (const key of ['stock_unmoved', 'excluded_at', 'excluded_by', 'excluded_by_name', 'exclusion_reason'] as const) delete old[key];
+  const before0075 = stockEntryFromRow(old as StockEntryRow);
+  assert.equal(before0075.stockUnmoved, null);
+  assert.equal(before0075.excludedAt, null);
+  assert.equal(before0075.excludedBy, null);
+  assert.equal(before0075.excludedByName, '');
+  assert.equal(before0075.exclusionReason, '');
+});
+
+test('fim do lançamento: os insumos fora do estoque entram no PATCH só quando conferidos (lista, mesmo vazia)', async () => {
+  await claimStockEntry(entry());
+  await finishStockEntry('entrada-0001', {
+    status: 'launched',
+    invoiceSequential: 35451,
+    stockUnmoved: [995],
+    siengeStatus: 201,
+    error: '',
+    now: '2026-12-11T16:16:28.000Z',
+  });
+  assert.deepEqual((writes().at(-1)!.body as Record<string, unknown>).stock_unmoved, [995]);
+  assert.deepEqual((await getStockEntry('entrada-0001'))?.stockUnmoved, [995]);
+
+  await claimStockEntry(entry({ id: 'entrada-0002', nfeKey: KEY_B }));
+  await finishStockEntry('entrada-0002', {
+    status: 'launched',
+    invoiceSequential: 35452,
+    stockUnmoved: null,
+    siengeStatus: 201,
+    error: '',
+    now: '2026-12-11T16:20:00.000Z',
+  });
+  assert.ok(!('stock_unmoved' in (writes().at(-1)!.body as Record<string, unknown>)));
+});
+
+test('exclusão: só troca a linha que ainda está na situação lida, devolve a entrada excluída e libera a chave', async () => {
+  await claimStockEntry(entry());
+  await finishStockEntry('entrada-0001', {
+    status: 'launched',
+    invoiceSequential: 35451,
+    siengeStatus: 201,
+    error: '',
+    now: '2026-12-11T16:16:28.000Z',
+  });
+  const patch = { at: '2026-12-11T17:00:00.000Z', by: 'u-2', byName: 'Fabiana Mildemberg', reason: 'Nota lançada em duplicidade' };
+
+  // A entrada não está mais na situação lida: nada muda e volta nulo.
+  assert.equal(await excludeStockEntry('entrada-0001', { ...patch, from: 'failed' }), null);
+  assert.equal((await getStockEntry('entrada-0001'))?.status, 'launched');
+
+  const excluded = await excludeStockEntry('entrada-0001', { ...patch, from: 'launched' });
+  const write = writes().at(-1)!;
+  assert.equal(write.params.get('id'), 'eq.entrada-0001');
+  assert.equal(write.params.get('status'), 'eq.launched');
+  assert.deepEqual(write.body, {
+    status: 'excluded',
+    excluded_at: '2026-12-11T17:00:00.000Z',
+    excluded_by: 'u-2',
+    excluded_by_name: 'Fabiana Mildemberg',
+    exclusion_reason: 'Nota lançada em duplicidade',
+    updated_at: '2026-12-11T17:00:00.000Z',
+  });
+  assert.equal(excluded?.status, 'excluded');
+  assert.equal(excluded?.excludedByName, 'Fabiana Mildemberg');
+  assert.equal(excluded?.invoiceSequential, 35451);
+
+  // Excluída não é ativa: a mesma NF-e pode ser reservada de novo, e a busca da ativa não a devolve.
+  assert.equal(await findActiveStockEntry(KEY_A), null);
+  assert.deepEqual(await claimStockEntry(entry({ id: 'entrada-0003' })), { outcome: 'claimed' });
 });

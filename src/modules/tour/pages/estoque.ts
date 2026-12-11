@@ -59,6 +59,6 @@ export const steps: TourStep[] = [
   {
     target: 'stock-entries',
     title: 'Entradas',
-    body: 'Abre as entradas de nota da obra e a situação de cada uma: Lançada no Sienge, Divergente (o Suprimentos foi avisado) ou Falha no lançamento (confira no Sienge; se a nota foi criada sem os itens, o Suprimentos a exclui lá). Na lista, clique numa linha para ver o confronto e a resposta do Sienge.',
+    body: 'Abre as entradas de nota da obra e a situação de cada uma: Lançada no Sienge, Divergente (o Suprimentos foi avisado), Falha no lançamento (confira no Sienge; se a nota foi criada sem os itens, o Suprimentos a exclui lá) ou Excluída. Na lista, clique numa linha para ver o confronto e a resposta do Sienge; o selo "fora do estoque" marca o insumo que o Sienge não pôs no estoque. Para desfazer um lançamento, exclua a nota no Sienge e use "Excluir lançamento" no detalhe.',
   },
 ];

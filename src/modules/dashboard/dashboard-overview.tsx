@@ -369,9 +369,10 @@ const HELP = (
     <p>
       <strong>Entradas de nota.</strong> Para quem tem o Estoque, o quadro 2.5 · Entradas de nota mostra as notas bipadas na aba 2.5 e
       registradas no período: lançadas no Sienge (com o valor), divergentes (o confronto com o pedido não bateu e o Suprimentos foi avisado;
-      a mesma nota avisada de novo conta uma vez), falhas no lançamento e recusadas pelo Sienge, e os dias da emissão da nota ao registro da
-      entrada (média e máximo das lançadas). Mostra também as divergências por fornecedor e todas as entradas do período. Só aparece quando
-      houve entrada no período.
+      a mesma nota avisada de novo conta uma vez), falhas no lançamento e recusadas pelo Sienge, excluídas (a nota de compra excluída no
+      Sienge e a exclusão conferida; não contam como lançadas) e os dias da emissão da nota ao registro da entrada (média e máximo das
+      lançadas). Mostra também as divergências por fornecedor e todas as entradas do período: a excluída diz quando, por quem e o motivo, e
+      a lançada em que o Sienge deixou insumo fora do estoque diz quais. Só aparece quando houve entrada no período.
     </p>
     <p>
       <strong>Nada se edita aqui.</strong> Os números saem das abas de origem; "Abrir aba" leva até elas. "Gerar PDF" imprime a página com

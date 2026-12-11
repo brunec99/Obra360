@@ -2,6 +2,7 @@ import type {
   EntryPairChoice,
   StockEntryCheck,
   StockEntryError,
+  StockEntryExcludeResponse,
   StockEntryLaunchResponse,
   StockEntryListResponse,
   StockEntryNoticeResponse,
@@ -182,6 +183,16 @@ export async function launchStockEntry(workId: string, input: StockEntrySendInpu
       { entryId, status: res.status },
     );
   throw requestErrorOf(res.status, body);
+}
+
+/** "Excluir lançamento" (11/12/2026): depois de a nota de compra ser excluída no Sienge, confere que ela sumiu de
+ * lá e marca a entrada como excluída. Nada vai ao Sienge, então qualquer falha é um `StockEntryRequestError` (a nota
+ * ainda no Sienge volta 409 com a frase pronta). Devolve a entrada como ficou. */
+export function excludeStockEntry(
+  workId: string,
+  input: { entryId: string; key: string; reason: string },
+): Promise<StockEntryExcludeResponse> {
+  return sendSafe<StockEntryExcludeResponse>(workId, { action: 'excluir', ...input });
 }
 
 /** As entradas da obra para a visão "Entradas". `available` falso: migração da tabela não aplicada. */
