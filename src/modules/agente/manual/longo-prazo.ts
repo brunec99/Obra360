@@ -718,7 +718,44 @@ Um bloco atrasado (previsto acima do medido) pede o motivo do atraso, escolhido 
 A mesma rodada aberta no computador aparece no celular: um local por vez, escolhido na faixa de cima; cada bloco é um cartão com previsto, anterior, o valor grande com "−" e "+" (de 5 em 5), os atalhos, "Tirar foto" e "Galeria". Avanço sem foto fica destacado e não deixa salvar. Sem sinal ainda não funciona: é preciso conexão para lançar e enviar fotos.
 
 ## Quem mede
-Planejador, gestor e admin medem; o perfil de consulta vê as medições e as fotos, mas não lança.`,
+Planejador, gestor e admin medem; o perfil de consulta vê as medições e as fotos, mas não lança.
+
+O relatório da medição em PDF (botão "Gerar PDF") tem seção própria: "PDF da medição".`,
+  },
+  {
+    id: 'longo-prazo-pdf-medicao',
+    title: 'PDF da medição: relatório com avanço, IDP, serviços e fotos, como no Prevision',
+    summary: 'Botão "Gerar PDF" nas Medições: A4 com avanço, IDP, evolução, serviços e fotos da medição.',
+    keywords: [
+      'gerar pdf',
+      'pdf da medição',
+      'relatório de medição',
+      'relatório da medição',
+      'imprimir medição',
+      'medição em pdf',
+      'relatório do prevision',
+      'fotos da medição',
+      'evolução por medição',
+    ],
+    screen: 'longo-prazo',
+    body: `Desde 10/12/2026 (V1.29.1, pedido do Jonatan no Atmos), na visão "Medições" da aba 1.1, para quem vê a obra (o perfil de consulta também gera).
+
+## Como gerar
+Escolha a medição na lista "Rodadas" e clique em "Gerar PDF", ao lado de "Exportar CSV". O botão mostra "Preparando PDF…" enquanto relê as fotos e abre a janela de impressão do navegador quando elas terminam de carregar. Em "Destino", escolha "Salvar como PDF". O nome sugerido é "Medicao <nº> <código da obra> <dia-mês-ano>", por exemplo "Medicao 05 ATM 10-12-2026". O papel é A4 em pé.
+
+## O que sai no PDF
+- Faixa azul com os logos, "Relatório de medição nº N", a obra, a data da medição e quem salvou; embaixo, quando e por quem o PDF foi gerado e quantos blocos, lançamentos e fotos a medição tem.
+- Quatro cartões: avanço físico acumulado (com o avanço nesta medição, em pontos), previsto até a data da medição (com o desvio), IDP da medição (na cor da faixa: verde a partir de 1,00, amarelo de 0,90 a 0,99, vermelho abaixo) e blocos lançados (com fotos e atrasados).
+- Uma linha diz de onde sai o planejado: a linha de base manual mais recente (sem ela, o cronograma atual) e o peso (custo ou duração). São os mesmos números do quadro "IDP por medição".
+- "Evolução por medição": gráfico do realizado e do planejado acumulados em cada medição até esta, e a tabela com real, planejado, desvio, IDP e avanço de cada uma (as 10 mais recentes; as mais antigas ficam só no gráfico).
+- "Serviços da medição": as mesmas linhas do "Exportar CSV" (os blocos atuais na data e os lançados nas outras abas), agrupadas por local do mais alto para o mais baixo, com previsto, anterior, realizado, avanço, desvio, início e término reais e a observação (atrasado, motivo do atraso, observação, "não lançado").
+- "Fotos da medição": as fotos desta medição, por bloco, três por linha, com o realizado e o avanço na legenda e a data e a hora de cada foto.
+- No rodapé de cada folha, o nome do relatório e "Página n de m".
+
+## Medição em aberto
+O PDF de uma medição ainda em aberto sai com o aviso "Rascunho" e os números como se ela fosse salva agora; eles podem mudar até salvar.
+
+A Claudia não gera o PDF pelo chat: quem pedir deve abrir a visão Medições da obra, escolher a medição e usar "Gerar PDF".`,
   },
   {
     id: 'longo-prazo-idp-custos',

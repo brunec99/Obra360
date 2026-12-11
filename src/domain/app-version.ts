@@ -41,7 +41,19 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.29.1',
+    date: '2026-12-10',
+    level: 'feature',
+    title: 'Medições: relatório da medição em PDF, com avanço, IDP, serviços e fotos',
+    changes: [
+      'Cronograma de longo prazo (1.1), visão Medições: botão “Gerar PDF”, ao lado de “Exportar CSV”, gera o relatório da medição selecionada em A4, como o do Prevision. Na janela de impressão, escolha “Salvar como PDF”.',
+      'O relatório traz o avanço físico acumulado e o avanço nesta medição, o previsto até a data com o desvio, o IDP da medição na cor da faixa, o gráfico e a tabela da evolução medição a medição, os serviços da medição agrupados por local (previsto, anterior, realizado, avanço, desvio, datas reais e observações) e as fotos de cada bloco com legenda.',
+      'Os números são os mesmos do quadro “IDP por medição”: linha de base manual mais recente e o peso da obra (custo ou duração). Medição em aberto sai marcada como rascunho.',
+    ],
+  },
+  {
     version: '1.28.3',
+    commit: 'ff892406b294',
     date: '2026-12-10',
     level: 'fix',
     title: 'Médio prazo: “Definir linha de base” e o salvamento automático gravam muito mais rápido',

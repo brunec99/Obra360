@@ -3111,3 +3111,35 @@ Pedido do usuário logo depois da V1.28.1: "pode deixar a trava bloquear a janel
 **Pendências:**
 - Conferir em produção, depois de publicar, com uma linha de base de verdade.
 - A recarga de `/api/planning` (15,8 MB para o admin, por causa do curto prazo de todas as obras) continua depois de cada gravação do médio prazo, inclusive no salvamento automático. Ela atrasa o fechamento da janela e pesa o navegador. O próximo passo é a tela do médio prazo pedir só o que usa, ou a gravação do plano ser projetada na tela sem a recarga inteira.
+
+## Medições: relatório da medição em PDF (10/12/2026)
+
+**Pedido.** Jonatan (Atmos), por e-mail em 10/12/2026: "Conseguimos criar a opção de gerar um pdf de nossas medições contendo os avanços, IDP, fotos... Como era feito no Prevision?". O usuário pediu para acrescentar o "Gerar PDF" no longo prazo. Versão **V1.29.1**, sem migração.
+
+**Comportamento entregue:**
+- Visão **Medições** da aba 1.1: botão **"Gerar PDF"** entre "Exportar CSV" e "Nova medição". Gera o relatório da medição selecionada na lista "Rodadas", aberta ou salva, para qualquer perfil que veja a obra (consulta incluída, porque só lê).
+- Ao clicar, o botão mostra "Preparando PDF…" e relê a obra em silêncio (`refresh` do `useLob`), para renovar as URLs assinadas das fotos, que valem 1 h. Depois monta a folha no `<body>` (portal), espera as fotos decodificarem (até 20 s) e abre a janela de impressão do navegador. O título da aba vira o nome sugerido do arquivo, "Medicao 05 ATM 10-12-2026". A folha sai do DOM no `afterprint`.
+- A4 em pé, margens de 10 mm, mesmo padrão visual da impressão A3 da Linha de Balanço:
+  - faixa azul com os logos ATR e Takt, "Relatório de medição nº N · obra (código)" e o subtítulo com a data da medição e quem salvou;
+  - linha com quando e por quem o PDF foi gerado e a contagem de blocos, lançamentos e fotos;
+  - quatro cartões: avanço físico acumulado (com o avanço nesta medição), previsto até a data (com o desvio), IDP da medição (na cor da faixa) e blocos lançados (com fotos e atrasados);
+  - a base do planejado por extenso (linha de base manual mais recente ou cronograma atual, peso por custo ou duração);
+  - **Evolução por medição**: gráfico SVG do realizado e do planejado acumulados por medição (eixo X por medição, não por data) e tabela com real, planejado, desvio, IDP e avanço, das 10 mais recentes;
+  - **Serviços da medição**: tabela agrupada por local, do mais alto para o mais baixo, com previsto, anterior, realizado, avanço, desvio, início e término reais e observação (atrasado, motivo do atraso, observação, "não lançado"); o cabeçalho repete em cada folha;
+  - **Fotos da medição**: por bloco, na ordem da tabela, três por linha (4:3), com o realizado, o avanço e o previsto na legenda e a data e hora de cada foto; um bloco não se parte entre folhas;
+  - rodapé de página (`@page` com `@bottom-left` e `@bottom-right`): "Obra 360 · Relatório de medição nº N · obra" e "Página n de m".
+- Medição em aberto: aviso "Rascunho" e números como se fosse salva agora.
+
+**Decisões:**
+- Os números são os do quadro "IDP por medição": `lobPerformance` com a linha de base manual mais recente e o peso da aba. Para a medição em aberto, a mesma conta com ela marcada como salva, numa cópia dos dados. Assim o PDF nunca diverge da tela.
+- As linhas da tabela são as mesmas do "Exportar CSV": atuais na data e os lançados nas outras abas (`reportRows`, sobre o `buildSheet` da folha de medição).
+- Pela impressão do navegador, como as outras impressões do sistema (Linha de Balanço, curto prazo, terminalidade): sem biblioteca nova e sem gerar PDF no servidor. Fica fora a linha de base escolhida no seletor da Linha de Balanço, porque o quadro das Medições também não a usa.
+- Código: `src/modules/longo-prazo/lob/measurement-report.ts` (contas, sem React), `measurement-print.tsx` (a folha) e o botão em `measurements-view.tsx`. Manual da Claudia: seção `longo-prazo-pdf-medicao`.
+
+**Validação:**
+- `tests/lob-measurement-report.test.ts` (9 testes): nome do arquivo, pontos com sinal, série igual à do quadro do IDP, medição antiga com a série parando nela, agrupamento e ordem por local, cartões e cores, fotos só da medição e em ordem de horário, medição em aberto como rascunho e planejado pela linha de base manual.
+- No navegador (`next dev` na 3102, Supabase falso, Playwright com uma obra de exemplo de 5 locais, 5 medições, linha de base "Prevision" e 17 fotos), o botão abriu a impressão com o título "Medicao 05 RH-01 10-12-2026". O `page.pdf()` saiu em 3 folhas A4, com o rodapé "Página n de m", sem erro na página.
+
+**Pendências:**
+- Gerar o PDF de uma medição real logado (Atmos, medição nº 5 do Jonatan) e conferir as fotos de verdade e o tamanho do arquivo.
+- O rodapé com "Página n de m" depende do suporte do navegador a `@page` com margens nomeadas (Chrome e Edge atuais). Em outro navegador o relatório sai igual, só sem o rodapé.

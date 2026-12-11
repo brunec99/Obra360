@@ -1,7 +1,8 @@
 'use client';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Plus, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Download, FileText, Plus, RefreshCw } from 'lucide-react';
 import { editableMeasurement, openMeasurement, type LobData, type LobMeasurement, type LocalDate } from '@/domain/lob';
 import {
   formatIdp,
@@ -23,6 +24,9 @@ import { useLob } from './lob-api';
 import { buildSheet, formatPercent, MeasurementSheet, Pill } from './measurement-sheet';
 import type { LobExecute } from './measurement-photos';
 import { idpReference, IdpWeightNote } from './lob-view';
+import { LOB_PRINT_LOGOS } from './lob-print';
+import { MeasurementPrint } from './measurement-print';
+import { measurementReport } from './measurement-report';
 
 /** Visão "Medições" da aba 1 (modelo de 04/11/2026, tela 4): à esquerda as rodadas da obra e o
  * avanço físico; à direita a medição selecionada (`MeasurementSheet`). Os dados vêm de `useLob`,
@@ -31,6 +35,8 @@ import { idpReference, IdpWeightNote } from './lob-view';
 /** Data civil de hoje no fuso do navegador, para quando o planejamento ainda não respondeu. */
 const localToday = (): LocalDate => new Date().toLocaleDateString('en-CA');
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** Tempo máximo esperando as fotos do PDF antes de abrir a impressão assim mesmo. */
+const PDF_IMAGES_TIMEOUT_MS = 20000;
 const errorMessage = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
 
 /** Rodadas na ordem da lista: a aberta primeiro, depois as fechadas da mais nova à mais antiga. */
@@ -261,17 +267,21 @@ function NewMeasurementDialog({
 // ─── Visão ──────────────────────────────────────────────────────────────────────
 
 export function MeasurementsView({ workId }: { workId: string }) {
-  const { state, reload, execute } = useLob(workId);
+  const { state, reload, refresh, execute } = useLob(workId);
   const planning = usePlanning();
   const { toast } = useToast();
   const [selectedId, setSelectedId] = useState<string>();
   const [creating, setCreating] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  // PDF da medição (10/12/2026): "preparing" relê a obra para renovar as URLs das fotos (valem 1 h);
+  // "printing" monta a folha no <body>, espera as fotos e abre a impressão do navegador.
+  const [pdf, setPdf] = useState<'idle' | 'preparing' | 'printing'>('idle');
 
   const ready = planning.state === 'ready' ? planning : undefined;
   const today = ready?.planning.today ?? localToday();
   const users = ready?.planning.data.users;
   const me = users?.find(u => u.id === ready?.actorId);
+  const work = ready?.planning.data.works.find(w => w.id === workId);
   // Regra 26: consulta vê e não mede. Sem perfil carregado, a tela fica só leitura até ele chegar.
   const readOnly = !me || me.role === 'viewer';
   const authorName = useCallback((id: string) => users?.find(u => u.id === id)?.name ?? 'autor desconhecido', [users]);
@@ -337,6 +347,56 @@ export function MeasurementsView({ workId }: { workId: string }) {
         ? `A medição #${open.number} está em aberto. Salve ou exclua antes de abrir outra.`
         : undefined;
 
+  // Só montado enquanto imprime: a conta refaz o IDP de cada medição, e fora do PDF não precisa existir.
+  const report =
+    pdf === 'printing' && data && selected
+      ? measurementReport({ data, measurement: selected, work: work ? { name: work.name, code: work.code } : undefined, authorName })
+      : undefined;
+  const generatePdf = async () => {
+    if (!data || !selected || pdf !== 'idle') return;
+    setPdf('preparing');
+    // Releitura silenciosa: se falhar, o PDF sai com o que a tela tem.
+    await refresh().catch(() => undefined);
+    setPdf('printing');
+  };
+  useLayoutEffect(() => {
+    if (pdf !== 'printing' || !report) return;
+    const previous = document.title;
+    // O título da aba vira o nome sugerido do PDF.
+    document.title = report.fileName;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const images = Array.from(document.querySelectorAll<HTMLImageElement>('.mp-print-root img'));
+    const loaded = Promise.all(images.map(img => img.decode().catch(() => undefined)));
+    const limit = new Promise<void>(resolve => (timer = setTimeout(resolve, PDF_IMAGES_TIMEOUT_MS)));
+    void Promise.race([loaded, limit]).then(() => {
+      if (!cancelled) window.print();
+    });
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      document.title = previous;
+    };
+  }, [pdf, report?.fileName]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    // Logos em cache desde a abertura; a folha sai do <body> quando a impressão termina.
+    for (const src of LOB_PRINT_LOGOS) new Image().src = src;
+    const after = () => setPdf(current => (current === 'printing' ? 'idle' : current));
+    window.addEventListener('afterprint', after);
+    return () => window.removeEventListener('afterprint', after);
+  }, []);
+  const pdfSheet =
+    report && typeof document !== 'undefined'
+      ? createPortal(
+          <MeasurementPrint
+            report={report}
+            printedAt={`Gerado em ${new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date())} às ${new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date())}`}
+            printedBy={me?.name}
+          />,
+          document.body,
+        )
+      : null;
+
   const exportCsv = () => {
     if (!data || !selected) return;
     downloadCsv(`medicao-${String(selected.number).padStart(2, '0')}-${selected.date}.csv`, measurementCsv(data, selected));
@@ -358,6 +418,17 @@ export function MeasurementsView({ workId }: { workId: string }) {
         <button type="button" className="button-ghost" disabled={!data || !selected} onClick={exportCsv} title="CSV da medição selecionada">
           <Download size={15} aria-hidden />
           Exportar CSV
+        </button>
+        <button
+          data-tour="longo-medicoes-pdf"
+          type="button"
+          className="button-ghost"
+          disabled={!data || !selected || pdf === 'preparing'}
+          onClick={() => (pdf === 'printing' ? window.print() : generatePdf())}
+          title={selected ? `Relatório da medição #${selected.number} em PDF: avanço, IDP, serviços e fotos` : 'Selecione uma medição'}
+        >
+          <FileText size={15} aria-hidden />
+          {pdf === 'preparing' ? 'Preparando PDF…' : 'Gerar PDF'}
         </button>
         <button
           data-tour="longo-medicoes-nova"
@@ -571,6 +642,7 @@ export function MeasurementsView({ workId }: { workId: string }) {
           onClose={() => setCreating(false)}
         />
       )}
+      {pdfSheet}
     </>
   );
 }
