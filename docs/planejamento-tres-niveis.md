@@ -3074,7 +3074,7 @@ Pedido do usuário logo depois da V1.28.1: "pode deixar a trava bloquear a janel
   - com a trava, início, término, duração e espera ficam desabilitados, sem lixeira nem busca, e equipe e início real seguem editáveis;
   - a anotação gravou só `update_activity`;
   - "Liberar datas" habilitou tudo sem perder o que estava digitado, e o cadeado do gráfico passou a "Datas liberadas".
-- Manual da Claudia (seções `longo-prazo-linha-de-balanco` e `longo-prazo-bloco-linhas-restricoes-detalhes`) e o passo "Datas travadas" do tour atualizados. Versão V1.28.2.
+- Manual da Claudia (seções `longo-prazo-linha-de-balanco` e `longo-prazo-bloco-linhas-restricoes-detalhes`) e o passo "Datas travadas" do tour atualizados. **Publicada em 10/12/2026 como V1.28.2, commit `2932315d26c8`** (anterior no ar `6a9dc78d120c`, V1.28.1), sem migração e sem variável nova; CI e Imagem verdes. A V1.28.3 (`ff89240`, médio prazo, de outra sessão) ficou no main sem publicar. Falta uso real logado.
 
 ## Médio prazo: a gravação lê só o cronograma (10/12/2026)
 
