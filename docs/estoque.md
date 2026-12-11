@@ -867,8 +867,8 @@ diferente é erro"), a NF-e de 5 un de desinfetante contra o pedido em litros tr
 
 ### Insumo fora do estoque e excluir o lançamento (11/12/2026)
 
-**Situação: V1.31.1. Migração `0075_stock_entry_exclusion.sql` aplicada no `takt-hub` em 11/12/2026, antes da
-publicação, com o OK do dono do produto.**
+**Situação: publicada como V1.31.1 (`e34a2a57231c`) em 11/12/2026. Migração `0075_stock_entry_exclusion.sql`
+aplicada no `takt-hub` no mesmo dia, antes da publicação, com o OK do dono do produto.**
 
 #### De onde veio
 
@@ -1004,7 +1004,9 @@ explicou o caso:
 - 0075 aplicada em 11/12/2026 numa transação, pelo pooler: verificação nova da situação com `excluded`, as cinco
   colunas no catálogo e a leitura REST com a chave de serviço devolvendo as colunas novas. A NF-e 71660 ficou com
   `stock_unmoved = {995}`.
-- Pendente: a primeira exclusão real (depende de o Suprimentos excluir uma nota no Sienge) e conferir se o 404 é
+- Publicação (11/12/2026): CI e Imagem verdes no GitHub, `ver` com `30f2a27d3750` no ar (ancestral do novo) e
+  `publicar e34a2a57231c` OK; o `ver` seguinte confirmou `e34a2a57231c`.
+- Pendente: QA logado em produção, a primeira exclusão real (depende de o Suprimentos excluir uma nota no Sienge) e conferir se o 404 é
   mesmo a resposta do Sienge para nota excluída.
 
 ## Decisões
