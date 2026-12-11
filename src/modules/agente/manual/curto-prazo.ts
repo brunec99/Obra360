@@ -489,6 +489,7 @@ Nos dois PDFs, o fim do documento traz a faixa do tempo da semana: seis quadros 
       'painel ncs',
       'nc resolvida',
       'nc aberta na fvs',
+      'nc em correção',
       'empreiteiro da nc',
       'sem empreiteiro',
       'fvs no curto prazo',
@@ -501,9 +502,9 @@ Nos dois PDFs, o fim do documento traz a faixa do tempo da semana: seis quadros 
     screen: 'curto-prazo',
     body: `## NCs da FVS na semana (09/12/2026)
 
-Na barra da planilha, ao lado de "Semanas vizinhas", o botão **"NCs da FVS"** (com a quantidade de NCs abertas, quando já lidas) abre um painel encostado à direita da tela, sem esconder a planilha. Ele lista as **não conformidades abertas da obra na FVS** (o sistema de qualidade, à parte do Obra 360), agrupadas por **empreiteiro**, do que tem mais NC aberta para o que tem menos. Cada grupo mostra quantas estão abertas, graves, vencidas e quantas já estão na semana analisada; cada NC traz número, severidade, local (como "PAV 05 › AP 503"), serviço, descrição, prazo (vencida em vermelho) e data de abertura. Aberto ou fechado, o painel fica lembrado no navegador; Esc fecha.
+Na barra da planilha, ao lado de "Semanas vizinhas", o botão **"NCs da FVS"** (com a quantidade de NCs abertas, quando já lidas) abre um painel encostado à direita da tela, sem esconder a planilha. Ele lista as **não conformidades abertas da obra na FVS** (o sistema de qualidade, à parte do Obra 360), agrupadas por **empreiteiro**, do que tem mais NC aberta para o que tem menos. Desde 11/12/2026 a NC **em correção** (o empreiteiro já começou a corrigir) também entra e conta como aberta, com o selo "em correção"; as NCs que a própria FVS não mostra nas telas dela ficam de fora. Cada grupo mostra quantas estão abertas (e quantas delas em correção), graves, vencidas e quantas já estão na semana analisada; cada NC traz número, severidade, local (como "PAV 05 › AP 503"), serviço, descrição, prazo (vencida em vermelho) e data de abertura. Aberto ou fechado, o painel fica lembrado no navegador; Esc fecha.
 
-O painel agrupa as NCs pelo **empreiteiro do cadastro único do Hub** (o mesmo id da FVS e do portal do SST). A empresa da linha é a ligada a esse empreiteiro em **Configurações da obra › Empreiteiros e equipes** (selo "pelo portal"); sem ligação, a que casa pelo nome (selo "pelo nome", com o atalho "Ligar ao portal"); senão, o nome do portal (selo "fora do cadastro").
+O painel agrupa as NCs pelo **empreiteiro que corrige**, no cadastro único do Hub (o mesmo id da FVS e do portal do SST): o responsável terceiro da NC ou, sem responsável, o empreiteiro da ficha. A empresa da linha é a ligada a esse empreiteiro em **Configurações da obra › Empreiteiros e equipes** (selo "pelo portal"); sem ligação, a que casa pelo nome (selo "pelo nome", com o atalho "Ligar ao portal"); senão, o nome do portal (selo "fora do cadastro").
 
 ### Filtrar
 
@@ -513,11 +514,11 @@ Situação (abertas, vencidas, graves, sem empreiteiro), **Ficha / Apontamento**
 
 Marque as NCs (ou a caixa do grupo, que marca todas as visíveis), escolha o Início se não for a segunda-feira e clique em **"Levar N para a semana W"** (W é a semana analisada). Cada NC vira uma linha da semana: Atividade "NC 12 · descrição (local)", Empresa na grafia do cadastro da obra, Equipe quando o empreiteiro tem uma só ou a escolhida no grupo, Início o escolhido e Término o prazo da NC quando cai na semana (senão o início); o responsável é quem levou. Um "Desfazer" devolve o lote inteiro. A mesma NC não entra duas vezes na mesma semana (a NC já levada mostra "na semana W" e fica travada); em outra semana pode, e "Levar ›" leva a ligação junto para a semana seguinte.
 
-NC **sem empreiteiro** na FVS fica num grupo à parte e não pode ser levada: informe o empreiteiro na ficha ou na resolução da NC, na FVS. Empreiteiro "fora do cadastro" é avisado, e a linha sai com o nome do portal.
+NC **sem empreiteiro** na FVS fica num grupo à parte e não pode ser levada: é a NC cujo responsável é da ATR ("responsável: ATR"), foi digitado sem cadastro ("responsável: nome") ou não foi definido. Para levá-la, escolha o empreiteiro responsável na FVS. Empreiteiro "fora do cadastro" é avisado, e a linha sai com o nome do portal.
 
 ### A linha ligada
 
-Ao lado do nome, a linha que veio de uma NC mostra a situação lida da FVS: "NC aberta na FVS", "NC resolvida na FVS em dd/mm" ou "NC encerrada por concessão na FVS" (em verde: confira na obra e marque Sim), "NC cancelada na FVS", ou só "NC da FVS" quando a leitura não está disponível. **Quem encerra a NC é a FVS**, com a foto do depois e a assinatura; o Obra 360 não grava nada nela. O Sim e o Não continuam sendo da obra, e o Não com causa entra no PPC como qualquer linha.
+Ao lado do nome, a linha que veio de uma NC mostra a situação lida da FVS: "NC aberta na FVS", "NC em correção na FVS", "NC resolvida na FVS em dd/mm" (com o empreiteiro que resolveu, quando a FVS informa) ou "NC encerrada por concessão na FVS" (em verde: confira na obra e marque Sim), "NC cancelada na FVS", ou só "NC da FVS" quando a leitura não está disponível. **Quem encerra a NC é a FVS**, com a foto do depois e a assinatura; o Obra 360 não grava nada nela. O Sim e o Não continuam sendo da obra, e o Não com causa entra no PPC como qualquer linha.
 
 ### Onde as NCs programadas aparecem (10/12/2026)
 

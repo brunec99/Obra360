@@ -139,9 +139,9 @@ test('groupNcsByContractor: mais NCs primeiro, grafia do cadastro quando o nome 
   assert.deepEqual(
     groups.map(g => [g.key, g.company, g.registered, g.counts]),
     [
-      ['ajax', 'AJAX Empreiteira', true, { open: 2, grave: 1, overdue: 1 }],
-      ['gesso', 'Comercio e Aplicação de Gesso Minas Ltda', false, { open: 1, grave: 0, overdue: 0 }],
-      [NO_CONTRACTOR, '', false, { open: 1, grave: 0, overdue: 0 }],
+      ['ajax', 'AJAX Empreiteira', true, { open: 2, correcting: 0, grave: 1, overdue: 1 }],
+      ['gesso', 'Comercio e Aplicação de Gesso Minas Ltda', false, { open: 1, correcting: 0, grave: 0, overdue: 0 }],
+      [NO_CONTRACTOR, '', false, { open: 1, correcting: 0, grave: 0, overdue: 0 }],
     ],
   );
   // Com "GESSO MINAS" no cadastro, o nome longo da FVS casa com ele.

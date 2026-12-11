@@ -1,4 +1,14 @@
-import { fvsLocalPath, fvsNcStatusLabel, type FvsNc, type FvsRead, type FvsSheet } from './fvs';
+import {
+  fvsLocalPath,
+  fvsNcContractor,
+  fvsNcKind,
+  fvsNcOpen,
+  fvsNcOtherResponsible,
+  fvsNcStatusLabel,
+  fvsNcVisible,
+  type FvsNc,
+  type FvsRead,
+} from './fvs';
 import { cnpjDigits, companyForHub, type ContractorLink, type ContractorVia } from './hub-contractors';
 import type { WeeklyCommitment } from './entities';
 import { addDays } from './validation';
@@ -18,10 +28,12 @@ import { addDays } from './validation';
 
 // ─── O que a rota devolve ───────────────────────────────────────────────────────
 
-/** Uma NC aberta, como o painel mostra. */
+/** Uma NC pendente (aberta ou em correção), como o painel mostra. */
 export interface FvsNcItem {
   id: string;
   numero: number | null;
+  /** `aberta` ou `em_correcao`: "em correção" participa do painel (decisão do usuário em 11/12/2026). */
+  status: FvsNcPendingStatus;
   descricao: string;
   /** grave, media, leve ou vazio. */
   severidade: string | null;
@@ -31,17 +43,20 @@ export interface FvsNcItem {
   local: string;
   fichaCodigo: string | null;
   servico: string | null;
-  /** O empreiteiro da resolução, se a FVS tiver um; senão o da ficha. É o id do cadastro único do Hub. Vazio = sem
-   * empreiteiro. */
+  /** Quem corrige (`empreiteiro_id` da consulta): o id do cadastro único do Hub. Vazio = sem empreiteiro (responsável
+   * da ATR, nome digitado ou ninguém). */
   contractorId: string | null;
   contractorName: string;
   /** CNPJ do empreiteiro (só dígitos), quando a consulta traz. */
   contractorCnpj: string | null;
+  /** Sem empreiteiro: "ATR" (responsável interno) ou o nome digitado na FVS; nulo quando não há ninguém. */
+  otherResponsible: string | null;
   /** NC de ficha ou apontamento (vistoria avulsa da Terminalização), quando a consulta traz. */
   tipo: NcKind | null;
   origem: string | null;
 }
 export type NcKind = 'ficha' | 'apontamento';
+export type FvsNcPendingStatus = 'aberta' | 'em_correcao';
 /** Uma NC que não está mais aberta (resolvida, encerrada por concessão ou cancelada): só o que a linha ligada precisa. */
 export interface FvsNcClosed {
   id: string;
@@ -49,7 +64,7 @@ export interface FvsNcClosed {
   status: string;
   tipoEncerramento: string | null;
   dataEncerramento: string | null;
-  /** Quem resolveu, quando a consulta traz o nome. */
+  /** Quem resolveu (`empreiteiro_resolucao_nome`), quando a consulta traz. */
   resolvedBy: string | null;
 }
 export type FvsNcsResponse =
@@ -71,68 +86,36 @@ export const FVS_NCS_MESSAGES = {
 
 const clean = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
 
-/** Nome e CNPJ de cada empreiteiro pelo id: os que a própria NC traz (desde 10/12/2026) e, para as NCs sem nome, os
- * das fichas. */
-function contractorDirectory(ncs: readonly FvsNc[], fichas: readonly FvsSheet[] | undefined) {
-  const names = new Map<string, string>();
-  const cnpjs = new Map<string, string>();
-  const put = (id: string | null | undefined, name: string | null | undefined, cnpj?: string | null) => {
-    if (!id) return;
-    if (name && !names.has(id)) names.set(id, clean(name));
-    const digits = cnpjDigits(cnpj ?? '');
-    if (digits && !cnpjs.has(id)) cnpjs.set(id, digits);
-  };
-  for (const nc of ncs) {
-    put(nc.empreiteiro_resolucao_id, nc.empreiteiro_resolucao_nome, nc.empreiteiro_resolucao_cnpj);
-    put(nc.empreiteiro_id, nc.empreiteiro_nome, nc.empreiteiro_cnpj);
-    put(nc.empreiteiro_ficha_id, nc.empreiteiro_ficha_nome, nc.empreiteiro_ficha_cnpj);
-  }
-  for (const f of fichas ?? []) put(f.empreiteiro_id, f.empreiteiro_nome);
-  return { names, cnpjs };
-}
-
-/** "ficha" ou "apontamento" pelo tipo da consulta; nulo quando não veio ou não se reconhece. */
-export function ncKind(tipo: string | null | undefined): NcKind | null {
-  const text = clean(tipo).toLowerCase();
-  if (!text) return null;
-  if (text.includes('apont')) return 'apontamento';
-  if (text.includes('ficha') || text === 'nc' || text.includes('item')) return 'ficha';
-  return null;
-}
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** O nome de quem resolveu: o campo de nome, ou o campo genérico quando não é um id. */
-const resolverName = (nc: FvsNc) => {
-  const name = clean(nc.resolvido_por_nome) || clean(nc.resolvido_por);
-  return name && !UUID.test(name) ? name : null;
-};
-
-/** As NCs da leitura (foco `ncs`: NCs, fichas e locais), separadas em abertas (com tudo que o painel mostra) e as
- * demais (compactas). O empreiteiro é o da resolução quando a FVS tem um; senão o da ficha da NC. */
+/** As NCs da leitura (foco `ncs`: NCs, fichas e locais), separadas em pendentes (aberta ou em correção, com tudo que
+ * o painel mostra) e as demais (compactas). Quem corrige é o `empreiteiro_id` da consulta (`fvsNcContractor`). As NCs
+ * que a FVS esconde das telas dela (`nas_leituras_da_fvs = false`) ficam de fora das duas listas. */
 export function fvsNcItems(read: Extract<FvsRead, { status: 'ok' }>): { open: FvsNcItem[]; closed: FvsNcClosed[] } {
-  const { names, cnpjs } = contractorDirectory(read.ncs ?? [], read.fichas);
   const sheets = new Map((read.fichas ?? []).map(f => [f.ficha_id, f]));
+  const names = new Map<string, string>();
+  for (const f of read.fichas ?? [])
+    if (f.empreiteiro_id && f.empreiteiro_nome && !names.has(f.empreiteiro_id)) names.set(f.empreiteiro_id, f.empreiteiro_nome);
   const path = fvsLocalPath(read.locais ?? []);
   const open: FvsNcItem[] = [];
   const closed: FvsNcClosed[] = [];
   for (const nc of read.ncs ?? []) {
-    if (nc.status !== 'aberta') {
+    if (!fvsNcVisible(nc)) continue;
+    if (!fvsNcOpen(nc)) {
       closed.push({
         id: nc.id,
         numero: nc.numero,
         status: nc.status,
         tipoEncerramento: nc.tipo_encerramento,
         dataEncerramento: nc.data_encerramento,
-        resolvedBy: resolverName(nc),
+        resolvedBy: clean(nc.empreiteiro_resolucao_nome) || null,
       });
       continue;
     }
     const sheet = nc.ficha_id ? sheets.get(nc.ficha_id) : undefined;
-    const contractorId = nc.empreiteiro_resolucao_id || nc.empreiteiro_id || nc.empreiteiro_ficha_id || sheet?.empreiteiro_id || null;
-    const contractorName = (contractorId && names.get(contractorId)) || clean(sheet?.empreiteiro_nome) || '';
+    const contractor = fvsNcContractor(nc, sheet, names);
     open.push({
       id: nc.id,
       numero: nc.numero,
+      status: nc.status === 'em_correcao' ? 'em_correcao' : 'aberta',
       descricao: clean(nc.descricao),
       severidade: nc.severidade,
       dataAbertura: nc.data_abertura,
@@ -140,10 +123,11 @@ export function fvsNcItems(read: Extract<FvsRead, { status: 'ok' }>): { open: Fv
       local: path(nc.local_id) || clean(sheet ? path(sheet.local_id) : ''),
       fichaCodigo: clean(nc.ficha_codigo) || sheet?.ficha_codigo || null,
       servico: clean(nc.servico) || clean(sheet?.ficha_nome) || null,
-      contractorId: contractorName ? contractorId : null,
-      contractorName,
-      contractorCnpj: contractorName && contractorId ? (cnpjs.get(contractorId) ?? null) : null,
-      tipo: ncKind(nc.tipo),
+      contractorId: contractor.id,
+      contractorName: contractor.name,
+      contractorCnpj: cnpjDigits(contractor.cnpj ?? ''),
+      otherResponsible: contractor.name ? null : fvsNcOtherResponsible(nc),
+      tipo: fvsNcKind(nc),
       origem: nc.origem,
     });
   }
@@ -173,7 +157,8 @@ export interface FvsNcGroup {
   /** CNPJ do empreiteiro (da NC ou da ligação), só dígitos. */
   cnpj: string | null;
   items: FvsNcItem[];
-  counts: { open: number; grave: number; overdue: number };
+  /** `open` conta as pendentes (aberta e em correção); `correcting`, só as em correção. */
+  counts: { open: number; correcting: number; grave: number; overdue: number };
 }
 
 export const ncOverdue = (item: Pick<FvsNcItem, 'dataPrazo'>, today: string) => !!item.dataPrazo && item.dataPrazo < today;
@@ -203,12 +188,13 @@ export function groupNcsByContractor(
         via: found?.via ?? null,
         cnpj: item.contractorCnpj ?? found?.link?.cnpj ?? null,
         items: [],
-        counts: { open: 0, grave: 0, overdue: 0 },
+        counts: { open: 0, correcting: 0, grave: 0, overdue: 0 },
       };
       groups.set(key, group);
     }
     group.items.push(item);
     group.counts.open++;
+    if (item.status === 'em_correcao') group.counts.correcting++;
     if (ncGrave(item)) group.counts.grave++;
     if (ncOverdue(item, today)) group.counts.overdue++;
   }
@@ -368,14 +354,16 @@ export type NcLinkTone = 'open' | 'resolved' | 'concession' | 'cancelled' | 'unk
 
 const dayMonth = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
-/** O que a linha ligada a uma NC mostra ao lado do nome, pela leitura da FVS: aberta, resolvida em dd/mm, encerrada
- * por concessão ou cancelada. Sem leitura (FVS fora, chave ausente) ou NC desconhecida, só "NC da FVS". */
+/** O que a linha ligada a uma NC mostra ao lado do nome, pela leitura da FVS: aberta, em correção, resolvida em dd/mm,
+ * encerrada por concessão ou cancelada. Sem leitura (FVS fora, chave ausente) ou NC desconhecida, só "NC da FVS". */
 export function fvsNcLinkLabel(
   fvsNcId: string,
   response: FvsNcsResponse | undefined,
 ): { tone: NcLinkTone; label: string; suggestDone: boolean } {
   if (!response || !response.available) return { tone: 'unknown', label: 'NC da FVS', suggestDone: false };
-  if (response.open.some(nc => nc.id === fvsNcId)) return { tone: 'open', label: 'NC aberta na FVS', suggestDone: false };
+  const pending = response.open.find(nc => nc.id === fvsNcId);
+  if (pending)
+    return { tone: 'open', label: pending.status === 'em_correcao' ? 'NC em correção na FVS' : 'NC aberta na FVS', suggestDone: false };
   const closed = response.closed.find(nc => nc.id === fvsNcId);
   if (!closed) return { tone: 'unknown', label: 'NC da FVS', suggestDone: false };
   const status = fvsNcStatusLabel({ status: closed.status, tipo_encerramento: closed.tipoEncerramento });

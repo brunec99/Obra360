@@ -244,6 +244,32 @@ test('fvsReport: NCs abertas com local, serviço e empreiteiro; filtro e busca',
   assert.ok(search.includes('Na seleção (busca "limpeza"): 1 NC.'));
 });
 
+test('fvsReport: NCs com os campos do manual — em correção conta como aberta, tipo, quem corrige e as escondidas', () => {
+  const data = ok({
+    request: { foco: 'ncs' },
+    locais: LOCAIS,
+    fichas: [sheet({})],
+    ncs: [
+      nc({ empreiteiro_id: 'h-hidro', empreiteiro_nome: 'HIDROTEC LTDA', tipo_fvs: 'a', servico: 'Instalações' }),
+      nc({ id: 'n2', numero: 4, status: 'em_correcao', empreiteiro_id: null, responsavel_tipo: 'interno', tipo_fvs: 'b' }),
+      nc({ id: 'n3', numero: 5, status: 'verificada', tipo_encerramento: 'resolucao', empreiteiro_id: null }),
+      nc({ id: 'n4', numero: 6, empreiteiro_id: 'h-hidro', empreiteiro_nome: 'HIDROTEC LTDA', nas_leituras_da_fvs: false }),
+    ],
+  });
+  const text = fvsReport([entry(data)], { foco: 'ncs' }, TODAY);
+  assert.ok(
+    text.includes(
+      'NCs registradas até hoje: 3 — 2 abertas (1 delas em correção, 2 graves, 2 vencidas), 1 resolvidas, 0 por concessão, 0 canceladas.',
+    ),
+    text,
+  );
+  assert.ok(text.includes('| Instalações | HIDROTEC LTDA |'), text);
+  assert.ok(text.includes('| sem empreiteiro (responsável: ATR) |'), text);
+  assert.ok(text.includes('| em correção |'), text);
+  assert.ok(text.includes('Por tipo: apontamento da Terminalização 1; NC de ficha 1.'), text);
+  assert.ok(!text.includes('NC nº 6'), 'a NC escondida na FVS não aparece');
+});
+
 test('fvsReport: fichas vencidas, assinatura no dia de São Paulo e limite com aviso', () => {
   const data = ok({
     request: { foco: 'fichas' },
