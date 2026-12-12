@@ -3205,7 +3205,7 @@ Pedido do usuário logo depois da V1.28.1: "pode deixar a trava bloquear a janel
 
 No Tauá o IDP subiu porque a linha de base ativa do Prevision espera menos avanço em 23/11 do que o cronograma atual: 3,5% contra 4,1%. Conferido depois da gravação: uma nova simulação do Brizz já mostra "IDP hoje 0,96 contra Prevision — linha de base ativa (12/12/2026)". O seletor "Linha de base" não é guardado entre visitas, então a tela volta à manual mais recente ao recarregar.
 
-### Comportamento entregue (código, V1.33.1, sem migração)
+### Comportamento entregue (código, V1.33.1, sem migração, publicada em `1c92acd38ab0` em 12/12/2026)
 
 - **Domínio** (`src/domain/lob-performance.ts`): cada `LobPerformancePoint` ganhou `current` e `idpCurrent`. `current` é o % físico previsto na data da medição pelo **cronograma atual**, com os mesmos blocos e o mesmo peso. `idpCurrent` é o real ÷ `current`, e fica indefinido quando nada estava previsto. Sem linha de base manual, `current` é o próprio planejado. Os textos ficam em `IDP_CURRENT_LABEL` ("IDP sobre o previsto") e `IDP_CURRENT_HINT`.
 - **Regra de exibição**: o IDP principal continua sendo o da linha de base. É ele que dá a cor, as faixas, o "pior IDP" dos pilares, a ordenação e as contagens. O IDP sobre o previsto é secundário e só aparece com linha de base manual, porque sem ela os dois números são iguais.
@@ -3228,6 +3228,7 @@ No Tauá o IDP subiu porque a linha de base ativa do Prevision espera menos avan
 - `tests/lob-performance.test.ts`: os dois índices com linha de base, iguais sem ela, e sem IDP sobre o previsto quando nada estava previsto. Também `tests/lob-print-layout.test.ts` e `tests/agent-global-tools.test.ts`, onde o caso com linha de base dá 1,20 na linha de base e 0,80 sobre o previsto.
 - `tests/lob-measurement-report.test.ts` (5 casos novos): com linha de base, M2 dá 1,04 sobre a linha de base e 0,65 sobre o previsto. Sem linha de base, nada novo aparece. O PDF desenhado tem a coluna, as 8 larguras somando 100 e a nota. `IdpSeries` e `CostsIdpCurrent` também foram desenhados no teste.
 - Simulação e gravação pelo script, com o IDP antes e depois em cada obra.
+- CI e Imagem verdes no GitHub; publicada pelo roteiro do `PUBLICAR.md` sobre a V1.32.1 (`3d45cb5f9ae1`), sem migração, variável nova nem pacote novo.
 - Não conferido: as telas numa sessão logada.
 
 ### Pendências
