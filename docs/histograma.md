@@ -36,7 +36,7 @@ Validações: `tests/headcount.test.ts` ("lista suspensa de nomes"), a sequênci
 com Supabase falso e as APIs da lista de presença simuladas pelo Playwright, em 1440 px e 390 px (30
 verificações): abrir, ordem, escolher a função da linha e ver o rascunho gravado, função nova com Enter, digitar
 e sair do campo, empresa e função do avulso gravadas na lista, empresa nova, a lista dentro da tela no celular.
-Não validado logado em produção.
+**Publicado em 12/12/2026 como V1.33.4, commit `e7e36c0af356`** (anterior no ar: `360685429dca`, V1.33.2), levando junto a V1.33.3 (`aa4cffa3ce4d`, ATR ENG fora do PPC, de outra sessão). Falta o uso real logado em produção.
 
 ## Efetivo só pela lista de presença, página única e guia (04/12/2026)
 
