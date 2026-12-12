@@ -41,7 +41,18 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.33.2',
+    date: '2026-12-12',
+    level: 'fix',
+    title: 'Produtividade: Serviço e Empreiteiro em lista suspensa',
+    changes: [
+      'Folha do dia (2.3): o campo Serviço abre como lista suspensa, com os serviços já lançados na obra em ordem alfabética e a unidade de cada um. Digitar filtra a lista; se o serviço não estiver nela, é só digitar o nome e usar como serviço novo.',
+      'O campo Empreiteiro funciona igual, e a lista traz também os empreiteiros do cadastro “Empreiteiros e equipes” da obra, mesmo antes do primeiro lançamento.',
+    ],
+  },
+  {
     version: '1.33.1',
+    commit: '1c92acd38ab0',
     date: '2026-12-12',
     level: 'feature',
     title: 'Linha de Balanço: IDP sobre o previsto ao lado do IDP da linha de base',

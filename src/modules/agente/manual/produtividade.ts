@@ -26,6 +26,12 @@ export const sections: ManualSection[] = [
       'último lançamento da produtividade',
       'unidade da produção',
       'serviço novo',
+      'lista de serviços',
+      'lista suspensa do serviço',
+      'serviço não está na lista',
+      'lista de empreiteiros',
+      'empreiteiro não está na lista',
+      'empreiteiro do cadastro',
       'empreiteiro novo',
       'profissionais e ajudantes',
     ],
@@ -42,8 +48,10 @@ export const sections: ManualSection[] = [
 ### Lançar
 
 1. Na **Folha do dia**, escolha o dia (abre em hoje para quem lança).
-2. Preencha **Serviço**, **Empreiteiro**, **Prof.**, **Ajud.** e, se já tiver, a **Produção** e a **Unid.**. A observação serve para o trecho, o pavimento ou o motivo de parada. Clique em **Lançar**.
-3. A unidade já vem preenchida com a que o serviço costuma usar na obra.
+2. Em **Serviço**, clique no campo (ou na seta à direita): abre a **lista suspensa** com os serviços já lançados na obra, em ordem alfabética e com a unidade de cada um. Digitar filtra a lista (sem acento nem maiúscula). Se o serviço não está na lista, digite o nome e escolha **Usar "…" como serviço novo** (ou só siga para o próximo campo).
+3. **Empreiteiro** funciona igual: a lista traz os empreiteiros já lançados na obra **e os do cadastro "Empreiteiros e equipes"** das Configurações da obra; o que não estiver lá se digita como empreiteiro novo.
+4. Preencha **Prof.**, **Ajud.** e, se já tiver, a **Produção** e a **Unid.**. A observação serve para o trecho, o pavimento ou o motivo de parada. Clique em **Lançar**.
+5. A unidade já vem preenchida com a que o serviço costuma usar na obra.
 
 ### Produção "a medir"
 
@@ -65,7 +73,7 @@ O lápis da linha leva o lançamento para o formulário (**Salvar alteração**)
 
 ### Regras que a tela aplica
 
-- A grafia que a obra já usa vence: "reboco " é gravado como "Reboco". Nome novo é aceito, com o aviso "Serviço novo nesta obra" ou "Empreiteiro novo nesta obra".
+- A grafia que a obra já usa vence: "reboco " é gravado como "Reboco". Nome novo é aceito, com o aviso "Serviço novo nesta obra" ou "Empreiteiro novo nesta obra" (empreiteiro do cadastro da obra não conta como novo).
 - As unidades são m², m³, m, kg, un, vb e t. Produção preenchida exige unidade.
 - Não aceita data no futuro, equipe zerada nem produção zero (deixe em branco enquanto não foi medida).
 

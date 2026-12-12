@@ -8,6 +8,8 @@ import {
   productionCatalog,
   productionSummary,
   productivityBy,
+  catalogOptions,
+  contractorItems,
   type ProductionData,
   type ProductionEntry,
 } from '../src/domain/production';
@@ -144,6 +146,74 @@ test('folha do dia e catálogo com a unidade que o serviço costuma ter', () => 
   const catalog = productionCatalog(ROWS);
   assert.deepEqual(catalog.services[0], { name: 'Reboco', uses: 4, unit: 'm²' });
   assert.equal(catalog.contractors[0].name, 'GGP');
+});
+
+test('lista suspensa do serviço: alfabética, filtra sem acento e oferece o serviço novo', () => {
+  const services = [
+    { name: 'Reboco', unit: 'm²' as const, uses: 9 },
+    { name: 'Alvenaria', unit: 'm²' as const, uses: 3 },
+    { name: 'Aço', unit: 'kg' as const, uses: 5 },
+    { name: 'Reboco de fachada', unit: '' as const, uses: 1 },
+  ];
+  // Sem texto: todos, em ordem alfabética (não pela quantidade de usos), nenhum "novo".
+  assert.deepEqual(
+    catalogOptions(services).map(o => o.name),
+    ['Aço', 'Alvenaria', 'Reboco', 'Reboco de fachada'],
+  );
+  assert.ok(catalogOptions(services, '   ').every(o => !o.isNew));
+  // Digitado igual a um da obra (outra caixa, sem acento): ele vem primeiro, sem a linha de serviço novo.
+  assert.deepEqual(
+    catalogOptions(services, 'REBOCO').map(o => [o.name, o.isNew]),
+    [
+      ['Reboco', false],
+      ['Reboco de fachada', false],
+    ],
+  );
+  assert.deepEqual(
+    catalogOptions(services, 'aco').map(o => o.name),
+    ['Aço'],
+  );
+  // Parte do nome: o que combina e, no fim, o texto digitado como serviço novo (limpo de espaços).
+  assert.deepEqual(
+    catalogOptions(services, '  fachada  ').map(o => [o.name, o.isNew]),
+    [
+      ['Reboco de fachada', false],
+      ['fachada', true],
+    ],
+  );
+  // Nada combina: só a linha do serviço novo.
+  assert.deepEqual(catalogOptions(services, 'Contrapiso'), [{ name: 'Contrapiso', unit: '', isNew: true }]);
+  // Obra sem lançamentos: a lista é vazia até digitar.
+  assert.deepEqual(catalogOptions([]), []);
+  assert.deepEqual(catalogOptions([], 'Pintura'), [{ name: 'Pintura', unit: '', isNew: true }]);
+});
+
+test('lista suspensa do empreiteiro: lançados e cadastro da obra, sem repetir, com a grafia lançada', () => {
+  const catalog = productionCatalog(ROWS);
+  const items = contractorItems(catalog, ['ggp', 'Construtora Beta', 'Alfa Pinturas']);
+  const names = catalogOptions(items).map(o => o.name);
+  // "ggp" do cadastro é o "GGP" já lançado: fica uma vez só, na grafia lançada.
+  assert.equal(names.filter(n => n.toLowerCase() === 'ggp').length, 1);
+  assert.ok(names.includes('GGP'));
+  // Cadastrado sem lançamento aparece, e tudo em ordem alfabética.
+  assert.ok(names.includes('Construtora Beta') && names.includes('Alfa Pinturas'));
+  assert.deepEqual(
+    names,
+    [...names].sort((a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base', numeric: true })),
+  );
+  assert.ok(catalogOptions(items).every(o => o.unit === '' && !o.isNew));
+  // Digitar um cadastrado não oferece "novo".
+  assert.deepEqual(
+    catalogOptions(items, 'beta').map(o => [o.name, o.isNew]),
+    [
+      ['Construtora Beta', false],
+      ['beta', true],
+    ],
+  );
+  assert.deepEqual(
+    catalogOptions(items, 'construtora beta').map(o => [o.name, o.isNew]),
+    [['Construtora Beta', false]],
+  );
 });
 
 test('parse: quantity nula é "a medir"; forma errada é recusada', () => {

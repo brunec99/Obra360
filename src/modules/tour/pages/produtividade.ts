@@ -21,7 +21,7 @@ export const steps: TourStep[] = [
   {
     target: 'production-form',
     title: 'Lançar',
-    body: 'Serviço, empreiteiro, equipe e, se já tiver, a produção. Em branco quer dizer "a medir". Num dia vazio, "Repetir o último dia" copia as equipes do último dia lançado, sem a produção.',
+    body: 'Serviço, empreiteiro, equipe e, se já tiver, a produção. Serviço e empreiteiro abrem numa lista com os nomes da obra (o empreiteiro inclui o cadastro); se não estiver lá, digite o nome. Em branco quer dizer "a medir". Num dia vazio, "Repetir o último dia" copia as equipes do último dia lançado, sem a produção.',
   },
   {
     target: 'production-services',

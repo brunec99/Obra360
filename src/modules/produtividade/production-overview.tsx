@@ -1,9 +1,10 @@
 'use client';
 import { Fragment, useRef, useState, type FormEvent } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, CopyPlus, PencilLine, Plus, RefreshCw, Save, Trash2, X } from 'lucide-react';
-import { addDays, formatDay, headcountKey, isWeekend, weekdayName, workdaysBetween } from '@/domain/headcount';
+import { addDays, formatDay, headcountKey, isWeekend, registeredCompanies, weekdayName, workdaysBetween } from '@/domain/headcount';
 import {
   PRODUCTION_UNITS,
+  contractorItems,
   crewSize,
   entriesOfDay,
   perManDay,
@@ -20,6 +21,7 @@ import { TabHeader } from '@/modules/layout/tab-header';
 import { useToast } from '@/modules/layout/toast';
 import { useConfirm } from '@/modules/layout/confirm';
 import { useProduction } from './api';
+import { CatalogCombo } from './catalog-combo';
 
 /** Tela da aba 8, Controle de produtividade (11/11/2026). De cima para baixo: os cartões do período, a
  * folha do dia (onde se lança, como na planilha) e a produtividade por serviço, que abre nos empreiteiros.
@@ -169,6 +171,8 @@ export function ProductionOverview({ workId }: { workId: string }) {
   const summary = productionSummary(entries, filter);
   const services = productivityBy(entries, filter, 'service');
   const catalog = productionCatalog(entries);
+  // Empreiteiro: os já lançados e os do cadastro "Empreiteiros e equipes" da obra, como a Empresa do histograma.
+  const contractors = contractorItems(catalog, registeredCompanies(planning.data.teams.filter(team => team.workId === workId)));
 
   // Folha do dia: quem lança abre em hoje; quem só consulta, no último dia lançado.
   const day = pickedDay ?? (canEdit ? today : (lastDay ?? today));
@@ -360,37 +364,35 @@ export function ProductionOverview({ workId }: { workId: string }) {
             onSubmit={submit}
             className={`mb-4 grid grid-cols-2 gap-3 rounded-xl p-3 sm:grid-cols-12 ${form.id ? 'bg-primary-soft ring-1 ring-primary-ring' : 'bg-slate-50'}`}
           >
-            <label className="col-span-2 sm:col-span-4">
-              <span className="mb-1 block text-xs font-semibold text-slate-500">Serviço</span>
-              <input
-                ref={serviceInput}
-                className="field"
-                list="pr-services"
-                autoComplete="off"
-                required
-                placeholder="Reboco, Alvenaria, Aço…"
+            <div className="col-span-2 sm:col-span-4">
+              <label htmlFor="pr-service" className="mb-1 block text-xs font-semibold text-slate-500">
+                Serviço
+              </label>
+              <CatalogCombo
+                kind="service"
+                id="pr-service"
+                inputRef={serviceInput}
                 value={form.service}
-                onChange={event => {
-                  const service = event.target.value;
-                  setForm(current => ({ ...current, service, unit: current.unit || usualUnit(service) }));
-                }}
+                items={catalog.services}
+                onChange={service => setForm(current => ({ ...current, service, unit: current.unit || usualUnit(service) }))}
               />
               {!known(catalog.services, form.service) && <span className="mt-1 block text-xs text-warning">Serviço novo nesta obra.</span>}
-            </label>
-            <label className="col-span-2 sm:col-span-3">
-              <span className="mb-1 block text-xs font-semibold text-slate-500">Empreiteiro</span>
-              <input
-                className="field"
-                list="pr-contractors"
-                autoComplete="off"
-                required
+            </div>
+            <div className="col-span-2 sm:col-span-3">
+              <label htmlFor="pr-contractor" className="mb-1 block text-xs font-semibold text-slate-500">
+                Empreiteiro
+              </label>
+              <CatalogCombo
+                kind="contractor"
+                id="pr-contractor"
                 value={form.contractor}
-                onChange={event => setForm(current => ({ ...current, contractor: event.target.value }))}
+                items={contractors}
+                onChange={contractor => setForm(current => ({ ...current, contractor }))}
               />
-              {!known(catalog.contractors, form.contractor) && (
+              {!known(contractors, form.contractor) && (
                 <span className="mt-1 block text-xs text-warning">Empreiteiro novo nesta obra.</span>
               )}
-            </label>
+            </div>
             <label className="sm:col-span-1">
               <span className="mb-1 block text-xs font-semibold text-slate-500" title="Profissionais">
                 Prof.
@@ -458,16 +460,6 @@ export function ProductionOverview({ workId }: { workId: string }) {
                 </button>
               )}
             </div>
-            <datalist id="pr-services">
-              {catalog.services.map(item => (
-                <option key={item.name} value={item.name} />
-              ))}
-            </datalist>
-            <datalist id="pr-contractors">
-              {catalog.contractors.map(item => (
-                <option key={item.name} value={item.name} />
-              ))}
-            </datalist>
           </form>
         )}
 

@@ -17,7 +17,8 @@ aplicada no Supabase e o histórico da planilha ainda não foi importado.** Sem 
 - **Cartões:** último dia lançado (com aviso quando há mais de um dia útil sem lançar), lançamentos e
   homens-dia do período, quantos estão sem produção medida e quantos serviços e empreiteiros.
 - **Folha do dia:** os lançamentos do dia. Formulário com serviço, empreiteiro, profissionais, ajudantes,
-  produção, unidade e observação. A produção se digita direto na linha; o lápis leva a linha ao formulário
+  produção, unidade e observação. **Serviço** e **Empreiteiro** abrem como lista suspensa (ver "Serviço e
+  Empreiteiro em lista suspensa", abaixo). A produção se digita direto na linha; o lápis leva a linha ao formulário
   e a lixeira exclui. Num dia vazio, "Repetir o último dia" copia as equipes, sem produção nem observação.
 - **Produtividade por serviço:** produção total, homens-dia, produção por homem-dia, faixa (pior e melhor
   linha) e medições do período (30 dias, 90 dias, 6 meses, 12 meses ou tudo). Clicar no serviço abre os
@@ -33,13 +34,52 @@ aplicada no Supabase e o histórico da planilha ainda não foi importado.** Sem 
 3. **Sete unidades:** m², m³, m, kg, un, vb e t. As 34 grafias da planilha caem nelas (`normalizeUnit`).
    Produção preenchida exige unidade; serviço lançado em duas unidades aparece em duas linhas.
 4. **A grafia que a obra já usa vence** para serviço e empreiteiro; nome novo é aceito, com aviso. Não há
-   cadastro: as sugestões e a unidade usual do serviço saem do que já foi lançado na obra.
+   cadastro de serviços: a lista de serviços e a unidade usual saem do que já foi lançado na obra. A lista
+   de empreiteiros soma o que já foi lançado ao cadastro "Empreiteiros e equipes" da obra (desde 12/12/2026).
 5. **Sem unicidade por dia.** O mesmo serviço e empreiteiro pode ter duas frentes no dia (trechos na
    observação), diferente do histograma.
 6. **Acesso:** módulo liberado por pessoa (`produtividade` em `RESTRICTED_SECTIONS`). Quem tem o módulo e
    a obra lança, edita e exclui; o papel consulta só visualiza (`canWriteProduction`).
 7. **Fora do snapshot do planejamento**, com rotas próprias em `/api/produtividade`; o POST devolve só o
    que mudou e a tela aplica a mesma mutação (`applyProductionMutation`).
+
+## Serviço e Empreiteiro em lista suspensa (12/12/2026, V1.32.2)
+
+Pedidos do usuário: "no módulo de produtividade o serviço deve abrir como lista suspensa. Caso não exista, o
+usuário pode colocar manualmente" e, em seguida, "faça o mesmo no empreiteiro". Antes os dois campos eram
+texto com `<datalist>`, e as sugestões só apareciam depois de começar a digitar.
+
+Comportamento entregue (`src/modules/produtividade/catalog-combo.tsx`, um componente para os dois campos;
+lista em `catalogOptions` e `contractorItems` de `src/domain/production.ts`):
+
+1. Clicar no campo ou na seta à direita (ou ↓ / Alt+↓ no teclado) abre a lista inteira, em ordem
+   alfabética pt-BR, com o valor atual marcado:
+   - **Serviço:** os serviços já lançados na obra, cada um com a unidade que costuma ter.
+   - **Empreiteiro:** os empreiteiros já lançados na obra **e os do cadastro "Empreiteiros e equipes"** das
+     Configurações da obra (o mesmo que a Empresa do histograma usa), para o cadastrado aparecer antes do
+     primeiro lançamento. Nome nos dois aparece uma vez, na grafia lançada.
+2. Digitar filtra a lista, sem acento nem caixa ("aco" acha "Aço"). Se o texto não é nenhum nome da obra, a
+   última linha é **Usar "…" como serviço novo** (ou **empreiteiro novo**); o campo continua aceitando o
+   texto livre, e os avisos "Serviço novo nesta obra." e "Empreiteiro novo nesta obra." seguem embaixo
+   (empreiteiro do cadastro não é "novo"). Se o texto é um nome da obra com outra grafia, ele vem primeiro e
+   não há linha de novo.
+3. Escolher um serviço preenche a unidade usual quando a unidade está vazia (como antes).
+4. Setas percorrem, Enter escolhe (com a lista aberta o Enter não lança), Esc fecha. O foco que volta ao
+   Serviço depois de **Lançar** ou do lápis da linha não abre a lista, para não cobrir a tabela.
+5. Obra sem nenhum nome: a lista diz para digitar.
+
+Decisões: ordem alfabética, e não por uso, pelo mesmo motivo do histograma (pedido do Jorge, 24/11/2026:
+lista longa se lê em ordem alfabética). Somar o cadastro ao Empreiteiro foi decisão minha, para a
+produtividade escrever o mesmo nome que o histograma e o médio prazo. Os rótulos ficam fora dos campos
+(`label htmlFor`), senão o clique numa opção virava clique no campo e reabria a lista. A gravação não mudou:
+o servidor continua aceitando qualquer nome e mantendo a grafia já lançada. Sem migração e sem mudança no
+servidor.
+
+Validações: `tests/production.test.ts` (testes "lista suspensa do serviço" e "lista suspensa do
+empreiteiro"), a sequência da CI e a tela num `next dev` com Supabase falso e APIs simuladas pelo
+Playwright, em 1440 px e 390 px (64 verificações): abrir, ordem, escolher com mouse e teclado, filtrar sem
+acento, empreiteiro do cadastro, nomes novos gravados no `save_entry`, Esc e a seta. Não validado logado em
+produção.
 
 ## Onde está
 
@@ -50,6 +90,7 @@ aplicada no Supabase e o histórico da planilha ainda não foi importado.** Sem 
 | Leitura e gravação | `src/infrastructure/repositories/supabase/production-repository.ts` |
 | Rotas | `src/app/api/produtividade/route.ts` e `commands/route.ts` |
 | Tela e cliente | `src/modules/produtividade/production-overview.tsx` e `api.ts` |
+| Campos Serviço e Empreiteiro (lista suspensa) | `src/modules/produtividade/catalog-combo.tsx` |
 | Importação da planilha | `src/application/use-cases/import-production.ts` e `scripts/import-produtividade.ts` |
 | Banco | `supabase/migrations/0046_production.sql` (tabela `production_entries`) |
 | Manual da assistente e tour | `src/modules/agente/manual/produtividade.ts`, `src/modules/tour/pages/produtividade.ts` |
@@ -76,7 +117,8 @@ e o número foi para a observação.
 
 ## Validações feitas
 
-- `tests/production.test.ts` (14 testes): contas da tela, comandos, permissão e importação.
+- `tests/production.test.ts` (16 testes desde 12/12/2026): contas da tela, comandos, permissão,
+  importação e as listas suspensas de serviço e empreiteiro.
 - `npm test` inteiro (1.344), `tsc`, `eslint` sem erros, `next build`.
 - `npm run validate:migrations` com a 0046, e a exclusão de obra levando os lançamentos junto.
 - **Não validado:** a tela no navegador e a gravação num Supabase real.
