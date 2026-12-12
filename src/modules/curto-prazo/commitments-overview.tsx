@@ -19,6 +19,7 @@ import type { Command, FulfillmentItem } from '@/application/use-cases/commands'
 import { selectWorkPlanning, type Planning } from '@/application/use-cases/get-planning';
 import { NON_FULFILLMENT_CAUSES, type Activity, type User, type Wagon, type WeeklyCommitment } from '@/domain/entities';
 import { leadTimeDeadline, ppc } from '@/domain/rules';
+import { PPC_EXCLUDED_COMPANY, ppcLines } from '@/domain/ppc-scope';
 import { addDays, startOfWeek } from '@/domain/validation';
 import { useDeveloper, usePlanning } from '@/modules/planejamento/planning-provider';
 import { Field } from '@/modules/planejamento/forms';
@@ -325,7 +326,11 @@ function Sheet({
   const readOnly = viewer || (locked && actor.role !== 'admin');
   const weekNumber = (start: string) => weekNumberFrom(firstWeek, start);
   const weekRows = commitments.filter(c => c.weekStart === week);
-  const stats = ppc(weekRows);
+  // O PPC do cabeçalho deixa a ATR ENG (equipes de escritório) de fora, como os dashboards e o e-mail (12/12/2026); as
+  // linhas dela continuam na planilha, com apontamento.
+  const weekPpc = (rows: readonly WeeklyCommitment[]) => ppc(ppcLines(rows, teams));
+  const stats = weekPpc(weekRows);
+  const officeInWeek = weekRows.length - ppcLines(weekRows, teams).length;
   // Semanas vizinhas (pedido da obra, 19/10/2026): quem planeja vê a semana anterior, para levar o que
   // não foi feito, e a próxima, para ver a continuidade. A trava não muda: a anterior só aceita apontamento.
   const around = neighbors ? neighborWeeks(week, firstWeek) : undefined;
@@ -1216,7 +1221,7 @@ function Sheet({
   const band = (scope: WeekScope, start: string, shown: number, total: number) => ({
     scope,
     label: `Semana ${weekNumber(start)} · ${dayMonth(start)} a ${dayMonth(addDays(start, 5))}`,
-    stats: ppc(commitments.filter(c => c.weekStart === start)),
+    stats: weekPpc(commitments.filter(c => c.weekStart === start)),
     shown,
     total,
     note:
@@ -1350,6 +1355,14 @@ function Sheet({
         <span data-tour="curto-ppc">
           PPC: <span className="tabular-nums text-slate-900">{stats.planned ? `${Math.round(stats.percent)}%` : '—'}</span>
           {stats.pending > 0 && <span className="ml-1 font-normal text-slate-400">({stats.pending} sem status)</span>}
+          {officeInWeek > 0 && (
+            <span
+              className="ml-1 font-normal text-slate-400"
+              title={`As linhas da ${PPC_EXCLUDED_COMPANY} são das equipes de escritório e não entram no PPC (nem nos dashboards e no relatório semanal).`}
+            >
+              (sem {PPC_EXCLUDED_COMPANY})
+            </span>
+          )}
         </span>
         {/* A gravação segue por trás; a planilha não trava. O aviso só diz que ainda há algo subindo. */}
         {busy && (

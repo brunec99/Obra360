@@ -9,6 +9,7 @@ import { Empty, LoadState } from '@/modules/planejamento/ui';
 import { selectWorkPlanning } from '@/application/use-cases/get-planning';
 import { formatDate, workPath } from '@/shared/format';
 import { actsAsManager, ppcSeries, weightedProgress } from '@/domain/rules';
+import { ppcLines } from '@/domain/ppc-scope';
 
 type Tone = 'default' | 'success' | 'warning' | 'danger';
 
@@ -106,7 +107,13 @@ export function WorksOverview() {
 
             // PPC da última semana apurada: a última da série em que nenhum compromisso ficou sem
             // Sim/Não. A semana corrente, ainda aberta, diria "50%" só porque metade foi registrada.
-            const series = ppcSeries(data.commitments.filter(c => c.workId === work.id));
+            // A ATR ENG (equipes de escritório) fica fora do PPC (12/12/2026, `ppcLines`).
+            const series = ppcSeries(
+              ppcLines(
+                data.commitments.filter(c => c.workId === work.id),
+                data.teams.filter(t => t.workId === work.id),
+              ),
+            );
             const closed = [...series].reverse().find(week => week.pending === 0);
             const ppcState: Tone = closed ? ppcTone(closed.percent) : 'default';
 

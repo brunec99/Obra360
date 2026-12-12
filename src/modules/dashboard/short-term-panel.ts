@@ -2,6 +2,7 @@ import type { LocalDate, Team, WeeklyCommitment, Work } from '@/domain/entities'
 import { MIN_RANKED_WEEKS, type ClosingRankingResponse } from '@/domain/closing-ranking';
 import { causePareto, ppcSeries, type WeekPpc } from '@/domain/rules';
 import { fvsNcTally, fvsNcTallyText, type FvsNcTally } from '@/domain/fvs-ncs-week';
+import { ppcLines } from '@/domain/ppc-scope';
 import { closingDashboard, closingSummary, type ClosingDashboard, type Segment } from '@/modules/curto-prazo/closing-dashboard';
 import { commitmentCompany } from '@/modules/curto-prazo/justifications';
 import { compareText, distinctValues } from '@/modules/curto-prazo/sheet-view';
@@ -125,13 +126,18 @@ export interface ShortTermPanelInput {
 }
 
 /** `undefined` quando a obra não tem linha até a semana analisada: o módulo some da página. Com recorte de
- * empreiteiro que não deixa linha nenhuma, o quadro fica, vazio, porque o dado existe e o recorte é da pessoa. */
+ * empreiteiro que não deixa linha nenhuma, o quadro fica, vazio, porque o dado existe e o recorte é da pessoa.
+ * As linhas da ATR ENG (equipes de escritório, 12/12/2026) não entram em nada do quadro (`ppcLines`): a obra que só
+ * tem linha dela fica sem o quadro, como a obra sem linha. */
 export function buildShortTermPanel(
   input: ShortTermPanelInput,
   ref: DashboardReference,
   filters: DashboardFilters,
 ): ShortTermPanelData | undefined {
-  const upTo = input.commitments.filter(c => c.workId === input.work.id && c.weekStart <= ref.week);
+  const upTo = ppcLines(
+    input.commitments.filter(c => c.workId === input.work.id && c.weekStart <= ref.week),
+    input.teams,
+  );
   if (!upTo.length) return undefined;
   const whole = closingDashboard(upTo, input.work, ref.week, input.ranking);
   const companyFiltered = hasCompanyFilter(filters);
@@ -264,14 +270,14 @@ export function periodDelta(view: Pick<ShortTermPeriodView, 'current' | 'previou
  * comparar empreiteiros entre obras. A apuração da semana é pela obra inteira (todas as linhas da semana em
  * `rows` com Status), não pela empresa: uma semana em aberto sai inteira. Grafias equivalentes somam numa
  * empresa só, com a grafia mais frequente como `name` (empate: a primeira em ordem alfabética); a linha sem
- * empresa fica de fora. Da empresa com mais linhas para a com menos. */
+ * empresa fica de fora, e a ATR ENG também (fora do PPC, `ppcLines`). Da empresa com mais linhas para a com menos. */
 export function periodCompanies(
   rows: WeeklyCommitment[],
   teams: Team[],
   weeks: readonly string[],
 ): { name: string; key: string; planned: number; fulfilled: number }[] {
   const wanted = new Set(weeks);
-  const inWeeks = rows.filter(row => wanted.has(row.weekStart));
+  const inWeeks = ppcLines(rows, teams).filter(row => wanted.has(row.weekStart));
   const closed = new Set(ppcSeries(inWeeks).flatMap(point => (point.pending === 0 ? [point.weekStart] : [])));
   const byKey = new Map<string, { key: string; planned: number; fulfilled: number; spellings: Map<string, number> }>();
   for (const row of inWeeks) {
@@ -570,10 +576,11 @@ export function yearsSentence(years: readonly YearPpc[]): string {
 
 /** Os empreiteiros do seletor da tela, com a contagem de linhas. Grafias equivalentes ("Hidrotec" e
  * "HIDROTEC") viram uma opção só, com a grafia mais frequente, porque o recorte compara por `companyKey`;
- * a linha sem empreiteiro fica de fora, já que o recorte nunca a alcança. */
+ * a linha sem empreiteiro fica de fora, já que o recorte nunca a alcança. A ATR ENG também fica de fora
+ * (12/12/2026): as linhas dela não entram no quadro (`ppcLines`), e o recorte por ela deixaria o quadro vazio. */
 export function shortTermCompanies(commitments: WeeklyCommitment[], teams: Team[]): { value: string; count: number }[] {
   const merged = new Map<string, { value: string; count: number }>();
-  for (const item of distinctValues(commitments, row => commitmentCompany(row, teams))) {
+  for (const item of distinctValues(ppcLines(commitments, teams), row => commitmentCompany(row, teams))) {
     const key = companyKey(item.value);
     if (!key) continue;
     const known = merged.get(key);

@@ -7,6 +7,7 @@ import type { LobData } from '../../domain/lob';
 import { lobAgentSummary, lobServiceSituation } from '../../domain/lob-agent-summary';
 import { clampToWeek, weekLineFromTask } from '../../domain/plan-to-week';
 import { taskLocals } from '../../domain/plan-local';
+import { PPC_EXCLUDED_COMPANY, ppcLines } from '../../domain/ppc-scope';
 import { ppc, rollUpPlan, targetPercent } from '../../domain/rules';
 import { addDays, startOfWeek } from '../../domain/validation';
 import { canEditWeek } from '../../domain/week-lock';
@@ -256,7 +257,15 @@ function listWeek(input: Record<string, unknown>, ctx: ToolContext): ToolOutcome
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const number = weekNumber(week.weekStart, ctx);
   if (!rows.length) return { result: `Semana ${number} (${dmy(week.weekStart)}): nenhuma linha na planilha.` };
-  const p = ppc(rows);
+  // A ATR ENG (equipes de escritório) aparece na lista, mas fica fora da contagem e do PPC (12/12/2026, `ppcLines`).
+  const counted = ppcLines(rows, teams);
+  const office = rows.length - counted.length;
+  const p = ppc(counted);
+  const counts = `${p.fulfilled} Sim, ${counted.length - p.fulfilled - p.pending} Não, ${p.pending} sem apontamento (PPC ${counted.length ? `${Math.round(p.percent)}%` : '—'})`;
+  // Sem linha da ATR ENG, o texto de sempre; com alguma, o total, quantas são dela e a conta só das que entram no PPC.
+  const tally = office
+    ? `${rows.length} linhas, ${office} da ${PPC_EXCLUDED_COMPANY} (equipes de escritório, fora do PPC); no PPC: ${counted.length} ${counted.length === 1 ? 'linha' : 'linhas'}, ${counts}`
+    : `${rows.length} linhas, ${counts}`;
   const lines = rows
     .slice(0, MAX_LIST)
     .map(
@@ -265,7 +274,7 @@ function listWeek(input: Record<string, unknown>, ctx: ToolContext): ToolOutcome
     );
   const cut = rows.length > MAX_LIST ? `\n(Mostrando ${MAX_LIST} de ${rows.length} linhas.)` : '';
   return {
-    result: `Semana ${number} (${dmy(week.weekStart)} a ${dmy(addDays(week.weekStart, 6))}): ${rows.length} linhas, ${p.fulfilled} Sim, ${rows.length - p.fulfilled - p.pending} Não, ${p.pending} sem apontamento (PPC ${Math.round(p.percent)}%).\napelido | atividade | empresa | equipe | período | apontamento\n${lines.join('\n')}${cut}`,
+    result: `Semana ${number} (${dmy(week.weekStart)} a ${dmy(addDays(week.weekStart, 6))}): ${tally}.\napelido | atividade | empresa | equipe | período | apontamento\n${lines.join('\n')}${cut}`,
   };
 }
 

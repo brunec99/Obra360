@@ -41,7 +41,19 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.33.3',
+    date: '2026-12-12',
+    level: 'fix',
+    title: 'PPC sem a ATR ENG (equipes de escritório)',
+    changes: [
+      'As linhas da ATR ENG continuam na planilha do curto prazo e nos PDFs, com Status e causa, mas não entram mais em nenhum PPC: o da planilha, o do Fechamento e do painel do PDF, o ranking das obras, a lista de obras, a aba 0, o Dashboard geral, o resumo e o relatório semanal por e-mail e as respostas da Claudia.',
+      'As causas, o Pareto e o PPC por empreiteiro também deixam a ATR ENG de fora, e uma linha dela sem Status não deixa mais a semana “em aberto”.',
+      'Quando a semana tem linha da ATR ENG, o PPC do cabeçalho da planilha mostra “(sem ATR ENG)”. “ATR” sozinho (a mão de obra própria no campo) continua contando.',
+    ],
+  },
+  {
     version: '1.33.2',
+    commit: '360685429dca',
     date: '2026-12-12',
     level: 'fix',
     title: 'Produtividade: Serviço e Empreiteiro em lista suspensa',

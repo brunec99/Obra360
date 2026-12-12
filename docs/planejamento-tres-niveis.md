@@ -3236,3 +3236,39 @@ No Tauá o IDP subiu porque a linha de base ativa do Prevision espera menos avan
 - Medição nova no Brizz e no Tauá: a última fechada é a M1, de 23/11, e o IDP fica parado nela.
 - Blentt e Mozine não estão no Prevision. A linha de base delas veio do relatório "Avanço Físico-Financeiro" e foi mantida na atualização pelo Agilean. Ainda falta conferir se não é também uma cópia do cronograma.
 
+## Curto prazo: ATR ENG fora de todo PPC (12/12/2026)
+
+**Pedido.** Do usuário, em 12/12/2026: "em todos os dados de PPC (Dashboards e emails) o planejamento deve desconsiderar ATR ENG (equipes de escritorio)". A ATR ENG é a empresa das equipes de escritório que aparecem na planilha da semana (aba 1.3) com tarefas como visita técnica, compatibilização e medição; o PPC passa a medir só o compromisso das frentes de obra. Versão **V1.33.3**, sem migração, **ainda não commitada nem publicada** (no ar: V1.33.1, `1c92acd38ab0`; a V1.33.2, `360685429dca`, de outra sessão, está no main sem publicar e sobe junto).
+
+**Comportamento entregue:**
+1. As linhas da ATR ENG **continuam na planilha**, com Status, causa e justificativa, e continuam nos PDFs do planejamento e do fechamento (a lista de linhas). Só não entram em **nenhuma conta do PPC**.
+2. **Onde a ATR ENG sai:** o PPC do cabeçalho da planilha (e o das semanas vizinhas), a seção **Fechamento** (série, Pareto, justificativas e "Analisar com IA"), o **painel da primeira página do PDF do fechamento**, o **ranking das obras** (`GET /api/curto-prazo/ranking`), a **lista de obras** (o PPC da última semana apurada no cartão), o quadro do curto prazo da **aba 0** (PPC da semana e do período, série, histórico, PPC geral, causas, Pareto, NCs da FVS e o seletor de empreiteiros), o **Dashboard geral** (PPC por obra, consolidado, mapa de calor, causas, PPC por empreiteiro e o PDF), o **resumo e o relatório semanal por e-mail** (o placar "Planejamento", o PPC das obras e os pontos de atenção) e a **Claudia** (o dossiê da obra, a ferramenta `listar_semana` e o "panorama" do Dashboard geral, que é o mesmo `composePortfolio`).
+3. **Apuração:** uma linha da ATR ENG sem Status **não deixa a semana em aberto**. No e-mail, a obra não sai "Não apurou" por causa dela.
+4. **Grafias:** vale a Empresa escrita na linha; vazia, a empresa da equipe alocada (a mesma regra da planilha). A comparação ignora caixa, acento, pontuação e espaços: "ATR ENG", "ATR Eng.", "ATR-ENG", "ATRENG" e "ATR ENGENHARIA" saem. **"ATR" sozinho não sai**: é o nome da mão de obra própria no histograma (11.694 lançamentos com a empresa "ATR" no de-para de 30/11), e "ATR Incorporadora" também não.
+5. **Avisos na tela:** o cabeçalho da planilha mostra "(sem ATR ENG)" ao lado do PPC quando a semana tem linha dela, com a explicação na dica; o Fechamento diz "As N linhas da ATR ENG (equipes de escritório) ficam fora do PPC, do Pareto e das justificativas…"; o rodapé do painel do PDF do fechamento diz "As linhas da ATR ENG (equipes de escritório) ficam fora do PPC, das causas e do ranking"; a `listar_semana` da Claudia diz "N linhas, M da ATR ENG (equipes de escritório, fora do PPC); no PPC: …" e o dossiê ganha a linha "Fora do PPC: …".
+6. **Numeração das semanas:** a semana 1 da obra (sem a das Configurações) continua sendo a primeira semana com **qualquer** linha, inclusive da ATR ENG, para os números das semanas não mudarem.
+
+**Decisões:**
+- **Uma regra só, no domínio:** `src/domain/ppc-scope.ts` (`PPC_EXCLUDED_COMPANY`, `isPpcExcludedCompany`, `lineCompany`, `countsInPpc`, `ppcLines`). Cada lugar que calcula PPC filtra as linhas por ela na entrada; `ppc()` e `ppcSeries()` de `rules.ts` não mudaram, porque também contam linhas fora do PPC (a `listar_semana` lista todas).
+- **Pareto, causas e justificativas** saem junto com o PPC: a causa de uma linha que não conta no PPC não explicaria a queda do PPC. O mesmo vale para os "Não" não levados para a semana seguinte e para os cruzamentos do dossiê da Claudia com o plano do mês.
+- **O seletor de empreiteiros** do quadro do curto prazo deixa de oferecer a ATR ENG (o recorte por ela deixaria o quadro vazio). Ela ainda pode aparecer no seletor da aba 0 vinda do cadastro de equipes, que vale para o médio prazo e os vagões.
+- **Sem migração e sem cadastro novo:** a empresa fica no código, por ser uma só e por pedido direto. Se outra empresa de escritório aparecer, ou se a lista tiver de ser editável, o próximo passo é uma chave "Fora do PPC" no cadastro de empreiteiros da obra.
+- **Fica de fora** a importação do histórico pelo terminal (`scripts/import-curto-prazo.ts`, que imprime o PPC das semanas importadas para conferência da carga) e o Diário de Obra.
+
+**Arquivos:**
+- `src/domain/ppc-scope.ts` (novo, puro).
+- Dashboards: `src/modules/dashboard/short-term-panel.ts` (`buildShortTermPanel`, `periodCompanies`, `shortTermCompanies`), `src/modules/dashboard/portfolio/compose.ts` e `use-portfolio-data.ts` (linhas por obra e semana de âncora do período).
+- Curto prazo: `commitments-overview.tsx` (PPC do cabeçalho), `closing-overview.tsx` (Fechamento), `print-dashboard.tsx` e `print-sheet.tsx` (painel do PDF), `src/app/api/curto-prazo/analise/route.ts` (Analisar com IA) e `src/app/api/curto-prazo/ranking/route.ts` (lê `supplier`, `team_id` e as equipes).
+- E-mail: `src/infrastructure/email/weekly-summary.ts` (`loadWeekLines` lê `supplier`, `team_id` e as equipes); o relatório usa o resumo e o `composePortfolio`, já filtrados.
+- Claudia: `src/domain/agent-briefing.ts` (`officeLines` no resumo do curto prazo) e `src/application/use-cases/agent-tools.ts` (`listar_semana`); manual em `geral.ts` (glossário do PPC), `curto-prazo.ts`, `dashboard.ts`, `dashboard-geral.ts` e `resumo-semanal.ts`.
+- Lista de obras: `src/modules/obras/works-overview.tsx`.
+
+**Validação:**
+- `tests/ppc-scope.test.ts` (novo, 4 testes): grafias que saem e que ficam ("ATR", "ATR Incorporadora", "MATRIX PINTURAS", "ATR ENGESA"); empresa pela equipe; o quadro da aba 0 com linhas da ATR ENG (Não com causa e sem Status) dá os mesmos números de sem elas e a semana continua apurada; obra só com ATR ENG fica sem quadro; a Claudia conta sem a ATR ENG, avisa quantas ficaram de fora e continua listando as linhas.
+- `tests/portfolio-compose.test.ts`: o cenário usava a equipe de Elétrica do mock (`equipe-2`, empresa "ATR ENG") como empreiteiro de campo; a empresa dela no cenário passou a "ELETRO SUL", para os números continuarem os de antes, e um teste novo põe linhas da ATR ENG (pela Empresa, pela equipe e sem Status) por cima e confere que período, linhas, totais, cartões, frase, Pareto e empreiteiros saem iguais, também pela réplica do gancho da página.
+- CI local: typecheck, lint (35 avisos, os mesmos de antes), Prettier, 2.612 testes, `verify:portal-kit`, `validate:migrations` e build.
+- **Não validado:** quantas linhas da ATR ENG existem em produção e com que grafia (a consulta de leitura ao banco não foi liberada nesta sessão), tela logada e e-mail real.
+
+**Pendências:**
+- Conferir, logado, a planilha de uma obra com ATR ENG (o "(sem ATR ENG)" no PPC) e os dois dashboards; o primeiro resumo de sábado depois da publicação já sai sem ela.
+- O mock (`src/mocks/planning.ts`) e o CSV de exemplo (`scripts/exemplo-curto-prazo.csv`) ainda usam "ATR ENG" como empresa da equipe de Elétrica; no modo de demonstração, essas linhas ficam fora do PPC.

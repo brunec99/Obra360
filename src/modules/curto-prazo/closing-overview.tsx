@@ -4,6 +4,7 @@ import { causePareto, ppcSeries, type CauseTally, type WeekPpc } from '@/domain/
 import { addDays, startOfWeek } from '@/domain/validation';
 import { weekNumberFrom } from '@/domain/week-numbering';
 import { fvsNcPending, fvsNcPpc, fvsNcTally, type FvsNcTally } from '@/domain/fvs-ncs-week';
+import { PPC_EXCLUDED_COMPANY, ppcLines } from '@/domain/ppc-scope';
 import { usePlanning } from '@/modules/planejamento/planning-provider';
 import { selectWorkPlanning } from '@/application/use-cases/get-planning';
 import { Callout, Empty, LoadState, Missing, StatCard } from '@/modules/planejamento/ui';
@@ -42,7 +43,11 @@ export function ClosingOverview({ workId }: { workId: string }) {
   const actor = planning.data.users.find(u => u.id === context.actorId);
   if (!selected || !actor?.workIds.includes(workId)) return <Missing label="Obra não encontrada" />;
   const teams = planning.data.teams.filter(t => t.workId === workId);
-  const all = planning.data.commitments.filter(c => c.workId === workId);
+  const lines = planning.data.commitments.filter(c => c.workId === workId);
+  // A ATR ENG (equipes de escritório) fica fora do PPC (12/12/2026, `ppcLines`): da série, do Pareto, das justificativas
+  // e do seletor de empreiteiros. A semana 1 e a lista de semanas continuam saindo de todas as linhas.
+  const all = ppcLines(lines, teams);
+  const officeLines = lines.length - all.length;
   // O recorte por empreiteiro/equipe (11/10/2026, pedido da obra) vale para a série, o Pareto e as
   // justificativas; as opções e contagens dos seletores saem da obra inteira, sem o recorte.
   const commitments = applyClosingFilter(all, filter, teams);
@@ -51,8 +56,8 @@ export function ClosingOverview({ workId }: { workId: string }) {
   const filtering = !!filter.companies || !!filter.teams;
   const currentWeek = startOfWeek(planning.today);
   const firstWeek =
-    weekOneStart ?? startOfWeek(all.reduce((earliest, c) => (c.weekStart < earliest ? c.weekStart : earliest), planning.today));
-  const weeks = [...new Set([...weekOptions(firstWeek, currentWeek), ...all.map(c => c.weekStart)])].sort();
+    weekOneStart ?? startOfWeek(lines.reduce((earliest, c) => (c.weekStart < earliest ? c.weekStart : earliest), planning.today));
+  const weeks = [...new Set([...weekOptions(firstWeek, currentWeek), ...lines.map(c => c.weekStart)])].sort();
   const week = weeks.includes(chosen) ? chosen : currentWeek;
   const weekNumber = (start: string) => weekNumberFrom(firstWeek, start);
   const weekRows = commitments.filter(c => c.weekStart === week);
@@ -130,6 +135,12 @@ export function ClosingOverview({ workId }: { workId: string }) {
         <p className="mt-1 text-sm text-slate-500">
           A série do PPC diz se o comprometimento está sendo aprendido; o Pareto, o que está custando a obra.
         </p>
+        {officeLines > 0 && (
+          <p className="mt-2 text-xs text-slate-500">
+            {officeLines === 1 ? 'A linha' : `As ${officeLines} linhas`} da {PPC_EXCLUDED_COMPANY} (equipes de escritório){' '}
+            {officeLines === 1 ? 'fica' : 'ficam'} fora do PPC, do Pareto e das justificativas, como nos dashboards e no relatório semanal.
+          </p>
+        )}
         {filtering && (
           <p className="mt-2 text-xs font-semibold text-primary-ink" role="status">
             Recorte ativo: a série, o Pareto e as justificativas abaixo consideram só os empreiteiros e equipes marcados.

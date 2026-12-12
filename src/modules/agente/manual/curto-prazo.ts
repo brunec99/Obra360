@@ -43,7 +43,7 @@ A aba 1.3, "Cronograma de curto prazo" (grupo **1 · Prazo** do menu; até 12/11
 Um seletor no topo troca entre as seções, que ficam no endereço da página (o "Voltar" do navegador funciona):
 
 - **"Planilha da semana"**: onde se planeja e se aponta.
-- **"Fechamento"**: lê as mesmas linhas e mostra a série do PPC, o Pareto das causas, as justificativas por causa e "Analisar com IA".
+- **"Fechamento"**: lê as mesmas linhas e mostra a série do PPC, o Pareto das causas, as justificativas por causa e "Analisar com IA". Desde 12/12/2026, sem as linhas da ATR ENG (equipes de escritório), com o aviso "As N linhas da ATR ENG (equipes de escritório) ficam fora do PPC, do Pareto e das justificativas".
 
 ## As colunas
 
@@ -53,7 +53,7 @@ Na ordem da tela: a alça ⠿ de arrastar a linha e a caixa de marcar (para apon
 
 - **"Semana analisada"**: a semana exibida; a tela abre na semana atual.
 - **"Semana atual: N"** com o link "definir semana 1" (ou "alterar semana 1"), que abre as Configurações da obra.
-- **"PPC"**: cumpridos sobre o total da semana; entre parênteses, quantas linhas ainda estão sem Status.
+- **"PPC"**: cumpridos sobre o total da semana; entre parênteses, quantas linhas ainda estão sem Status. Desde 12/12/2026 as linhas da **ATR ENG** (equipes de escritório) não entram na conta: com alguma na semana, aparece "(sem ATR ENG)" ao lado. Elas seguem na planilha e recebem Status normalmente.
 - **"Gravando…"**: há gravação ainda subindo.
 - **"Desfazer"**: volta a última gravação desta sessão.
 - **"Semanas vizinhas"**: mostra a anterior acima e a próxima abaixo.
@@ -462,7 +462,7 @@ Uma folha com o mesmo cabeçalho e "RESULTADOS DA SEMANA N". Tudo conta só até
 - **"Ranking das obras · PPC geral"**: todas as obras ativas pelo nome, ordenadas pelo PPC geral, com a obra do PDF destacada e o PPC de cada uma na mesma semana do calendário. De outra obra só aparecem esses números. Obra com menos de 4 semanas apuradas fica no fim, "em início", sem posição.
 - **"Causas na semana N"**, com a posição de cada causa no Pareto da obra, e **"Principais causas na obra · Pareto"**, com as causas que somam 80% em vermelho.
 
-PPC geral é cumpridos ÷ assumidos de todas as semanas apuradas, somando as linhas; semana com linha sem Status fica fora das médias e do ranking.
+PPC geral é cumpridos ÷ assumidos de todas as semanas apuradas, somando as linhas; semana com linha sem Status fica fora das médias e do ranking. Desde 12/12/2026 o painel e o ranking deixam de fora as linhas da ATR ENG (equipes de escritório), com uma nota no rodapé quando a obra tem alguma; a planilha de resultados das páginas seguintes continua listando essas linhas.
 
 - **"Ranking das obras indisponível no momento."**: o servidor não respondeu a tempo. O painel sai sem a comparação; gere de novo em instantes.
 

@@ -1,5 +1,6 @@
 'use client';
-import type { WeeklyCommitment, Work } from '@/domain/entities';
+import type { Team, WeeklyCommitment, Work } from '@/domain/entities';
+import { PPC_EXCLUDED_COMPANY, ppcLines } from '@/domain/ppc-scope';
 import type { ClosingRankingResponse, RankingEntry } from '@/domain/closing-ranking';
 import type { WeekPpc } from '@/domain/rules';
 import { addDays } from '@/domain/validation';
@@ -122,20 +123,28 @@ export function PrintDashboard({
   ranking,
   excluded,
   localCut,
+  teams,
 }: {
   work: Work;
   week: string;
   currentWeek: string;
   label: (weekStart: string) => number;
-  /** Todas as linhas da obra: o painel não segue o recorte de empreiteiros. */
+  /** Todas as linhas da obra: o painel não segue o recorte de empreiteiros. As da ATR ENG (equipes de escritório)
+   * saem aqui mesmo (`ppcLines`, 12/12/2026), porque não entram no PPC. */
   commitments: readonly WeeklyCommitment[];
+  /** As equipes da obra, para achar a empresa da linha sem Empresa escrita. */
+  teams: readonly Team[];
   /** Ausente: a rota do ranking falhou ou passou do tempo. */
   ranking: ClosingRankingResponse | undefined;
   excluded: readonly string[];
   /** Recorte por local da planilha ("Local: Torre A, Torre B"), quando houver: o painel não o segue. */
   localCut?: string;
 }) {
-  const d = closingDashboard(commitments, work, week, ranking);
+  const counted = ppcLines(commitments, teams);
+  // A nota do rodapé só sai quando a obra tem linha da ATR ENG até a semana analisada.
+  const kept = new Set(counted);
+  const office = commitments.some(c => c.workId === work.id && c.weekStart <= week && !kept.has(c));
+  const d = closingDashboard(counted, work, week, ranking);
   const n = label(week);
   const generated = new Intl.DateTimeFormat('pt-BR', {
     timeZone: 'America/Sao_Paulo',
@@ -204,6 +213,7 @@ export function PrintDashboard({
         <span>
           PPC = compromissos cumpridos ÷ compromissos assumidos. Semana com linha sem Status fica fora das médias e do ranking. Gerado em{' '}
           {generated}.
+          {office && ` As linhas da ${PPC_EXCLUDED_COMPANY} (equipes de escritório) ficam fora do PPC, das causas e do ranking.`}
           {excluded.length > 0 &&
             !localCut &&
             ` O painel considera todos os empreiteiros; a planilha a seguir não inclui ${excluded.map(c => c || '(sem empreiteiro)').join(', ')}.`}

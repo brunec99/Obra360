@@ -4,6 +4,7 @@ import { getPlanning, type Planning } from '../src/application/use-cases/get-pla
 import { hasSectionAccess } from '../src/application/module-access';
 import type { MediumTermPlan, NonFulfillmentCause, PlanningData, PlanTask, WeeklyCommitment, Work } from '../src/domain/entities';
 import type { LongTermActivity, LongTermPlanDocument } from '../src/domain/long-term-plan';
+import { ppcLines } from '../src/domain/ppc-scope';
 import { ppcSeries } from '../src/domain/rules';
 import type { SafetyType } from '../src/domain/safety';
 import type { TerminalityData, TerminalityItem } from '../src/domain/terminality';
@@ -71,7 +72,9 @@ function week(
 const nao = (count: number, cause: NonFulfillmentCause = 'Falta de Mão de Obra') => Array.from({ length: count }, () => cause);
 const mondays = (from: string, count: number) => Array.from({ length: count }, (_, i) => addDays(from, i * 7));
 
-// Horizonte: julho 34 de 40 (85%), agosto 38 de 50 (76%); metade das linhas da SM MARTINS (equipe-1), metade da ATR ENG.
+// Horizonte: julho 34 de 40 (85%), agosto 38 de 50 (76%); metade das linhas da SM MARTINS (equipe-1), metade da ELETRO SUL
+// (equipe-2). A equipe-2 do mock é da ATR ENG, que desde 12/12/2026 fica fora do PPC (equipes de escritório): o cenário
+// troca a empresa dela para os números continuarem os de antes, e o teste da ATR ENG, no fim, põe as linhas dela por cima.
 const HORIZONTE_SIM = [9, 9, 8, 8, 8, 7, 9, 6, 8];
 // Aurora: 27/07 6 de 8; agosto 23 de 40 (57,5%), metade das linhas com a empresa "SM Martins" digitada.
 const AURORA_SIM = [6, 5, 4, 6, 5, 3];
@@ -79,8 +82,9 @@ const AURORA_SIM = [6, 5, 4, 6, 5, 3];
 function scenario(): PlanningData {
   seq = 0;
   const data = createMockData();
+  data.teams.find(team => team.id === 'equipe-2')!.company = 'ELETRO SUL';
   data.works.push(work('obra-3', 'Jardins do Lago', 'JL-03'));
-  // Horizonte, 10 linhas por semana: 5 cumpridas da ATR ENG (equipe-2); as demais da SM MARTINS (equipe-1), com os
+  // Horizonte, 10 linhas por semana: 5 cumpridas da ELETRO SUL (equipe-2); as demais da SM MARTINS (equipe-1), com os
   // Não divididos entre falta de mão de obra (a maior parte) e falta de material.
   mondays('2026-07-06', 9).forEach((monday, i) => {
     const failures = 10 - HORIZONTE_SIM[i];
@@ -214,9 +218,12 @@ function hookReplay(planning: Planning, response: PortfolioSourcesResponse, sele
   for (const c of data.commitments) lines.get(c.workId)?.commitments.push(c);
   for (const t of data.teams) lines.get(t.workId)?.teams.push(t);
   for (const own of lines.values()) {
-    const series = ppcSeries(own.commitments);
-    if (series.length) own.firstWeek = startOfWeek(series[0].weekStart);
-    own.lastClosed = series.filter(point => point.weekStart < currentWeek && point.pending === 0).at(-1)?.weekStart;
+    const first = ppcSeries(own.commitments)[0];
+    if (first) own.firstWeek = startOfWeek(first.weekStart);
+    own.commitments = ppcLines(own.commitments, own.teams);
+    own.lastClosed = ppcSeries(own.commitments)
+      .filter(point => point.weekStart < currentWeek && point.pending === 0)
+      .at(-1)?.weekStart;
   }
   let since = currentWeek;
   let anchor: string | undefined;
@@ -442,12 +449,12 @@ test('recorte de empreiteiro: a obra sem o empreiteiro sai das linhas e "em mais
     planning,
     works: planning.data.works,
     sources: sources(),
-    companies: new Set(['ATR ENG']),
+    companies: new Set(['ELETRO SUL']),
     ...ALL_ACCESS,
   });
   assert.deepEqual(names(atr.rows), ['Residencial Horizonte']);
   assert.deepEqual(names(atr.withoutCompany), ['Edifício Aurora', 'Jardins do Lago']);
-  // Só as linhas da ATR ENG na Horizonte: todas cumpridas em agosto.
+  // Só as linhas da ELETRO SUL na Horizonte: todas cumpridas em agosto.
   assert.equal(ppcOf(atr, 'obra-1'), 100);
   // Conjunto vazio é "sem recorte", como a URL sem empreiteiro.
   const empty = composePortfolio({ planning, works: planning.data.works, sources: sources(), companies: new Set(), ...ALL_ACCESS });
@@ -499,4 +506,35 @@ test('texto: com muitas obras fica dentro do limite e avisa quantas ficaram de f
   assert.match(text, /… e mais \d+ obras fora deste texto/);
   const small = portfolioText(composed, 2_000);
   assert.ok(small.length <= 2_000);
+});
+
+test('ATR ENG (equipes de escritório, 12/12/2026): as linhas dela não mudam nenhum número do curto prazo', async () => {
+  const plain = composePortfolio({ planning: await load(), works: scenario().works, sources: sources(), ...ALL_ACCESS });
+  // A mesma obra com linhas da ATR ENG por cima: pela Empresa escrita e pela equipe do mock (equipe-2 volta a ser dela),
+  // com Não e causa em julho e agosto e uma linha sem Status numa semana apurada.
+  const data = scenario();
+  data.teams.push({ ...data.teams.find(team => team.id === 'equipe-2')!, id: 'equipe-escritorio', company: 'ATR ENG' });
+  for (const monday of mondays('2026-07-06', 8)) {
+    data.commitments.push(...week('obra-1', monday, 1, nao(3, 'Falha de Planejamento'), 0, { supplier: 'ATR Eng.' }));
+    data.commitments.push(...week('obra-1', monday, 0, nao(2, 'Falta de Material'), 0, { teamId: 'equipe-escritorio' }));
+  }
+  data.commitments.push(...week('obra-1', '2026-08-24', 0, [], 2, { supplier: 'ATR ENGENHARIA' }));
+  const planning = await load(data);
+  const office = composePortfolio({ planning, works: planning.data.works, sources: sources(), ...ALL_ACCESS });
+  for (const key of ['period', 'rows', 'notStarted', 'totals', 'kpis', 'sentence', 'pareto', 'companies'] as const)
+    assert.deepEqual(office[key], plain[key], key);
+  assert.equal(ppcOf(office, 'obra-1'), 76);
+  assert.ok(!office.companies.rows.some(row => /atr/i.test(row.name)));
+  // A página (o gancho) faz o mesmo.
+  const replay = hookReplay(planning, sources(), { scale: 'mes' });
+  assert.deepEqual(office.rows, replay.data.rows);
+  // Recortar pela ATR ENG não acha linha no curto prazo: o quadro não tem o que mostrar dela.
+  const cut = composePortfolio({
+    planning,
+    works: planning.data.works,
+    sources: sources(),
+    companies: new Set(['ATR ENG']),
+    ...ALL_ACCESS,
+  });
+  assert.equal(ppcOf(cut, 'obra-1'), undefined);
 });

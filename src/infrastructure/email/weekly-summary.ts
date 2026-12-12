@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { LocalDate } from '../../domain/entities';
 import { addDays, startOfWeek } from '../../domain/validation';
+import { countsInPpc } from '../../domain/ppc-scope';
 import {
   buildWeeklySummary,
   manualIdempotencyKey,
@@ -72,19 +73,44 @@ export async function setWeeklySummary(userId: string, enabled: boolean): Promis
   return Boolean(data?.length);
 }
 
-/** As linhas do curto prazo de todas as obras na semana: só a obra, o Status e a causa. */
+/** A empresa de cada equipe, para a linha sem Empresa escrita (a ATR ENG pode vir só pela equipe). */
+async function loadTeams(client: SupabaseClient): Promise<{ id: string; company: string }[]> {
+  const teams: { id: string; company: string }[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await client
+      .from('teams')
+      .select('id, company')
+      .order('id')
+      .range(from, from + PAGE - 1);
+    if (error) throw new Error(`Falha ao ler teams (${error.code ?? 'sem código'}).`);
+    const rows = (data ?? []) as { id: string; company: string | null }[];
+    for (const row of rows) teams.push({ id: row.id, company: row.company ?? '' });
+    if (rows.length < PAGE) return teams;
+  }
+}
+
+/** As linhas do curto prazo de todas as obras na semana: só a obra, o Status e a causa. As da ATR ENG (equipes de
+ * escritório) ficam de fora (12/12/2026, `countsInPpc`): não entram no PPC do resumo nem do relatório. */
 async function loadWeekLines(client: SupabaseClient, week: LocalDate): Promise<Map<string, WeeklyLine[]>> {
   const byWork = new Map<string, WeeklyLine[]>();
+  const teams = await loadTeams(client);
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await client
       .from('weekly_commitments')
-      .select('work_id, fulfilled, cause')
+      .select('work_id, fulfilled, cause, supplier, team_id')
       .eq('week_start', week)
       .order('id')
       .range(from, from + PAGE - 1);
     if (error) throw new Error(`Falha ao ler weekly_commitments (${error.code ?? 'sem código'}).`);
-    const rows = (data ?? []) as { work_id: string; fulfilled: boolean | null; cause: string | null }[];
+    const rows = (data ?? []) as {
+      work_id: string;
+      fulfilled: boolean | null;
+      cause: string | null;
+      supplier: string | null;
+      team_id: string | null;
+    }[];
     for (const row of rows) {
+      if (!countsInPpc({ supplier: row.supplier ?? '', ...(row.team_id ? { teamId: row.team_id } : {}) }, teams)) continue;
       const line: WeeklyLine = {
         ...(row.fulfilled === null ? {} : { fulfilled: row.fulfilled }),
         ...(row.cause ? { cause: row.cause } : {}),

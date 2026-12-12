@@ -365,3 +365,9 @@ ordem entre 1 e 2 importa pouco, mas os dois precisam estar feitos antes do prim
 - Mais de um processo do servidor ao mesmo tempo não duplica o e-mail (a fila recusa), mas cada um monta o
   resumo; hoje o servidor da ATR roda um só.
 - Feriado municipal e estadual não são conhecidos: o dia sem lançamento aparece como falta.
+
+## ATR ENG fora do PPC do resumo e do relatório (12/12/2026)
+
+- A pedido do usuário, as linhas da ATR ENG (equipes de escritório) não entram no placar "Planejamento", no PPC das obras nem nos pontos de atenção. `loadWeekLines` (`src/infrastructure/email/weekly-summary.ts`) passou a ler `supplier` e `team_id` e as equipes (`teams.id, company`) e descarta as linhas com `countsInPpc` falso (`src/domain/ppc-scope.ts`); o relatório usa esse resumo e o `composePortfolio`, que já filtra.
+- Uma linha da ATR ENG sem Status não deixa mais a obra em "Não apurou".
+- Não validado com e-mail real; o primeiro sábado depois da publicação é a conferência. Detalhes em [Planejamento em três níveis](planejamento-tres-niveis.md#curto-prazo-atr-eng-fora-de-todo-ppc-12122026).

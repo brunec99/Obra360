@@ -62,7 +62,7 @@ Obra sem nenhum dado numa seção não entra na tabela; aparece embaixo, em "Sem
 
 ### O que conta como cumprir
 
-- **Planejamento:** a semana precisa estar **apurada** (todas as linhas da planilha com Sim ou Não) e com **PPC de 80% ou mais**. De 70% a 79% sai **Parcial**; abaixo de 70%, **Não cumpriu**. Se alguma linha da semana ficou sem status até a hora do envio, a obra sai como **Não apurou**; se a semana não tem nenhuma linha, **Sem programação**.
+- **Planejamento:** a semana precisa estar **apurada** (todas as linhas da planilha com Sim ou Não) e com **PPC de 80% ou mais**. Desde 12/12/2026 as linhas da ATR ENG (equipes de escritório) não entram: nem no PPC, nem na apuração (uma linha delas sem Status não deixa a obra em "Não apurou"). De 70% a 79% sai **Parcial**; abaixo de 70%, **Não cumpriu**. Se alguma linha da semana ficou sem status até a hora do envio, a obra sai como **Não apurou**; se a semana não tem nenhuma linha, **Sem programação**.
 - **Histograma**, **Produtividade** e **Diário de Obra:** cumprir é ter lançamento em **todos os dias úteis** da semana (segunda a sexta, sem contar feriado nacional). No diário, conta o dia com o diário **enviado ao Sienge**. Faltou um dia, sai **Não cumpriu** e o e-mail diz quais faltaram ("faltou qua e sex"). Sem nenhum lançamento na semana, **Não lançou**.
 - Obra que **nunca lançou** num módulo sai como **Não usa** e não reprova. **Cumpriu tudo** = planejamento cumprido e todos os módulos que a obra usa cumpridos. Entram as obras ativas.
 

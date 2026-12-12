@@ -4,6 +4,7 @@ import { daysBetween, floorSchedule, latestPercents, physicalProgress, planSpan,
 import type { LobData } from './lob';
 import { lobAgentSummary, lobDurationsText } from './lob-agent-summary';
 import { analyzeSchedule, DEFAULT_CALENDAR } from './plan-schedule';
+import { PPC_EXCLUDED_COMPANY, ppcLines } from './ppc-scope';
 import { causePareto, isOverdue, ppc, ppcSeries, rollUpPlan, targetPercent, wagonStatus } from './rules';
 import { baselineVariance, weeklyTeamLoad } from './schedule-analysis';
 import { addDays, startOfWeek } from './validation';
@@ -99,6 +100,8 @@ export interface ShortTermSummary {
   unrecorded: number;
   /** "Não" da semana anterior sem linha de mesmo nome e empresa na semana atual. */
   notCarried: string[];
+  /** Linhas da ATR ENG (equipes de escritório) na semana atual: ficam fora de todo o resto (12/12/2026). */
+  officeLines: number;
 }
 export interface AgentBriefing {
   workId: string;
@@ -342,9 +345,12 @@ const UPSTREAM_CAUSES = new Set([
 
 function shortTerm(data: PlanningData, workId: string, today: string, weekOneInput?: string) {
   const teams = data.teams.filter(t => t.workId === workId);
-  const rows = data.commitments.filter(c => c.workId === workId);
+  const lines = data.commitments.filter(c => c.workId === workId);
+  // A ATR ENG (equipes de escritório) fica fora de tudo o que o dossiê diz do curto prazo (12/12/2026, `ppcLines`):
+  // PPC, causas, empreiteiros, "Não" não levados e os cruzamentos com o plano do mês. A semana 1 sai de todas as linhas.
+  const rows = ppcLines(lines, teams);
   const currentWeek = startOfWeek(today);
-  const earliest = rows.reduce<string | undefined>((min, c) => (!min || c.weekStart < min ? c.weekStart : min), undefined);
+  const earliest = lines.reduce<string | undefined>((min, c) => (!min || c.weekStart < min ? c.weekStart : min), undefined);
   const weekOne = startOfWeek(weekOneInput ?? earliest ?? currentWeek);
   const numberOf = (weekStart: string) => weekNumberFrom(weekOne, weekStart);
   const toWeek = (w: { weekStart: string; planned: number; fulfilled: number; pending: number; percent: number }): WeekSummary => ({
@@ -396,6 +402,7 @@ function shortTerm(data: PlanningData, workId: string, today: string, weekOneInp
   const unrecorded = inWindow.filter(c => c.fulfilled === undefined).length;
   const previousWeek = addDays(currentWeek, -7);
   const currentRows = rows.filter(c => c.weekStart === currentWeek);
+  const officeLines = lines.filter(c => c.weekStart === currentWeek).length - currentRows.length;
   const notCarried = rows
     .filter(c => c.weekStart === previousWeek && c.fulfilled === false)
     .filter(
@@ -417,6 +424,7 @@ function shortTerm(data: PlanningData, workId: string, today: string, weekOneInp
     companies,
     unrecorded,
     notCarried,
+    officeLines,
   };
   return { summary, teams, rows, failures, currentRows, currentWeek };
 }
@@ -684,7 +692,11 @@ export function buildBriefing(input: BriefingInput): AgentBriefing {
     lines.push(
       `- Semana atual ${c.number} (${dmy(c.weekStart)}): ${plural(c.planned, 'linha', 'linhas')}, ${c.fulfilled} Sim, ${c.planned - c.fulfilled - c.pending} Não, ${c.pending} sem apontamento${c.planned ? ` (PPC parcial ${pct(c.percent)})` : ''}.`,
     );
-    if (!c.planned)
+    if (s.officeLines)
+      lines.push(
+        `- Fora do PPC: ${plural(s.officeLines, 'linha', 'linhas')} da ${PPC_EXCLUDED_COMPANY} (equipes de escritório) na semana atual. Elas não entram em nenhum número do curto prazo (PPC, causas, empreiteiros, ranking).`,
+      );
+    if (!c.planned && !s.officeLines)
       add({
         id: 'curto-semana-vazia',
         level: 'curto',

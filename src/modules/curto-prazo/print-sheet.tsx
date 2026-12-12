@@ -249,6 +249,7 @@ export function PrintSheet({
           currentWeek={currentWeek}
           label={start => weekNumberFrom(firstWeek, start)}
           commitments={commitments}
+          teams={teams}
           ranking={ranking === 'pending' ? undefined : ranking}
           excluded={[...left]}
           localCut={localCut}

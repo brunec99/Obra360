@@ -7,6 +7,7 @@ import { scopePlanning } from '@/application/use-cases/scope-planning';
 import { todayInSaoPaulo } from '@/infrastructure/clock';
 import { logRouteError } from '@/infrastructure/log';
 import { startOfWeek } from '@/domain/validation';
+import { ppcLines } from '@/domain/ppc-scope';
 import { applyClosingFilter, failureRows, type FailureRow } from '@/modules/curto-prazo/justifications';
 import { agentConfigFromEnv } from '@/domain/agent-cost';
 
@@ -95,8 +96,9 @@ export async function POST(request: NextRequest) {
     const today = todayInSaoPaulo();
     const earliest = startOfWeek(commitments.reduce((min, c) => (c.weekStart < min ? c.weekStart : min), today));
     const firstWeek = await firstWeekOf(workId, earliest);
+    // As mesmas linhas da tela Fechamento: a ATR ENG (equipes de escritório) fica fora (12/12/2026, `ppcLines`).
     const filtered = applyClosingFilter(
-      commitments,
+      ppcLines(commitments, workTeams),
       { companies: companies && new Set(companies), teams: teams && new Set(teams) },
       workTeams,
     );

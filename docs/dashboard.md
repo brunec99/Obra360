@@ -903,3 +903,10 @@ Pedido do usuário: "o IDP deve calcular sempre em cima da linha de base; até s
 
 - Ver logado e num PDF salvo de fato, com as obras que têm linha de base manual (Brizz, Atmos, Tauá e Essenza, pela linha de base ativa do Prevision).
 - O selo "IDP" da obra no quadro "Prazo · Custo · Qualidade · SST" (`portfolio/pillars.ts`) não traz o segundo índice; ficou de fora de propósito, para não misturar com a regra do pior IDP.
+
+## ATR ENG fora do PPC nos dois dashboards (12/12/2026)
+
+- **Pedido do usuário:** "em todos os dados de PPC (Dashboards e emails) o planejamento deve desconsiderar ATR ENG (equipes de escritório)".
+- **Aba 0:** `buildShortTermPanel` filtra as linhas por `ppcLines` (`src/domain/ppc-scope.ts`) antes de tudo: PPC da semana e do período, série, histórico desde a semana 1, PPC geral, ranking, causas, Pareto e NCs da FVS saem sem a ATR ENG, e uma linha dela sem Status não deixa a semana em aberto. Obra só com linha da ATR ENG fica sem o quadro do curto prazo. O seletor de empreiteiros não oferece a ATR ENG pelo curto prazo (`shortTermCompanies`).
+- **Dashboard geral:** `composePortfolio` (servidor: e-mail e Claudia) e `usePortfolio` (página) tiram a ATR ENG das linhas de cada obra antes da âncora do período; `periodCompanies` também. A semana 1 de cada obra continua sendo a primeira com qualquer linha.
+- Regras, grafias aceitas ("ATR" sozinho continua contando), validação e pendências na seção [Curto prazo: ATR ENG fora de todo PPC](planejamento-tres-niveis.md#curto-prazo-atr-eng-fora-de-todo-ppc-12122026).

@@ -209,6 +209,8 @@ A semana é sempre normalizada para a segunda-feira, e o período da linha tem d
 
 O PPC da semana conta compromissos cumpridos sobre compromissos assumidos — nunca é a média dos percentuais executados. A planilha é editável célula a célula, Status incluído: corrigir um apontamento é trocar a célula, não excluir a linha.
 
+**ATR ENG fora do PPC (12/12/2026, pedido do usuário):** as linhas da ATR ENG (equipes de escritório) continuam na planilha e nos PDFs, com apontamento, mas ficam fora de todo PPC: cabeçalho da planilha, Fechamento, painel do PDF do fechamento, ranking das obras, lista de obras, aba 0, Dashboard geral, resumo e relatório semanal por e-mail e Claudia, inclusive causas, Pareto e PPC por empreiteiro. Uma linha dela sem Status não deixa a semana em aberto. Vale a Empresa da linha ou, vazia, a da equipe; "ATR" sozinho (mão de obra própria) continua contando. Regra única em `src/domain/ppc-scope.ts`, sem migração. Detalhes em [Planejamento em três níveis](docs/planejamento-tres-niveis.md#curto-prazo-atr-eng-fora-de-todo-ppc-12122026).
+
 O **PDF do fechamento** abre, desde 30/10/2026, com um painel na primeira página: o PPC da semana contra as 12 anteriores, o PPC geral da obra (cumpridos ÷ assumidos de todas as semanas apuradas) num ranking com as outras obras ativas, e as principais causas da semana e da obra. Tudo conta só até a semana analisada e sempre a obra inteira. De outra obra só saem números agregados, pela rota `GET /api/curto-prazo/ranking`. A caixa "Painel na primeira página", na janela do PDF, vem marcada; desmarcada, o PDF sai só com a planilha. Detalhes em [Planejamento em três níveis](docs/planejamento-tres-niveis.md#curto-prazo-painel-na-primeira-página-do-pdf-do-fechamento-30102026).
 
 ## Agente de IA

@@ -4,6 +4,7 @@ import { getRouteProfile, requireModuleAccess } from '@/infrastructure/auth/supa
 import { getServiceClient } from '@/infrastructure/repositories/supabase/client';
 import { logRouteError } from '@/infrastructure/log';
 import { startOfWeek, validateDate } from '@/domain/validation';
+import { countsInPpc } from '@/domain/ppc-scope';
 import { buildRanking, MIN_RANKED_WEEKS, type ClosingRankingResponse, type PpcLine, type RankingWork } from '@/domain/closing-ranking';
 
 export const runtime = 'nodejs';
@@ -20,15 +21,37 @@ interface LineRow {
   work_id: string;
   week_start: string;
   fulfilled: boolean | null;
+  supplier: string | null;
+  team_id: string | null;
 }
 
-/** Só as três colunas que o PPC lê, de todas as obras, até a semana. O PostgREST devolve no máximo
- * 1000 linhas por vez: a primeira página traz a contagem, e as demais vêm em lotes paralelos. */
+/** A empresa de cada equipe, para a linha sem Empresa escrita (a ATR ENG pode vir só pela equipe). */
+async function fetchTeams(client: SupabaseClient): Promise<{ id: string; company: string }[]> {
+  const teams: { id: string; company: string }[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await client
+      .from('teams')
+      .select('id, company')
+      .order('id')
+      .range(from, from + PAGE - 1);
+    if (error) throw new Error(`Falha ao ler teams: ${error.message}`);
+    const rows = (data ?? []) as { id: string; company: string | null }[];
+    for (const row of rows) teams.push({ id: row.id, company: row.company ?? '' });
+    if (rows.length < PAGE) return teams;
+  }
+}
+
+/** As colunas que o PPC lê, de todas as obras, até a semana, mais a empresa (Empresa e equipe) para tirar a ATR ENG
+ * (equipes de escritório, 12/12/2026, `countsInPpc`), que não entra no PPC nem no ranking. O PostgREST devolve no
+ * máximo 1000 linhas por vez: a primeira página traz a contagem, e as demais vêm em lotes paralelos. */
 async function fetchLines(client: SupabaseClient, until: string): Promise<PpcLine[]> {
+  const teamsRead = fetchTeams(client);
+  // A falha das linhas sai antes de esperar as equipes: sem este catch, a das equipes ficaria sem tratamento.
+  teamsRead.catch(() => undefined);
   const page = (from: number, count?: 'exact') =>
     client
       .from('weekly_commitments')
-      .select('work_id, week_start, fulfilled', count ? { count } : undefined)
+      .select('work_id, week_start, fulfilled, supplier, team_id', count ? { count } : undefined)
       .lte('week_start', until)
       .order('id')
       .range(from, from + PAGE - 1);
@@ -44,11 +67,14 @@ async function fetchLines(client: SupabaseClient, until: string): Promise<PpcLin
       rows.push(...(result.data as LineRow[]));
     }
   }
-  return rows.map(row => ({
-    workId: row.work_id,
-    weekStart: row.week_start,
-    ...(row.fulfilled === null ? {} : { fulfilled: row.fulfilled }),
-  }));
+  const teams = await teamsRead;
+  return rows
+    .filter(row => countsInPpc({ supplier: row.supplier ?? '', ...(row.team_id ? { teamId: row.team_id } : {}) }, teams))
+    .map(row => ({
+      workId: row.work_id,
+      weekStart: row.week_start,
+      ...(row.fulfilled === null ? {} : { fulfilled: row.fulfilled }),
+    }));
 }
 
 /** Ranking do PPC das obras para a primeira página do PDF do fechamento. Vale para qualquer pessoa

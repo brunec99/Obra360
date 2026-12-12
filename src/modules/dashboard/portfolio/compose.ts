@@ -1,4 +1,5 @@
 import type { LocalDate, Work } from '@/domain/entities';
+import { ppcLines } from '@/domain/ppc-scope';
 import { ppcSeries } from '@/domain/rules';
 import { startOfWeek } from '@/domain/validation';
 import { hasSectionAccess, type ModuleAccess } from '@/application/module-access';
@@ -101,9 +102,14 @@ function resolveBase(input: Pick<ComposePortfolioInput, 'planning' | 'works' | '
   for (const c of data.commitments) lines.get(c.workId)?.commitments.push(c);
   for (const t of data.teams) lines.get(t.workId)?.teams.push(t);
   for (const own of lines.values()) {
-    const series = ppcSeries(own.commitments);
-    if (series.length) own.firstWeek = startOfWeek(series[0].weekStart);
-    own.lastClosed = series.filter(point => point.weekStart < currentWeek && point.pending === 0).at(-1)?.weekStart;
+    const first = ppcSeries(own.commitments)[0];
+    if (first) own.firstWeek = startOfWeek(first.weekStart);
+    // A ATR ENG (equipes de escritório) fica fora do PPC (12/12/2026, `ppcLines`): sai das linhas de todos os quadros
+    // e não deixa a semana em aberto. A semana 1 da obra continua sendo a primeira com qualquer linha.
+    own.commitments = ppcLines(own.commitments, own.teams);
+    own.lastClosed = ppcSeries(own.commitments)
+      .filter(point => point.weekStart < currentWeek && point.pending === 0)
+      .at(-1)?.weekStart;
   }
 
   let since = currentWeek;
