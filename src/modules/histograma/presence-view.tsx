@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Copy, Eye, RefreshCw, RotateCcw, Search, UserPlus } from 'lucide-react';
-import { addDays, formatDay, weekdayName } from '@/domain/headcount';
+import { addDays, formatDay, weekdayName, type NameChoice } from '@/domain/headcount';
 import {
   NO_ROLE,
   PRESENCE_LIMITS,
@@ -21,6 +21,7 @@ import {
 import { Callout, Empty } from '@/modules/planejamento/ui';
 import { useToast } from '@/modules/layout/toast';
 import { useConfirm } from '@/modules/layout/confirm';
+import { NameCombo } from '@/modules/layout/name-combo';
 import { discardPresence, usePresence, usePresenceDraft, type PresenceReady } from './presence-api';
 import {
   addAvulso,
@@ -53,6 +54,7 @@ import {
   MessageDialog,
   PresenceHistory,
   RowMenu,
+  ROLE_TEXTS,
 } from './presence-parts';
 
 /** Lista de presença do Histograma (2.2), 03/12/2026, como na seção 1 do modelo aprovado
@@ -320,6 +322,9 @@ function PresenceBoard({
     workers.map(w => w.role),
     entries.map(e => e.role),
   );
+  // As listas suspensas de Empresa (avulso) e Função (avulso e cada linha), 12/12/2026.
+  const companyChoices = companyOptions.map(name => ({ name }));
+  const roleChoices = roleOptions.map(name => ({ name }));
   const markedFromPortal = entries.filter(entry => entry.source === 'portal').length;
   const lastCopy = list?.copies.at(-1);
   const dayShort = brDate(day).slice(0, 5);
@@ -510,8 +515,8 @@ function PresenceBoard({
               <AvulsoForm
                 entries={entries}
                 workers={workers}
-                companiesListId="presence-companies"
-                rolesListId="presence-roles"
+                companies={companyChoices}
+                roles={roleChoices}
                 onAdd={addOne}
                 onPickWorker={worker => {
                   toggle(worker);
@@ -655,7 +660,7 @@ function PresenceBoard({
                           key={entry.key}
                           entry={entry}
                           canEdit={canEdit}
-                          rolesListId="presence-roles"
+                          roles={roleChoices}
                           onRole={role => update(current => setEntryRole(current, entry.key, role))}
                           onManual={() => setDialog({ mode: 'manual', key: entry.key })}
                           onClearManual={() => update(current => clearManualMark(current, entry.key))}
@@ -699,17 +704,6 @@ function PresenceBoard({
           <PresenceHistory list={list} />
         </div>
       </div>
-
-      <datalist id="presence-companies">
-        {companyOptions.map(name => (
-          <option key={name} value={name} />
-        ))}
-      </datalist>
-      <datalist id="presence-roles">
-        {roleOptions.map(name => (
-          <option key={name} value={name} />
-        ))}
-      </datalist>
 
       {manualEntry && (
         <ManualMarkDialog
@@ -781,7 +775,7 @@ function PresenceBoard({
 function ListRow({
   entry,
   canEdit,
-  rolesListId,
+  roles,
   onRole,
   onManual,
   onClearManual,
@@ -789,7 +783,7 @@ function ListRow({
 }: {
   entry: PresenceEntry;
   canEdit: boolean;
-  rolesListId: string;
+  roles: readonly NameChoice[];
   onRole: (role: string) => void;
   onManual: () => void;
   onClearManual: () => void;
@@ -816,7 +810,7 @@ function ListRow({
           {entry.source === 'avulso' && <span className="block text-[11px] text-slate-500">avulso</span>}
         </span>
         {canEdit ? (
-          <RoleInput key={`${entry.key}:${entry.role}`} entry={entry} listId={rolesListId} onCommit={onRole} />
+          <RoleInput key={`${entry.key}:${entry.role}`} entry={entry} roles={roles} onCommit={onRole} />
         ) : (
           <span className="text-xs text-slate-600">{entry.role || NO_ROLE}</span>
         )}
@@ -844,21 +838,22 @@ function ListRow({
   );
 }
 
-/** A função da linha: lista sugerida com as funções da obra e do portal; grava ao sair do campo (ou Enter). */
-function RoleInput({ entry, listId, onCommit }: { entry: PresenceEntry; listId: string; onCommit: (role: string) => void }) {
+/** A função da linha: lista suspensa com as funções da obra e do portal, ou digitada (12/12/2026); grava ao
+ * escolher na lista, ao sair do campo ou no Enter. */
+function RoleInput({ entry, roles, onCommit }: { entry: PresenceEntry; roles: readonly NameChoice[]; onCommit: (role: string) => void }) {
   const [value, setValue] = useState(entry.role);
   return (
-    <input
-      className="field w-40 px-2 py-1 text-xs sm:w-44"
-      list={listId}
-      autoComplete="off"
+    <NameCombo
+      size="sm"
+      className="w-40 sm:w-44"
+      ariaLabel={`Função de ${entry.name}`}
       placeholder="Função"
-      aria-label={`Função de ${entry.name}`}
       maxLength={PRESENCE_LIMITS.role}
       value={value}
-      onChange={event => setValue(event.target.value)}
-      onBlur={() => value !== entry.role && onCommit(value)}
-      onKeyDown={event => event.key === 'Enter' && event.currentTarget.blur()}
+      choices={roles}
+      texts={ROLE_TEXTS}
+      onChange={setValue}
+      onCommit={role => role !== entry.role && onCommit(role)}
     />
   );
 }

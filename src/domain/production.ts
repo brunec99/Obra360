@@ -1,4 +1,4 @@
-import { cleanHeadcountName, headcountKey } from './headcount';
+import { cleanHeadcountName, headcountKey, type NameChoice } from './headcount';
 
 /** Aba 8, Controle de produtividade (11/11/2026): o lançamento diário de serviço × empreiteiro × equipe ×
  * produção, no formato da planilha "ATR - Controle da produção" usada até então, com as mesmas colunas —
@@ -250,41 +250,15 @@ export function productionCatalog(entries: readonly ProductionEntry[]): Producti
   };
 }
 
-/** Um nome da lista suspensa de Serviço ou de Empreiteiro, com a unidade usual (só serviço tem). */
-export interface CatalogItem {
-  name: string;
-  unit: ProductionUnit | '';
-}
-export interface CatalogOption extends CatalogItem {
-  /** Linha "usar o que foi digitado": o nome ainda não existe na obra. */
-  isNew: boolean;
-}
+/** A lista suspensa do Serviço: os serviços já lançados na obra, com a unidade usual em cinza (12/12/2026). */
+export const serviceChoices = (catalog: ProductionCatalog): NameChoice[] =>
+  catalog.services.map(service => ({ name: service.name, hint: service.unit }));
 
-/** A lista suspensa dos campos Serviço e Empreiteiro (12/12/2026, pedido do usuário): os nomes da obra, em
- * ordem alfabética pt-BR e sem repetir grafia (fica a primeira), filtrados pelo que foi digitado (sem acento
- * nem caixa). Sem `query` mostra todos, como um select. Se o texto digitado não é nenhum nome da obra, entra
- * no fim a linha para usá-lo como nome novo; se é um deles com outra grafia, o da obra vem primeiro (a
- * grafia que a obra já usa vence). */
-export function catalogOptions(items: readonly CatalogItem[], query = ''): CatalogOption[] {
-  const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
-  const unique = new Map<string, CatalogOption>();
-  for (const item of items) {
-    const key = headcountKey(item.name);
-    if (key && !unique.has(key)) unique.set(key, { name: item.name, unit: item.unit, isNew: false });
-  }
-  const known = [...unique.values()].sort((a, b) => collator.compare(a.name, b.name));
-  const typed = cleanHeadcountName(query);
-  const needle = headcountKey(typed);
-  if (!needle) return known;
-  const exact = unique.get(needle);
-  const matches = known.filter(s => s !== exact && headcountKey(s.name).includes(needle));
-  return exact ? [exact, ...matches] : [...matches, { name: typed, unit: '', isNew: true }];
-}
-
-/** Os nomes da lista do Empreiteiro: os já lançados na produtividade da obra e os do cadastro "Empreiteiros
- * e equipes" das Configurações da obra (`registeredCompanies`, o mesmo do histograma), para o empreiteiro
- * cadastrado aparecer antes do primeiro lançamento. Quando o nome existe nos dois, vale a grafia lançada. */
-export const contractorItems = (catalog: ProductionCatalog, registered: readonly string[]): CatalogItem[] => [
-  ...catalog.contractors.map(c => ({ name: c.name, unit: '' as const })),
-  ...registered.map(name => ({ name, unit: '' as const })),
+/** A lista suspensa do Empreiteiro: os já lançados na produtividade da obra e os do cadastro "Empreiteiros e
+ * equipes" das Configurações da obra (`registeredCompanies`, o mesmo do histograma), para o empreiteiro
+ * cadastrado aparecer antes do primeiro lançamento. Quando o nome existe nos dois, vale a grafia lançada
+ * (`nameOptions` fica com a primeira). */
+export const contractorChoices = (catalog: ProductionCatalog, registered: readonly string[]): NameChoice[] => [
+  ...catalog.contractors.map(contractor => ({ name: contractor.name })),
+  ...registered.map(name => ({ name })),
 ];

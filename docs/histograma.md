@@ -10,6 +10,34 @@ aplicada no Supabase e o histórico da planilha ainda não foi importado.** Sem 
 
 **Atualização de 11/11/2026 (noite):** a migração foi aplicada no `takt-hub` pela CLI do Supabase, a pedido do usuário, e conferida no catálogo (tabela, RLS ligada, grant para `service_role`, sem acesso de `anon`). O histórico da planilha foi importado: 28.789 linhas (BLT 10.432, ESZ 6.954, MZN 6.724, ATM 2.948, BRZ 924, TAU 807), 50.010 homens-dia. Ficaram de fora LMM (465), MYS (2.977) e AMA (190), que não existem como obra no sistema. Desde então o Histograma do SGI (App-ATR) lê `works` e `headcount_entries` deste banco, pela API REST, no lugar da planilha. A tela ainda não foi aberta logada em produção.
 
+## Empresa e Função em lista suspensa (12/12/2026, V1.33.4)
+
+Pedido do usuário: "faça o mesmo no histograma", logo depois de o Serviço e o Empreiteiro da produtividade
+virarem lista suspensa (V1.33.2): "o serviço deve abrir como lista suspensa; caso não exista, o usuário pode
+colocar manualmente". No histograma, desde 04/12/2026, empresa e função só se digitam na lista de presença, em
+três campos, e os três eram texto com `<datalist>`, com sugestões só depois de começar a digitar:
+
+1. **Avulso → Empresa:** a lista traz ATR, o cadastro "Empreiteiros e equipes" da obra, as empresas do portal e
+   as da lista do turno (a mesma origem de antes).
+2. **Avulso → Função:** as funções do histograma da obra, do portal e da lista.
+3. **Função de cada pessoa na lista do turno:** a mesma lista do item 2. Escolher na lista grava na hora; digitar
+   e sair do campo, ou Enter, grava como antes.
+
+Os três abrem com um clique no campo ou na seta (ou ↓), em ordem alfabética, com o valor atual marcado. Digitar
+filtra sem acento nem caixa, e o que não está na lista entra pela última linha, **Usar "…" como empresa nova /
+função nova**. Na linha da lista, perto da borda direita (celular), a lista suspensa abre alinhada pela direita
+do campo, para não sair da tela. A gravação não mudou: o servidor continua aceitando qualquer nome.
+
+O campo é o mesmo da produtividade, levado para `src/modules/layout/name-combo.tsx` (`NameCombo`), e a lista sai
+de `nameOptions` em `src/domain/headcount.ts`. Textos dos campos em `COMPANY_TEXTS` e `ROLE_TEXTS`
+(`src/modules/histograma/presence-parts.tsx`). Sem migração.
+
+Validações: `tests/headcount.test.ts` ("lista suspensa de nomes"), a sequência da CI e a tela num `next dev`
+com Supabase falso e as APIs da lista de presença simuladas pelo Playwright, em 1440 px e 390 px (30
+verificações): abrir, ordem, escolher a função da linha e ver o rascunho gravado, função nova com Enter, digitar
+e sair do campo, empresa e função do avulso gravadas na lista, empresa nova, a lista dentro da tela no celular.
+Não validado logado em produção.
+
 ## Efetivo só pela lista de presença, página única e guia (04/12/2026)
 
 Pedido do usuário em 04/12/2026: "retirar a opção de lançar o efetivo em massa. Deixe apenas a opção de lançar pelo

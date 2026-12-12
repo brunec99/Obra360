@@ -41,7 +41,18 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.33.4',
+    date: '2026-12-12',
+    level: 'fix',
+    title: 'Histograma: Empresa e Função em lista suspensa',
+    changes: [
+      'Lista de presença (2.2): a Função de cada pessoa na lista do turno abre como lista suspensa, com as funções da obra e do portal em ordem alfabética. Escolher na lista grava na hora; a função que não está lá continua podendo ser digitada.',
+      'No Avulso, Empresa e Função também abrem como lista suspensa (a empresa traz o cadastro de empreiteiros da obra, as do portal e as da lista). Digitar filtra a lista, e o nome novo entra por “Usar … como empresa nova” ou “função nova”.',
+    ],
+  },
+  {
     version: '1.33.3',
+    commit: 'aa4cffa3ce4d',
     date: '2026-12-12',
     level: 'fix',
     title: 'PPC sem a ATR ENG (equipes de escritório)',

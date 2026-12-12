@@ -18,7 +18,7 @@ export const steps: TourStep[] = [
   {
     target: 'presence-bar',
     title: 'Dia, turno e de onde vêm as pessoas',
-    body: 'A lista abre em hoje, no turno da manhã; não se monta lista de dia futuro. "Repetir a lista de ontem" (na tarde, "da manhã") põe de uma vez quem estava na lista anterior, com a marca de agora; depois é só tirar quem faltou. "Avulso" é para quem não está no portal: entra como ❌ sem cadastro. À direita, a hora em que as marcas foram lidas do portal e "atualizar".',
+    body: 'A lista abre em hoje, no turno da manhã; não se monta lista de dia futuro. "Repetir a lista de ontem" (na tarde, "da manhã") põe de uma vez quem estava na lista anterior, com a marca de agora; depois é só tirar quem faltou. "Avulso" é para quem não está no portal (empresa e função abrem em lista, ou se digitam): entra como ❌ sem cadastro. À direita, a hora em que as marcas foram lidas do portal e "atualizar".',
   },
   {
     target: 'presence-portal',
@@ -28,7 +28,7 @@ export const steps: TourStep[] = [
   {
     target: 'presence-list',
     title: 'A lista do turno',
-    body: 'As pessoas marcadas, por empresa, com a soma das marcas. A função pode ser trocada na própria linha. No ⋯ da linha: "Trocar a marca à mão" (com motivo obrigatório; a linha fica com ✋ e a marca do portal guardada ao lado), "Voltar à marca do portal" e "Tirar da lista". O rascunho é salvo sozinho a cada mudança.',
+    body: 'As pessoas marcadas, por empresa, com a soma das marcas. A função pode ser trocada na própria linha: clique no campo para abrir a lista de funções ou digite uma nova. No ⋯ da linha: "Trocar a marca à mão" (com motivo obrigatório; a linha fica com ✋ e a marca do portal guardada ao lado), "Voltar à marca do portal" e "Tirar da lista". O rascunho é salvo sozinho a cada mudança.',
   },
   {
     target: 'presence-copy',

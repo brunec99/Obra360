@@ -56,6 +56,42 @@ const OWN_COMPANIES = new Set(['atr', 'atr incorporadora', 'takt', 'takt engenha
 /** Mão de obra própria (ATR e Takt); o resto é empreiteiro. */
 export const isOwnCompany = (company: string) => OWN_COMPANIES.has(headcountKey(company));
 
+// ----- Lista suspensa de nomes (12/12/2026) -----
+
+/** Um nome das listas suspensas com digitação livre: Serviço e Empreiteiro da produtividade, Empresa e Função
+ * da lista de presença. `hint` é o texto cinza à direita (a unidade usual do serviço). */
+export interface NameChoice {
+  name: string;
+  hint?: string;
+}
+export interface NameOption extends NameChoice {
+  /** Linha "usar o que foi digitado": o nome ainda não existe na lista. */
+  isNew: boolean;
+}
+
+/** O que a lista suspensa mostra (pedidos do usuário de 12/12/2026: "o serviço deve abrir como lista
+ * suspensa; caso não exista, o usuário pode colocar manualmente", depois o empreiteiro e o histograma): os
+ * nomes em ordem alfabética pt-BR e sem repetir grafia (fica a primeira), filtrados pelo que foi digitado
+ * (sem acento nem caixa). Sem `query` mostra todos, como um select. Se o texto digitado não é nenhum nome da
+ * lista, entra no fim a linha para usá-lo como nome novo; se é um deles com outra grafia, o da lista vem
+ * primeiro e não há linha de novo (a grafia que a obra já usa vence). */
+export function nameOptions(choices: readonly NameChoice[], query = ''): NameOption[] {
+  const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
+  const unique = new Map<string, NameOption>();
+  for (const choice of choices) {
+    const name = cleanHeadcountName(choice.name);
+    const key = headcountKey(name);
+    if (key && !unique.has(key)) unique.set(key, { name, ...(choice.hint ? { hint: choice.hint } : {}), isNew: false });
+  }
+  const known = [...unique.values()].sort((a, b) => collator.compare(a.name, b.name));
+  const typed = cleanHeadcountName(query);
+  const needle = headcountKey(typed);
+  if (!needle) return known;
+  const exact = unique.get(needle);
+  const matches = known.filter(option => option !== exact && headcountKey(option.name).includes(needle));
+  return exact ? [exact, ...matches] : [...matches, { name: typed, isNew: true }];
+}
+
 /** A grafia que já existe na obra para o texto digitado, ou o próprio texto limpo. */
 export function existingSpelling(text: string, names: readonly string[]): string {
   const key = headcountKey(text);

@@ -4,7 +4,8 @@ import { ChevronDown, ChevronLeft, ChevronRight, CopyPlus, PencilLine, Plus, Ref
 import { addDays, formatDay, headcountKey, isWeekend, registeredCompanies, weekdayName, workdaysBetween } from '@/domain/headcount';
 import {
   PRODUCTION_UNITS,
-  contractorItems,
+  serviceChoices,
+  contractorChoices,
   crewSize,
   entriesOfDay,
   perManDay,
@@ -21,7 +22,7 @@ import { TabHeader } from '@/modules/layout/tab-header';
 import { useToast } from '@/modules/layout/toast';
 import { useConfirm } from '@/modules/layout/confirm';
 import { useProduction } from './api';
-import { CatalogCombo } from './catalog-combo';
+import { NameCombo, type NameComboTexts } from '@/modules/layout/name-combo';
 
 /** Tela da aba 8, Controle de produtividade (11/11/2026). De cima para baixo: os cartões do período, a
  * folha do dia (onde se lança, como na planilha) e a produtividade por serviço, que abre nos empreiteiros.
@@ -45,6 +46,25 @@ function parseQuantity(text: string): number | null {
   if (!clean) return null;
   return Number(clean.includes(',') ? clean.replace(/\./g, '').replace(',', '.') : clean);
 }
+
+const SERVICE_TEXTS: NameComboTexts = {
+  list: 'Serviços da obra',
+  show: 'Mostrar os serviços da obra',
+  hide: 'Fechar a lista de serviços',
+  title: 'Serviços já lançados nesta obra',
+  isNew: name => `Usar “${name}” como serviço novo`,
+  empty: 'Nenhum serviço lançado nesta obra ainda: digite o nome do serviço.',
+  hint: 'Não está na lista? Digite o nome do serviço novo.',
+};
+const CONTRACTOR_TEXTS: NameComboTexts = {
+  list: 'Empreiteiros da obra',
+  show: 'Mostrar os empreiteiros da obra',
+  hide: 'Fechar a lista de empreiteiros',
+  title: 'Empreiteiros já lançados ou cadastrados nesta obra',
+  isNew: name => `Usar “${name}” como empreiteiro novo`,
+  empty: 'Nenhum empreiteiro lançado nem cadastrado nesta obra: digite o nome do empreiteiro.',
+  hint: 'Não está na lista? Digite o nome do empreiteiro novo.',
+};
 
 type Form = {
   id?: string;
@@ -172,7 +192,8 @@ export function ProductionOverview({ workId }: { workId: string }) {
   const services = productivityBy(entries, filter, 'service');
   const catalog = productionCatalog(entries);
   // Empreiteiro: os já lançados e os do cadastro "Empreiteiros e equipes" da obra, como a Empresa do histograma.
-  const contractors = contractorItems(catalog, registeredCompanies(planning.data.teams.filter(team => team.workId === workId)));
+  const serviceList = serviceChoices(catalog);
+  const contractors = contractorChoices(catalog, registeredCompanies(planning.data.teams.filter(team => team.workId === workId)));
 
   // Folha do dia: quem lança abre em hoje; quem só consulta, no último dia lançado.
   const day = pickedDay ?? (canEdit ? today : (lastDay ?? today));
@@ -368,12 +389,14 @@ export function ProductionOverview({ workId }: { workId: string }) {
               <label htmlFor="pr-service" className="mb-1 block text-xs font-semibold text-slate-500">
                 Serviço
               </label>
-              <CatalogCombo
-                kind="service"
+              <NameCombo
                 id="pr-service"
                 inputRef={serviceInput}
+                required
                 value={form.service}
-                items={catalog.services}
+                choices={serviceList}
+                texts={SERVICE_TEXTS}
+                placeholder={serviceList.length ? 'Escolha ou digite um serviço' : 'Reboco, Alvenaria, Aço…'}
                 onChange={service => setForm(current => ({ ...current, service, unit: current.unit || usualUnit(service) }))}
               />
               {!known(catalog.services, form.service) && <span className="mt-1 block text-xs text-warning">Serviço novo nesta obra.</span>}
@@ -382,11 +405,13 @@ export function ProductionOverview({ workId }: { workId: string }) {
               <label htmlFor="pr-contractor" className="mb-1 block text-xs font-semibold text-slate-500">
                 Empreiteiro
               </label>
-              <CatalogCombo
-                kind="contractor"
+              <NameCombo
                 id="pr-contractor"
+                required
                 value={form.contractor}
-                items={contractors}
+                choices={contractors}
+                texts={CONTRACTOR_TEXTS}
+                placeholder={contractors.length ? 'Escolha ou digite' : 'Nome do empreiteiro'}
                 onChange={contractor => setForm(current => ({ ...current, contractor }))}
               />
               {!known(contractors, form.contractor) && (

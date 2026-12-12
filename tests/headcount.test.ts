@@ -17,6 +17,7 @@ import {
   registryCoverage,
   weekday,
   workdaysBetween,
+  nameOptions,
   type HeadcountData,
   type HeadcountEntry,
 } from '../src/domain/headcount';
@@ -372,4 +373,49 @@ test('importação: rodar de novo não duplica nem atropela o que foi lançado n
     ['2026-11-03'],
     'o dia lançado na tela fica como está',
   );
+});
+
+test('lista suspensa de nomes: alfabética, filtra sem acento e oferece o nome novo', () => {
+  const choices = [
+    { name: 'Reboco', hint: 'm²' },
+    { name: 'Alvenaria', hint: 'm²' },
+    { name: 'Aço', hint: 'kg' },
+    { name: 'Reboco de fachada' },
+  ];
+  // Sem texto: todos, em ordem alfabética, nenhum "novo"; a dica (unidade) vem junto.
+  assert.deepEqual(
+    nameOptions(choices).map(o => o.name),
+    ['Aço', 'Alvenaria', 'Reboco', 'Reboco de fachada'],
+  );
+  assert.equal(nameOptions(choices)[0].hint, 'kg');
+  assert.ok(nameOptions(choices, '   ').every(o => !o.isNew));
+  // Digitado igual a um da lista (outra caixa, sem acento): ele vem primeiro, sem a linha de nome novo.
+  assert.deepEqual(
+    nameOptions(choices, 'REBOCO').map(o => [o.name, o.isNew]),
+    [
+      ['Reboco', false],
+      ['Reboco de fachada', false],
+    ],
+  );
+  assert.deepEqual(
+    nameOptions(choices, 'aco').map(o => o.name),
+    ['Aço'],
+  );
+  // Parte do nome: o que combina e, no fim, o texto digitado como nome novo (limpo de espaços).
+  assert.deepEqual(
+    nameOptions(choices, '  fachada  ').map(o => [o.name, o.isNew]),
+    [
+      ['Reboco de fachada', false],
+      ['fachada', true],
+    ],
+  );
+  assert.deepEqual(nameOptions(choices, 'Contrapiso'), [{ name: 'Contrapiso', isNew: true }]);
+  // Grafias repetidas viram uma só (a primeira); nome vazio sai.
+  assert.deepEqual(
+    nameOptions([{ name: 'Pedreiro ' }, { name: 'pedreiro' }, { name: '' }, { name: 'Servente' }]).map(o => o.name),
+    ['Pedreiro', 'Servente'],
+  );
+  // Lista vazia: nada até digitar.
+  assert.deepEqual(nameOptions([]), []);
+  assert.deepEqual(nameOptions([], 'Pintura'), [{ name: 'Pintura', isNew: true }]);
 });

@@ -14,6 +14,8 @@ import {
   type PresenceMark,
 } from '@/domain/presence';
 import { Callout } from '@/modules/planejamento/ui';
+import { NameCombo, type NameComboTexts } from '@/modules/layout/name-combo';
+import type { NameChoice } from '@/domain/headcount';
 import { copyLine, duplicateEntry, flagLine, portalNamesakes, postLine, presenceTimeline, type AvulsoInput } from './presence-logic';
 
 /** Peças da tela da lista de presença (03/12/2026): a marca, o menu ⋯ da linha, os diálogos (trocar à mão, mensagem),
@@ -392,20 +394,42 @@ export function MessageDialog({
 export const GREEN_BUTTON =
   'inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-800 active:translate-y-px disabled:cursor-wait disabled:opacity-50';
 
+/** Empresa e Função em lista suspensa com digitação livre (12/12/2026, pedido do usuário: "faça o mesmo no
+ * histograma", depois do Serviço e do Empreiteiro da produtividade). */
+export const COMPANY_TEXTS: NameComboTexts = {
+  list: 'Empresas da obra',
+  show: 'Mostrar as empresas',
+  hide: 'Fechar a lista de empresas',
+  title: 'Empresas do cadastro da obra, do portal e da lista',
+  isNew: name => `Usar “${name}” como empresa nova`,
+  empty: 'Nenhuma empresa na obra ainda: digite o nome da empresa.',
+  hint: 'Não está na lista? Digite o nome da empresa nova.',
+};
+export const ROLE_TEXTS: NameComboTexts = {
+  list: 'Funções',
+  show: 'Mostrar as funções',
+  hide: 'Fechar a lista de funções',
+  title: 'Funções já usadas na obra e no portal',
+  isNew: name => `Usar “${name}” como função nova`,
+  empty: 'Nenhuma função na obra ainda: digite a função.',
+  hint: 'Não está na lista? Digite a função nova.',
+};
+
 /** "+ Avulso": quem não está no portal. Entra como ❌ sem cadastro; se o nome existe no portal, sugere marcar de lá. */
 export function AvulsoForm({
   entries,
   workers,
-  companiesListId,
-  rolesListId,
+  companies,
+  roles,
   onAdd,
   onPickWorker,
   onClose,
 }: {
   entries: readonly PresenceEntry[];
   workers: readonly PortalWorker[];
-  companiesListId: string;
-  rolesListId: string;
+  /** As listas suspensas de Empresa e Função (as mesmas da linha da lista). */
+  companies: readonly NameChoice[];
+  roles: readonly NameChoice[];
   onAdd: (input: AvulsoInput) => void;
   onPickWorker: (worker: PortalWorker) => void;
   onClose: () => void;
@@ -452,29 +476,36 @@ export function AvulsoForm({
             onChange={set('name')}
           />
         </label>
-        <label className="min-w-0">
-          <span className="mb-1 block text-xs font-semibold text-slate-500">Empresa</span>
-          <input
-            className="field py-1.5"
+        {/* Empresa e Função com o rótulo fora do campo: dentro de um label, o clique na opção reabria a lista. */}
+        <div className="min-w-0">
+          <label htmlFor="presence-avulso-company" className="mb-1 block text-xs font-semibold text-slate-500">
+            Empresa
+          </label>
+          <NameCombo
+            id="presence-avulso-company"
             required
-            list={companiesListId}
-            autoComplete="off"
             maxLength={PRESENCE_LIMITS.company}
             value={form.company}
-            onChange={set('company')}
+            choices={companies}
+            texts={COMPANY_TEXTS}
+            inputClassName="py-1.5"
+            onChange={company => setForm(current => ({ ...current, company }))}
           />
-        </label>
-        <label className="min-w-0">
-          <span className="mb-1 block text-xs font-semibold text-slate-500">Função</span>
-          <input
-            className="field py-1.5"
-            list={rolesListId}
-            autoComplete="off"
+        </div>
+        <div className="min-w-0">
+          <label htmlFor="presence-avulso-role" className="mb-1 block text-xs font-semibold text-slate-500">
+            Função
+          </label>
+          <NameCombo
+            id="presence-avulso-role"
             maxLength={PRESENCE_LIMITS.role}
             value={form.role}
-            onChange={set('role')}
+            choices={roles}
+            texts={ROLE_TEXTS}
+            inputClassName="py-1.5"
+            onChange={role => setForm(current => ({ ...current, role }))}
           />
-        </label>
+        </div>
       </div>
       <p className="text-xs text-rose-700">Sem cadastro no portal: entra na lista como ❌ bloqueado.</p>
       {namesakes.map(worker => (

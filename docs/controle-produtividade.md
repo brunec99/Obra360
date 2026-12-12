@@ -43,14 +43,15 @@ aplicada no Supabase e o histórico da planilha ainda não foi importado.** Sem 
 7. **Fora do snapshot do planejamento**, com rotas próprias em `/api/produtividade`; o POST devolve só o
    que mudou e a tela aplica a mesma mutação (`applyProductionMutation`).
 
-## Serviço e Empreiteiro em lista suspensa (12/12/2026, V1.32.2)
+## Serviço e Empreiteiro em lista suspensa (12/12/2026, V1.33.2)
 
 Pedidos do usuário: "no módulo de produtividade o serviço deve abrir como lista suspensa. Caso não exista, o
 usuário pode colocar manualmente" e, em seguida, "faça o mesmo no empreiteiro". Antes os dois campos eram
 texto com `<datalist>`, e as sugestões só apareciam depois de começar a digitar.
 
-Comportamento entregue (`src/modules/produtividade/catalog-combo.tsx`, um componente para os dois campos;
-lista em `catalogOptions` e `contractorItems` de `src/domain/production.ts`):
+Comportamento entregue (um componente para os dois campos, hoje `NameCombo` em
+`src/modules/layout/name-combo.tsx`, compartilhado com o histograma desde a V1.33.4; lista em `nameOptions` de
+`src/domain/headcount.ts`, com `serviceChoices` e `contractorChoices` de `src/domain/production.ts`):
 
 1. Clicar no campo ou na seta à direita (ou ↓ / Alt+↓ no teclado) abre a lista inteira, em ordem
    alfabética pt-BR, com o valor atual marcado:
@@ -76,7 +77,7 @@ o servidor continua aceitando qualquer nome e mantendo a grafia já lançada. Se
 servidor.
 
 Validações: `tests/production.test.ts` (testes "lista suspensa do serviço" e "lista suspensa do
-empreiteiro"), a sequência da CI e a tela num `next dev` com Supabase falso e APIs simuladas pelo
+empreiteiro") e `tests/headcount.test.ts` ("lista suspensa de nomes"), a sequência da CI e a tela num `next dev` com Supabase falso e APIs simuladas pelo
 Playwright, em 1440 px e 390 px (64 verificações): abrir, ordem, escolher com mouse e teclado, filtrar sem
 acento, empreiteiro do cadastro, nomes novos gravados no `save_entry`, Esc e a seta. **Publicado em
 12/12/2026 como V1.33.2, commit `360685429dca`** (anterior no ar: `1c92acd38ab0`, V1.33.1). Falta o uso real
@@ -91,7 +92,7 @@ logado em produção.
 | Leitura e gravação | `src/infrastructure/repositories/supabase/production-repository.ts` |
 | Rotas | `src/app/api/produtividade/route.ts` e `commands/route.ts` |
 | Tela e cliente | `src/modules/produtividade/production-overview.tsx` e `api.ts` |
-| Campos Serviço e Empreiteiro (lista suspensa) | `src/modules/produtividade/catalog-combo.tsx` |
+| Campos Serviço e Empreiteiro (lista suspensa) | `src/modules/layout/name-combo.tsx` (compartilhado com o histograma) |
 | Importação da planilha | `src/application/use-cases/import-production.ts` e `scripts/import-produtividade.ts` |
 | Banco | `supabase/migrations/0046_production.sql` (tabela `production_entries`) |
 | Manual da assistente e tour | `src/modules/agente/manual/produtividade.ts`, `src/modules/tour/pages/produtividade.ts` |
