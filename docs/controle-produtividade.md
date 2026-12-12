@@ -78,8 +78,9 @@ servidor.
 Validações: `tests/production.test.ts` (testes "lista suspensa do serviço" e "lista suspensa do
 empreiteiro"), a sequência da CI e a tela num `next dev` com Supabase falso e APIs simuladas pelo
 Playwright, em 1440 px e 390 px (64 verificações): abrir, ordem, escolher com mouse e teclado, filtrar sem
-acento, empreiteiro do cadastro, nomes novos gravados no `save_entry`, Esc e a seta. Não validado logado em
-produção.
+acento, empreiteiro do cadastro, nomes novos gravados no `save_entry`, Esc e a seta. **Publicado em
+12/12/2026 como V1.33.2, commit `360685429dca`** (anterior no ar: `1c92acd38ab0`, V1.33.1). Falta o uso real
+logado em produção.
 
 ## Onde está
 

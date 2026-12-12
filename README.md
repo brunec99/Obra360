@@ -37,7 +37,7 @@ A interface de cada obra é organizada em **seis abas numeradas**: os quatro ní
 8. **Controle de produtividade** (11/11/2026): o lançamento diário de serviço, empreiteiro, equipe e produção, no lugar da planilha "ATR - Controle da produção".
    - Folha do dia para lançar (produção em branco é "a medir" e se preenche depois, na linha; "Repetir o último dia" copia as equipes) e quadro de produção por homem-dia por serviço, que abre nos empreiteiros.
    - Liberado por pessoa; quem tem o módulo lança, o papel consulta só visualiza. Sete unidades (m², m³, m, kg, un, vb, t).
-   - Desde 12/12/2026 (V1.32.2) Serviço e Empreiteiro abrem como lista suspensa, em ordem alfabética: os serviços já lançados na obra; os empreiteiros já lançados mais os do cadastro "Empreiteiros e equipes" da obra. O que não está na lista se digita como nome novo. Sem migração.
+   - Desde 12/12/2026 (V1.32.2) Serviço e Empreiteiro abrem como lista suspensa, em ordem alfabética: os serviços já lançados na obra; os empreiteiros já lançados mais os do cadastro "Empreiteiros e equipes" da obra. O que não está na lista se digita como nome novo. Sem migração; publicado em 12/12/2026 (`360685429dca`).
    - Fica fora do snapshot (migração 0046, aplicada no `takt-hub` em 11/11/2026 pela CLI do Supabase). O histórico entrou por `scripts/import-produtividade.ts` em 11/11/2026: 6.593 linhas em seis obras; LUMMI e MY SUNSET ficaram de fora.
    - Veja [docs/controle-produtividade.md](docs/controle-produtividade.md).
 
