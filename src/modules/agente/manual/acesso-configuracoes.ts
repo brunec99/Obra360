@@ -495,9 +495,9 @@ Com local salvo, o botão **"Ver o tempo desta semana"** (disponível também pa
 
 ## Locais da obra
 
-Não confundir com o "Local da obra" acima (a cidade). Aqui ficam os **locais dentro da obra**: torres, pavimentos e áreas ("Térreo", "5º pavimento", "Cobertura"), de cima para baixo como o prédio. É uma lista só por obra: ela dá as opções da coluna **"Local"** do curto prazo (e o filtro de local do PDF) e o eixo vertical da **Linha de Balanço** da aba 1.1, que abre a mesma lista em "Locais da obra".
+Não confundir com o "Local da obra" acima (a cidade). Aqui ficam os **locais dentro da obra**: torres, pavimentos e áreas ("Térreo", "5º pavimento", "Cobertura"), de cima para baixo como o prédio. É uma lista só por obra: ela dá as opções da coluna **"Local"** do curto prazo (e o filtro de local do PDF), da coluna **"Local"** do cronograma do médio prazo (e o filtro de local dele, desde 11/12/2026) e o eixo vertical da **Linha de Balanço** da aba 1.1, que abre a mesma lista em "Locais da obra".
 
-O painel mostra os locais do topo para a base e a contagem, ou "Nenhum local cadastrado. Sem locais, a coluna Local do curto prazo fica travada."
+O painel mostra os locais do topo para a base e a contagem, ou "Nenhum local cadastrado. Sem locais, a coluna Local do curto e do médio prazo fica travada."
 
 ### Cadastrar, renomear, ordenar e excluir
 
@@ -505,9 +505,9 @@ Quem não é Consulta clica em **"Cadastrar locais"** (ou "Cadastrar e ordenar l
 
 - **Cadastrar**: em "Cadastrar locais", um nome por linha, **da base ao topo**, e o botão "Cadastrar N locais". Os novos entram acima dos existentes. Nome repetido é recusado ("Já existe: …"); a obra aceita até 300 locais.
 - **"Usar os locais dos vagões"** preenche a caixa com os locais do planejamento dos vagões, em ordem de altura, pulando os que já existem.
-- **Renomear**: edite o nome na própria lista; grava ao sair do campo. O nome novo aparece em todas as linhas do curto prazo.
+- **Renomear**: edite o nome na própria lista; grava ao sair do campo. O nome novo aparece em todas as linhas do curto prazo e nas tarefas do médio prazo.
 - **Ordenar**: as setas sobem e descem o local.
-- **Excluir**: a lixeira, depois de confirmar. As linhas do curto prazo que usavam o local ficam sem local. Local com blocos na Linha de Balanço não pode ser excluído (o aviso diz quantos blocos).
+- **Excluir**: a lixeira, depois de confirmar. As linhas do curto prazo e as tarefas do médio prazo que usavam o local ficam sem local (a tarefa do médio prazo volta a herdar o local do resumo, se ele tiver). Local com blocos na Linha de Balanço não pode ser excluído (o aviso diz quantos blocos).
 
 Consulta vê a lista, mas não edita ("Seu perfil permite consulta aos locais.").
 

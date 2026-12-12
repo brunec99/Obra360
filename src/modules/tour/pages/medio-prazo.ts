@@ -168,7 +168,12 @@ export const steps: TourStep[] = [
   {
     target: 'medio-filtros',
     title: 'Buscar e filtrar',
-    body: 'A busca procura no nome, no recurso e nas anotações. Os filtros deixam só uma situação (atrasadas, críticas, prazo perdido, fora do horizonte, alteradas…), um recurso ou um intervalo de datas ("De … até": ficam as tarefas com algum dia dentro dele). Com filtro ativo, inserir, recuar, vincular e excluir ficam desligados.',
+    body: 'A busca procura no nome, no recurso, no local e nas anotações. Os filtros deixam só uma situação (atrasadas, críticas, prazo perdido, fora do horizonte, alteradas…), um recurso, um local ou um intervalo de datas ("De … até": ficam as tarefas com algum dia dentro dele). Com filtro ativo, inserir, recuar, vincular e excluir ficam desligados.',
+  },
+  {
+    target: 'medio-filtro-local',
+    title: 'Filtrar por local',
+    body: 'Aparece quando a obra tem "Locais da obra" cadastrados (Configurações da obra). Deixa só as tarefas de um local, ou as sem local. A tarefa sem local próprio vale pelo local do resumo acima dela, então escolher "4º pavimento" traz as tarefas do resumo desse pavimento. Imprimir com o filtro ligado sai só com esse local, e o cabeçalho diz qual.',
   },
   {
     target: 'medio-realcar',
@@ -239,6 +244,11 @@ export const steps: TourStep[] = [
     target: 'medio-col-recursos',
     title: 'Nomes dos recursos',
     body: 'Escolha na lista a equipe cadastrada na obra (empresa · equipe). Para pôr mais de uma, use "Mais de um recurso…" e marque as equipes; a tarefa conta na carga de cada uma. A lista vem em ordem alfabética e a escolha vale na hora. O recurso alimenta o filtro por recurso (que também tem "Sem recurso", para achar o que falta atribuir) e a carga das seções Equipes e Recursos.',
+  },
+  {
+    target: 'medio-col-local',
+    title: 'Local',
+    body: 'O local da tarefa, da lista "Locais da obra" (a mesma da Linha de Balanço e do curto prazo, cadastrada em Configurações da obra). Ponha o local no resumo do pavimento e as tarefas dele herdam (aparecem em cinza); a tarefa com local próprio fica com o dela. "Levar para o curto prazo" leva o local junto.',
   },
   {
     target: 'medio-col-tardias',

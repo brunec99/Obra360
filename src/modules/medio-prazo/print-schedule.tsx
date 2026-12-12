@@ -10,7 +10,6 @@ import {
   GAP,
   HEAD_H,
   META_H,
-  PRINT_COLUMNS,
   PRINT_MARGIN_MM,
   PRINT_PAPER,
   ROW_H,
@@ -22,6 +21,7 @@ import {
   offDayRuns,
   paginate,
   printBar,
+  printColumns,
   printScale,
   printX,
   rowsPerSheet,
@@ -127,6 +127,8 @@ export function PrintSchedule(props: PrintScheduleProps) {
   const scale = printScale(props.window, CHART_W);
   const offRuns = offDayRuns(scale, props.calendar);
   const chartH = HEAD_H + perSheet * ROW_H;
+  // Coluna Local (11/12/2026) só quando alguma linha impressa tem local, como a coluna Local do PDF do curto prazo.
+  const columns = printColumns(props.rows.some(row => !!row.cells.local));
   return (
     <div className="mp-print-root" data-testid="impressao-cronograma">
       <style>{CSS}</style>
@@ -167,14 +169,14 @@ export function PrintSchedule(props: PrintScheduleProps) {
           <div className="mp-body" style={{ height: chartH + 2 }}>
             <table className="mp-grid">
               <colgroup>
-                {PRINT_COLUMNS.map(c => (
+                {columns.map(c => (
                   <col key={c.key} style={{ width: c.width }} />
                 ))}
               </colgroup>
               <thead>
                 <tr>
-                  {PRINT_COLUMNS.map(c => (
-                    <th key={c.key} className={'right' in c ? 'mp-r' : undefined}>
+                  {columns.map(c => (
+                    <th key={c.key} className={c.right ? 'mp-r' : undefined}>
                       {c.label}
                     </th>
                   ))}
@@ -192,10 +194,10 @@ export function PrintSchedule(props: PrintScheduleProps) {
                       .filter(Boolean)
                       .join(' ')}
                   >
-                    {PRINT_COLUMNS.map(c => (
+                    {columns.map(c => (
                       <td
                         key={c.key}
-                        className={'right' in c ? 'mp-r' : undefined}
+                        className={c.right ? 'mp-r' : undefined}
                         style={c.key === 'name' ? { paddingLeft: 5 + Math.max(0, row.level) * 12 } : undefined}
                       >
                         {row.cells[c.key]}

@@ -139,6 +139,8 @@ import {
   type OutlineRow,
 } from './plan-view';
 import { TaskInfoDialog, type TaskInfoChange, type TaskInfoTab, type TaskInfoValues } from './task-info-dialog';
+import { useWorkLocals } from '@/modules/curto-prazo/use-work-locals';
+import { LOCALS_HINT, NO_LOCAL_FILTER, localFilterLabel, localFromText, matchesLocalFilter, taskLocals } from '@/domain/plan-local';
 
 /* Cronograma do mês no layout do MS Project: tabela à esquerda, Gantt de controle à direita,
  * as duas com a mesma linha e a mesma rolagem vertical. As datas são agendadas automaticamente pela
@@ -235,6 +237,7 @@ type Col =
   | 'ind'
   | 'progress'
   | 'name'
+  | 'local'
   | 'duration'
   | 'actualStart'
   | 'actualEnd'
@@ -272,6 +275,8 @@ const columns: { key: Col; label: string; width: number; editable?: boolean; rig
   { key: 'ind', label: 'Indicadores', width: 58 },
   { key: 'progress', label: '% concluída', width: 78, editable: true, right: true },
   { key: 'name', label: 'Nome da tarefa', width: 300, editable: true },
+  // 11/12/2026 (proposta do Daniel): o local da tarefa, da lista "Locais da obra". Não existe no Gantt de legalização.
+  { key: 'local', label: 'Local', width: 130, editable: true },
   { key: 'duration', label: 'Duração', width: 112, editable: true },
   { key: 'actualStart', label: 'Início real', width: 104, editable: true },
   { key: 'actualEnd', label: 'Término real', width: 104, editable: true },
@@ -324,7 +329,7 @@ const LEAF_ONLY: Col[] = [
   'deadline',
 ];
 /** Colunas editadas num `<select>`, não num `<input>`: a tecla digitada não vira semente. */
-const SELECT_COLS: Col[] = ['team', 'constraintType'];
+const SELECT_COLS: Col[] = ['team', 'constraintType', 'local'];
 const DATE_COLS: Col[] = ['actualStart', 'actualEnd', 'constraintDate', 'deadline'];
 /** Colunas de data que abrem o calendário (16/11/2026): o ícone na célula, o duplo clique, F2 ou Enter
  * abrem o editor já com o calendário; quem começa digitando não vê o calendário (Alt+↓ abre). */
@@ -335,8 +340,13 @@ const COLUMN = Object.fromEntries(columns.map(c => [c.key, c])) as Record<Col, C
  * do Project; as demais, inclusive o nome, vão para onde a pessoa arrastar o cabeçalho. */
 const DEFAULT_ORDER: Col[] = columns.map(c => c.key);
 export const FIXED_COLS: Col[] = ['id', 'ind'];
+/** Colunas criadas depois que as pessoas já tinham a ordem guardada, com a coluna ao lado da qual entram nessa
+ * ordem. Sem isso, a coluna nova iria para o fim da tabela, longe da vista: a Local (11/12/2026) entra logo
+ * depois do "Nome da tarefa", onde quer que a pessoa o tenha posto. */
+const NEW_COLS_AFTER: Partial<Record<Col, Col>> = { local: 'name' };
 /** Ordem lida das preferências: chaves desconhecidas caem, repetidas valem uma vez, as presas voltam
- * ao começo e as que faltam entram no fim, na ordem padrão. */
+ * ao começo, as colunas novas entram ao lado da delas (`NEW_COLS_AFTER`) e as demais que faltam entram
+ * no fim, na ordem padrão. */
 export function normalizeOrder(raw: unknown): Col[] {
   const seen = new Set<Col>(FIXED_COLS);
   const kept: Col[] = [];
@@ -345,6 +355,12 @@ export function normalizeOrder(raw: unknown): Col[] {
       seen.add(k as Col);
       kept.push(k as Col);
     }
+  for (const [key, after] of Object.entries(NEW_COLS_AFTER) as [Col, Col][]) {
+    const at = kept.indexOf(after);
+    if (seen.has(key) || at < 0) continue;
+    seen.add(key);
+    kept.splice(at + 1, 0, key);
+  }
   return [...FIXED_COLS, ...kept, ...DEFAULT_ORDER.filter(k => !seen.has(k))];
 }
 /** Move `key` para antes de `target` (ou depois, com `after`). Coluna presa não se move; soltar sobre
@@ -576,6 +592,7 @@ const fieldLabels: Record<string, string> = {
   actualEnd: 'Término real',
   teamId: 'Recurso',
   extraTeamIds: 'Recursos adicionais',
+  localId: 'Local',
   progress: '% concluída',
   notes: 'Anotações',
   timeline: 'Linha do tempo',
@@ -587,6 +604,7 @@ const fieldLabels: Record<string, string> = {
 const INFO_TAB: Partial<Record<Col, TaskInfoTab>> = {
   links: 'predecessoras',
   team: 'recursos',
+  local: 'geral',
   constraintType: 'avancado',
   constraintDate: 'avancado',
   deadline: 'avancado',
@@ -825,6 +843,8 @@ export function Sheet({
     // crítico, por exemplo) sem esconder as outras, ao contrário do filtro. Vazio é sem realce.
     [highlight, setHighlight] = useState(''),
     [team, setTeam] = useState(''),
+    // Filtro de local (11/12/2026): vazio é todos; `NO_LOCAL_FILTER`, as tarefas sem local; senão, o id do local.
+    [localFilter, setLocalFilter] = useState(''),
     [reference, setReference] = useState(today);
   // Filtro de data (23/11/2026): só as tarefas com algum dia dentro de "De … até". Cada ponta é opcional.
   // Desde 01/12/2026 as setas "semana a semana" preenchem as duas pontas com uma semana de segunda a domingo.
@@ -967,6 +987,26 @@ export function Sheet({
       .map(id => resourceName(id))
       .filter(Boolean)
       .join('; ');
+  // Local (11/12/2026): os "Locais da obra", de cima para baixo como na gaveta, só no cronograma do mês (o Gantt de
+  // legalização não tem a coluna e não busca a lista). `locals` é o local valendo em cada tarefa, o próprio ou o
+  // herdado do resumo acima dela.
+  const workLocals = useWorkLocals(variant ? '' : plan.workId);
+  const knownLocals = useMemo(() => new Set(workLocals.locals.map(l => l.id)), [workLocals.locals]);
+  const locals = useMemo(() => taskLocals(draft.tasks, knownLocals), [draft.tasks, knownLocals]);
+  const localName = (id?: string) => workLocals.nameOf(id);
+  const hasLocals = workLocals.locals.length > 0;
+  /** O resumo de onde a tarefa herda o local, para a dica da célula. */
+  const inheritedFrom = (t: PlanTask) => {
+    const local = locals.get(t.id);
+    return local?.inherited ? draft.tasks.find(x => x.id === local.from) : undefined;
+  };
+  /** O local que a tarefa passaria a herdar sem o próprio: o do resumo logo acima dela (o próprio ou herdado). É o
+   * texto da primeira opção da lista ("Do resumo (4º pavimento)" no lugar de "Sem local"). */
+  const parentLocalName = (t: PlanTask) => {
+    const at = draft.tasks.indexOf(t);
+    for (let i = at - 1; i >= 0; i--) if (draft.tasks[i].level < t.level) return localName(locals.get(draft.tasks[i].id)?.localId);
+    return '';
+  };
   // O Gantt de legalização traz a janela dele (12 meses até a entrega); o plano do mês, os três meses.
   const windowStart = variant?.window.start,
     windowEnd = variant?.window.end;
@@ -1019,8 +1059,10 @@ export function Sheet({
   });
   const baselineTasks = useMemo(() => data.planTasks.filter(t => t.planId === baseId), [data.planTasks, baseId]);
   const baselineRoll = useMemo(() => rollUpPlan(baselineTasks), [baselineTasks]);
-  const visibleCols = order.map(k => COLUMN[k]).filter(c => !hidden.includes(c.key) || c.key === 'name');
-  const filtering = !!query || status !== 'all' || !!team || ranging;
+  const visibleCols = order
+    .map(k => COLUMN[k])
+    .filter(c => (!hidden.includes(c.key) || c.key === 'name') && !(variant && c.key === 'local'));
+  const filtering = !!query || status !== 'all' || !!team || !!localFilter || ranging;
   const outOfWindow = (id: string) => {
     const v = roll.get(id)!;
     return !v.summary && (v.plannedEnd < win.start || v.plannedStart > win.end);
@@ -1051,13 +1093,15 @@ export function Sheet({
   draft.tasks.forEach(t => {
     while (parents.length && parents.at(-1)!.level >= t.level) parents.pop();
     const v = roll.get(t.id)!;
-    const hay = normalize([t.name, t.notes, teamsLabel(t)].join(' '));
+    const hay = normalize([t.name, t.notes, teamsLabel(t), localName(locals.get(t.id)?.localId)].join(' '));
     const match =
       normalize(query)
         .split(/\s+/)
         .every(token => hay.includes(token)) &&
       // "Sem recurso" olha a tarefa, não o resumo (resumo não recebe equipe): o grupo aparece pelas tarefas dele.
       (!team || (team === NO_TEAM ? !v.summary && !taskTeamIds(t).length : taskTeamIds(t).includes(team))) &&
+      // O local também olha a tarefa, com o herdado do resumo valendo (11/12/2026).
+      matchesLocalFilter(localFilter, locals.get(t.id), v.summary) &&
       // O período olha a tarefa, não o resumo: o grupo aparece por causa das tarefas dele que caem no intervalo.
       (!ranging || (!v.summary && (!range.from || v.plannedEnd >= range.from) && (!range.to || v.plannedStart <= range.to))) &&
       inSituation(t, status);
@@ -1314,7 +1358,7 @@ export function Sheet({
     else input.select?.();
     // A lista de recursos já abre com o duplo clique (ou a tecla) que abriu a célula: sem isso eram dois
     // gestos, um para o seletor aparecer e outro para a lista abrir. Navegador que recusa fica como antes.
-    if (editor?.key === 'team' && input instanceof HTMLSelectElement) {
+    if ((editor?.key === 'team' || editor?.key === 'local') && input instanceof HTMLSelectElement) {
       try {
         input.showPicker?.();
       } catch {
@@ -1419,6 +1463,8 @@ export function Sheet({
         return linkText(draft.tasks, draft.links, t.id);
       case 'team':
         return teamsLabel(t);
+      case 'local':
+        return localName(locals.get(t.id)?.localId);
       case 'notes':
         return t.notes ?? '';
       case 'target':
@@ -1491,7 +1537,13 @@ export function Sheet({
     }
   }
   function editable(t: PlanTask, key: Col) {
-    return canEdit && !!columns.find(c => c.key === key)?.editable && !(roll.get(t.id)?.summary && LEAF_ONLY.includes(key));
+    return (
+      canEdit &&
+      !!columns.find(c => c.key === key)?.editable &&
+      !(roll.get(t.id)?.summary && LEAF_ONLY.includes(key)) &&
+      // Sem locais cadastrados (ou com a lista ainda carregando), a coluna Local fica travada com a dica.
+      !(key === 'local' && !hasLocals)
+    );
   }
   /** Grava a restrição no formato novo e apaga o `anchorStart` antigo. "O mais breve possível" é a
    * ausência de restrição, por isso fica sem campo; "O mais tarde possível" não leva data. */
@@ -1546,6 +1598,13 @@ export function Sheet({
       case 'notes':
         t.notes = entry.text;
         break;
+      case 'local': {
+        // Vazio tira o local próprio: a tarefa volta a herdar o do resumo, se houver.
+        const id = localFromText(entry.text, workLocals.locals);
+        if (id) t.localId = id;
+        else delete t.localId;
+        break;
+      }
       case 'progress': {
         const n = Number(entry.text.replace('%', '').replace(',', '.').trim());
         if (!entry.text.trim() || !Number.isFinite(n)) throw new Error('% concluída deve ficar entre 0 e 100.');
@@ -1781,13 +1840,17 @@ export function Sheet({
       const current =
         key === 'team'
           ? taskTeamIds(t).join(';')
-          : key === 'constraintType'
-            ? constraintOf(t).type
-            : text === 'ND'
-              ? ''
-              : key === 'progress'
-                ? text.replace('%', '')
-                : text;
+          : key === 'local'
+            ? t.localId && knownLocals.has(t.localId)
+              ? t.localId
+              : ''
+            : key === 'constraintType'
+              ? constraintOf(t).type
+              : text === 'ND'
+                ? ''
+                : key === 'progress'
+                  ? text.replace('%', '')
+                  : text;
       const select = SELECT_COLS.includes(key);
       setEditor({
         id: t.id,
@@ -1817,8 +1880,8 @@ export function Sheet({
       editRef.current?.focus();
     }
   }
-  /** Recurso escolhido na lista da célula: grava na hora e devolve o foco à célula, como o calendário das
-   * datas. Antes a escolha só valia ao sair da célula (Enter ou clique fora). */
+  /** Recurso (ou local, desde 11/12/2026) escolhido na lista da célula: grava na hora e devolve o foco à célula,
+   * como o calendário das datas. Antes a escolha só valia ao sair da célula (Enter ou clique fora). */
   function pickTeam(value: string, r: number, c: number) {
     if (!editor) return;
     const picked = { ...editor, text: value };
@@ -2267,9 +2330,11 @@ export function Sheet({
                 ? teamLabel(String(v)) || '—'
                 : key === 'extraTeamIds'
                   ? (v as string[]).map(id => teamLabel(id)).join('; ') || '—'
-                  : key === 'progress'
-                    ? `${v}%`
-                    : String(v);
+                  : key === 'localId'
+                    ? localName(String(v)) || '(local excluído)'
+                    : key === 'progress'
+                      ? `${v}%`
+                      : String(v);
 
   // Sem memo de propósito: `rows` já muda a cada render, e a busca é barata.
   const activeId = active?.id;
@@ -2540,6 +2605,7 @@ export function Sheet({
         setQuery('');
         setStatus('all');
         setTeam('');
+        setLocalFilter('');
         setRange({ from: '', to: '' });
       }
       // Sem filtro, as linhas da tabela são as que nenhum resumo recolhido esconde.
@@ -2680,6 +2746,7 @@ export function Sheet({
           lagBusiness: l.lagBusiness,
         })),
       teamIds: taskTeamIds(t).join(';'),
+      localId: t.localId && knownLocals.has(t.localId) ? t.localId : '',
       constraintType: v.summary ? 'ASAP' : c.type,
       constraintDate: c.date ?? '',
       deadline: t.deadline ?? '',
@@ -2910,6 +2977,7 @@ export function Sheet({
           cells: {
             id: '0',
             name: plan.name,
+            local: '',
             duration: planRaw('duration'),
             start: planRaw('start'),
             end: planRaw('end'),
@@ -2927,6 +2995,7 @@ export function Sheet({
         cells: {
           id: String(n),
           name: t.name,
+          local: raw(t, 'local'),
           duration: raw(t, 'duration'),
           start: raw(t, 'start'),
           end: raw(t, 'end'),
@@ -2942,6 +3011,7 @@ export function Sheet({
     const filters = [
       status !== 'all' ? statusLabel : '',
       team === NO_TEAM ? 'Sem recurso' : team ? teamLabel(team) : '',
+      localFilterLabel(localFilter, localName),
       ranging
         ? range.from && range.to
           ? `de ${projectDate(range.from)} a ${projectDate(range.to)}`
@@ -3456,17 +3526,19 @@ export function Sheet({
                 <details className="relative" data-tour="medio-colunas">
                   <summary className={`${tool} cursor-pointer list-none`}>Colunas</summary>
                   <div className="absolute left-0 z-40 mt-1 grid w-56 gap-1.5 rounded-lg border border-slate-200 bg-white p-3 text-xs shadow-xl">
-                    {columns.map(c => (
-                      <label key={c.key} className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={!hidden.includes(c.key) || c.key === 'name'}
-                          disabled={c.key === 'name'}
-                          onChange={e => setHidden(e.target.checked ? hidden.filter(k => k !== c.key) : [...hidden, c.key])}
-                        />{' '}
-                        {c.label}
-                      </label>
-                    ))}
+                    {columns
+                      .filter(c => !(variant && c.key === 'local'))
+                      .map(c => (
+                        <label key={c.key} className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={!hidden.includes(c.key) || c.key === 'name'}
+                            disabled={c.key === 'name'}
+                            onChange={e => setHidden(e.target.checked ? hidden.filter(k => k !== c.key) : [...hidden, c.key])}
+                          />{' '}
+                          {c.label}
+                        </label>
+                      ))}
                     <button
                       className="button-ghost mt-1"
                       onClick={() => {
@@ -3603,6 +3675,33 @@ export function Sheet({
                     ))}
                   </select>
                 </label>
+                {/* Filtro de local (11/12/2026): só no cronograma do mês e com locais cadastrados na obra. */}
+                {!variant && (hasLocals || !!localFilter) && (
+                  <label data-tour="medio-filtro-local">
+                    <span className="sr-only">Filtrar por local</span>
+                    <select
+                      className={`field w-auto py-1 text-xs ${localFilter ? 'border-primary' : ''}`}
+                      value={localFilter}
+                      disabled={!!editor}
+                      title="Mostra só as tarefas do local; a tarefa sem local próprio vale pelo local do resumo dela. A impressão sai com o mesmo filtro"
+                      onChange={e => {
+                        setLocalFilter(e.target.value);
+                        setSelected({ row: 0, col: selected.col });
+                      }}
+                    >
+                      <option value="">Todos os locais</option>
+                      <option value={NO_LOCAL_FILTER}>Sem local</option>
+                      {workLocals.locals.map(local => (
+                        <option key={local.id} value={local.id}>
+                          {local.name}
+                        </option>
+                      ))}
+                      {localFilter && localFilter !== NO_LOCAL_FILTER && !knownLocals.has(localFilter) && (
+                        <option value={localFilter}>(local excluído)</option>
+                      )}
+                    </select>
+                  </label>
+                )}
                 <span data-tour="medio-filtro-data" className="flex items-center gap-1 text-slate-600">
                   <label className="flex items-center gap-1">
                     De
@@ -4028,14 +4127,25 @@ export function Sheet({
                                 const selectedCell = r >= bounds.r0 && r <= bounds.r1 && c >= bounds.c0 && c <= bounds.c1;
                                 const old = original.tasks.find(o => o.id === t.id);
                                 const field =
-                                  ({ start: 'plannedStart', end: 'plannedEnd', team: 'teamId' } as Record<string, string>)[col.key] ??
-                                  col.key;
+                                  (
+                                    { start: 'plannedStart', end: 'plannedEnd', team: 'teamId', local: 'localId' } as Record<string, string>
+                                  )[col.key] ?? col.key;
                                 const modified =
                                   col.key === 'links'
                                     ? JSON.stringify(original.links.filter(l => l.successorId === t.id)) !==
                                       JSON.stringify(draft.links.filter(l => l.successorId === t.id))
                                     : JSON.stringify(old?.[field as keyof PlanTask]) !== JSON.stringify(t[field as keyof PlanTask]);
                                 const text = raw(t, col.key);
+                                // Local herdado do resumo (11/12/2026): aparece mais claro, com a origem na dica.
+                                const heir = col.key === 'local' ? inheritedFrom(t) : undefined;
+                                const localTip =
+                                  col.key !== 'local'
+                                    ? ''
+                                    : heir
+                                      ? ` · Herdado do resumo “${heir.name}”`
+                                      : !hasLocals && workLocals.status !== 'loading'
+                                        ? `${text ? ' · ' : ''}${workLocals.status === 'error' ? workLocals.message : LOCALS_HINT}`
+                                        : '';
                                 return (
                                   <td
                                     key={col.key}
@@ -4044,7 +4154,7 @@ export function Sheet({
                                     tabIndex={selected.row === r && selected.col === c ? 0 : -1}
                                     aria-selected={selectedCell}
                                     aria-readonly={!editable(t, col.key)}
-                                    title={`${text}${v.summary && LEAF_ONLY.includes(col.key) ? ' · Resumo calculado das subtarefas' : ''}${modified ? ' · Alteração não salva' : ''}${col.key === 'id' && rowsMovable ? ' · Arraste para mover a linha (Alt+Shift+↑/↓)' : ''}`}
+                                    title={`${text}${localTip}${v.summary && LEAF_ONLY.includes(col.key) ? ' · Resumo calculado das subtarefas' : ''}${modified ? ' · Alteração não salva' : ''}${col.key === 'id' && rowsMovable ? ' · Arraste para mover a linha (Alt+Shift+↑/↓)' : ''}`}
                                     className={`group ${cellClass(col.key, v.summary)} ${selectedCell ? 'schedule-selected' : ''} ${modified ? 'schedule-modified' : ''} ${col.key === 'id' && rowsMovable ? 'cursor-grab' : ''}`}
                                     // Arrastar pela coluna Id leva a linha (ou o intervalo selecionado, se ela está nele) com as
                                     // subtarefas, como pegar a linha pelo Id no Project (02/12/2026).
@@ -4107,6 +4217,22 @@ export function Sheet({
                                             </option>
                                           ))}
                                           <option value={MORE_TEAMS}>Mais de um recurso…</option>
+                                        </select>
+                                      ) : col.key === 'local' ? (
+                                        <select
+                                          ref={editRef}
+                                          aria-label={`Local de ${t.name}`}
+                                          value={editor.text}
+                                          onChange={e => pickTeam(e.target.value, r, c)}
+                                          onBlur={commit}
+                                          onKeyDown={e => editorKey(e, r, c)}
+                                        >
+                                          <option value="">{parentLocalName(t) ? `Do resumo (${parentLocalName(t)})` : 'Sem local'}</option>
+                                          {workLocals.locals.map(local => (
+                                            <option key={local.id} value={local.id}>
+                                              {local.name}
+                                            </option>
+                                          ))}
                                         </select>
                                       ) : col.key === 'constraintType' ? (
                                         <select
@@ -4250,7 +4376,9 @@ export function Sheet({
                                         </button>
                                       </span>
                                     ) : (
-                                      <span className={col.key === 'id' ? 'text-slate-400' : ''}>{text}</span>
+                                      <span className={col.key === 'id' ? 'text-slate-400' : heir ? 'text-slate-400 italic' : ''}>
+                                        {text}
+                                      </span>
                                     )}
                                   </td>
                                 );
@@ -4742,6 +4870,7 @@ export function Sheet({
             end: editable(infoTask, 'end') && !infoTask.actualEnd,
             links: editable(infoTask, 'links'),
             team: editable(infoTask, 'team'),
+            local: editable(infoTask, 'local'),
             constraintType: editable(infoTask, 'constraintType'),
             constraintDate: editable(infoTask, 'constraintDate'),
             deadline: editable(infoTask, 'deadline'),
@@ -4751,6 +4880,7 @@ export function Sheet({
           // Fora da lista: a própria tarefa, as subtarefas dela e os resumos acima (vínculo recusado pelo motor).
           options={linkOptions(infoTask.id)}
           teams={teamOptions}
+          locals={variant ? undefined : { options: workLocals.locals, inherited: parentLocalName(infoTask) }}
           onApply={(changes, timeline) => applyInfo(infoTask.id, changes, timeline)}
           onClose={closeInfo}
           pendency={
@@ -4775,6 +4905,7 @@ export function Sheet({
           selected={leavesOfSelection(draft.tasks, new Set(selectedTasks.map(t => t.id)), filtering ? included : undefined)}
           preferSelection={bounds.r1 > bounds.r0 || !!(active && roll.get(active.id)?.summary)}
           teams={teams}
+          localOf={id => locals.get(id)?.localId}
           calendar={draft.calendar}
           commitments={data.commitments.filter(c => c.workId === plan.workId)}
           today={today}
@@ -4911,6 +5042,8 @@ function ColumnLabel({ column }: { column: Column }) {
       return <span data-tour="medio-col-predecessoras">{column.label}</span>;
     case 'team':
       return <span data-tour="medio-col-recursos">{column.label}</span>;
+    case 'local':
+      return <span data-tour="medio-col-local">{column.label}</span>;
     case 'lateStart':
       return <span data-tour="medio-col-tardias">{column.label}</span>;
     case 'totalSlack':

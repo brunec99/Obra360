@@ -84,6 +84,18 @@ async function loadLobForAgent(workId: string, access: Access): Promise<LobData 
   }
 }
 
+/** Os "Locais da obra" (11/12/2026), para `listar_tarefas_mes` dizer o local de cada tarefa do mês. A lista é aberta
+ * a quem tem a obra (Configurações da obra), por isso não depende do longo prazo como a Linha de Balanço inteira.
+ * Sem a tabela (migração 0038 ausente), lista vazia. */
+async function loadLocalsForAgent(workId: string): Promise<{ id: string; name: string }[]> {
+  const { data, error } = await getServiceClient().from('lob_locals').select('id, name').eq('work_id', workId);
+  if (error) {
+    if (error.code === '42P01' || error.code === 'PGRST205') return [];
+    throw new Error(error.message);
+  }
+  return (data ?? []) as { id: string; name: string }[];
+}
+
 type Context = {
   data: PlanningData;
   today: string;
@@ -333,6 +345,8 @@ export async function POST(request: NextRequest) {
     longTermPlan: context.longTermPlan,
     // Linha de Balanço (01/12/2026): a mesma leitura do dossiê, para listar_servicos_macro.
     lob: context.lob,
+    // Locais da obra (11/12/2026): lidos só se a pergunta chamar listar_tarefas_mes.
+    locals: () => loadLocalsForAgent(workId),
     newId: () => crypto.randomUUID(),
     // Quadro de Restrições (24/11/2026): lido só se a pergunta chamar listar_restricoes ou propor_restricoes.
     restrictions: createRestrictionLoader(workId, { developer: access.developer, modules: access.modules }),

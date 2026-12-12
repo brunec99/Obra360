@@ -1569,6 +1569,11 @@ export function applyCommand(data: PlanningData, command: Command, context: Comm
         if (extraTeamIds.some(id => !data.teams.some(t => t.id === id && t.workId === plan.workId)))
           throw new Error('Equipe deve pertencer à obra.');
         const summaryRow = command.tasks[index + 1]?.level > input.level;
+        // Local (11/12/2026): o id de um dos "Locais da obra". Os locais não vêm no planejamento carregado (ficam
+        // na Linha de Balanço), então aqui só se confere o formato; a tela oferece só os da obra e mostra vazio o
+        // id que saiu da lista.
+        if (input.localId !== undefined && input.localId !== null && (typeof input.localId !== 'string' || input.localId.length > 64))
+          throw new Error(`Linha ${index + 1}: local inválido.`);
         const teamIds = [input.teamId || undefined, ...extraTeamIds].filter((id): id is string => !!id);
         validatePeriod(input.plannedStart, input.plannedEnd);
         const constraint = constraintOf(input);
@@ -1612,6 +1617,7 @@ export function applyCommand(data: PlanningData, command: Command, context: Comm
           actualEnd: input.actualEnd || undefined,
           timeline: input.timeline === true || undefined,
           lobServiceId: typeof input.lobServiceId === 'string' && input.lobServiceId ? input.lobServiceId : undefined,
+          localId: input.localId || undefined,
           version: (old?.version ?? 0) + 1,
           updatedAt: now,
         };
@@ -1659,6 +1665,7 @@ export function applyCommand(data: PlanningData, command: Command, context: Comm
           'actualEnd',
           'teamId',
           'extraTeamIds',
+          'localId',
           'notes',
           'progress',
           'level',

@@ -104,18 +104,21 @@ export function WorkLocals({ workId }: { workId: string }) {
           </h2>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
             <p className="text-sm text-slate-500">
-              Torres, pavimentos e áreas, de cima para baixo: a lista da coluna Local do curto prazo e da Linha de Balanço.
+              Torres, pavimentos e áreas, de cima para baixo: a lista da coluna Local do curto e do médio prazo e da Linha de Balanço.
             </p>
             <HelpNote title="Como funciona: locais da obra" compact>
               <p>
-                Uma lista só por obra. Ela alimenta a coluna <strong>Local</strong> do curto prazo (e o filtro de local do PDF) e o eixo
-                vertical da <strong>Linha de Balanço</strong> da aba 1.1, que abre a mesma lista em &quot;Locais da obra&quot;.
+                Uma lista só por obra. Ela alimenta a coluna <strong>Local</strong> do curto prazo (e o filtro de local do PDF), a coluna
+                <strong>Local</strong> do cronograma do médio prazo (e o filtro de local dele) e o eixo vertical da{' '}
+                <strong>Linha de Balanço</strong> da aba 1.1, que abre a mesma lista em &quot;Locais da obra&quot;.
               </p>
               <p>
-                Cadastre um nome por linha, da base ao topo; as setas mudam a ordem. Renomear muda o nome em todas as linhas do curto prazo.
+                Cadastre um nome por linha, da base ao topo; as setas mudam a ordem. Renomear muda o nome em todas as linhas do curto prazo
+                e em todas as tarefas do médio prazo.
               </p>
               <p>
-                Excluir deixa sem local as linhas do curto prazo que o usavam. Local com blocos na Linha de Balanço não pode ser excluído.
+                Excluir deixa sem local as linhas do curto prazo e as tarefas do médio prazo que o usavam. Local com blocos na Linha de
+                Balanço não pode ser excluído.
               </p>
             </HelpNote>
           </div>
@@ -159,7 +162,7 @@ export function WorkLocals({ workId }: { workId: string }) {
                 </>
               ) : (
                 <p className="mt-3 text-sm text-slate-700">
-                  Nenhum local cadastrado. Sem locais, a coluna Local do curto prazo fica travada.
+                  Nenhum local cadastrado. Sem locais, a coluna Local do curto e do médio prazo fica travada.
                 </p>
               )}
               {readOnly ? (

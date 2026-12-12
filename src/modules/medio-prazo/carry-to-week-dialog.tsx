@@ -17,7 +17,8 @@ import { useToast } from '@/modules/layout/toast';
 /** "Levar para o curto prazo" (23/11/2026, retorno do Jorge): as tarefas do Gantt de controle viram
  * linhas da planilha da semana, pelo mesmo `create_commitment` da planilha. A regra (recorte na semana e
  * nos dias úteis, linha repetida, tarefa sem dia na semana) é a de `src/domain/plan-to-week.ts`, a mesma
- * da assistente. Não fica vínculo entre a tarefa e a linha: depois de criada, a linha é da planilha. */
+ * da assistente. Não fica vínculo entre a tarefa e a linha: depois de criada, a linha é da planilha. Desde
+ * 11/12/2026 a linha nasce com o local da tarefa (coluna Local do cronograma). */
 
 const dm = (date: string) => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -29,6 +30,7 @@ export function CarryToWeekDialog({
   selected,
   preferSelection,
   teams,
+  localOf,
   calendar,
   commitments,
   today,
@@ -44,6 +46,8 @@ export function CarryToWeekDialog({
   /** Abre em "tarefas selecionadas": a pessoa marcou mais de uma linha ou um resumo. */
   preferSelection: boolean;
   teams: Team[];
+  /** O local valendo na tarefa (o próprio ou o do resumo), que a linha da planilha recebe; ausente, sem local. */
+  localOf?: (taskId: string) => string | undefined;
   calendar: WorkCalendar;
   /** Linhas da planilha semanal desta obra. */
   commitments: WeeklyCommitment[];
@@ -108,6 +112,8 @@ export function CarryToWeekDialog({
             teamId: line.teamId,
             startDate: line.startDate,
             endDate: line.endDate,
+            // O local da tarefa (o próprio ou o do resumo) vai junto para a coluna Local do curto prazo (11/12/2026).
+            ...(localOf?.(candidate.task.id) && { localId: localOf(candidate.task.id) }),
           });
           done++;
         } catch (cause) {

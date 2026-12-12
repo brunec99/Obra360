@@ -6,6 +6,7 @@ import { daysBetween, floorSchedule, latestPercents, type LongTermPlanDocument }
 import type { LobData } from '../../domain/lob';
 import { lobAgentSummary, lobServiceSituation } from '../../domain/lob-agent-summary';
 import { clampToWeek, weekLineFromTask } from '../../domain/plan-to-week';
+import { taskLocals } from '../../domain/plan-local';
 import { ppc, rollUpPlan, targetPercent } from '../../domain/rules';
 import { addDays, startOfWeek } from '../../domain/validation';
 import { canEditWeek } from '../../domain/week-lock';
@@ -61,6 +62,9 @@ export interface ToolContext {
    * usa. `null` = indisponível (tabelas ausentes ou longo prazo não liberado); rejeitar = a leitura falhou. Ausente
    * (carregadores de teste), a ferramenta lista só o plano do Planejador. */
   lob?: () => Promise<LobData | null>;
+  /** Os "Locais da obra" (11/12/2026), para `listar_tarefas_mes` dizer o local de cada tarefa; só
+   * `runAgentToolAsync` usa. Ausente ou com falha na leitura, a lista sai sem a coluna de local. */
+  locals?: () => Promise<readonly { id: string; name: string }[]>;
 }
 export interface ToolOutcome {
   /** O que o modelo lê de volta. */
@@ -86,7 +90,7 @@ export const AGENT_TOOL_SPECS: AgentToolSpec[] = [
   {
     name: 'listar_tarefas_mes',
     description:
-      'Lista as tarefas folha do plano do mês vivo (médio prazo): apelido, nome, período, percentual, equipe e situação. Filtros: semana_atual (previstas para esta semana), atrasadas (vencidas sem concluir), em_andamento, proximas (começam em até 14 dias) ou todas.',
+      'Lista as tarefas folha do plano do mês vivo (médio prazo): apelido, nome, período, percentual, equipe, local (dos "Locais da obra"; o da própria tarefa ou o herdado do resumo dela) e situação. Filtros: semana_atual (previstas para esta semana), atrasadas (vencidas sem concluir), em_andamento, proximas (começam em até 14 dias) ou todas.',
     input_schema: {
       type: 'object',
       properties: { filtro: { type: 'string', enum: ['semana_atual', 'atrasadas', 'em_andamento', 'proximas', 'todas'] } },
@@ -273,7 +277,7 @@ function livePlan(ctx: ToolContext) {
   if (!plan) return undefined;
   const tasks = ctx.data.planTasks.filter(t => t.planId === plan.id).sort((a, b) => a.order - b.order);
   const rollUp = rollUpPlan(tasks);
-  return { plan, leaves: tasks.filter(t => !rollUp.get(t.id)?.summary) };
+  return { plan, tasks, leaves: tasks.filter(t => !rollUp.get(t.id)?.summary) };
 }
 const taskSituation = (task: PlanTask, today: string) => {
   if (task.progress >= 100 || task.actualEnd) return 'concluída';
@@ -285,7 +289,8 @@ const taskSituation = (task: PlanTask, today: string) => {
   return 'a iniciar';
 };
 
-function listMonthTasks(input: Record<string, unknown>, ctx: ToolContext): ToolOutcome {
+/** `locals`: os "Locais da obra" (11/12/2026); com eles, a lista ganha a coluna de local, com o herdado do resumo. */
+function listMonthTasks(input: Record<string, unknown>, ctx: ToolContext, locals?: readonly { id: string; name: string }[]): ToolOutcome {
   if (!ctx.levels.includes('medio')) return { result: 'O médio prazo não está liberado para esta pessoa.', error: true };
   const live = livePlan(ctx);
   if (!live) return { result: 'A obra não tem plano do mês vivo.' };
@@ -310,6 +315,12 @@ function listMonthTasks(input: Record<string, unknown>, ctx: ToolContext): ToolO
     }
   });
   if (!selected.length) return { result: `Plano "${live.plan.name}" (${live.plan.month}): nenhuma tarefa no filtro "${filter}".` };
+  const names = new Map((locals ?? []).map(l => [l.id, l.name]));
+  const localOf = locals ? taskLocals(live.tasks, new Set(names.keys())) : undefined;
+  const localText = (t: PlanTask) => {
+    const local = localOf?.get(t.id);
+    return local ? `${names.get(local.localId)}${local.inherited ? ' (do resumo)' : ''}` : '-';
+  };
   const lines = selected.slice(0, MAX_LIST).map(
     t =>
       `t:${handleOf(t.id)} | ${t.name} | ${dm(t.plannedStart)}–${dm(t.plannedEnd)} | ${Math.round(t.progress)}% | ${
@@ -318,11 +329,11 @@ function listMonthTasks(input: Record<string, unknown>, ctx: ToolContext): ToolO
           .filter((team): team is Team => !!team)
           .map(team => `${team.company} · ${team.name}`)
           .join('; ') || '-'
-      } | ${taskSituation(t, today)}`,
+      }${localOf ? ` | ${localText(t)}` : ''} | ${taskSituation(t, today)}`,
   );
   const cut = selected.length > MAX_LIST ? `\n(Mostrando ${MAX_LIST} de ${selected.length} tarefas.)` : '';
   return {
-    result: `Plano "${live.plan.name}" (${live.plan.month}), filtro ${filter}: ${selected.length} tarefas.\napelido | tarefa | período | % | equipe | situação\n${lines.join('\n')}${cut}`,
+    result: `Plano "${live.plan.name}" (${live.plan.month}), filtro ${filter}: ${selected.length} tarefas.\napelido | tarefa | período | % | equipe${localOf ? ' | local' : ''} | situação\n${lines.join('\n')}${cut}`,
   };
 }
 
@@ -680,6 +691,11 @@ export function runAgentTool(name: string, input: unknown, ctx: ToolContext): To
  * (01/12/2026), lida do mesmo jeito. É a entrada que o laço do modelo usa. */
 export async function runAgentToolAsync(name: string, input: unknown, ctx: ToolContext): Promise<ToolOutcome> {
   if (name === 'listar_servicos_macro') return listLongTermServices(ctx);
+  // Local das tarefas do mês (11/12/2026): a lista dos locais é lida só quando a ferramenta é chamada.
+  if (name === 'listar_tarefas_mes' && ctx.locals && ctx.levels.includes('medio')) {
+    const locals = await ctx.locals().catch(() => undefined);
+    return listMonthTasks(input && typeof input === 'object' ? (input as Record<string, unknown>) : {}, ctx, locals);
+  }
   if (!isRestrictionTool(name)) return runAgentTool(name, input, ctx);
   return runRestrictionTool(name, input, {
     workId: ctx.workId,

@@ -113,7 +113,7 @@ export const steps: TourStep[] = [
   {
     target: 'obra-config-locais-editar',
     title: 'Cadastrar e ordenar locais',
-    body: 'Abre a gaveta dos locais: um nome por linha, da base ao topo; setas para mudar a ordem; renomear na própria lista; lixeira para excluir. Excluir deixa sem local as linhas do curto prazo que o usavam.',
+    body: 'Abre a gaveta dos locais: um nome por linha, da base ao topo; setas para mudar a ordem; renomear na própria lista; lixeira para excluir. Excluir deixa sem local as linhas do curto prazo e as tarefas do médio prazo que o usavam.',
   },
   {
     target: 'obra-config-terminality',

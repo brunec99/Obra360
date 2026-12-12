@@ -121,7 +121,8 @@ test('intervalo inválido devolve erro sem mexer', () => {
 });
 
 test('moveColumn solta antes ou depois da coluna alvo conforme o lado', () => {
-  const order = normalizeOrder(['id', 'ind', 'progress', 'name', 'duration', 'start']);
+  // A Local já na ordem guardada: o teste olha só o movimento.
+  const order = normalizeOrder(['id', 'ind', 'progress', 'name', 'duration', 'start', 'local']);
   const before = moveColumn(order, 'duration', 'progress', false);
   assert.deepEqual(before.slice(0, 6), ['id', 'ind', 'duration', 'progress', 'name', 'start']);
   const after = moveColumn(order, 'progress', 'name', true);
@@ -144,14 +145,23 @@ test('moveColumn: colunas presas não andam, soltar sobre elas cai logo depois d
 
 test('normalizeOrder filtra chaves desconhecidas, repetidas, prende Id e Indicadores e completa com a ordem padrão', () => {
   const full = normalizeOrder(undefined);
-  assert.equal(full.length, 26);
-  assert.equal(new Set(full).size, 26);
-  assert.deepEqual(full.slice(0, 4), ['id', 'ind', 'progress', 'name']);
+  assert.equal(full.length, 27);
+  assert.equal(new Set(full).size, 27);
+  assert.deepEqual(full.slice(0, 5), ['id', 'ind', 'progress', 'name', 'local']);
+  // A coluna Local (11/12/2026) entra logo depois do nome, onde quer que ele esteja na ordem guardada.
   const custom = normalizeOrder(['notes', 'bogus', 'name', 'id', 'notes', 7, 'start']);
-  assert.deepEqual(custom.slice(0, 5), ['id', 'ind', 'notes', 'name', 'start']);
-  assert.equal(custom.length, 26);
-  assert.equal(new Set(custom).size, 26);
+  assert.deepEqual(custom.slice(0, 6), ['id', 'ind', 'notes', 'name', 'local', 'start']);
+  assert.equal(custom.length, 27);
+  assert.equal(new Set(custom).size, 27);
   assert.deepEqual(normalizeOrder('name'), full);
+});
+
+test('normalizeOrder: a ordem guardada antes da coluna Local ganha a Local ao lado do nome; quem já a moveu fica como está', () => {
+  const saved = ['id', 'ind', 'progress', 'duration', 'name', 'start', 'end', 'team'];
+  const order = normalizeOrder(saved);
+  assert.deepEqual(order.slice(0, 9), ['id', 'ind', 'progress', 'duration', 'name', 'local', 'start', 'end', 'team']);
+  const moved = normalizeOrder(['id', 'ind', 'local', 'progress', 'name']);
+  assert.deepEqual(moved.slice(0, 5), ['id', 'ind', 'local', 'progress', 'name']);
 });
 
 test('vínculos que a estrutura recusa: resumo com a própria subtarefa e TT ou IT chegando ao resumo', () => {

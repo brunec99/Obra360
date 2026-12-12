@@ -3143,3 +3143,42 @@ Pedido do usuário logo depois da V1.28.1: "pode deixar a trava bloquear a janel
 **Pendências:**
 - Gerar o PDF de uma medição real logado (Atmos, medição nº 5 do Jonatan) e conferir as fotos de verdade e o tamanho do arquivo.
 - O rodapé com "Página n de m" depende do suporte do navegador a `@page` com margens nomeadas (Chrome e Edge atuais). Em outro navegador o relatório sai igual, só sem o rodapé.
+
+## Médio prazo: coluna Local, filtro e impressão por local (11/12/2026)
+
+**Pedido.** Proposta do Daniel (Blentt), no WhatsApp em 11/12/2026, com o print de um cronograma agrupado por pavimento: "Sugestão: adicionar uma coluna de local. Médio prazo é o único planejamento que ainda não tem vínculo com local". O usuário pediu para aplicar a proposta e, no áudio de resposta ao Daniel (que o conector do WhatsApp não transcreveu; o conteúdo foi confirmado pelo usuário na conversa), acrescentou o **filtro por local na tela e na impressão**. Versão **V1.32.1**, sem migração.
+
+**Comportamento entregue:**
+1. **Coluna "Local"** no cronograma do mês, logo depois de "Nome da tarefa". A lista é a dos **"Locais da obra"** (Configurações da obra, a mesma da Linha de Balanço e da coluna Local do curto prazo), de cima para baixo como o prédio. Com a edição liberada, duplo clique, F2, Enter ou digitar abre a lista, e a escolha grava na hora, como em "Nomes dos recursos". Quem já tinha a ordem das colunas guardada ganha a coluna no mesmo lugar, ao lado do nome, e não no fim da tabela.
+2. **Herança do resumo.** O resumo também recebe local. A tarefa sem local próprio **herda o do resumo mais próximo acima dela**: pôr "4º pavimento" no resumo "4º PAVIMENTO" liga as tarefas dele ao 4º pavimento. O herdado aparece em cinza e itálico, com "Herdado do resumo “…”" na dica, e a primeira opção da lista passa a ser "Do resumo (4º pavimento)" em vez de "Sem local". A tarefa com local próprio fica com o dela.
+3. **Filtro "Todos os locais / Sem local / cada local"** na barra, ao lado do filtro de recurso (só aparece com locais cadastrados). Olha as tarefas, com o herdado valendo, e mostra os resumos acima delas, como os outros filtros; "Sem local" deixa as tarefas sem local nenhum. A busca acha pelo nome do local.
+4. **Impressão.** Sai com o filtro da tela, como sempre: o cabeçalho escreve "Filtro: local 4º pavimento". Quando alguma linha impressa tem local, a tabela da folha ganha a coluna "Local" depois do nome (o nome cede largura; a tabela continua com 45% da folha).
+5. **Informações da tarefa** (Shift+F2): campo "Local" na aba Geral.
+6. Colar, Ctrl+D e Delete funcionam na coluna: vale o nome do local (sem diferenciar acento nem maiúscula) ou o id; nome fora da lista é recusado ("Local “X” não está cadastrado na obra. Cadastre em Configurações da obra (Locais da obra).").
+7. **"Levar para o curto prazo"** leva o local da tarefa (o próprio ou o herdado) para a coluna Local da linha da planilha.
+8. A linha de base e o cronograma do mês seguinte (cópia) guardam o local; o histórico da tarefa registra a troca ("Local").
+9. Obra sem locais: a coluna fica travada, com a dica "Cadastre os locais em Configurações da obra (Locais da obra)".
+10. A Claudia (`listar_tarefas_mes`) lista o local de cada tarefa, com "(do resumo)" quando herdado.
+
+**Decisões:**
+- **Sem migração:** o local fica no `schedule_meta` da tarefa (`localId`), como os recursos adicionais. Por isso não há chave estrangeira: local apagado deixa um id órfão, que a tela e a Claudia tratam como sem local (a tarefa volta a herdar do resumo). O servidor só confere o formato do id (texto de até 64 caracteres), porque os locais ficam fora do planejamento carregado.
+- **A mesma lista dos outros planejamentos** (`lob_locals`), e não texto livre, para o local do médio prazo casar com o da Linha de Balanço e do curto prazo.
+- **Herança do resumo** porque o cronograma da equipe já é agrupado por pavimento (o print do Daniel tem os resumos "4º PAVIMENTO" e "5º PAVIMENTO"): um local por resumo resolve o grupo inteiro, sem preencher tarefa por tarefa. Leitura minha, não pedida explicitamente.
+- A lista vem da rota leve `GET /api/curto-prazo/locais` (só id, nome e ordem), agora aberta também a quem tem o médio prazo (`SECTION_APIS` e `requireModuleAccess('curto-prazo', 'medio-prazo')`); as outras rotas do curto prazo continuam fechadas para quem só tem o médio prazo.
+- Fica de fora do **Gantt de legalização** da aba 1.1 (a coluna não existe lá e a lista não é buscada), da exportação e importação .xml do Project e das propostas de linhas da Claudia (o "Levar para o curto prazo" da tela leva o local; a proposta da Claudia ainda não).
+
+**Arquivos:**
+- `src/domain/plan-local.ts` (novo, puro): `taskLocals` (local valendo em cada tarefa, com a herança), `localFromText`, `matchesLocalFilter`, `localFilterLabel`.
+- `src/domain/entities.ts` (`PlanTask.localId`), `src/infrastructure/repositories/supabase/mappers.ts` (`schedule_meta.localId`), `src/application/use-cases/commands.ts` (`save_plan_revision` grava e registra no histórico).
+- `src/modules/medio-prazo/schedule-sheet.tsx` (coluna, lista na célula, filtro, busca, impressão, histórico, `NEW_COLS_AFTER` em `normalizeOrder`), `task-info-dialog.tsx` (campo Local), `print-layout.ts` e `print-schedule.tsx` (coluna Local na folha), `carry-to-week-dialog.tsx` (local na linha criada).
+- `src/app/api/curto-prazo/locais/route.ts` e `src/application/module-access.ts` (rota aberta ao médio prazo); `src/application/use-cases/agent-tools.ts` e `src/app/api/agente/route.ts` (locais na `listar_tarefas_mes`).
+- Textos de "Locais da obra" (Configurações e gaveta da Linha de Balanço), manual da Claudia (seção nova `medio-prazo-local` e ajustes em colunas, impressão, levar para o curto prazo e configurações) e tour (passos `medio-col-local` e `medio-filtro-local`).
+
+**Validação:**
+- `tests/plan-local.test.ts` (novo, 8 testes): herança em dois níveis, local apagado, texto da célula, filtro, colunas da impressão somando a largura da tabela, gravação no servidor com histórico e ida e volta pelo formato do banco, linha de base e cópia para o mês seguinte com o local, e a rota dos locais aberta ao médio prazo sem abrir as outras do curto prazo. Novos casos em `tests/sheet-columns.test.ts` (a coluna entra ao lado do nome na ordem guardada) e `tests/agent-tools.test.ts` (coluna de local na `listar_tarefas_mes`, com o herdado e com falha na leitura). O teto do índice do manual subiu de 22.500 para 23.000 caracteres pela seção nova.
+- CI local: typecheck, lint (35 avisos, os mesmos de antes), Prettier, 2.607 testes, `verify:portal-kit`, `validate:migrations`, build e e2e (12/12).
+- Navegador (`next dev` com Supabase falso e as APIs respondidas pelo Playwright com as regras reais, cronograma de exemplo com os resumos "4º PAVIMENTO" e "5º PAVIMENTO"): coluna "Local" depois do nome; o local no resumo apareceu em cinza e itálico nas subtarefas, com "Herdado do resumo “4º PAVIMENTO”"; "Térreo" próprio na Esquadrias, dentro do 5º; o salvamento automático gravou `localId` só nas três linhas escolhidas; filtro "4º pavimento" deixou o resumo e as duas tarefas dele; "Sem local" deixou só "Limpeza geral"; a impressão saiu com a coluna Local e "Filtro: local 4º pavimento"; o campo Local das Informações da tarefa mostrou "Do resumo (4º pavimento)" e gravou o 5º pavimento. Nenhum erro na página.
+
+**Pendências:**
+- Uso real logado pelo Daniel no Blentt. O Blentt tem Linha de Balanço (Agilean), então os locais devem estar cadastrados; não conferido no banco.
+- Propostas de linhas da Claudia (`propor_criar_linhas` a partir de tarefa do mês) ainda não levam o local.

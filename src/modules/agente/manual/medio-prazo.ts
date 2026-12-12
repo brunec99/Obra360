@@ -185,7 +185,7 @@ A grade abre com cadeado, contra alteração acidental em reunião. "Liberar edi
     screen: 'medio-prazo',
     body: `## Colunas
 
-Padrão, as do Gantt de controle do Project: "Id", "Indicadores", "% concluída", "Nome da tarefa", "Duração", "Início real", "Término real", "Início", "Término", "Início da linha de base", "Término da linha de base", "Predecessoras" e "Nomes dos recursos".
+Padrão, as do Gantt de controle do Project e o local: "Id", "Indicadores", "% concluída", "Nome da tarefa", "Local" (desde 11/12/2026, veja "Local das tarefas"), "Duração", "Início real", "Término real", "Início", "Término", "Início da linha de base", "Término da linha de base", "Predecessoras" e "Nomes dos recursos".
 
 Ocultas por padrão, ligam-se no menu "Colunas": "Início tardio", "Término tardio", "Folga total", "Folga livre", "Crítica", "Tipo de restrição", "Data da restrição", "Prazo final", "Anotações", "Decorrido / total", "% alvo", "Desvio (pp)" e "Variação (dias)".
 
@@ -232,9 +232,9 @@ A primeira linha resume o plano inteiro, como a tarefa de resumo do projeto no P
 "Imprimir" (rodapé, ao lado do .xml) ou **Ctrl+P** (Cmd+P no Mac) na tela do cronograma abre a impressão do navegador com folhas **A3 deitadas**; para PDF, escolha "Salvar como PDF" (o nome sugerido é "Médio prazo ATM - Novembro 2026"; com dois cronogramas no mês, o nome do cronograma vai junto). Imprimir pelo menu do navegador sai igual. Cada folha traz:
 - faixa com os logos da ATR e da Takt, a obra, o cronograma, a janela de três meses, a linha de base escolhida e "Impresso em dd/mm/aaaa às hh:mm por (nome)";
 - uma linha com tarefas, avanço do plano, críticas, início e término, e à direita o filtro ativo e os grupos recolhidos;
-- a tabela com colunas fixas (Id, Nome da tarefa, Duração, Início, Término, % concluída e Recursos), em 45% da largura, e o Gantt dos três meses (meses em cima, semanas embaixo) nos outros 55%;
+- a tabela com colunas fixas (Id, Nome da tarefa, Duração, Início, Término, % concluída e Recursos; desde 11/12/2026 também "Local", depois do nome, quando alguma linha impressa tem local), em 45% da largura, e o Gantt dos três meses (meses em cima, semanas embaixo) nos outros 55%;
 - rodapé com a legenda e "Folha n de m".
-Regras: sai o que está na tela — filtro, busca e grupos recolhidos valem, a linha de base é a escolhida, a crítica sai em vermelho só com "Caminho crítico" ligado e o nome da equipe ao lado da barra só com "Nomes dos recursos" ligado. Com rascunho não salvo, uma faixa amarela avisa quantas tarefas ainda não estão no sistema e as linhas alteradas ganham uma faixa amarela à esquerda. Cabem cerca de 40 linhas por folha; as seguintes repetem cabeçalho, títulos da tabela e régua de datas, sem cortar linha. Barras fora da janela de três meses são cortadas na borda. Não saem as setas dos vínculos, folgas, prazo final nem o caminho da tarefa. No Gantt de legalização da aba 1 o botão é o mesmo, com os 12 meses em escala de meses.`,
+Regras: sai o que está na tela — filtro (inclusive o de local, escrito no cabeçalho como "local 4º pavimento"), busca e grupos recolhidos valem, a linha de base é a escolhida, a crítica sai em vermelho só com "Caminho crítico" ligado e o nome da equipe ao lado da barra só com "Nomes dos recursos" ligado. Com rascunho não salvo, uma faixa amarela avisa quantas tarefas ainda não estão no sistema e as linhas alteradas ganham uma faixa amarela à esquerda. Cabem cerca de 40 linhas por folha; as seguintes repetem cabeçalho, títulos da tabela e régua de datas, sem cortar linha. Barras fora da janela de três meses são cortadas na borda. Não saem as setas dos vínculos, folgas, prazo final nem o caminho da tarefa. No Gantt de legalização da aba 1 o botão é o mesmo, com os 12 meses em escala de meses.`,
   },
   {
     id: 'medio-prazo-semana-escala-realce',
@@ -307,7 +307,7 @@ Regras: sai o que está na tela — filtro, busca e grupos recolhidos valem, a l
     screen: 'medio-prazo',
     body: `## Editar uma célula
 
-Com a edição liberada ("Liberar edição"), a grade funciona como planilha: clique seleciona; Shift+setas ou Shift+clique seleciona um intervalo; duplo clique, F2, Enter ou digitar direto começa a edição; Esc cancela; Tab anda de célula. Enter grava e desce uma linha; **na última linha, Enter grava e já cria a tarefa seguinte**, para digitar uma atrás da outra. "Nomes dos recursos" e "Tipo de restrição" abrem uma lista. Erro na célula aparece na faixa vermelha acima da grade, e o cursor fica na célula para corrigir.
+Com a edição liberada ("Liberar edição"), a grade funciona como planilha: clique seleciona; Shift+setas ou Shift+clique seleciona um intervalo; duplo clique, F2, Enter ou digitar direto começa a edição; Esc cancela; Tab anda de célula. Enter grava e desce uma linha; **na última linha, Enter grava e já cria a tarefa seguinte**, para digitar uma atrás da outra. "Nomes dos recursos", "Local" e "Tipo de restrição" abrem uma lista. Erro na célula aparece na faixa vermelha acima da grade, e o cursor fica na célula para corrigir.
 
 **Calendário nas datas** (16/11/2026): Início real, Término real, Início, Término, Data da restrição e Prazo final mostram um ícone de calendário ao passar o mouse (e na célula ativa); um clique nele abre o calendário sob a célula. Duplo clique, F2 ou Enter numa dessas células também abrem o editor já com o calendário; quem começa digitando não vê o calendário, e Alt+↓ abre e fecha. O calendário marca a data da célula, contorna o dia de hoje e esmaece fins de semana e feriados do calendário do cronograma, mas deixa escolhê-los. Tem as setas de mês, "Hoje" e, nas colunas que aceitam vazio (Início real, Término real, Data da restrição, Prazo final), "Limpar". Escolher um dia grava na hora, com as mesmas regras de digitar a data. Digitar continua valendo com o calendário aberto, e Esc cancela. Nos campos de data das Informações da tarefa, em "Referência do % alvo" e no "Mês" do novo cronograma, clicar em qualquer ponto do campo abre o calendário do navegador.
 
@@ -707,7 +707,7 @@ Quem edita a obra (planejador, gestor ou admin) **e** tem o módulo "Curto prazo
 
 ## O que é criado
 
-Uma linha por tarefa, com o nome da tarefa, a empresa e a equipe do primeiro recurso dela e os dias recortados; o responsável é quem clicou. A linha entra no fim da planilha, sem apontamento. **Não fica ligada à tarefa**: mudar o cronograma depois não muda a linha, e apontar a linha não lança % na tarefa. Para desfazer, exclua a linha na planilha.
+Uma linha por tarefa, com o nome da tarefa, a empresa e a equipe do primeiro recurso dela, o local dela (o próprio ou o herdado do resumo, desde 11/12/2026, na coluna Local da planilha) e os dias recortados; o responsável é quem clicou. A linha entra no fim da planilha, sem apontamento. **Não fica ligada à tarefa**: mudar o cronograma depois não muda a linha, e apontar a linha não lança % na tarefa. Para desfazer, exclua a linha na planilha.
 
 ## Avisos
 
@@ -715,6 +715,61 @@ Uma linha por tarefa, com o nome da tarefa, a empresa e a equipe do primeiro rec
 - Se o sistema recusar uma linha, o diálogo diz em qual parou e quantas já foram criadas; as criadas passam a aparecer como "Já está na planilha".
 - No fim aparece o link "Abrir a planilha da semana". A planilha abre na semana atual: para ver as linhas levadas para a próxima, troque a semana lá.
 - A assistente faz o mesmo por conversa: peça para criar na semana as linhas das tarefas do mês.`,
+  },
+  {
+    id: 'medio-prazo-local',
+    title: 'Local das tarefas: coluna Local, herança do resumo, filtro e impressão por local',
+    summary: 'Coluna Local do cronograma (Locais da obra), herdada do resumo, filtro por local na barra e na impressão.',
+    keywords: [
+      'local',
+      'locais',
+      'coluna local',
+      'locais da obra',
+      'pavimento',
+      'por pavimento',
+      'filtrar por local',
+      'filtro de local',
+      'sem local',
+      'todos os locais',
+      'imprimir por local',
+      'herdado',
+      'do resumo',
+      'vínculo com local',
+    ],
+    screen: 'medio-prazo',
+    body: `## Para que serve
+
+Desde 11/12/2026 (proposta do Daniel: "o médio prazo é o único planejamento que ainda não tem vínculo com local"), cada tarefa do cronograma do mês pode ter um **local**, da mesma lista "Locais da obra" usada na Linha de Balanço (aba 1.1) e na coluna Local do curto prazo. Com o local, dá para filtrar o cronograma por pavimento e imprimir só um local.
+
+## Onde cadastrar os locais
+
+Em **Configurações da obra → Locais da obra** ("Cadastrar locais"), aberta a todos que têm a obra (menos Consulta). Obra sem locais: a coluna fica travada, com a dica "Cadastre os locais em Configurações da obra (Locais da obra)", e o filtro de local não aparece. Os locais da Linha de Balanço já valem aqui.
+
+## Coluna Local
+
+- Fica logo depois de "Nome da tarefa" (quem já tinha a ordem das colunas guardada ganha a coluna no mesmo lugar). Oculta-se e move-se como as demais, pelo menu "Colunas".
+- Com a edição liberada, duplo clique, F2, Enter ou digitar abre a lista com os locais de cima para baixo, como o prédio; a escolha grava na hora. "Sem local" tira o local.
+- Também se escolhe no campo "Local" da aba Geral das Informações da tarefa (Shift+F2).
+- Colar ou digitar texto vale pelo nome do local, sem diferenciar acento nem maiúscula; nome fora da lista é recusado ("Local “X” não está cadastrado na obra."). Ctrl+D e a colagem em várias linhas funcionam como nas outras colunas.
+
+## Herança do resumo
+
+O resumo também recebe local. **A tarefa sem local próprio herda o do resumo mais próximo acima dela**: pôr "4º pavimento" no resumo "4º PAVIMENTO" liga todas as tarefas dele ao 4º pavimento. O local herdado aparece em cinza e itálico, com "Herdado do resumo “…”" na dica da célula, e a lista da célula mostra "Do resumo (4º pavimento)" no lugar de "Sem local". A tarefa com local próprio fica com o dela. Local que foi apagado da lista conta como sem local (a tarefa volta a herdar o do resumo, se houver).
+
+## Filtro por local
+
+Na barra, ao lado do filtro de recurso: "Todos os locais", "Sem local" e cada local. O filtro olha as tarefas, com o local herdado valendo (filtrar "4º pavimento" traz as tarefas do resumo "4º PAVIMENTO"), e mostra os resumos acima delas, como os outros filtros. "Sem local" mostra só as tarefas sem local nenhum. A busca também acha pelo nome do local.
+
+## Impressão
+
+A impressão sai com o filtro da tela: com o filtro de local, só as tarefas daquele local, e o cabeçalho escreve "local 4º pavimento". Quando alguma linha impressa tem local, a tabela ganha a coluna "Local" depois do nome.
+
+## Outros lugares
+
+- "Levar para o curto prazo" leva o local da tarefa para a coluna Local da planilha da semana.
+- A linha de base e o cronograma do mês seguinte (cópia do anterior) guardam o local; o histórico da tarefa registra a troca de local.
+- A assistente lista o local de cada tarefa do mês ("do resumo" quando herdado).
+- Não existe no Gantt de legalização da aba 1.1, nem no arquivo .xml exportado para o Project.`,
   },
   {
     id: 'medio-prazo-recursos-equipes',

@@ -17,15 +17,17 @@ export interface CommitmentLocal {
 export type CommitmentLocalsResponse = { available: true; locals: CommitmentLocal[] } | { available: false };
 
 /** Os "Locais da obra" da Linha de Balanço (aba 1), para a lista suspensa da coluna Local do curto prazo e para o
- * filtro de local do PDF (05/11/2026, pedido do usuário: "o local deve ser o mesmo do longo prazo"). Fica fora de
+ * filtro de local do PDF (05/11/2026, pedido do usuário: "o local deve ser o mesmo do longo prazo"), e desde
+ * 11/12/2026 para a coluna Local e o filtro de local do cronograma do mês (médio prazo). Fica fora de
  * `/api/lob`, que é restrita ao módulo do longo prazo: o curto prazo é aberto a todos, e quem preenche a planilha
  * precisa ver a lista mesmo sem acesso à aba 1. Devolve só id, nome e ordem; quem pode ler é quem tem a obra.
  * Sem a migração 0038 (tabela ausente), responde `available: false` e a coluna fica sem opções. */
 export async function GET(request: NextRequest) {
   const workId = request.nextUrl.searchParams.get('workId') ?? '';
   if (!workId) return responseError('Obra não informada.', 400);
-  // Liberada por pessoa desde 08/11/2026: o proxy já barra quem não tem o módulo; a rota confere de novo.
-  const gate = await requireModuleAccess('curto-prazo');
+  // Liberada por pessoa desde 08/11/2026: o proxy já barra quem não tem o módulo; a rota confere de novo. Desde
+  // 11/12/2026 o médio prazo também lê a lista, para a coluna Local do cronograma do mês.
+  const gate = await requireModuleAccess('curto-prazo', 'medio-prazo');
   if (gate.error) return gate.error;
   const profile = await getRouteProfile().catch(() => null);
   if (!profile) return responseError('Perfil não provisionado. Contate o gestor.', 403);

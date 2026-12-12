@@ -41,7 +41,20 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.32.1',
+    date: '2026-12-12',
+    level: 'feature',
+    title: 'Médio prazo: coluna Local, com filtro e impressão por local',
+    changes: [
+      'Cronograma do mês (1.2): coluna “Local”, logo depois do nome, com a lista “Locais da obra” (a mesma da Linha de Balanço e do curto prazo, cadastrada em Configurações da obra). Proposta do Daniel.',
+      'O resumo também recebe local, e a tarefa sem local próprio herda o do resumo acima dela (aparece em cinza): um local no “4º PAVIMENTO” vale para todas as tarefas do pavimento.',
+      'Filtro “Todos os locais / Sem local / cada local” na barra, e a impressão sai com o filtro e com a coluna Local.',
+      'O local também está nas Informações da tarefa, vai junto no “Levar para o curto prazo” e aparece nas respostas da Claudia sobre as tarefas do mês.',
+    ],
+  },
+  {
     version: '1.31.1',
+    commit: 'e34a2a57231c',
     date: '2026-12-11',
     level: 'feature',
     title: 'Estoque: aviso de insumo que não entrou no estoque e excluir o lançamento de uma nota',

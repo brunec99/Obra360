@@ -197,7 +197,8 @@ const SECTION_APIS: Record<string, readonly string[]> = {
   vagoes: ['/api/history'],
   // 12/11/2026: o Kanban tem módulo próprio; até então ia com `vagoes`.
   restricoes: ['/api/pendencias'],
-  'medio-prazo': ['/api/history'],
+  // 11/12/2026: a coluna Local do cronograma do mês lê os "Locais da obra" pela mesma rota leve do curto prazo.
+  'medio-prazo': ['/api/history', '/api/curto-prazo/locais'],
   'curto-prazo': ['/api/curto-prazo'],
   terminalidade: ['/api/terminalidade'],
   histograma: ['/api/histograma'],

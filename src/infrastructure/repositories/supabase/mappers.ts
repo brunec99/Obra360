@@ -263,6 +263,8 @@ interface PlanTaskRow {
     /** Serviço da Linha de Balanço de que a linha veio (Gantt de legalização, 04/11/2026). */
     lobServiceId?: string;
     extraTeamIds?: string[];
+    /** Local da tarefa (11/12/2026): id de `lob_locals`, sem coluna própria. */
+    localId?: string;
   };
   id: string;
   created_at: string;
@@ -856,6 +858,7 @@ export function planningDataToPayload(data: PlanningData) {
         timeline: t.timeline || undefined,
         lobServiceId: t.lobServiceId,
         extraTeamIds: t.extraTeamIds?.length ? t.extraTeamIds : undefined,
+        localId: t.localId,
       },
       id: t.id,
       created_at: t.createdAt,

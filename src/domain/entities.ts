@@ -121,6 +121,11 @@ export interface PlanTask extends RecordBase {
    * `teamId` continua sendo o primeiro, na coluna de sempre; os demais vão no `schedule_meta`, sem
    * migração. Leia sempre por `taskTeamIds`. */
   extraTeamIds?: Id[];
+  /** Local da tarefa (11/12/2026, proposta do Daniel: "o médio prazo é o único planejamento que ainda não tem
+   * vínculo com local"): um dos "Locais da obra" (`lob_locals`), a mesma lista da Linha de Balanço e do curto
+   * prazo. Vive no `schedule_meta`, sem migração. Resumo também recebe local, e a subtarefa sem local próprio
+   * herda o do resumo mais próximo acima dela (`taskLocals`). */
+  localId?: Id;
   activityId?: Id;
   notes?: string;
   /** "Adicionar à Linha do Tempo" do Project: a tarefa aparece na faixa da linha do tempo acima do Gantt. */

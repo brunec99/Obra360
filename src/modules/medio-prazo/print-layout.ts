@@ -35,7 +35,22 @@ export const PRINT_COLUMNS = [
   { key: 'progress', label: '% concl.', width: 48, right: true },
   { key: 'resource', label: 'Recursos', width: 106 },
 ] as const;
-export type PrintColumn = (typeof PRINT_COLUMNS)[number]['key'];
+/** Com a coluna Local (11/12/2026), que entra depois do nome quando alguma linha impressa tem local: o nome cede a
+ * largura, e a tabela continua com `TABLE_W`. */
+export const PRINT_COLUMNS_WITH_LOCAL = [
+  { key: 'id', label: 'Id', width: 34, right: true },
+  { key: 'name', label: 'Nome da tarefa', width: 170 },
+  { key: 'local', label: 'Local', width: 84 },
+  { key: 'duration', label: 'Duração', width: 68 },
+  { key: 'start', label: 'Início', width: 90 },
+  { key: 'end', label: 'Término', width: 90 },
+  { key: 'progress', label: '% concl.', width: 48, right: true },
+  { key: 'resource', label: 'Recursos', width: 106 },
+] as const;
+export type PrintColumn = (typeof PRINT_COLUMNS_WITH_LOCAL)[number]['key'];
+/** As colunas da folha: com Local só quando alguma linha tem local. */
+export const printColumns = (withLocal: boolean): readonly { key: PrintColumn; label: string; width: number; right?: boolean }[] =>
+  withLocal ? PRINT_COLUMNS_WITH_LOCAL : PRINT_COLUMNS;
 
 /** Linhas que cabem numa folha. A faixa do rascunho (regra 7) come uma linha e pouco. */
 export function rowsPerSheet(withDraft: boolean): number {

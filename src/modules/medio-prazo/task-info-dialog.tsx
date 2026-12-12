@@ -15,7 +15,18 @@ import { openNativePicker } from '@/shared/native-picker';
 
 /** Campos do diálogo que viram célula da grade; os nomes são as chaves das colunas da tabela. */
 export type TaskInfoField =
-  'name' | 'duration' | 'progress' | 'start' | 'end' | 'links' | 'team' | 'constraintType' | 'constraintDate' | 'deadline' | 'notes';
+  | 'name'
+  | 'duration'
+  | 'progress'
+  | 'start'
+  | 'end'
+  | 'links'
+  | 'team'
+  | 'local'
+  | 'constraintType'
+  | 'constraintDate'
+  | 'deadline'
+  | 'notes';
 export type TaskInfoTab = 'geral' | 'predecessoras' | 'recursos' | 'avancado' | 'anotacoes';
 /** Uma linha da aba Predecessoras: o Id da linha na tabela (texto, como se digita), o tipo e a defasagem. */
 export interface TaskInfoPredecessor {
@@ -37,6 +48,8 @@ export interface TaskInfoValues {
   predecessors: TaskInfoPredecessor[];
   /** Ids dos recursos, separados por ";" (17/11/2026: a tarefa aceita mais de um). */
   teamIds: string;
+  /** Id do local próprio da tarefa (11/12/2026); vazio é sem local próprio (pode herdar o do resumo). */
+  localId?: string;
   constraintType: ConstraintType;
   constraintDate: string;
   deadline: string;
@@ -107,6 +120,7 @@ export function taskInfoChanges(before: TaskInfoValues, after: TaskInfoValues): 
   add('progress', before.progress, after.progress);
   add('links', predecessorsText(before.predecessors), predecessorsText(after.predecessors));
   add('team', before.teamIds, after.teamIds);
+  add('local', before.localId ?? '', after.localId ?? '');
   add('constraintType', before.constraintType, after.constraintType);
   if (constraintNeedsDate(after.constraintType)) add('constraintDate', before.constraintDate, after.constraintDate);
   add('deadline', before.deadline, after.deadline);
@@ -127,6 +141,9 @@ export interface TaskInfoDialogProps {
   editable: Record<TaskInfoField | 'timeline', boolean>;
   options: TaskInfoOption[];
   teams: Team[];
+  /** Os "Locais da obra" para o campo Local da aba Geral (11/12/2026), e o nome do local que a tarefa herda do
+   * resumo, quando herda. Ausente (Gantt de legalização), o campo não aparece. */
+  locals?: { options: readonly { id: string; name: string }[]; inherited: string };
   /** Aplica tudo de uma vez; devolve a mensagem de erro, se a grade recusar. */
   onApply: (changes: TaskInfoChange[], timeline: boolean) => string | undefined;
   onClose: () => void;
@@ -146,6 +163,7 @@ export function TaskInfoDialog({
   editable,
   options,
   teams,
+  locals,
   onApply,
   onClose,
   pendency,
@@ -301,6 +319,25 @@ export function TaskInfoDialog({
                   onChange={e => set('end', e.target.value)}
                 />
               </label>
+              {locals && (
+                <label className={`${label} sm:col-span-2`}>
+                  Local
+                  <select
+                    className="field mt-1.5"
+                    value={values.localId ?? ''}
+                    disabled={!editable.local}
+                    title={locals.options.length ? undefined : 'Cadastre os locais em Configurações da obra (Locais da obra)'}
+                    onChange={e => set('localId', e.target.value)}
+                  >
+                    <option value="">{locals.inherited ? `Do resumo (${locals.inherited})` : 'Sem local'}</option>
+                    {locals.options.map(local => (
+                      <option key={local.id} value={local.id}>
+                        {local.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label className="flex items-center gap-2 text-sm text-slate-700 sm:col-span-2">
                 <input
                   type="checkbox"

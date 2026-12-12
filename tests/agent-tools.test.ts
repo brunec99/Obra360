@@ -172,6 +172,29 @@ test('listar_tarefas_mes: recusa sem o médio prazo liberado; sem plano vivo, di
   assert.equal(vazio.result, 'Plano "Outubro" (2026-10): nenhuma tarefa no filtro "atrasadas".');
 });
 
+test('listar_tarefas_mes com os locais da obra (11/12/2026): coluna de local, com o próprio e o herdado do resumo', async () => {
+  const data = fixture();
+  const tasks = data.planTasks.filter(t => t.planId === 'plan-out').sort((a, b) => a.order - b.order);
+  tasks[0].localId = 'l-cob';
+  tasks[1].localId = 'apagado';
+  const locals = async () => [{ id: 'l-cob', name: 'Cobertura' }];
+  const out = await runAgentToolAsync('listar_tarefas_mes', { filtro: 'todas' }, ctx({ data, locals }));
+  const lines = out.result.split('\n');
+  assert.equal(lines[1], 'apelido | tarefa | período | % | equipe | local | situação');
+  assert.ok(lines[2].includes('| Alfa · Alvenaria | Cobertura |'), lines[2]);
+  // Local apagado conta como sem local.
+  assert.ok(lines[3].includes('| - | - |'), lines[3]);
+  // Subtarefa de um resumo com local diz de onde veio.
+  data.planTasks = data.planTasks.map(t => (t.id === tasks[0].id ? { ...t, localId: undefined } : t));
+  data.planTasks.push({ ...tasks[0], id: 'resumo-cob', name: 'Cobertura', order: 0, level: 0, localId: 'l-cob' });
+  for (const t of data.planTasks) if (t.planId === 'plan-out' && t.id !== 'resumo-cob') t.level = 1;
+  const herdado = await runAgentToolAsync('listar_tarefas_mes', { filtro: 'todas' }, ctx({ data, locals }));
+  assert.ok(herdado.result.split('\n')[2].includes('| Cobertura (do resumo) |'), herdado.result);
+  // Leitura dos locais falhou: a lista sai como antes, sem a coluna.
+  const falha = await runAgentToolAsync('listar_tarefas_mes', { filtro: 'todas' }, ctx({ locals: () => Promise.reject(new Error('x')) }));
+  assert.equal(falha.result, runAgentTool('listar_tarefas_mes', { filtro: 'todas' }, ctx()).result);
+});
+
 test('listar_servicos_macro: só os serviços visíveis, com medido e previsto; recusa sem o longo prazo', () => {
   const out = runAgentTool('listar_servicos_macro', {}, ctx());
   const lines = out.result.split('\n');

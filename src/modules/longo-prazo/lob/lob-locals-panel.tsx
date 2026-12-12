@@ -91,7 +91,7 @@ export function LobLocalsPanel({
       title: `Excluir o local "${name}"?`,
       description: blocks
         ? `Este local tem ${plural(blocks, 'bloco', 'blocos')}: a exclusão será recusada até eles saírem.`
-        : 'O local sai da lista da obra, e as linhas do curto prazo que o usavam ficam sem local. Os locais dos vagões não mudam.',
+        : 'O local sai da lista da obra, e as linhas do curto prazo e as tarefas do médio prazo que o usavam ficam sem local. Os locais dos vagões não mudam.',
       confirmLabel: 'Excluir',
       tone: 'danger',
     });
@@ -110,7 +110,7 @@ export function LobLocalsPanel({
       open
       onClose={onClose}
       title="Locais da obra"
-      description="De cima para baixo, como o prédio · valem na Linha de Balanço e no curto prazo"
+      description="De cima para baixo, como o prédio · valem na Linha de Balanço e no curto e no médio prazo"
     >
       {!ordered.length && (
         <p className="py-6 text-center text-sm text-slate-500">
