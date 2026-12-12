@@ -200,6 +200,13 @@ export interface LobBlock {
   measurementNumber?: number;
   weighting: 'cost' | 'duration';
   baselineName?: string;
+  /** IDP sobre o previsto (12/12/2026): % físico previsto na data da medição pelo cronograma ATUAL (0–100), no mesmo
+   * peso, e o real ÷ esse previsto. Só com linha de base manual (`baselineName`): sem ela o planejado já é o
+   * cronograma atual e os dois índices seriam o mesmo número, então não vêm. `idpCurrent` falta também quando o
+   * cronograma atual não previa nada até a data. Informação secundária: a cor, a ordem, o pior IDP e as obras
+   * atrasadas seguem só o `idp`. */
+  current?: number;
+  idpCurrent?: number;
   /** Duração do plano atual (02/12/2026, cartão "Duração do planejamento" da aba 1.1): do menor início ao último
    * dia trabalhado dos blocos, em meses corridos. É o plano de hoje, não o do fim do período (a Linha de Balanço não
    * guarda versões). Sempre presente quando o bloco existe; opcional para respostas antigas. */

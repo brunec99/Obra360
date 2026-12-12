@@ -213,7 +213,7 @@ export const steps: TourStep[] = [
   {
     target: 'longo-medicoes-idp',
     title: 'IDP por medição',
-    body: 'Real ÷ planejado na data de cada medição salva, da mais nova para a mais antiga, com a cor da faixa. O planejado vem da linha de base manual mais recente (sem ela, do cronograma atual) e o peso é o mesmo do avanço físico. A medição aberta não entra.',
+    body: 'Real ÷ planejado na data de cada medição salva, da mais nova para a mais antiga, com a cor da faixa. O planejado vem da linha de base manual mais recente (sem ela, do cronograma atual) e o peso é o mesmo do avanço físico. Com linha de base, embaixo de cada medição vem o IDP sobre o previsto (real ÷ cronograma atual). A medição aberta não entra.',
   },
   {
     target: 'longo-medicoes-abas',

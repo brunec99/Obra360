@@ -1,6 +1,8 @@
 import type { LobData, LobMeasurement, LobPhoto, LocalDate } from '@/domain/lob';
 import {
   formatIdp,
+  IDP_CURRENT_HINT,
+  IDP_CURRENT_LABEL,
   IDP_TONE_LABEL,
   idpTone,
   lobPerformance,
@@ -23,7 +25,12 @@ import { buildSheet, type SheetRow } from './measurement-sheet';
  * 3. "Avanço na medição" = acumulado desta medição menos o da medição salva anterior, em pontos.
  * 4. A tabela traz as mesmas linhas do "Exportar CSV": os blocos atuais na data e os lançados nas outras abas,
  *    agrupados por local, do mais alto para o mais baixo.
- * 5. As fotos são as desta medição, por bloco, na ordem da tabela, com o realizado e o avanço na legenda. */
+ * 5. As fotos são as desta medição, por bloco, na ordem da tabela, com o realizado e o avanço na legenda.
+ * 6. IDP sobre o previsto (12/12/2026): com linha de base manual, o real ÷ o previsto pelo cronograma atual na
+ *    mesma data e no mesmo peso sai como dado secundário no cartão do IDP e numa coluna da evolução; a cor e a
+ *    faixa continuam sendo só as do IDP da linha de base. Sem linha de base manual o planejado já é o cronograma
+ *    atual (seria o mesmo número) e o segundo índice não aparece. Com linha de base, o cartão do previsto passa a
+ *    se chamar "Linha de base até", porque "previsto" fica sendo o cronograma atual, como na tela. */
 
 export type ReportTone = 'good' | 'warn' | 'bad';
 export interface ReportCard {
@@ -34,6 +41,8 @@ export interface ReportCard {
   valueTone?: ReportTone;
   /** Cor da linha de baixo (desvio atrás, atrasados). */
   hintTone?: ReportTone;
+  /** Linha secundária, sempre na cor neutra (o IDP sobre o previsto no cartão do IDP). */
+  note?: string;
 }
 export interface ReportPoint {
   number: number;
@@ -41,6 +50,11 @@ export interface ReportPoint {
   real: number;
   planned: number;
   idp?: number;
+  /** % previsto na data pelo cronograma atual; só com linha de base manual (sem ela é o próprio `planned`). */
+  currentPlanned?: number;
+  /** IDP sobre o previsto: real ÷ `currentPlanned`; ausente sem linha de base manual ou sem nada previsto pelo
+   * cronograma atual até a data. */
+  idpCurrent?: number;
   /** Real − planejado, em pontos. */
   deviation: number;
   /** Acumulado desta menos o da anterior, em pontos; ausente na primeira. */
@@ -91,6 +105,8 @@ export interface MeasurementReport {
   cards: ReportCard[];
   /** "Planejado pela linha de base “Prevision” · peso por custo". */
   basis: string;
+  /** A obra tem linha de base manual: o relatório mostra também o IDP sobre o previsto (regra 6). */
+  withIdpCurrent: boolean;
   series: ReportPoint[];
   groups: ReportGroup[];
   counts: { rows: number; launched: number; late: number; photos: number };
@@ -138,18 +154,21 @@ export function reportSeries(data: LobData, measurement: LobMeasurement) {
   const performance = lobPerformance(asClosed);
   const index = performance.series.findIndex(p => p.measurementId === measurement.id);
   const points = index < 0 ? [] : performance.series.slice(0, index + 1);
+  // Regra 6: sem linha de base manual o segundo índice seria o mesmo número do IDP.
+  const withIdpCurrent = !!performance.baseline;
   const series = points.map((p: LobPerformancePoint, i): ReportPoint => ({
     number: p.number,
     date: p.date,
     real: p.real,
     planned: p.planned,
     ...(p.idp !== undefined ? { idp: p.idp } : {}),
+    ...(withIdpCurrent ? { currentPlanned: p.current, ...(p.idpCurrent !== undefined ? { idpCurrent: p.idpCurrent } : {}) } : {}),
     deviation: p.real - p.planned,
     ...(i > 0 ? { gain: p.real - points[i - 1].real } : {}),
     current: p.measurementId === measurement.id,
     draft: p.measurementId === measurement.id && measurement.status === 'open',
   }));
-  return { performance, series };
+  return { performance, series, withIdpCurrent };
 }
 
 export function measurementReport(input: {
@@ -160,8 +179,9 @@ export function measurementReport(input: {
 }): MeasurementReport {
   const { data, measurement, work, authorName } = input;
   const draft = measurement.status === 'open';
-  const { performance, series } = reportSeries(data, measurement);
+  const { performance, series, withIdpCurrent } = reportSeries(data, measurement);
   const point = series.at(-1);
+  const baseline = performance.baseline;
 
   const rows = reportRows(data, measurement);
   const groups: ReportGroup[] = [];
@@ -209,6 +229,7 @@ export function measurementReport(input: {
   const late = rows.filter(r => r.late).length;
   const photos = photoGroups.reduce((sum, g) => sum + g.photos.length, 0);
   const tone = point?.idp !== undefined ? idpTone(point.idp) : undefined;
+  const idpCurrent = withIdpCurrent ? point?.idpCurrent : undefined;
   const cards: ReportCard[] = [
     {
       label: 'Avanço físico acumulado',
@@ -216,7 +237,7 @@ export function measurementReport(input: {
       hint: point?.gain !== undefined ? `${signedPp(point.gain, true)} nesta medição` : point ? 'primeira medição' : 'sem blocos',
     },
     {
-      label: `Previsto até ${formatDate(measurement.date)}`,
+      label: `${baseline ? 'Linha de base' : 'Previsto'} até ${formatDate(measurement.date)}`,
       value: point ? pct(point.planned) : '—',
       hint: point ? `desvio ${signedPp(point.deviation, true)}` : '',
       ...(point && point.deviation < -0.05 ? { hintTone: 'bad' as const } : {}),
@@ -224,8 +245,11 @@ export function measurementReport(input: {
     {
       label: 'IDP da medição',
       value: point?.idp !== undefined ? formatIdp(point.idp) : '—',
-      hint: tone ? IDP_TONE_LABEL[tone] : 'nada previsto até a data',
+      hint: tone ? `${IDP_TONE_LABEL[tone]}${baseline ? ' · sobre a linha de base' : ''}` : 'nada previsto até a data',
       ...(tone ? { valueTone: TONE[tone], hintTone: TONE[tone] } : {}),
+      ...(idpCurrent !== undefined
+        ? { note: `${IDP_CURRENT_LABEL} ${formatIdp(idpCurrent)} (${IDP_TONE_LABEL[idpTone(idpCurrent)]})` }
+        : {}),
     },
     {
       label: 'Blocos lançados',
@@ -235,11 +259,11 @@ export function measurementReport(input: {
     },
   ];
 
-  const baseline = performance.baseline;
   const basis = [
     baseline ? `Planejado pela linha de base “${baseline.name}”` : 'Planejado pelo cronograma atual (a obra não tem linha de base manual)',
     weightingLabel(performance.weights.mode),
     'previsto de cada bloco pela proporção dos dias úteis até a data',
+    ...(withIdpCurrent ? [`${IDP_CURRENT_LABEL}: ${IDP_CURRENT_HINT}`] : []),
   ].join(' · ');
 
   const workLabel = work ? `${work.name}${work.code ? ` (${work.code})` : ''}` : '';
@@ -255,6 +279,7 @@ export function measurementReport(input: {
     draft,
     cards,
     basis,
+    withIdpCurrent,
     series,
     groups,
     counts: { rows: rows.length, launched, late, photos },

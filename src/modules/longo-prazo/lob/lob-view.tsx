@@ -58,6 +58,8 @@ import { isStartedActivity, planPackageMove, type PackageMoveResult } from '@/do
 import { isDefaultLobCalendar, lobCalendarLabel } from '@/domain/lob-calendar';
 import {
   formatIdp,
+  IDP_CURRENT_HINT,
+  IDP_CURRENT_LABEL,
   IDP_TONE_LABEL,
   idpTone,
   lobPerformance,
@@ -499,7 +501,8 @@ export function IdpWeightNote({
 
 /** Quinto indicador (11/11/2026, modelo "IDP na Linha de Balanço"): real ÷ planejado na última medição
  * fechada, na cor da faixa (regra 10), com a conta, a referência e o peso na dica (regras 1, 3, 4 e 7);
- * sem número nos casos da regra 11. */
+ * sem número nos casos da regra 11. Desde 12/12/2026, com linha de base, a dica traz também o IDP sobre
+ * o previsto (real ÷ cronograma atual na mesma data); a cor e a faixa seguem só o da linha de base. */
 function IdpCard({
   performance,
   costsHref,
@@ -532,6 +535,12 @@ function IdpCard({
               {pct(point.real)} ÷ {pct(point.planned)} em {dayMonth(point.date)} (medição nº {point.number}) · {idpReference(performance)} ·{' '}
               {weight}
             </span>
+            {performance.baseline && point.idpCurrent !== undefined ? (
+              <span className="block tabular-nums" data-testid="idp-previsto" title={`${IDP_CURRENT_LABEL}: ${IDP_CURRENT_HINT}`}>
+                {IDP_CURRENT_LABEL} <b className="text-slate-700">{formatIdp(point.idpCurrent)}</b> (
+                {IDP_TONE_LABEL[idpTone(point.idpCurrent)]}) · {pct(point.real)} ÷ {pct(point.current)} pelo cronograma atual
+              </span>
+            ) : null}
             {note}
           </>
         }
@@ -551,6 +560,13 @@ function IdpCard({
       hint={
         <>
           <span className="block">{reason}</span>
+          {/* A linha de base não previa nada até a medição, mas o cronograma atual sim (como nas Medições e no PDF). */}
+          {status === 'nothing-planned' && performance.baseline && point?.idpCurrent !== undefined ? (
+            <span className="block tabular-nums" data-testid="idp-previsto" title={`${IDP_CURRENT_LABEL}: ${IDP_CURRENT_HINT}`}>
+              {IDP_CURRENT_LABEL} <b className="text-slate-700">{formatIdp(point.idpCurrent)}</b> (
+              {IDP_TONE_LABEL[idpTone(point.idpCurrent)]}) · {pct(point.real)} ÷ {pct(point.current)} pelo cronograma atual
+            </span>
+          ) : null}
           {status !== 'no-blocks' && note}
         </>
       }
@@ -1069,7 +1085,12 @@ function LobViewInner({ workId }: { workId: string }) {
           lastMeasurement: lastRound ? { number: lastRound.number, date: lastRound.date } : undefined,
           idp:
             point?.idp !== undefined && tone
-              ? { value: formatIdp(point.idp), label: IDP_TONE_LABEL[tone].toLowerCase(), alert: tone === 'bad' }
+              ? {
+                  value: formatIdp(point.idp),
+                  label: IDP_TONE_LABEL[tone].toLowerCase(),
+                  alert: tone === 'bad',
+                  ...(performance.baseline && point.idpCurrent !== undefined ? { current: formatIdp(point.idpCurrent) } : {}),
+                }
               : undefined,
         })}
         summary={printSummary(chart, packages)}

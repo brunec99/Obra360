@@ -661,6 +661,42 @@ test('Linha de Balanço (02/12/2026): durações do planejamento e da linha de b
   assert.equal(empty.baselineDuration, undefined);
 });
 
+test('Linha de Balanço (12/12/2026): IDP sobre o previsto só com linha de base, e o IDP segue o da linha de base', () => {
+  // Na linha de base a1 começava em 26/10: em 06/11 estava toda prevista (10 dias úteis). Pelo custo, a linha de base
+  // previa (450 × 100% + 100 × 25%) ÷ 1000 = 47,5% e o cronograma atual, 25% (o planejado de sempre deste LOB).
+  const october: LobBaseline = {
+    id: 'bl-1',
+    workId: W,
+    name: 'LB outubro',
+    automatic: false,
+    createdBy: 'u1',
+    createdAt: '2026-10-20T12:00:00Z',
+    snapshot: LOB.activities.map(a => ({
+      activityId: a.id,
+      serviceId: a.serviceId,
+      localId: a.localId,
+      start: a.id === 'a1' ? '2026-10-26' : a.start,
+      durationDays: a.durationDays,
+    })),
+  };
+  const withBaseline = buildLobBlock({ ...LOB, baselines: [october] }, WEEK)!;
+  assert.equal(withBaseline.baselineName, 'LB outubro');
+  assert.equal(withBaseline.planned, 47.5);
+  assert.equal(Math.round(withBaseline.idp! * 100) / 100, 0.49);
+  assert.equal(withBaseline.current, 25);
+  assert.equal(Math.round(withBaseline.idpCurrent! * 100) / 100, 0.94);
+  assert.ok(!JSON.stringify(withBaseline).includes('900'));
+
+  // Sem linha de base manual o planejado já é o cronograma atual: o segundo índice seria o mesmo número e não vem.
+  const plain = buildLobBlock(LOB, WEEK)!;
+  assert.equal(Math.round(plain.idp! * 100) / 100, 0.94);
+  assert.ok(!('current' in plain) && !('idpCurrent' in plain));
+  // Com linha de base e sem medição fechada até o fim do período, também não.
+  const before = buildLobBlock({ ...LOB, baselines: [october] }, { start: '2026-10-26', end: '2026-10-31', today: '2026-11-14' })!;
+  assert.equal(before.status, 'no-measurement');
+  assert.ok(!('current' in before) && !('idpCurrent' in before));
+});
+
 // ─── Custo (01/12/2026) ──────────────────────────────────────────────────────────────────────────────
 
 /** Item do orçamento ainda sem pacote. */

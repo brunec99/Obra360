@@ -648,7 +648,8 @@ test('consultar_lob: o IDP segue a linha de base manual mais recente e diz o nom
   const lines = await lobWith(lob);
   assert.equal(
     lines[2],
-    'IDP (desempenho de prazo) na medição nº 1 de 23/10/2026: 1,20 — em dia (real 48,0% ÷ planejado 40,0%, contra a linha de base "Prevision — Atmos.xml"); os custos apropriados somam zero, então o peso é a duração.',
+    // 12/12/2026: com linha de base, também o IDP sobre o previsto (cronograma atual: 60% em 23/10).
+    'IDP (desempenho de prazo) na medição nº 1 de 23/10/2026: 1,20 — em dia (real 48,0% ÷ planejado 40,0%, contra a linha de base "Prevision — Atmos.xml"); os custos apropriados somam zero, então o peso é a duração. IDP sobre o previsto (real ÷ previsto pelo cronograma atual, na mesma data e no mesmo peso): 0,80 — atrasado (real 48,0% ÷ previsto 60,0%).',
   );
   assert.equal(lines[1], 'Avanço físico medido: 48%; previsto para hoje: 68% (20 pontos abaixo do previsto); peso por duração.');
   // Desde 01/12/2026, também o esperado para HOJE pela mesma linha de base do IDP. Hoje o 1º pavimento está

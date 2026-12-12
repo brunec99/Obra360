@@ -14,11 +14,12 @@ import {
 import { FREQUENCY_LABEL } from '@/domain/equipment-checklist';
 import { formatMonths } from '@/domain/lob';
 import { lobDurationsText } from '@/domain/lob-agent-summary';
+import { IDP_CURRENT_HINT, IDP_CURRENT_LABEL } from '@/domain/lob-performance';
 import { PENDING_TAG_NAMES } from '@/domain/pending-board';
 import { checklistFillPath, formatDate, workPath } from '@/shared/format';
 import { seriesColor } from '@/shared/palette';
 import { Legend } from '../charts';
-import { blockDurations } from '../extras/extras-summary';
+import { blockDurations, idpCurrentView } from '../extras/extras-summary';
 import { dayMonth, pct, plural, signedPoints } from '../model';
 import {
   appropriatedShare,
@@ -481,7 +482,13 @@ export function CardOwnersList({ owners }: { owners: PortfolioCardOwners }) {
 /** Por obra, o real × planejado e o IDP na última medição fechada e, desde 02/12/2026, na linha de baixo, as durações
  * da linha de base e do planejamento ("Duração da linha de base 24,5 meses (“LB”) · planejamento 25,7 meses (+1,2
  * mês)"), também na obra ainda sem IDP. Uma linha só com a medição: na folha inteira do PDF ela não quebra; ao lado do
- * Quadro de Restrições quebra em duas, e `BALANCE_SIDE_MAX` (portfolio-print.tsx) conta com isso. */
+ * Quadro de Restrições quebra em duas, e `BALANCE_SIDE_MAX` (portfolio-print.tsx) conta com isso.
+ *
+ * 12/12/2026: com linha de base manual, a linha de baixo traz também o IDP sobre o previsto (real ÷ previsto pelo
+ * cronograma atual), logo depois da medição, só o número; a dica traz a faixa e o real × previsto. Só texto, sem cor: a
+ * etiqueta colorida e a ordem seguem o IDP da linha de base. Medido no Chromium em A4 (meia folha): com a linha de base
+ * "Prevision — linha de base ativa (12/12/2026)" a linha de baixo continua em duas linhas (passa a três só com nome de
+ * linha de base a partir de uns 55 caracteres), então `BALANCE_SIDE_MAX` segue valendo. */
 export function IdpRows({ rows }: { rows: readonly PortfolioRow[] }) {
   const list = rows.filter(row => row.balance?.lob);
   if (!list.length) return <p className="dsh-empty">Nenhuma obra com Linha de Balanço.</p>;
@@ -512,13 +519,18 @@ export function IdpRows({ rows }: { rows: readonly PortfolioRow[] }) {
               ? `linha de base ${lob.baselineName}`
               : 'sem linha de base, pelo cronograma atual';
           const span = spans.baseline ? durations : spans.plan ? `Duração do planejamento ${formatMonths(spans.plan.months)}` : '';
+          const second = idpCurrentView(lob);
           return (
             <div
               key={row.work.id}
               className="pf-rowx"
               title={`${row.work.name}\nReal ${pct(lob.real)} × planejado ${pct(lob.planned)}${
                 lob.measurementDate ? ` na medição de ${formatDate(lob.measurementDate)}` : ''
-              }\n${lob.baselineName ? `Linha de base: ${lob.baselineName}` : 'Planejado pelo cronograma atual'} · ${weighting}${durations ? `\n${durations}` : ''}`}
+              }\n${lob.baselineName ? `Linha de base: ${lob.baselineName}` : 'Planejado pelo cronograma atual'} · ${weighting}${
+                second
+                  ? `\n${IDP_CURRENT_LABEL} ${second.value} · ${second.label}: real ${pct(lob.real)} × previsto ${pct(second.current)} (${IDP_CURRENT_HINT})`
+                  : ''
+              }${durations ? `\n${durations}` : ''}`}
             >
               <Name work={row.work} sub={weighting} />
               <span className="pf-bullet" role="img" aria-label={`Real ${pct(lob.real)}, planejado ${pct(lob.planned)}`}>
@@ -533,6 +545,9 @@ export function IdpRows({ rows }: { rows: readonly PortfolioRow[] }) {
                   `${lob.measurementNumber !== undefined ? `Medição ${lob.measurementNumber}` : 'Última medição fechada'}${
                     lob.measurementDate ? ` de ${formatDate(lob.measurementDate)}` : ''
                   }`,
+                  // Sem a faixa por extenso, que fica na dica: com ela, a linha com a linha de base do Prevision
+                  // ("Prevision — linha de base ativa (12/12/2026)") quebrava em três na meia folha do PDF.
+                  second ? `${IDP_CURRENT_LABEL} ${second.value}` : '',
                   reference,
                   span,
                 ]
@@ -547,6 +562,8 @@ export function IdpRows({ rows }: { rows: readonly PortfolioRow[] }) {
         items={[
           { color: PLANNED, text: 'planejado' },
           { color: REAL, text: 'real' },
+          // O segundo índice explicado só quando alguma obra o tem (12/12/2026).
+          ...(list.some(row => idpCurrentView(row.balance!.lob!)) ? [{ text: `${IDP_CURRENT_LABEL}: ${IDP_CURRENT_HINT}` }] : []),
         ]}
       />
     </>

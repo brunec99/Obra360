@@ -422,6 +422,32 @@ test('físico (02/12/2026): com as durações da Linha de Balanço, o planejamen
   });
 });
 
+test('físico (12/12/2026): com linha de base, o IDP sobre o previsto no detalhe e no ponto de atenção; sem ela, não sai', () => {
+  const current = currentWeek();
+  const atmos = current.portfolio.rows.find(item => item.work.name === 'Atmos')!;
+  // Linha de base manual: planejado 43,0% pela linha de base (IDP 0,89) e 39,4% pelo cronograma atual (0,97).
+  atmos.balance = {
+    ...atmos.balance!,
+    lob: { ...atmos.balance!.lob!, baselineName: 'LB março', current: 39.4, idpCurrent: 38.2 / 39.4 },
+  };
+  const report = buildWeeklyReport(sources({ current }));
+  const prazo = section(report.sections, 'prazo');
+  assert.deepEqual(cells(prazo, 'Atmos')?.[1], {
+    main: '−4,8 p.p.',
+    detail: '38,2% de 43,0% · IDP 0,89 · IDP sobre o previsto 0,97 · med. 27/11',
+    tone: 'warn',
+  });
+  // O desvio, a cor e a obra mais atrasada seguem a linha de base; o segundo índice só acompanha.
+  assert.ok(
+    report.attention.includes(
+      'Atmos: 4,8 p.p. atrás no físico (IDP 0,89; IDP sobre o previsto 0,97) e 6 tarefas atrasadas no médio prazo.',
+    ),
+  );
+  // Sem linha de base (as outras obras), o bloco não traz o segundo índice e nada muda.
+  assert.deepEqual(cells(prazo, 'Brizz')?.[1], { main: '−1,2 p.p.', detail: '54,0% de 55,2% · IDP 0,98 · med. 20/11', tone: 'warn' });
+  assert.doesNotMatch(JSON.stringify(cells(prazo, 'Tauá')), /IDP sobre o previsto/);
+});
+
 test('cartão de módulo sem dado em nenhuma obra sai', () => {
   const report = buildWeeklyReport({
     week: WEEK,

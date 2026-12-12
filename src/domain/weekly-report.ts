@@ -1,6 +1,6 @@
 import type { LocalDate } from './entities';
 import { planDurationText } from './lob-agent-summary';
-import { formatIdp } from './lob-performance';
+import { formatIdp, IDP_CURRENT_LABEL } from './lob-performance';
 import { fvsNcTallyText } from './fvs-ncs-week';
 import { NO_TAG_LABEL, PENDING_TAG_LABELS, PENDING_TAGS, type PendingTag } from './pending-board';
 import {
@@ -43,7 +43,11 @@ import type { PortfolioRow, PortfolioShort } from '../modules/dashboard/portfoli
  *   Linha de Balanço, para a célula ficar coerente (IDP = real ÷ planejado); sem isso, do plano de longo prazo,
  *   sem IDP. O desvio é real − planejado com uma casa, e é ele que decide "atrás" no cartão e na frase. Desde
  *   02/12/2026 o detalhe traz também a duração do planejamento contra a linha de base, em meses ("planejamento 25,7
- *   meses (+1,2 mês vs linha de base)"), só quando o físico vem da Linha de Balanço.
+ *   meses (+1,2 mês vs linha de base)"), só quando o físico vem da Linha de Balanço. Desde 12/12/2026, com linha de
+ *   base manual, o detalhe e o ponto de atenção do físico trazem também o IDP sobre o previsto (real ÷ previsto pelo
+ *   cronograma atual, na mesma data e no mesmo peso: "IDP 0,89 · IDP sobre o previsto 0,97"); sem linha de base ele
+ *   seria o IDP repetido e não sai. O desvio, a cor e a obra mais atrasada continuam saindo do planejado da linha de
+ *   base.
  * - Médio prazo: 1 ou 2 tarefas atrasadas em âmbar, 3 ou mais em vermelho.
  * - Produtividade: parcela medida abaixo de 50% em âmbar.
  * - Graves: o Dashboard geral não tem "Morte + Severa em aberto" (os graves dele são os feitos no período); a
@@ -247,6 +251,8 @@ interface Physical {
   delta: number;
   date?: LocalDate;
   idp?: number;
+  /** IDP sobre o previsto (12/12/2026): real ÷ previsto pelo cronograma atual; só com linha de base manual. */
+  idpCurrent?: number;
   /** "planejamento 25,7 meses (+1,2 mês vs linha de base)", só quando o físico vem da Linha de Balanço (02/12/2026). */
   duration?: string;
 }
@@ -265,6 +271,7 @@ function physicalOf(row: PortfolioRow | undefined): Physical | undefined {
       delta: delta(lob.real, lob.planned),
       ...(lob.measurementDate ? { date: lob.measurementDate } : {}),
       ...(lob.idp !== undefined ? { idp: lob.idp } : {}),
+      ...(lob.idp !== undefined && lob.idpCurrent !== undefined ? { idpCurrent: lob.idpCurrent } : {}),
       ...(duration ? { duration } : {}),
     };
   }
@@ -547,6 +554,7 @@ const physicalColumn: Column = {
     const detail = [
       `${percent1(physical.real)} de ${percent1(physical.planned)}`,
       physical.idp !== undefined ? `IDP ${formatIdp(physical.idp)}` : '',
+      physical.idpCurrent !== undefined ? `${IDP_CURRENT_LABEL} ${formatIdp(physical.idpCurrent)}` : '',
       physical.date ? `med. ${dayMonth(physical.date)}` : '',
       physical.duration ?? '',
     ]
@@ -993,7 +1001,11 @@ function attentionOf(list: readonly WorkContext[], sources: WeeklyReportSources,
     const late = worst.work.row?.medium?.late ?? 0;
     out.push(
       `${worst.work.name}: ${formatDecimal(Math.abs(worst.physical.delta), 1)} p.p. atrás no físico${
-        worst.physical.idp !== undefined ? ` (IDP ${formatIdp(worst.physical.idp)})` : ''
+        worst.physical.idp !== undefined
+          ? ` (IDP ${formatIdp(worst.physical.idp)}${
+              worst.physical.idpCurrent !== undefined ? `; ${IDP_CURRENT_LABEL} ${formatIdp(worst.physical.idpCurrent)}` : ''
+            })`
+          : ''
       }${late ? ` e ${count(late, 'tarefa atrasada', 'tarefas atrasadas')} no médio prazo` : ''}.`,
     );
   }

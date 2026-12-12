@@ -251,6 +251,12 @@ test('regra 9: cartões do topo e o resumo da folha', () => {
   assert.equal(cards[2].value, '42,3%');
   assert.equal(cards[3].hint, 'medição nº 7 · 30/11/2026');
   assert.equal(cards[4].value, '0,90');
+  assert.equal(cards[4].hint, 'atenção');
+
+  // 12/12/2026: com linha de base, a dica do IDP traz o IDP sobre o previsto (cronograma atual).
+  const withCurrent = printCards({ durations: {}, idp: { value: '0,96', label: 'atenção', alert: false, current: '1,02' } });
+  assert.equal(withCurrent[4].value, '0,96');
+  assert.equal(withCurrent[4].hint, 'atenção (linha de base) · sobre o previsto 1,02');
 
   const empty = printCards({ durations: {} });
   assert.deepEqual(

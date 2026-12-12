@@ -11,6 +11,7 @@ import {
   flowColumns,
   flowSheets,
   headcountSummary,
+  idpCurrentText,
   missingText,
   periodIn,
   restrictionsSummary,
@@ -437,6 +438,41 @@ test('1.1 durações (02/12/2026): na tela, dois cartões; no papel, uma linha; 
   const oldPaper = render(createElement(BalancePanel, { data: { lob }, variant: 'paper', ctx }));
   assert.doesNotMatch(oldPaper, /Duração/);
   assert.match(oldPaper, /O IDP só muda/);
+});
+
+test('1.1 IDP sobre o previsto (12/12/2026): quarto cartão só com linha de base; o IDP e a cor seguem a linha de base', () => {
+  // Linha de base "LB 2": 41% real ÷ 44% planejado = 0,93 (atenção); cronograma atual: 41% ÷ 39,8% = 1,03 (em dia).
+  const both: LobBlock = { ...lob, current: 39.8, idpCurrent: 41 / 39.8 };
+  const screen = render(createElement(BalancePanel, { data: { lob: both }, variant: 'screen', ctx }));
+  assert.match(screen, /class="l">IDP<\/div><div class="v t-warn">0,93 <span class="dsh-tag warn">atenção<\/span>/);
+  assert.match(
+    screen,
+    /class="l">IDP sobre o previsto<\/div><div class="v "><span style="[^"]*">1,03<\/span> <span class="dsh-tag good">em dia<\/span><\/div><div class="h">real × previsto 41% × 40%<\/div>/,
+  );
+  assert.match(
+    screen,
+    /IDP sobre o previsto: real ÷ previsto pelo cronograma atual, na mesma data e no mesmo peso; o IDP principal continua/,
+  );
+  // No papel, a dica curta (o cartão fica na vaga ao lado de "Medição", sem fileira nova) e sem a legenda do índice.
+  const paper = render(createElement(BalancePanel, { data: { lob: both }, variant: 'paper', ctx }));
+  assert.match(
+    paper,
+    /class="l">IDP sobre o previsto<\/div><div class="v "><span[^>]*>1,03<\/span>[^]*?<div class="h">previsto 40%<\/div>/,
+  );
+  assert.doesNotMatch(paper, /real ÷ previsto pelo cronograma atual/);
+  assert.equal(paper.match(/class="dsh-mini"/g)?.length, 1);
+  assert.equal(paper.match(/<div class="l">/g)?.length, 4, 'IDP, real × planejado, medição e IDP sobre o previsto');
+  // O resumo do módulo (subtítulo da aba 0) usa o mesmo texto.
+  assert.equal(idpCurrentText(both), 'IDP sobre o previsto 1,03 (em dia)');
+
+  // Sem linha de base o bloco não traz o segundo índice: três cartões, nada de "sobre o previsto".
+  for (const variant of ['screen', 'paper'] as const) {
+    const html = render(createElement(BalancePanel, { data: { lob: { ...lob, baselineName: undefined } }, variant, ctx }));
+    assert.doesNotMatch(html, /sobre o previsto/);
+  }
+  assert.equal(idpCurrentText(lob), '');
+  // Sem IDP (nada planejado pela linha de base), o segundo índice também não aparece sozinho.
+  assert.equal(idpCurrentText({ ...both, idp: undefined }), '');
 });
 
 test('quadros com recorte ativo avisam que mostram a obra inteira; sem dado, dizem o motivo', () => {

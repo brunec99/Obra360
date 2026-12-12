@@ -18,6 +18,12 @@
  *     (duas casas).
  * 11. Sem medição fechada ou sem nada planejado até a data, não há IDP.
  *
+ * IDP sobre o previsto (12/12/2026, pedido do usuário: "o IDP deve calcular sempre em cima da linha de base;
+ * até seria legal ter um IDP em relação ao previsto"): cada ponto traz também o real ÷ o previsto pelo
+ * cronograma ATUAL na mesma data, com os mesmos blocos e o mesmo peso (`current`, `idpCurrent`). O IDP
+ * principal continua sendo o da linha de base. O cronograma atual é o de hoje (o sistema não guarda o
+ * cronograma de cada data), então nas medições antigas, já reprogramadas, o segundo índice tende a 1.
+ *
  * O previsto conta dias úteis pelo calendário da obra (`data.calendar`, 23/11/2026); sem ele, segunda
  * a sexta. */
 import {
@@ -199,6 +205,10 @@ export interface LobPerformancePoint {
   planned: number;
   /** Indefinido quando nada estava planejado até a data. */
   idp?: number;
+  /** % físico previsto na data pelo cronograma atual (datas de hoje de cada bloco), no mesmo peso (12/12/2026). */
+  current: number;
+  /** IDP sobre o previsto: real ÷ `current`; indefinido quando o cronograma atual não previa nada até a data. */
+  idpCurrent?: number;
 }
 export type LobPerformanceStatus = 'no-blocks' | 'no-measurement' | 'nothing-planned' | 'ok';
 export interface LobPerformance {
@@ -229,6 +239,11 @@ function pointOf(
   const real = physicalProgress(list, percents, weights) ?? 0;
   const plan = physicalProgress(list, planned, weights) ?? 0;
   const idp = idpOf(real, plan);
+  // Sem linha de base, o planejado já é o cronograma atual: os dois índices são o mesmo número.
+  const current = baseline
+    ? (physicalProgress(list, plannedPercents(activities, measurement.date, undefined, calendar), weights) ?? 0)
+    : plan;
+  const idpCurrent = idpOf(real, current);
   return {
     measurementId: measurement.id,
     number: measurement.number,
@@ -236,6 +251,8 @@ function pointOf(
     real,
     planned: plan,
     ...(idp !== undefined ? { idp } : {}),
+    current,
+    ...(idpCurrent !== undefined ? { idpCurrent } : {}),
   };
 }
 
@@ -340,3 +357,8 @@ export function maskCosts(costs: readonly LobCostItem[]): LobCostItem[] {
   const total = costs.reduce((sum, item) => sum + item.amount, 0);
   return costs.map(item => ({ ...item, amount: total > 0 ? Math.round((item.amount / total) * 100 * 10000) / 10000 : 0 }));
 }
+
+/** O nome do segundo índice em toda tela, PDF e texto da Claudia (12/12/2026). */
+export const IDP_CURRENT_LABEL = 'IDP sobre o previsto';
+/** A explicação curta do segundo índice, para dicas e legendas. */
+export const IDP_CURRENT_HINT = 'real ÷ previsto pelo cronograma atual, na mesma data e no mesmo peso';

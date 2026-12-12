@@ -46,7 +46,7 @@ import {
   ServicesTable,
 } from '../src/modules/dashboard/portfolio/extras-charts';
 import { parsePortfolioParams, portfolioSearchParams } from '../src/modules/dashboard/portfolio/params';
-import { ComparisonTable, hasExtraColumns } from '../src/modules/dashboard/portfolio/portfolio-charts';
+import { ComparisonTable, hasExtraColumns, sortRows } from '../src/modules/dashboard/portfolio/portfolio-charts';
 import type { PortfolioRow, PortfolioWork } from '../src/modules/dashboard/portfolio/types';
 
 /** Dashboard geral, quadros de 12/11/2026 (modelo aprovado "Dashboards completos e resumo semanal", regras 1 a
@@ -656,6 +656,67 @@ test('quadros por módulo renderizam com os números de exemplo', () => {
   // Nenhuma obra com o módulo: o quadro diz isso em vez de ficar vazio.
   assert.match(render(createElement(HeadcountRows, { rows: [], total: t.headcount })), /Nenhuma obra com lançamento no histograma/);
   assert.match(render(createElement(ChecklistRows, { rows: [], total: t.checklist })), /Nenhuma obra com equipamento no checklist/);
+});
+
+test('IDP sobre o previsto (12/12/2026): na linha, na dica e no texto da Claudia; cor, ordem e pior IDP seguem a linha de base', () => {
+  // Horizonte, com linha de base: 41% ÷ 44% = 0,93 pela linha de base e 41% ÷ 39,8% = 1,03 pelo cronograma atual.
+  // Mirante: IDP 1,02 pela linha de base e 0,50 sobre o previsto, abaixo de todos os IDPs, para provar que o segundo
+  // índice não entra no pior IDP, nas obras atrasadas nem na ordenação. Aurora fica sem linha de base.
+  const list = rows().map(r =>
+    r.work.id === 'h'
+      ? { ...r, balance: { ...r.balance!, lob: { ...r.balance!.lob!, current: 39.8, idpCurrent: 41 / 39.8 } } }
+      : r.work.id === 'm'
+        ? { ...r, balance: { ...r.balance!, lob: { ...r.balance!.lob!, current: 82, idpCurrent: 0.5 } } }
+        : r.work.id === 'a'
+          ? { ...r, balance: { ...r.balance!, lob: { ...r.balance!.lob!, baselineName: undefined } } }
+          : r,
+  );
+  const data = aggregatePortfolio({ period: october, rows: list, shown: ALL });
+  assert.deepEqual([data.totals.balance.withIdp, data.totals.balance.behind, data.totals.balance.worst?.work.code], [3, 2, 'AUR']);
+  assert.deepEqual(
+    sortRows(data.rows, { column: 'idp', dir: 1 }).map(r => r.work.code),
+    ['AUR', 'HRZ', 'MRT', 'JRD'],
+  );
+
+  const idp = render(createElement(IdpRows, { rows: data.rows }));
+  assert.match(
+    idp,
+    /<span class="sub2">Medição 7 de 28\/10\/2026 · IDP sobre o previsto 1,03 · Duração da linha de base 24,5 meses \(“LB março”\)/,
+  );
+  assert.match(
+    idp,
+    /title="Horizonte[^"]*\nIDP sobre o previsto 1,03 · em dia: real 41% × previsto 40% \(real ÷ previsto pelo cronograma atual/,
+  );
+  // A etiqueta colorida continua sendo a do IDP da linha de base.
+  assert.match(idp, /dsh-tag warn">IDP 0,93 · atenção/);
+  assert.match(idp, /dsh-tag good">IDP 1,02 · em dia/);
+  assert.match(idp, /IDP sobre o previsto 0,50/);
+  assert.match(idp, /IDP sobre o previsto: real ÷ previsto pelo cronograma atual, na mesma data e no mesmo peso/);
+  // Aurora, sem linha de base: a linha de antes, sem o segundo índice.
+  assert.match(idp, /<span class="sub2">Medição 7 de 28\/10\/2026 · sem linha de base, pelo cronograma atual<\/span>/);
+  // Nenhuma obra com o segundo índice: a legenda não o explica.
+  assert.doesNotMatch(render(createElement(IdpRows, { rows: rows() })), /sobre o previsto/);
+
+  // Comparativo: a coluna IDP mostra só o IDP; o segundo índice vai na dica e no texto do leitor de tela.
+  const table = render(createElement(ComparisonTable, { data, modules: new Set<PortfolioModule>(EXTRA_ROUTE_MODULES), variant: 'screen' }));
+  assert.match(
+    table,
+    /class="dsh-tag warn" title="IDP 0,93 · atenção\nReal 41% × planejado 44%\nIDP sobre o previsto 1,03 · em dia \(real 41% × previsto 40% pelo cronograma atual\)/,
+  );
+  assert.match(table, /<span class="sr-only"> \(atenção; IDP sobre o previsto 1,03 · em dia\)<\/span>/);
+  assert.match(table, /<span class="sr-only"> \(atrasado\)<\/span>/);
+
+  // Texto da Claudia: logo depois do IDP; na versão curta, sem o real × previsto.
+  const said = portfolioText(data);
+  assert.match(
+    said,
+    /IDP 0,93 \(atenção\), real × plan\. 41% × 44%, medição de 28\/10\/2026, peso por custo; IDP sobre o previsto 1,03 \(em dia\), real × previsto 41% × 40%; duração da linha de base/,
+  );
+  assert.match(said, /IDP 1,02 \(em dia\)[^\n;]*; IDP sobre o previsto 0,50 \(atrasado\), real × previsto 41% × 82%/);
+  assert.match(said, /IDP 0,81 \(atrasado\)[^\n;]*(;|\n)(?! IDP sobre)/);
+  assert.equal(said.match(/IDP sobre o previsto/g)?.length, 2);
+  const short = portfolioText(data, said.length - 1);
+  assert.match(short, /IDP 0,93 \(atenção\)[^\n;]*; IDP sobre o previsto 1,03 \(em dia\); planejamento 25,7 meses/);
 });
 
 test('servidor (Claudia): composePortfolio com a resposta da rota dos quadros novos, e o texto', async () => {

@@ -453,7 +453,11 @@ const performanceUntil = (data: LobBlockData, range: ExtrasRange) => {
  *
  * Desde 02/12/2026 (cartões "Duração da linha de base" e "Duração do planejamento" da aba 1.1): as durações em meses
  * do plano atual e da mesma linha de base do IDP (`lobDurations`), com início e término. O plano é o de hoje: a
- * Linha de Balanço não guarda versões, então o fim do período não muda a duração. */
+ * Linha de Balanço não guarda versões, então o fim do período não muda a duração.
+ *
+ * Desde 12/12/2026 (IDP sobre o previsto): com linha de base manual, também o previsto pelo cronograma atual na mesma
+ * data e o real ÷ ele (`current`, `idpCurrent`). Sem linha de base os dois seriam o planejado e o IDP de novo, e
+ * ficam de fora. */
 export function buildLobBlock(data: LobBlockData, range: ExtrasRange): LobBlock | undefined {
   if (!data.activities.length) return undefined;
   const performance = performanceUntil(data, range);
@@ -465,6 +469,9 @@ export function buildLobBlock(data: LobBlockData, range: ExtrasRange): LobBlock 
     ...(point ? { real: point.real, planned: point.planned, measurementDate: point.date, measurementNumber: point.number } : {}),
     weighting: performance.weights.mode,
     ...(performance.baseline ? { baselineName: performance.baseline.name } : {}),
+    ...(point && performance.baseline
+      ? { current: point.current, ...(point.idpCurrent !== undefined ? { idpCurrent: point.idpCurrent } : {}) }
+      : {}),
     ...(durations.plan ? { planDuration: durations.plan } : {}),
     ...(durations.baseline ? { baselineDuration: durations.baseline } : {}),
   };

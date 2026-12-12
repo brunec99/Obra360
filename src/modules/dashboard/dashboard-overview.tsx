@@ -34,7 +34,7 @@ import { WagonsPanel } from './panels/wagons';
 import { MediumTermPanel } from './panels/medium-term';
 import { ShortTermPanel } from './panels/short-term';
 import { TerminalityPanel } from './panels/terminality';
-import { blockDurations, coverageValue, idpView, periodIn, weightingText } from './extras/extras-summary';
+import { blockDurations, coverageValue, idpCurrentText, idpView, periodIn, weightingText } from './extras/extras-summary';
 import {
   BalancePanel,
   ChecklistPanel,
@@ -177,6 +177,8 @@ function subtitleOf(key: keyof DashboardPanels, panels: DashboardPanels, dash: D
       const idp = d.lob ? idpView(d.lob) : undefined;
       const parts = [
         idp ? `IDP ${idp.value} (${idp.label})` : d.lob ? 'sem IDP até a data' : '',
+        // IDP sobre o previsto (12/12/2026): só com linha de base manual; vazio sem ela.
+        d.lob ? idpCurrentText(d.lob) : '',
         // Duração do planejamento contra a linha de base (02/12/2026).
         d.lob ? planDurationText(blockDurations(d.lob)) : '',
         d.legalization

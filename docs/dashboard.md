@@ -871,3 +871,35 @@ pendências em [Central de compras](central-compras.md).
   pacotes; a faixa diz "N de M obras com compra prevista · retrato de hoje, dd/mm/aaaa".
 - **Aba Acessos:** o uso da aba Compras conta à parte, como a tela "Compras (Dashboard geral)" (`/dashboard/compras`, `src/domain/access-usage.ts`), do mesmo jeito que a aba Estoque.
 - **Não validado:** nenhuma tela aberta no navegador nem PDF gerado nesta etapa; uso real logado pendente.
+
+# 12/12/2026 — IDP sobre o previsto
+
+Pedido do usuário: "o IDP deve calcular sempre em cima da linha de base; até seria legal ter um IDP em relação ao previsto". O IDP da Linha de Balanço continua real ÷ planejado pela linha de base. Entrou um segundo índice, **IDP sobre o previsto** = real ÷ previsto pelo **cronograma atual** na mesma data (a última medição fechada até o fim do período), com os mesmos blocos e o mesmo peso (domínio em `src/domain/lob-performance.ts`: `current` e `idpCurrent` em cada ponto; rótulo e explicação em `IDP_CURRENT_LABEL` e `IDP_CURRENT_HINT`). Pela premissa de 01/12/2026, entrou no mesmo trabalho na aba 0, no Dashboard geral, nos PDFs dos dois, no texto da Claudia e no e-mail semanal. **Implementado e conferido por tipos, lint, testes e medição no Chromium; sem commit, sem publicação e sem uso real logado.**
+
+## Regras
+
+- **Só com linha de base manual** (a mesma do IDP). Sem ela o planejado já é o cronograma atual e o segundo número seria o IDP repetido, então não aparece. Também não aparece sem IDP (sem medição fechada, ou nada planejado pela linha de base até a data).
+- **Secundário:** duas casas (`formatIdp`) e a etiqueta da faixa onde cabe, sem pintar nada. A cor dos quadros, as faixas, a ordenação da coluna IDP, o "pior IDP" e a contagem de obras com IDP abaixo de 1,00 nos pilares, o desvio do e-mail e os pontos de atenção seguem só o IDP da linha de base.
+- O cronograma atual é o de hoje (a Linha de Balanço não guarda versões): nas medições antigas, já reprogramadas, o segundo índice tende a 1.
+
+## Contrato
+
+`LobBlock` (`src/modules/dashboard/extras/types.ts`) ganhou `current` (% previsto pelo cronograma atual na data da medição) e `idpCurrent`, opcionais, preenchidos por `buildLobBlock` (`extras/blocks.ts`) só quando há linha de base manual. Resposta antiga, sem eles, desenha como antes. A rota `GET /api/dashboard/extras` não mudou. Os textos comuns ficam em `extras/extras-summary.ts` (`idpCurrentView`, `idpCurrentText`).
+
+## Onde aparece (exemplo: IDP 0,93 pela linha de base, 41% real × 39,8% previsto)
+
+- **Aba 0, tela** (`extras/panels.tsx`): quarto cartão "IDP sobre o previsto" no bloco "Linha de Balanço: IDP e duração", com "1,03" (número menor e sem cor) e a etiqueta "em dia", e a dica "real × previsto 41% × 40%". A legenda ganha "IDP sobre o previsto: real ÷ previsto pelo cronograma atual, na mesma data e no mesmo peso; o IDP principal continua sendo o da linha de base." O subtítulo do quadro (`dashboard-overview.tsx`): "em 05/12 · IDP 0,93 (atenção) · IDP sobre o previsto 1,03 (em dia) · planejamento …".
+- **Aba 0, PDF** (o mesmo `BalancePanel`): o mesmo cartão com a dica curta "previsto 40%", na vaga ao lado de "Medição" (no papel o `.dsh-mini` tem duas colunas), sem a legenda do índice. Medido no Chromium em A4 na folha com Custo e Quadro de Restrições: o quadro não cresce, com e sem durações, com e sem Gantt de legalização (os cartões seguem com 77 px).
+- **Dashboard geral, tela e PDF** (`portfolio/extras-charts.tsx`, `IdpRows`): a linha de baixo da obra passa a "Medição 7 de 28/10/2026 · IDP sobre o previsto 1,03 · Duração da linha de base …", sem a faixa por extenso; a dica da linha traz "IDP sobre o previsto 1,03 · em dia: real 41% × previsto 40% (real ÷ previsto pelo cronograma atual, na mesma data e no mesmo peso)"; a legenda ganha "IDP sobre o previsto: real ÷ previsto pelo cronograma atual, na mesma data e no mesmo peso" só quando alguma obra o tem. Medido no Chromium: com a linha de base "Prevision — linha de base ativa (12/12/2026)" a linha de baixo continua em duas linhas na meia folha (com a faixa por extenso passaria a três) e a legenda cabe na mesma linha, então `BALANCE_SIDE_MAX = 10` segue valendo; passa a três linhas só com nome de linha de base a partir de uns 55 caracteres. Na tabela do comparativo (`portfolio-charts.tsx`) a coluna IDP continua só com o IDP; o segundo vai na dica ("IDP sobre o previsto 1,03 · em dia (real 41% × previsto 40% pelo cronograma atual)") e no texto do leitor de tela ("(atenção; IDP sobre o previsto 1,03 · em dia)").
+- **Claudia** (`panorama_obras`, `portfolio/portfolio-text.ts`): logo depois do IDP da obra, "IDP sobre o previsto 1,03 (em dia), real × previsto 41% × 40%"; na versão curta do texto, só "IDP sobre o previsto 1,03 (em dia)".
+- **E-mail semanal:** ver [Resumo semanal](resumo-semanal.md#12122026--idp-sobre-o-previsto).
+
+## Validação (12/12/2026)
+
+- Testes novos: `tests/dashboard-extras-blocks.test.ts` (linha de base diferente do cronograma: IDP 0,49 e IDP sobre o previsto 0,94; sem linha de base e sem medição, os campos não vêm), `tests/dashboard-extras-panels.test.ts` (quarto cartão na tela e no papel, legenda, sem linha de base nada aparece), `tests/dashboard-portfolio-extras.test.ts` (linha, dica, legenda, coluna do comparativo, texto da Claudia completo e curto; uma obra com IDP sobre o previsto 0,50 não muda o pior IDP, as obras atrasadas nem a ordenação) e `tests/weekly-report.test.ts`.
+- `npx tsc --noEmit`, ESLint e Prettier nos arquivos tocados. PDF medido no Chromium (Playwright) com dados fictícios; não impresso de verdade nem visto logado.
+
+## Pendências
+
+- Ver logado e num PDF salvo de fato, com as obras que têm linha de base manual (Brizz, Atmos, Tauá e Essenza, pela linha de base ativa do Prevision).
+- O selo "IDP" da obra no quadro "Prazo · Custo · Qualidade · SST" (`portfolio/pillars.ts`) não traz o segundo índice; ficou de fora de propósito, para não misturar com a regra do pior IDP.

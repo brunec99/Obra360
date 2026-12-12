@@ -14,7 +14,7 @@ import {
 import { FREQUENCY_LABEL } from '@/domain/equipment-checklist';
 import { formatMonths } from '@/domain/lob';
 import { durationGap, durationGapText, lobDurationsText } from '@/domain/lob-agent-summary';
-import { formatMoney, idpTone } from '@/domain/lob-performance';
+import { formatMoney, IDP_CURRENT_HINT, IDP_CURRENT_LABEL, idpTone } from '@/domain/lob-performance';
 import { PENDING_TAG_NAMES } from '@/domain/pending-board';
 import { SAFETY_CONSEQUENCES } from '@/domain/safety';
 import { checklistFillPath, formatDate, workPath } from '@/shared/format';
@@ -30,6 +30,7 @@ import {
   coverageTone,
   coverageValue,
   crewLabel,
+  idpCurrentView,
   idpView,
   lobStatusText,
   missingText,
@@ -427,9 +428,32 @@ function LobDurationLine({ lob, paper }: { lob: LobBlock; paper: boolean }) {
   );
 }
 
+/** IDP sobre o previsto (12/12/2026): o quarto cartão, só com linha de base manual (sem ela seria o IDP repetido). É
+ * secundário: o número sai menor e sem a cor da faixa (a etiqueta diz a faixa), e o cartão não pinta o quadro. No papel
+ * o `.dsh-mini` tem duas colunas, então o cartão ocupa a vaga ao lado de "Medição", na fileira que já existe; a dica
+ * curta ("previsto 52%") cabe numa linha para o cartão não passar da altura do de "Medição" e o quadro não crescer na
+ * folha de altura fixa. Na tela a dica diz o real × previsto, e a legenda explica o índice. */
+function IdpCurrentMini({ lob, paper }: { lob: LobBlock; paper: boolean }) {
+  const view = idpCurrentView(lob);
+  if (!view) return null;
+  return (
+    <Mini
+      label={IDP_CURRENT_LABEL}
+      value={
+        <>
+          <span style={{ fontSize: '0.8em', color: '#2f4a61' }}>{view.value}</span>{' '}
+          <span className={`dsh-tag ${view.tone}`}>{view.label}</span>
+        </>
+      }
+      hint={paper ? `previsto ${pct(view.current)}` : `real × previsto ${pct(lob.real ?? 0)} × ${pct(view.current)}`}
+    />
+  );
+}
+
 export function BalancePanel({ data, variant, ctx }: { data: BalancePanelData; variant: Variant; ctx: ExtrasPanelContext }) {
   const { lob, legalization } = data;
   const idp = lob ? idpView(lob) : undefined;
+  const second = lob ? idpCurrentView(lob) : undefined;
   const refDay = dayMonth(ctx.end);
   return (
     <Frame
@@ -472,11 +496,17 @@ export function BalancePanel({ data, variant, ctx }: { data: BalancePanelData; v
                 value={lob.measurementNumber !== undefined ? `nº ${lob.measurementNumber}` : '—'}
                 hint={lob.measurementDate ? `fechada em ${formatDate(lob.measurementDate)}` : undefined}
               />
+              <IdpCurrentMini lob={lob} paper={variant === 'paper'} />
             </div>
             <LobDurationLine lob={lob} paper={variant === 'paper'} />
             {(variant === 'screen' || !hasDurations(lob)) && (
               <p className="dsh-legend">
                 <span>O IDP só muda quando uma medição é fechada; medição depois de {refDay} não entra.</span>
+                {variant === 'screen' && second && (
+                  <span>
+                    {IDP_CURRENT_LABEL}: {IDP_CURRENT_HINT}; o IDP principal continua sendo o da linha de base.
+                  </span>
+                )}
               </p>
             )}
           </>

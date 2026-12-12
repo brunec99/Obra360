@@ -2,10 +2,11 @@
 import Link from 'next/link';
 import { useId, type ReactNode } from 'react';
 import { lobDurationsText } from '@/domain/lob-agent-summary';
+import { IDP_CURRENT_LABEL } from '@/domain/lob-performance';
 import { addDays } from '@/domain/validation';
 import { formatDate } from '@/shared/format';
 import { Legend } from '../charts';
-import { blockDurations } from '../extras/extras-summary';
+import { blockDurations, idpCurrentView } from '../extras/extras-summary';
 import { PORTFOLIO_MODULES, monthShort, pct, plural, signedDays, signedPoints, type PortfolioModule, type Tone } from '../model';
 import type { BucketPpc } from '../period-views';
 import {
@@ -812,19 +813,22 @@ const COLUMNS: Column[] = [
             }
           />
         );
-      // As durações da linha de base e do planejamento (02/12/2026) entram na dica.
+      // As durações da linha de base e do planejamento (02/12/2026) entram na dica. O IDP sobre o previsto (12/12/2026,
+      // só com linha de base manual) também, e no texto para leitor de tela; a cor e a ordenação seguem o IDP.
       const durations = lobDurationsText(blockDurations(lob));
+      const second = idpCurrentView(lob);
+      const secondText = second ? `${IDP_CURRENT_LABEL} ${second.value} · ${second.label}` : '';
       return (
         <span
           className={`dsh-tag ${idpToneOf(lob.idp)}`}
           title={`IDP ${idpLabel(lob.idp)}${
             lob.real !== undefined && lob.planned !== undefined ? `\nReal ${pct(lob.real)} × planejado ${pct(lob.planned)}` : ''
-          }${lob.measurementDate ? `\nMedição de ${formatDate(lob.measurementDate)}` : ''}\n${
-            lob.weighting === 'cost' ? 'Peso por custo' : 'Peso por duração'
-          }${durations ? `\n${durations}` : ''}`}
+          }${second ? `\n${secondText} (real ${pct(lob.real ?? 0)} × previsto ${pct(second.current)} pelo cronograma atual)` : ''}${
+            lob.measurementDate ? `\nMedição de ${formatDate(lob.measurementDate)}` : ''
+          }\n${lob.weighting === 'cost' ? 'Peso por custo' : 'Peso por duração'}${durations ? `\n${durations}` : ''}`}
         >
           {idpLabel(lob.idp).split(' · ')[0]}
-          <span className="sr-only"> ({idpLabel(lob.idp).split(' · ')[1]})</span>
+          <span className="sr-only">{` (${idpLabel(lob.idp).split(' · ')[1]}${second ? `; ${secondText}` : ''})`}</span>
         </span>
       );
     },

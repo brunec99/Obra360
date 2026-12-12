@@ -371,7 +371,8 @@ export function printCards(input: {
   planned?: number;
   physical?: number;
   lastMeasurement?: { number: number; date: LocalDate };
-  idp?: { value: string; label: string; alert: boolean };
+  /** `current`: o IDP sobre o previsto (cronograma atual), só com linha de base (12/12/2026). */
+  idp?: { value: string; label: string; alert: boolean; current?: string };
 }): PrintCard[] {
   const { durations, durationDiff } = input;
   return [
@@ -408,7 +409,11 @@ export function printCards(input: {
     {
       label: 'IDP · desempenho de prazo',
       value: input.idp?.value ?? '—',
-      hint: input.idp?.label ?? 'sem medição para comparar',
+      hint: input.idp
+        ? input.idp.current
+          ? `${input.idp.label} (linha de base) · sobre o previsto ${input.idp.current}`
+          : input.idp.label
+        : 'sem medição para comparar',
       alert: input.idp?.alert,
     },
   ];

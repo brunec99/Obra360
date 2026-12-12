@@ -1,5 +1,5 @@
 import type { LobDurations } from '@/domain/lob-agent-summary';
-import { formatIdp, idpTone, IDP_TONE_LABEL } from '@/domain/lob-performance';
+import { formatIdp, IDP_CURRENT_LABEL, idpTone, IDP_TONE_LABEL } from '@/domain/lob-performance';
 import { dayMonth, isWeekly, pct, plural, type DashboardReference, type PanelSummary, type Tone } from '../model';
 import type { PortfolioSafety } from '../portfolio/types';
 import type { DailyBlock, HeadcountBlock, LegalizationBlock, LobBlock, RestrictionsBlock, WorkdayCoverage } from './types';
@@ -81,6 +81,23 @@ export const idpView = (lob: LobBlock) =>
   lob.idp === undefined
     ? undefined
     : { value: formatIdp(lob.idp), tone: idpTone(lob.idp) as Tone, label: IDP_TONE_LABEL[idpTone(lob.idp)] };
+/** IDP sobre o previsto (12/12/2026): real ÷ previsto pelo cronograma atual, com o número, a faixa e o previsto. Só
+ * com linha de base manual (o bloco só traz `idpCurrent` nesse caso) e só junto do IDP: é informação secundária, não
+ * decide cor de quadro, ordem nem o pior IDP. */
+export const idpCurrentView = (lob: Pick<LobBlock, 'idp' | 'idpCurrent' | 'current'>) =>
+  lob.idp === undefined || lob.idpCurrent === undefined
+    ? undefined
+    : {
+        value: formatIdp(lob.idpCurrent),
+        tone: idpTone(lob.idpCurrent) as Tone,
+        label: IDP_TONE_LABEL[idpTone(lob.idpCurrent)],
+        current: lob.current ?? 0,
+      };
+/** "IDP sobre o previsto 1,02 (em dia)", ou vazio quando o bloco não tem o segundo índice. */
+export function idpCurrentText(lob: Pick<LobBlock, 'idp' | 'idpCurrent' | 'current'>): string {
+  const view = idpCurrentView(lob);
+  return view ? `${IDP_CURRENT_LABEL} ${view.value} (${view.label})` : '';
+}
 /** As durações do bloco (02/12/2026) no formato de `lobDurationsText` e `planDurationText` (domínio). */
 export const blockDurations = (lob: Pick<LobBlock, 'planDuration' | 'baselineDuration'>): LobDurations => ({
   ...(lob.planDuration ? { plan: lob.planDuration } : {}),

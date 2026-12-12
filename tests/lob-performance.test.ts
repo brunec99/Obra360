@@ -249,6 +249,29 @@ test('regra 4: linha de base escolhida, senão a manual mais recente, senão o c
   close(current.point?.planned, 25);
 });
 
+test('IDP sobre o previsto (12/12/2026): real ÷ cronograma atual na mesma data, no mesmo peso', () => {
+  // Pela lb1, a1 só começava em 09/11: planejado 2,5% em 06/11 e IDP 9,4. Pelo cronograma atual, 25% e 0,94.
+  const lb1 = baseline('lb1', '2026-11-01T00:00:00Z', false, { a1: '2026-11-09' });
+  const withBaseline = lobPerformance(obra({ baselines: [lb1] }));
+  close(withBaseline.point?.real, 23.5);
+  close(withBaseline.point?.planned, 2.5);
+  close(withBaseline.point?.idp, 9.4);
+  close(withBaseline.point?.current, 25);
+  close(withBaseline.point?.idpCurrent, 0.94);
+  // Cada ponto da série traz os dois.
+  assert.equal(withBaseline.series.length, 1);
+  close(withBaseline.series[0].idpCurrent, 0.94);
+  // Sem linha de base manual, o planejado já é o cronograma atual: os dois índices são o mesmo número.
+  const without = lobPerformance(obra());
+  assert.equal(without.baseline, undefined);
+  close(without.point?.current, without.point!.planned);
+  close(without.point?.idpCurrent, without.point!.idp!);
+  // Nada previsto até a data pelo cronograma atual: sem IDP sobre o previsto.
+  const early = lobPerformance(obra({ measurements: [measurement('m0', 1, '2026-10-30')], items: [], baselines: [lb1] }));
+  assert.equal(early.point?.current, 0);
+  assert.equal(early.point?.idpCurrent, undefined);
+});
+
 test('bloco criado depois da linha de base entra com as datas atuais', () => {
   const lb = baseline('lb1', '2026-11-01T00:00:00Z', false);
   const late = act('b2', 'B', '2026-11-02', 20);

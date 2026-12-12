@@ -10,7 +10,7 @@ import { FREQUENCY_LABEL } from '@/domain/equipment-checklist';
 import { lobDurationsText, planDurationText } from '@/domain/lob-agent-summary';
 import { formatDate } from '@/shared/format';
 import { fvsNcTallyText } from '@/domain/fvs-ncs-week';
-import { blockDurations } from '../extras/extras-summary';
+import { blockDurations, idpCurrentText, idpCurrentView } from '../extras/extras-summary';
 import { dayMonth, monthShort, pct, PORTFOLIO_MODULES, signedDays, signedPoints, type PortfolioModule } from '../model';
 import { scaleLabel } from '../period';
 import { daysText, presencePortfolioText, presenceSummaryText } from '../presence-panel';
@@ -45,6 +45,10 @@ import type { PortfolioData, PortfolioRow, PortfolioWork } from './types';
  * Desde 10/12/2026 (pendências C2 e C5 da etapa 1 das NCs da FVS): o curto prazo de cada obra diz as NCs da FVS
  * programadas no período (só quando há alguma) e a parte do curto prazo somando as obras diz as NCs de todas e os
  * empreiteiros ligados ao Hub (empresas do cadastro de equipes ligadas ao portal), no total e por obra.
+ *
+ * Desde 12/12/2026 (IDP sobre o previsto): a Linha de Balanço de cada obra com linha de base manual traz, logo depois
+ * do IDP, "IDP sobre o previsto X,XX (faixa)", o real ÷ previsto pelo cronograma atual na mesma data e no mesmo peso
+ * (na versão completa, também o real × previsto). Sem linha de base o número seria o IDP repetido e não sai.
  *
  * Se o texto completo passar do limite, sai a versão curta (sem os detalhes secundários de cada quadro e com as
  * listas menores); se ainda passar, as últimas obras saem com o aviso de quantas ficaram de fora. Puro. */
@@ -206,6 +210,12 @@ function balanceText(row: PortfolioRow, compact: boolean, detail: boolean): stri
           .map(t => `, ${t}`)
           .join('')}`,
       );
+      // IDP sobre o previsto (12/12/2026): só com linha de base manual.
+      const second = idpCurrentView(lob);
+      if (second)
+        parts.push(
+          `${idpCurrentText(lob)}${!compact && lob.real !== undefined ? `, real × previsto ${pct(lob.real)} × ${pct(second.current)}` : ''}`,
+        );
     }
     // As durações da linha de base e do planejamento (02/12/2026): a frase inteira; na versão curta, só o planejamento
     // contra a linha de base.

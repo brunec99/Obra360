@@ -153,6 +153,18 @@ A célula "Restrições" e o ponto de atenção das vencidas passaram a conhecer
 (`tests/weekly-report.test.ts` e `tests/weekly-summary.test.ts`); onde não há card EQP ela sai zerada ou some, pela
 regra que já valia para as outras.
 
+## 12/12/2026 — IDP sobre o previsto
+
+O segundo índice da Linha de Balanço ([Dashboard](dashboard.md#12122026--idp-sobre-o-previsto)): real ÷ previsto pelo
+cronograma atual na mesma data e no mesmo peso. Na seção Prazo, a célula "Físico (Linha de Balanço)" da obra com
+linha de base manual traz, depois do IDP, "38,2% de 43,0% · IDP 0,89 · IDP sobre o previsto 0,97 · med. 27/11 ·
+planejamento …", e o ponto de atenção do físico mais atrasado, "Atmos: 4,8 p.p. atrás no físico (IDP 0,89; IDP sobre
+o previsto 0,97) e 6 tarefas atrasadas no médio prazo." Sem linha de base manual não sai (seria o IDP repetido). O
+desvio em p.p., a cor da célula, a obra mais atrasada, o cartão e a frase continuam pelo planejado da linha de base.
+O número vem do bloco da Linha de Balanço do Dashboard geral (`LobBlock.idpCurrent`), sem leitura nova; o código está
+em `physicalOf`, `physicalColumn` e no ponto de atenção 3 de `src/domain/weekly-report.ts`. Teste em
+`tests/weekly-report.test.ts`. Não validado com e-mail real.
+
 ## Incidente: o envio de sábado nunca ligou (corrigido em 01/12/2026, publicado na V1.7.1)
 
 **O que se viu.** Em 01/12/2026 o usuário avisou que os e-mails automáticos tinham parado. Na fila

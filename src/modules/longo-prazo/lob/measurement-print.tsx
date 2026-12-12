@@ -1,6 +1,6 @@
 'use client';
 import { formatDate, formatTimestamp } from '@/shared/format';
-import { formatIdp, idpTone } from '@/domain/lob-performance';
+import { formatIdp, IDP_CURRENT_HINT, IDP_CURRENT_LABEL, idpTone } from '@/domain/lob-performance';
 import { LOB_PRINT_LOGOS } from './lob-print';
 import { blockPct, signedPp, type MeasurementReport, type ReportPoint } from './measurement-report';
 
@@ -52,10 +52,12 @@ function css(footer: string) {
 .mp-card small { display: block; font-size: 9px; color: ${MUTED}; }
 .mp-card b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; margin-top: 1px; }
 .mp-card span { display: block; font-size: 9px; color: ${MUTED}; }
+.mp-card span.mp-card-note { font-size: 8.5px; margin-top: 1px; }
 .mp-basis { margin-top: 5px; font-size: 8.5px; color: ${MUTED}; }
 .mp-section { margin-top: 12px; }
 .mp-section h2 { font-size: 11.5px; margin: 0 0 5px; padding-bottom: 3px; border-bottom: 1.5px solid ${INK}; break-after: avoid; page-break-after: avoid; }
 .mp-evolution { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 10px; align-items: start; break-inside: avoid; page-break-inside: avoid; }
+.mp-evolution.mp-evolution-wide { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
 .mp-chart { border: 1px solid ${LINE}; border-radius: 3px; padding: 4px 4px 2px; }
 .mp-chart svg { display: block; width: 100%; height: auto; }
 .mp-legend { display: flex; gap: 12px; font-size: 8.5px; color: ${MUTED}; padding: 0 4px 2px; }
@@ -161,20 +163,21 @@ function EvolutionChart({ series }: { series: ReportPoint[] }) {
   );
 }
 
-function EvolutionTable({ series }: { series: ReportPoint[] }) {
+/** Larguras da tabela de evolução. Com o IDP sobre o previsto (12/12/2026) entra uma coluna, e a grade da
+ * evolução dá um pouco mais de largura à tabela (`mp-evolution-wide`), para "10/12/26" e "100,0%" caberem. */
+const SERIES_COLUMNS = [13, 17, 15, 15, 14, 11, 15];
+const SERIES_COLUMNS_WITH_CURRENT = [10, 15, 13, 13, 12, 10, 13, 14];
+
+function EvolutionTable({ series, withIdpCurrent }: { series: ReportPoint[]; withIdpCurrent: boolean }) {
   const shown = series.slice(-SERIES_ROWS).reverse();
   const hidden = series.length - shown.length;
   return (
     <div>
       <table className="mp-table" aria-label="Evolução por medição">
         <colgroup>
-          <col style={{ width: '13%' }} />
-          <col style={{ width: '17%' }} />
-          <col style={{ width: '15%' }} />
-          <col style={{ width: '15%' }} />
-          <col style={{ width: '14%' }} />
-          <col style={{ width: '11%' }} />
-          <col style={{ width: '15%' }} />
+          {(withIdpCurrent ? SERIES_COLUMNS_WITH_CURRENT : SERIES_COLUMNS).map((width, i) => (
+            <col key={i} style={{ width: `${width}%` }} />
+          ))}
         </colgroup>
         <thead>
           <tr>
@@ -184,6 +187,11 @@ function EvolutionTable({ series }: { series: ReportPoint[] }) {
             <th className="mp-r">Plan.</th>
             <th className="mp-r">Desvio</th>
             <th className="mp-r">IDP</th>
+            {withIdpCurrent && (
+              <th className="mp-r" title={`${IDP_CURRENT_LABEL}: ${IDP_CURRENT_HINT}`}>
+                IDP s/ prev.
+              </th>
+            )}
             <th className="mp-r">Avanço</th>
           </tr>
         </thead>
@@ -205,6 +213,12 @@ function EvolutionTable({ series }: { series: ReportPoint[] }) {
                 <td className="mp-r" style={{ color: tone ? TONE_COLOR[tone] : undefined }}>
                   {p.idp !== undefined ? formatIdp(p.idp) : '—'}
                 </td>
+                {withIdpCurrent && (
+                  // Dado secundário: sem a cor da faixa, que é só do IDP da linha de base.
+                  <td className="mp-r" style={{ color: MUTED }}>
+                    {p.idpCurrent !== undefined ? formatIdp(p.idpCurrent) : '—'}
+                  </td>
+                )}
                 <td className="mp-r">{p.gain !== undefined ? signedPp(p.gain, true).replace(' pp', '') : '—'}</td>
               </tr>
             );
@@ -213,6 +227,7 @@ function EvolutionTable({ series }: { series: ReportPoint[] }) {
       </table>
       <p className="mp-note">
         Desvio e avanço em pontos percentuais.
+        {withIdpCurrent ? ` IDP sobre a linha de base; IDP s/ prev. = ${IDP_CURRENT_LABEL}.` : ''}
         {hidden > 0 ? ` As ${hidden} medições mais antigas estão só no gráfico.` : ''}
         {series.some(p => p.draft) ? ' * Medição em aberto.' : ''}
       </p>
@@ -255,6 +270,7 @@ export function MeasurementPrint({ report, printedAt, printedBy }: { report: Mea
             <small>{card.label}</small>
             <b style={{ color: card.valueTone ? TONE_COLOR[card.valueTone] : undefined }}>{card.value}</b>
             <span style={{ color: card.hintTone ? TONE_COLOR[card.hintTone] : undefined }}>{card.hint}</span>
+            {card.note && <span className="mp-card-note">{card.note}</span>}
           </div>
         ))}
       </div>
@@ -263,7 +279,7 @@ export function MeasurementPrint({ report, printedAt, printedBy }: { report: Mea
       <section className="mp-section">
         <h2>Evolução por medição</h2>
         {report.series.length ? (
-          <div className="mp-evolution">
+          <div className={report.withIdpCurrent ? 'mp-evolution mp-evolution-wide' : 'mp-evolution'}>
             <div className="mp-chart">
               <div className="mp-legend">
                 <span>
@@ -277,7 +293,7 @@ export function MeasurementPrint({ report, printedAt, printedBy }: { report: Mea
               </div>
               <EvolutionChart series={report.series} />
             </div>
-            <EvolutionTable series={report.series} />
+            <EvolutionTable series={report.series} withIdpCurrent={report.withIdpCurrent} />
           </div>
         ) : (
           <p className="mp-empty">A obra ainda não tem blocos para medir.</p>

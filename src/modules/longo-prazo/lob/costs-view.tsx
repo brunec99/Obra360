@@ -8,6 +8,8 @@ import {
   formatIdp,
   formatMoney,
   formatMoneyInput,
+  IDP_CURRENT_HINT,
+  IDP_CURRENT_LABEL,
   IDP_TONE_LABEL,
   idpTone,
   lobPerformance,
@@ -84,6 +86,21 @@ const CARD_TONE: Record<IdpTone, 'success' | 'warning' | 'danger'> = { good: 'su
 /** Listas compridas (orçamento detalhado) aparecem em lotes, para a tela não travar. */
 const PAGE = 100;
 const NONE = '__none__';
+
+/** A linha do IDP sobre o previsto no cartão do IDP (12/12/2026): real ÷ previsto pelo cronograma atual na
+ * data do IDP, no mesmo peso. Só com linha de base manual (sem ela o planejado já é o cronograma atual e seria
+ * o mesmo número) e com algo previsto até a data. Informação secundária: a cor do cartão e a faixa seguem só
+ * o IDP da linha de base, e a tabela por pacote fica só com ele. */
+export function CostsIdpCurrent({ performance }: { performance: Pick<LobPerformance, 'baseline' | 'point'> }) {
+  const point = performance.point;
+  if (!performance.baseline || point?.idpCurrent === undefined) return null;
+  return (
+    <span className="block tabular-nums" data-testid="custos-idp-previsto" title={`${IDP_CURRENT_LABEL}: ${IDP_CURRENT_HINT}`}>
+      {IDP_CURRENT_LABEL} <b className="text-slate-700">{formatIdp(point.idpCurrent)}</b> ({IDP_TONE_LABEL[idpTone(point.idpCurrent)]}) ·{' '}
+      {pct(point.real)} ÷ {pct(point.current)} pelo cronograma atual
+    </span>
+  );
+}
 
 const Dot = ({ color }: { color: string }) => (
   <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} />
@@ -370,7 +387,9 @@ export function CostsView({ workId }: { workId: string }) {
       </p>
       <p>
         <strong>IDP</strong> = % físico real ÷ % físico planejado, na data da última medição fechada (a medição aberta não conta). O
-        planejado vem da linha de base manual mais recente; sem nenhuma, do cronograma atual.
+        planejado vem da linha de base manual mais recente; sem nenhuma, do cronograma atual. Com linha de base manual, o cartão mostra
+        também o <strong>{IDP_CURRENT_LABEL}</strong>: o real dividido pelo previsto pelo cronograma atual na mesma data, no mesmo peso. A
+        cor, a faixa e a tabela por pacote seguem só o IDP da linha de base.
       </p>
       <p>
         Faixas: 1,00 ou mais é <strong>em dia</strong>; de 0,90 a 0,99, <strong>atenção</strong>; abaixo de 0,90, <strong>atrasado</strong>.
@@ -675,7 +694,16 @@ export function CostsView({ workId }: { workId: string }) {
             )
           }
           tone={tone ? CARD_TONE[tone] : 'default'}
-          hint={idpHint}
+          hint={
+            performance.baseline && point?.idpCurrent !== undefined ? (
+              <>
+                {idpHint && <span className="block">{idpHint}</span>}
+                <CostsIdpCurrent performance={performance} />
+              </>
+            ) : (
+              idpHint
+            )
+          }
         />
       </div>
 

@@ -41,7 +41,19 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.33.1',
+    date: '2026-12-12',
+    level: 'feature',
+    title: 'Linha de Balanço: IDP sobre o previsto ao lado do IDP da linha de base',
+    changes: [
+      'Cartão do IDP (aba 1.1): embaixo da conta, o “IDP sobre o previsto”, que divide o mesmo real pelo previsto do cronograma atual, na mesma data e no mesmo peso. O IDP principal continua sendo o da linha de base: é ele que dá a cor, as faixas e o “pior IDP”.',
+      'O IDP sobre o previsto aparece também no quadro “IDP por medição”, na visão Custos, no PDF da medição, na impressão da Linha de Balanço, na aba 0, no Dashboard geral, no resumo semanal e nas respostas da Claudia. Sem linha de base manual ele não aparece, porque os dois números seriam iguais.',
+      'Brizz, Atmos e Tauá: o IDP passou a usar a linha de base ativa do Prevision, “Prevision — linha de base ativa (12/12/2026)”. A linha de base das cargas era uma cópia do cronograma do dia. Brizz foi de 1,02 para 0,96, o mesmo número do Prevision. Atmos foi de 0,96 para 0,92 e Tauá de 1,37 para 1,61.',
+    ],
+  },
+  {
     version: '1.32.1',
+    commit: '3d45cb5f9ae1',
     date: '2026-12-12',
     level: 'feature',
     title: 'Médio prazo: coluna Local, com filtro e impressão por local',

@@ -747,6 +747,7 @@ Escolha a medição na lista "Rodadas" e clique em "Gerar PDF", ao lado de "Expo
 - Faixa azul com os logos, "Relatório de medição nº N", a obra, a data da medição e quem salvou; embaixo, quando e por quem o PDF foi gerado e quantos blocos, lançamentos e fotos a medição tem.
 - Quatro cartões: avanço físico acumulado (com o avanço nesta medição, em pontos), previsto até a data da medição (com o desvio), IDP da medição (na cor da faixa: verde a partir de 1,00, amarelo de 0,90 a 0,99, vermelho abaixo) e blocos lançados (com fotos e atrasados).
 - Uma linha diz de onde sai o planejado: a linha de base manual mais recente (sem ela, o cronograma atual) e o peso (custo ou duração). São os mesmos números do quadro "IDP por medição".
+- Desde 12/12/2026, com linha de base manual: o segundo cartão se chama "Linha de base até <data>"; o cartão do IDP diz "sobre a linha de base" e traz embaixo, em cinza, o IDP sobre o previsto (real ÷ previsto pelo cronograma atual); a tabela da evolução ganha a coluna "IDP s/ prev.".
 - "Evolução por medição": gráfico do realizado e do planejado acumulados em cada medição até esta, e a tabela com real, planejado, desvio, IDP e avanço de cada uma (as 10 mais recentes; as mais antigas ficam só no gráfico).
 - "Serviços da medição": as mesmas linhas do "Exportar CSV" (os blocos atuais na data e os lançados nas outras abas), agrupadas por local do mais alto para o mais baixo, com previsto, anterior, realizado, avanço, desvio, início e término reais e a observação (atrasado, motivo do atraso, observação, "não lançado").
 - "Fotos da medição": as fotos desta medição, por bloco, três por linha, com o realizado e o avanço na legenda e a data e a hora de cada foto.
@@ -791,7 +792,7 @@ O IDP (índice de desempenho de prazo) mede se a obra anda no ritmo planejado: �
 ## A data e o planejado
 - A data é a da última medição fechada; a medição em aberto não conta. O cartão "Avanço físico" continua mostrando o "previsto até hoje", que é outra comparação.
 - **Os três números do avanço** (01/12/2026, pedido do Gabriel Andrade): no cartão "Avanço físico", o número grande é o **real** (medido); embaixo vêm o **previsto até hoje** pelo cronograma atual (as datas como estão agora) e a **linha de base até hoje**: o avanço que a linha de base esperava para hoje, com o nome dela e a diferença do real em pontos percentuais (vermelho abaixo, verde acima, "em linha" com menos de 0,05 pp). A linha de base é a mesma do IDP: a escolhida no seletor "Linha de base" ou, sem escolha, a manual mais recente. Bloco criado depois da linha de base conta pelas datas atuais. Sem linha de base manual, o cartão diz para escolher uma no seletor. O planejado do IDP é o mesmo cálculo, mas na data da última medição fechada, não hoje.
-- O planejado sai da linha de base escolhida no seletor "Linha de base" da Linha de Balanço; sem escolha, da linha de base manual mais recente (as automáticas, gravadas antes de um lançamento, só valem se escolhidas); sem linha de base manual, do cronograma atual. Um bloco criado depois da linha de base usa as datas atuais. O cartão diz contra o que comparou ("contra a linha de base …" ou "contra o cronograma atual"). No Essenza, desde 09/12/2026, essa referência é "Prevision — linha de base ativa (09/12/2026)", a linha de base ativa do Prevision: o IDP passou de 1,00 para 0,82.
+- O planejado sai da linha de base escolhida no seletor "Linha de base" da Linha de Balanço; sem escolha, da linha de base manual mais recente (as automáticas, gravadas antes de um lançamento, só valem se escolhidas); sem linha de base manual, do cronograma atual. Um bloco criado depois da linha de base usa as datas atuais. O cartão diz contra o que comparou ("contra a linha de base …" ou "contra o cronograma atual"). No Essenza, desde 09/12/2026, essa referência é "Prevision — linha de base ativa (09/12/2026)", a linha de base ativa do Prevision: o IDP passou de 1,00 para 0,82. Brizz, Atmos e Tauá desde 12/12/2026: seção "IDP sobre o previsto".
 
 ## Faixas de cor
 - 1,00 ou mais: verde, "em dia".
@@ -818,9 +819,6 @@ Aberta pelo botão "Custos" da Linha de Balanço (o selo mostra quantos pacotes 
 - **"Buscar do Sienge"**: traz o orçamento direto do Sienge, sem planilha (detalhes abaixo).
 - Planejador, gestor e admin apropriam. O perfil de consulta vê a visão com as porcentagens de cada item e pacote, nunca os valores em reais; o peso e o IDP saem iguais.
 
-## Fora desta etapa
-Os Dashboards (aba 0 e o geral) ainda não mostram o IDP.
-
 ## Sugerir com a Claudia
 Na visão Custos, o botão "Sugerir com a Claudia" aparece para quem pode editar, sempre que há itens do orçamento sem pacote. Ao clicar, a Claudia lê o código e a descrição de cada item não apropriado e propõe o pacote de serviço da Linha de Balanço a que ele pertence; o valor em reais não é enviado à IA. Custos indiretos, como administração, canteiro e taxas, ela deixa sem pacote. Orçamentos grandes vão em lotes de 300 itens, com o andamento na tela ("lote 2 de 5") e a opção de cancelar os lotes seguintes; cada clique lê até 3.000 itens. As sugestões entram só na tela, sem gravar nada: cada item sugerido ganha o selo "Sugestão da Claudia", com "confira" quando ela ficou em dúvida, e todos aparecem juntos no quadro "Sugestões da Claudia", com os duvidosos primeiro. O engenheiro da obra confere, troca o pacote onde estiver errado (ou devolve o item a "Não apropriado") e clica em "Salvar"; "Desfazer sugestões" devolve de uma vez os itens sugeridos a não apropriados. O selo some quando a pessoa mexe no item ou salva. O orçamento entra por "Buscar do Sienge" (ligação direta, ver abaixo) ou por "Colar do orçamento", que aceita a exportação do Sienge com as colunas código, descrição e valor. O uso da Claudia aqui conta no mesmo limite mensal de IA da obra e da pessoa.
 
@@ -837,6 +835,39 @@ Na visão Custos, o botão "Buscar do Sienge" aparece para quem pode editar (pla
 - Itens digitados ou colados da planilha (código sem "UC") nunca são mexidos pela busca. Se o mesmo orçamento já tinha sido colado da planilha, exclua esses itens para o custo não contar duas vezes.
 - Mensagens: "O usuário de API do Sienge não tem esta consulta liberada" pede liberar as "Planilhas de Orçamento" no Painel de Integrações do Sienge; "Sienge não configurado" indica que faltam as variáveis do Sienge no servidor (é com quem administra o servidor); "Limite de consultas ao Sienge atingido" pede esperar um minuto.
 - Se o avanço físico ou o IDP não batem com o Prevision: o Prevision pesa pelo financeiro; aqui o peso só vira custo quando todos os pacotes com blocos têm custo apropriado. Até lá vale a duração, e os números ficam diferentes.`,
+  },
+  {
+    id: 'longo-prazo-idp-sobre-o-previsto',
+    title: 'IDP sobre o previsto (cronograma atual) ao lado do IDP da linha de base, e IDP acima de 1 com bloco atrasado',
+    summary: 'IDP sobre o previsto (real ÷ cronograma atual) e IDP acima de 1 com bloco atrasado.',
+    keywords: [
+      'idp sobre o previsto',
+      'idp em relação ao previsto',
+      'idp do cronograma atual',
+      'idp da linha de base',
+      'idp maior que 1',
+      'idp acima de 1',
+      'bloco atrasado',
+      'linha de base ativa',
+      'reprogramação',
+      'brizz',
+      'atmos',
+      'tauá',
+    ],
+    screen: 'longo-prazo',
+    body: `## O que é
+- Logo abaixo da conta do IDP, o cartão mostra o **IDP sobre o previsto**: o mesmo real dividido pelo previsto do **cronograma atual** (as datas como estão hoje), na mesma data da medição e no mesmo peso. Exemplo: "IDP sobre o previsto 1,02 (em dia) · 13,5% ÷ 13,2% pelo cronograma atual".
+- O IDP principal continua sendo o da linha de base: é ele que dá a cor do cartão, as faixas, o "pior IDP" dos dashboards e a ordenação. O IDP sobre o previsto é informação ao lado, para ver se a obra cumpre o cronograma reprogramado.
+- Leitura: IDP da linha de base abaixo de 1 e IDP sobre o previsto perto de 1 quer dizer que a obra está atrasada em relação ao que foi contratado, mas cumpre a reprogramação.
+- Só aparece quando há linha de base manual. Sem ela, o IDP já é sobre o cronograma atual e os dois números seriam iguais.
+- O cronograma atual é o de hoje (o sistema não guarda o cronograma de cada dia). Nas medições antigas, cujos blocos já foram reprogramados para as datas reais, o IDP sobre o previsto tende a 1,00.
+- Aparece também no quadro "IDP por medição", na visão Custos, no PDF da medição, na impressão da Linha de Balanço, nos Dashboards (aba 0 e geral) e no resumo semanal.
+
+## IDP acima de 1 com bloco atrasado
+O IDP é da obra inteira e da última medição fechada. Um bloco atrasado na Tabela ("Previsto até hoje" acima do "Medido") não deixa o IDP abaixo de 1 se outros blocos estão adiantados no mesmo peso. A Tabela e o cartão "Avanço físico" comparam com HOJE; o IDP fica parado na data da última medição fechada até a próxima ser fechada. E, se a linha de base tem as mesmas datas do cronograma (Tabela com "Início (linha de base)" igual a "Início"), o IDP mede contra o cronograma reprogramado: confira qual linha de base está no seletor.
+
+## A linha de base do Brizz, do Atmos e do Tauá
+No Brizz, no Atmos e no Tauá, desde 12/12/2026, é "Prevision — linha de base ativa (12/12/2026)": as linhas de base gravadas nas cargas (Brizz e Tauá em 23/11, Atmos em 11/11) eram a cópia do cronograma do Prevision naquele dia, com as mesmas datas do planejamento, e o IDP saía contra o próprio cronograma. Com a linha de base ativa, o Brizz foi de 1,02 para 0,96 (o número do Prevision), o Atmos de 0,96 para 0,92 e o Tauá de 1,37 para 1,61 (a linha de base ativa do Tauá no Prevision é mais tarde que o cronograma atual). As linhas de base antigas continuam na lista, para comparação.`,
   },
   {
     id: 'longo-prazo-custos-pesos-prevision',

@@ -6,6 +6,8 @@ import { Download, FileText, Plus, RefreshCw } from 'lucide-react';
 import { editableMeasurement, openMeasurement, type LobData, type LobMeasurement, type LocalDate } from '@/domain/lob';
 import {
   formatIdp,
+  IDP_CURRENT_HINT,
+  IDP_CURRENT_LABEL,
   IDP_TONE_LABEL,
   idpTone,
   lobPerformance,
@@ -106,8 +108,13 @@ const oneDecimal = (value: number) => `${value.toLocaleString('pt-BR', { minimum
 /** Quadro "IDP por medição" (11/11/2026, modelo "IDP na Linha de Balanço"): uma linha por medição fechada,
  * da mais nova para a mais antiga, com real ÷ planejado e o IDP na cor da faixa (regra 10). O planejado
  * segue a regra 4 sem escolha (a linha de base manual mais recente ou o cronograma atual): o seletor de
- * linha de base é da visão Linha de Balanço. Lista compacta, para caber na coluna de 17rem. */
-function IdpSeries({
+ * linha de base é da visão Linha de Balanço. Lista compacta, para caber na coluna de 17rem.
+ *
+ * IDP sobre o previsto (12/12/2026): com linha de base manual, cada medição ganha uma linha secundária com o
+ * real ÷ o previsto pelo cronograma atual na mesma data (`idpCurrent`), sem cor de faixa: a cor, a faixa e o
+ * número principal seguem só o IDP da linha de base. Sem linha de base manual o planejado já é o cronograma
+ * atual e a linha não aparece (seria o mesmo número). */
+export function IdpSeries({
   performance,
   costsHref,
   readOnly,
@@ -119,6 +126,7 @@ function IdpSeries({
   costsUnavailable: boolean;
 }) {
   const points = [...performance.series].reverse();
+  const withCurrent = !!performance.baseline;
   return (
     <section data-tour="longo-medicoes-idp" aria-labelledby="lob-idp-series" className="panel p-4">
       <p id="lob-idp-series" className="text-xs font-bold text-slate-700">
@@ -126,6 +134,7 @@ function IdpSeries({
       </p>
       <p className="mt-0.5 text-[11px] leading-4 text-slate-500">
         Real ÷ planejado {idpReference(performance)} · {weightingLabel(performance.weights.mode)}. A medição aberta não entra.
+        {withCurrent && ` Abaixo de cada medição, o ${IDP_CURRENT_LABEL}: ${IDP_CURRENT_HINT}.`}
       </p>
       {performance.weights.fallback && (
         <p className="text-[11px] leading-4 text-slate-500">
@@ -158,6 +167,17 @@ function IdpSeries({
                     ? `real ${oneDecimal(point.real)} ÷ plan. ${oneDecimal(point.planned)}`
                     : 'nada previsto até a data'}
                 </span>
+                {withCurrent && point.idpCurrent !== undefined && (
+                  <span
+                    className="block text-[11px] text-slate-500 tabular-nums"
+                    data-testid="medicoes-idp-previsto"
+                    title={`${IDP_CURRENT_LABEL}: ${IDP_CURRENT_HINT}`}
+                  >
+                    {IDP_CURRENT_LABEL} <b className="text-slate-700">{formatIdp(point.idpCurrent)}</b> ·{' '}
+                    {IDP_TONE_LABEL[idpTone(point.idpCurrent)]}{' '}
+                    <span className="whitespace-nowrap">· prev. {oneDecimal(point.current)}</span>
+                  </span>
+                )}
               </li>
             );
           })}
@@ -309,7 +329,8 @@ export function MeasurementsView({ workId }: { workId: string }) {
       <p>
         O quadro <strong>IDP por medição</strong> divide o avanço real pelo planejado na data de cada medição salva, contra a linha de base
         manual mais recente (sem ela, o cronograma atual), no mesmo peso do avanço físico: por custo quando todos os pacotes têm custo,
-        senão pela duração.
+        senão pela duração. Com linha de base manual, cada medição mostra também o <strong>{IDP_CURRENT_LABEL}</strong>: o real dividido
+        pelo previsto pelo cronograma atual na mesma data. A cor e a faixa seguem só o IDP da linha de base.
       </p>
     </HelpNote>
   );

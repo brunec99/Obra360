@@ -3025,7 +3025,7 @@ Gravar nessas obras depende do usuário (uma linha de base manual nova vira a re
 
 ### Pendências
 
-- Atmos, Brizz e Tauá: gravar a linha de base ativa, se o usuário pedir (tabela acima).
+- ~~Atmos, Brizz e Tauá: gravar a linha de base ativa, se o usuário pedir (tabela acima).~~ Gravadas em 12/12/2026, a pedido dele (ver [IDP sobre o previsto](#linha-de-balanço-idp-sobre-o-previsto-e-a-linha-de-base-ativa-do-prevision-no-brizz-atmos-e-tauá-12122026)).
 - Medição nova no Essenza, para o IDP sair na data de hoje (a última medição fechada é a M1, de 23/11).
 - A REST traz datas reais, custo por atividade e % esperado: podem alimentar as datas reais dos blocos e um peso por bloco (hoje o custo é por pacote, repartido pela duração), e levar o realizado para o número do Prevision.
 
@@ -3182,3 +3182,56 @@ Pedido do usuário logo depois da V1.28.1: "pode deixar a trava bloquear a janel
 **Pendências:**
 - Uso real logado pelo Daniel no Blentt. O Blentt tem Linha de Balanço (Agilean), então os locais devem estar cadastrados; não conferido no banco (a consulta de leitura não foi liberada nesta sessão). A mensagem ao Daniel explica como cadastrar em Configurações da obra se a lista vier vazia.
 - Propostas de linhas da Claudia (`propor_criar_linhas` a partir de tarefa do mês) ainda não levam o local.
+
+## Linha de Balanço: IDP sobre o previsto e a linha de base ativa do Prevision no Brizz, Atmos e Tauá (12/12/2026)
+
+**Pedido do usuário** (12/12/2026): "no longo prazo, o IDP deve calcular sempre em cima da linha de base (até seria legal ter um IDP em relação ao previsto). é isto que está calculando?". Logo depois, com um print da Tabela do Brizz (FUN - Blocos com previsto até hoje 92% e medido 79%, "atrasado"): "não tem como estar assim e o IDP ser maior que 1". Com o "pode fazer as duas", foram gravadas as linhas de base e entrou o segundo índice (V1.33.1).
+
+### Diagnóstico
+
+- A conta já era sobre a linha de base (`lobPerformance`, regra 4): a escolhida no seletor; sem escolha, a manual mais recente; só sem nenhuma manual, o cronograma atual. Bloco criado depois da linha de base conta pelas datas atuais.
+- No Brizz, a linha de base era "Prevision — API, obra 40096 (23/11/2026)", a cópia do cronograma do Prevision no dia da carga (a GraphQL não entrega a linha de base ativa; ver a seção de 09/12). O print mostrava isso: "Início (linha de base)" e "Término (linha de base)" iguais às datas atuais em todas as linhas. O IDP media o real contra o cronograma reprogramado e saía 1,02.
+- Dois motivos a mais para o print parecer pior que o IDP: o IDP fica na data da última medição fechada (no Brizz, a M1 de 23/11), enquanto a Tabela e o cartão "Avanço físico" comparam com hoje; e o IDP é da obra inteira no peso por custo, então um bloco atrasado é compensado por blocos adiantados (o cartão mostrava −0,5 pp contra a linha de base hoje, com 1 bloco atrasado).
+
+### O que entrou no banco (`takt-hub`, 12/12/2026)
+
+`scripts/import-lob-baseline-prevision.ts --prevision <id> --obra <código> --actor <perfil admin do usuário> --env-file <env do takt-hub> --apply`, depois de simulação. `PREVISION_API_TOKEN` é exportado no shell a partir do `.env.local` do Obra 360: o do App-Takt é recusado pela REST. Foi criada uma linha de base manual **"Prevision — linha de base ativa (12/12/2026)"** em cada obra. Ela virou a referência do IDP por ser a manual mais recente. Nenhum bloco, medição, custo ou outra linha de base mudou, e as antigas continuam na lista para comparação.
+
+| Obra | Linha de base (id) | Blocos na foto | IDP antes → depois | Medição |
+| --- | --- | --- | --- | --- |
+| Brizz (BRZ, Prevision 40096) | `466d10c6-6cb4-406b-93f7-bdb1ca9cef42` | 272 de 283 | 1,02 → **0,96** (13,5% ÷ 14,2%; o Prevision mostra 0,96) | nº 1, 23/11 |
+| Atmos (ATM, 29875) | `44745ba7-78e2-4d17-99c0-08bebad09118` | 531 de 605 | 0,96 → **0,92** (24,8% ÷ 26,9%) | nº 5, 10/12 |
+| Tauá (TAU, 35062) | `03078f1b-fab4-4228-a953-535beb37ad6f` | 590 de 590 | 1,37 → **1,61** (5,7% ÷ 3,5%) | nº 1, 23/11 |
+
+No Tauá o IDP subiu porque a linha de base ativa do Prevision espera menos avanço em 23/11 do que o cronograma atual: 3,5% contra 4,1%. Conferido depois da gravação: uma nova simulação do Brizz já mostra "IDP hoje 0,96 contra Prevision — linha de base ativa (12/12/2026)". O seletor "Linha de base" não é guardado entre visitas, então a tela volta à manual mais recente ao recarregar.
+
+### Comportamento entregue (código, V1.33.1, sem migração)
+
+- **Domínio** (`src/domain/lob-performance.ts`): cada `LobPerformancePoint` ganhou `current` e `idpCurrent`. `current` é o % físico previsto na data da medição pelo **cronograma atual**, com os mesmos blocos e o mesmo peso. `idpCurrent` é o real ÷ `current`, e fica indefinido quando nada estava previsto. Sem linha de base manual, `current` é o próprio planejado. Os textos ficam em `IDP_CURRENT_LABEL` ("IDP sobre o previsto") e `IDP_CURRENT_HINT`.
+- **Regra de exibição**: o IDP principal continua sendo o da linha de base. É ele que dá a cor, as faixas, o "pior IDP" dos pilares, a ordenação e as contagens. O IDP sobre o previsto é secundário e só aparece com linha de base manual, porque sem ela os dois números são iguais.
+- **Cartão do IDP** (aba 1.1): uma linha abaixo da conta, "IDP sobre o previsto 1,02 (em dia) · 13,5% ÷ 13,2% pelo cronograma atual", com a explicação na dica.
+- **Impressão A3 da Linha de Balanço**: a dica do cartão IDP vira "atenção (linha de base) · sobre o previsto 1,02".
+- **Claudia** (`consultar_lob`, `idpLine`): depois da linha do IDP vem "IDP sobre o previsto (real ÷ previsto pelo cronograma atual, na mesma data e no mesmo peso): 0,80 — atrasado (real 48,0% ÷ previsto 60,0%)". A descrição da ferramenta e o manual (seção `longo-prazo-idp-custos`) explicam o índice e o caso "IDP acima de 1 com bloco atrasado". Também foi retirada a frase antiga "Os Dashboards ainda não mostram o IDP".
+- **Medições, quadro "IDP por medição"** (`IdpSeries`, exportado para teste): uma terceira linha em cinza, sem a cor da faixa, em cada medição salva: "IDP sobre o previsto 0,65 · atrasado · prev. 66,7%". A explicação do quadro, a ajuda "Como medir" e o passo `longo-medicoes-idp` do tour ganharam uma frase sobre o índice.
+- **Custos, cartão do IDP** (`CostsIdpCurrent`): a mesma linha do cartão da aba, "IDP sobre o previsto 0,65 (atrasado) · 43,3% ÷ 66,7% pelo cronograma atual". A tabela por pacote continua só com o IDP da linha de base.
+- **PDF da medição**: com linha de base, o segundo cartão passa a se chamar "Linha de base até <data>". Ele já mostrava o planejado da linha de base, e "previsto" agora quer dizer o cronograma atual. O cartão do IDP diz "sobre a linha de base" e ganha a nota "IDP sobre o previsto 0,65 (atrasado)". A linha de referência explica o índice. A tabela da evolução ganha a coluna "IDP s/ prev.", em cinza e com "—" sem valor. Para caber no A4, as larguras das colunas viraram 10/15/13/13/12/10/13/14% e o gráfico com a tabela foi de 1,35fr:1fr para 1,2fr:1fr (classe `mp-evolution-wide`). Sem linha de base, o PDF fica exatamente como antes. `ReportPoint` ganhou `currentPlanned` e `idpCurrent`, porque `current` já era o marcador da medição do relatório. `ReportCard` ganhou `note`.
+- **Dashboards (aba 0 e geral, tela e PDF), texto da Claudia (`panorama_obras`) e resumo semanal**: ver [IDP sobre o previsto nos dashboards](dashboard.md#12122026--idp-sobre-o-previsto) e [no resumo semanal](resumo-semanal.md#12122026--idp-sobre-o-previsto). Na aba 0 entra um cartão ao lado do IDP. No geral, entra na linha de baixo de cada obra e na dica da coluna IDP. Cor, ordem, "pior IDP" e obras atrasadas seguem só o IDP da linha de base. O selo IDP do quadro "Prazo · Custo · Qualidade · SST" ficou sem o segundo índice, de propósito.
+- **IDP principal "—" com o segundo índice**: quando a linha de base não previa nada até a medição e o cronograma atual previa, o IDP sobre o previsto aparece mesmo assim, no cartão, nas Medições, em Custos e no PDF.
+
+### Decisões
+
+- O "previsto" é o cronograma de hoje, porque o sistema não guarda o cronograma de cada data. Nas medições antigas, cujos blocos já foram reprogramados para as datas reais, o IDP sobre o previsto tende a 1,00. O número que vale é o da última medição.
+- Os dois índices ficam na mesma data, a da última medição fechada, para serem comparáveis entre si. O "Previsto até hoje" do cartão "Avanço físico" continua sendo outra comparação, a de hoje.
+
+### Validações
+
+- `tests/lob-performance.test.ts`: os dois índices com linha de base, iguais sem ela, e sem IDP sobre o previsto quando nada estava previsto. Também `tests/lob-print-layout.test.ts` e `tests/agent-global-tools.test.ts`, onde o caso com linha de base dá 1,20 na linha de base e 0,80 sobre o previsto.
+- `tests/lob-measurement-report.test.ts` (5 casos novos): com linha de base, M2 dá 1,04 sobre a linha de base e 0,65 sobre o previsto. Sem linha de base, nada novo aparece. O PDF desenhado tem a coluna, as 8 larguras somando 100 e a nota. `IdpSeries` e `CostsIdpCurrent` também foram desenhados no teste.
+- Simulação e gravação pelo script, com o IDP antes e depois em cada obra.
+- Não conferido: as telas numa sessão logada.
+
+### Pendências
+
+- Medição nova no Brizz e no Tauá: a última fechada é a M1, de 23/11, e o IDP fica parado nela.
+- Blentt e Mozine não estão no Prevision. A linha de base delas veio do relatório "Avanço Físico-Financeiro" e foi mantida na atualização pelo Agilean. Ainda falta conferir se não é também uma cópia do cronograma.
+
