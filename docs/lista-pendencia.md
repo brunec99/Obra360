@@ -42,7 +42,7 @@ Os dois botões só aparecem para quem pode abrir a aba 2.
 ## Decisões do usuário (10/11/2026)
 
 - **E-mail:** "pegue do sistema de takt". O Obra 360 usa o mesmo banco do Takt Hub, então enfileira na `takt.email_outbox` pela RPC `takt.email_enqueue`; quem envia é a Edge Function `email-dispatch` do Takt Hub, pelo SMTP do Google Workspace, a cada 5 minutos.
-- **Desde 11/12/2026** este e-mail sai pela caixa aplicativo@atrincorporadora.com.br ("ATR · Obra 360 (não responda)"), pela fila própria do Obra 360 (`outbound_emails`, migração 0076) e o n8n da ATR, e não mais pela fila do Takt Hub. O modelo `obra360.pendencia` passou a ser montado no Obra 360 (`src/infrastructure/email/pending-email.ts`, antigo `takt-outbox.ts`); o do Takt Hub ficou sem uso. Ver [E-mail pela caixa aplicativo@](email.md).
+- **Desde a V1.34.2 (14/12/2026)** este e-mail sai pela caixa aplicativo@atrincorporadora.com.br ("ATR · Obra 360 (não responda)"), pela fila própria do Obra 360 (`outbound_emails`, migração 0076) e o n8n da ATR, e não mais pela fila do Takt Hub. O modelo `obra360.pendencia` passou a ser montado no Obra 360 (`src/infrastructure/email/pending-email.ts`, antigo `takt-outbox.ts`); o do Takt Hub ficou sem uso. Ver [E-mail pela caixa aplicativo@](email.md).
 - **Quadro de restrições do longo prazo:** "tire do longo prazo e coloque ali". O quadro de três colunas saiu da aba 1 e a visão "Vagões e restrições" virou "Vagões".
 - **Acesso:** "vou liberar depois". O quadro segue a liberação da seção `vagoes` (desenvolvedor, admin e quem tem o módulo liberado). Dentro do módulo, qualquer papel cria, move, comenta e marca.
 - **Prazo em dias úteis** (segunda a sexta, sem feriados).

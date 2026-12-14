@@ -28,7 +28,7 @@ import {
  *
  * O Obra 360 monta o e-mail inteiro (HTML e texto) e o grava na fila própria (`outbound_emails`, migração 0076,
  * por `enqueueOutboundEmail`); quem entrega é o fluxo do n8n da ATR, pela caixa aplicativo@atrincorporadora.com.br
- * ("ATR · Obra 360 (não responda)"). Até 11/12/2026 saía pela fila do Takt Hub, com o modelo `obra360.html`.
+ * ("ATR · Obra 360 (não responda)"). Até a V1.34.2 (14/12/2026) saía pela fila do Takt Hub, com o modelo `obra360.html`.
  * Detalhes em `docs/email.md`. A fila aceita até 65000 caracteres de HTML começando por `<!doctype html`, 20000 de
  * texto e assunto de até 200 sem quebra de linha. Mesmas regras do aviso de não conformidade (`checklist-nc.ts`): o
  * endereço vem do Supabase Auth, nenhum endereço nem texto da inspeção vai a log, e o aviso nunca derruba a

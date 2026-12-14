@@ -28,7 +28,7 @@ import {
  * Mesmo desenho do e-mail de embargo (`checklist-embargo.ts`): o Obra 360 monta o e-mail inteiro (HTML e texto) e o
  * grava na fila própria (`outbound_emails`, migração 0076, por `enqueueOutboundEmail`), com o tipo
  * `obra360.estoque_divergencia`; quem entrega é o fluxo do n8n da ATR, pela caixa aplicativo@atrincorporadora.com.br
- * ("ATR · Obra 360 (não responda)"). Até 11/12/2026 saía pela fila do Takt Hub, com o modelo `obra360.html` (o
+ * ("ATR · Obra 360 (não responda)"). Até a V1.34.2 (14/12/2026) saía pela fila do Takt Hub, com o modelo `obra360.html` (o
  * catálogo de lá só aceitava os tipos publicados, e o tipo próprio ia só na chave de idempotência). Detalhes em
  * `docs/email.md`. A fila aceita até 65000 caracteres de HTML começando por `<!doctype html`, 20000 de texto e
  * assunto de até 200 sem quebra de linha. A fila não tem cópia: cada pessoa recebe uma linha, e o corpo diz para quem
@@ -90,7 +90,7 @@ export interface StockEntryDivergenceInput {
 // ─── Montagem (pura) ────────────────────────────────────────────────────────────────────────────────
 
 /** Rodapé padrão dos e-mails do Obra 360 (o mesmo `RODAPE_OBRA360` dos modelos do Takt Hub, que entregava até
- * 11/12/2026). */
+ * a V1.34.2, de 14/12/2026). */
 const OBRA360_FOOTER = 'Obra 360 · ATR Incorporadora — mensagem automática, não responda.';
 const RULE =
   'Aviso automático da entrada de nota do Estoque (aba 2.5): sai quando o almoxarife toca em "Avisar o Suprimentos" numa nota que não bate com o pedido de compra. Vai para quem tem a obra e a permissão "Aviso de divergência de nota".';

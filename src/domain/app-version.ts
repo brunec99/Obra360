@@ -41,7 +41,18 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.37.2',
+    date: '2026-12-16',
+    level: 'fix',
+    title: 'E-mails do sistema pela caixa aplicativo@ da ATR',
+    changes: [
+      'Os e-mails automáticos do Obra 360 (menção na lista de pendência, checklist com não conformidade ou embargo, lista de presença, apontamento de segurança reaberto, divergência na entrada de nota, empresa sem ligação com o Sienge e o resumo de sábado) agora saem de “ATR · Obra 360 (não responda)”, pela caixa aplicativo@atrincorporadora.com.br, e não mais pelo nao-responda@taktengenharia.com.br.',
+      'O texto de cada e-mail é o mesmo. Embaixo vem também o rodapé da ATR. O envio leva até um minuto e, se falhar, o sistema tenta de novo sozinho.',
+    ],
+  },
+  {
     version: '1.37.1',
+    commit: 'de4e15f5b9d6',
     date: '2026-12-15',
     level: 'feature',
     title: 'Cronograma de suprimentos: as compras saem da Linha de Balanço',

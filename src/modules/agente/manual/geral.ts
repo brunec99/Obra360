@@ -247,7 +247,7 @@ O único lugar em que um nível alimenta outro de verdade é o botão **"Gerar v
     screen: 'geral',
     body: `## De onde vêm os e-mails
 
-Desde 11/12/2026 todo e-mail automático do Obra 360 sai da caixa **aplicativo@atrincorporadora.com.br**, com o nome **"ATR · Obra 360 (não responda)"** e o rodapé padrão da ATR. Até essa data eles saíam de **nao-responda@taktengenharia.com.br**: um e-mail antigo com esse remetente também é do Obra 360.
+Desde 14/12/2026 (versão V1.34.2) todo e-mail automático do Obra 360 sai da caixa **aplicativo@atrincorporadora.com.br**, com o nome **"ATR · Obra 360 (não responda)"** e o rodapé padrão da ATR. Até essa data eles saíam de **nao-responda@taktengenharia.com.br**: um e-mail antigo com esse remetente também é do Obra 360.
 
 O e-mail não sai na hora do clique: o sistema o põe numa fila, e a fila é esvaziada **a cada minuto**. O normal é chegar em até 2 minutos. Se a entrega falhar, o sistema tenta de novo sozinho (até 5 vezes, com intervalos de 5 a 20 minutos). Endereço inválido não é tentado de novo.
 

@@ -47,7 +47,7 @@ recomendações. As regras 12 a 20 de 12/11 continuam valendo onde o modelo novo
 12. Janela de envio de sábado 08:00 a segunda 07:59.
 13. O Obra 360 monta o e-mail inteiro e o Takt Hub só entrega (modelo `obra360.html`, 64 KB).
 
-> **Desde 11/12/2026** este e-mail sai pela caixa aplicativo@atrincorporadora.com.br ("ATR · Obra 360 (não responda)"), pela fila própria do Obra 360 (`outbound_emails`, migração 0076) e o n8n da ATR, e não mais pela fila do Takt Hub. A "situação do envio" (regra 11) lê as duas filas: a do Obra 360 e, para o histórico, a do Takt. Ver [E-mail pela caixa aplicativo@](email.md).
+> **Desde a V1.34.2 (14/12/2026)** este e-mail sai pela caixa aplicativo@atrincorporadora.com.br ("ATR · Obra 360 (não responda)"), pela fila própria do Obra 360 (`outbound_emails`, migração 0076) e o n8n da ATR, e não mais pela fila do Takt Hub. A "situação do envio" (regra 11) lê as duas filas: a do Obra 360 e, para o histórico, a do Takt. Ver [E-mail pela caixa aplicativo@](email.md).
 
 ### Como funciona agora
 
