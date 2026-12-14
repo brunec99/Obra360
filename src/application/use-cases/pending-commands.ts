@@ -38,7 +38,7 @@ export interface PendingRowSet {
 }
 
 /** Um aviso por e-mail que o comando gerou. Leva tudo o que o planejador sabe; a obra e o endereço do
- * card entram em `pendingEmail` (`takt-outbox.ts`), e o endereço de e-mail só na hora de enfileirar. */
+ * card entram em `pendingEmail` (`pending-email.ts`), e o endereço de e-mail só na hora de enfileirar. */
 export interface PendingNotification {
   reason: 'mencao' | 'atribuicao';
   /** Perfil que recebe. */

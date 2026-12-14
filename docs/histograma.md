@@ -175,6 +175,7 @@ porque ainda ninguém tem "Aviso da lista de presença".
   cadastro" para ✅ ou ⭕ manda e-mail, uma vez por troca (copiar de novo sem mudar não repete). Vai à Renata, ao
   engenheiro da obra, ao usuário e a quem montou a lista, um e-mail por pessoa pela fila do Takt Hub
   (`takt.email_enqueue`, modelo `obra360.html`), com "Enviado para" no corpo.
+  **Desde 11/12/2026** este e-mail sai pela caixa aplicativo@atrincorporadora.com.br ("ATR · Obra 360 (não responda)"), pela fila própria do Obra 360 (`outbound_emails`, migração 0076) e o n8n da ATR, e não mais pela fila do Takt Hub. Ver [E-mail pela caixa aplicativo@](email.md).
 - **Quem recebe** é marcado na grade de acessos pela permissão nova **"Aviso da lista de presença"**
   (`presenca-aviso`, logo depois do Histograma), por pessoa e por obra (decisão C: o usuário marca). Quem montou a
   lista sempre recebe.

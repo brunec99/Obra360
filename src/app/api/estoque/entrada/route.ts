@@ -442,7 +442,7 @@ export async function POST(request: NextRequest) {
       );
       if (saved.record.workId !== workId) return fail('Esta tentativa pertence a outra obra. Recarregue a página.', 409);
       const [work] = await loadStockWorks([workId]).catch(() => []);
-      // A fila do Takt Hub não duplica: a chave do e-mail é a entrada e a pessoa.
+      // A fila de e-mail não duplica: a chave do e-mail é a entrada e a pessoa.
       const sent = await notifyStockEntryDivergence({
         record: saved.record,
         workName: work?.name ?? '',

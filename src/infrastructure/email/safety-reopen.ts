@@ -2,26 +2,30 @@ import type { SafetyItem } from '../../domain/safety';
 import { logRouteError } from '../log';
 import { getServiceClient } from '../repositories/supabase/client';
 import { listInspectors } from '../repositories/supabase/safety-repository';
+import {
+  OUTBOUND_MAX_HTML as MAX_HTML,
+  OUTBOUND_MAX_SUBJECT as MAX_SUBJECT,
+  OUTBOUND_MAX_TEXT as MAX_TEXT,
+  enqueueOutboundEmail,
+} from './outbound-email';
 
 /** Aviso aos TSTs quando um apontamento da vistoria de segurança (aba 3.1) é reaberto (09/12/2026, pedido da
  * equipe de SST: "Quando reabrir o apontamento incluir a justificativa da reabertura e comunicar ao TST via
  * email"). Vai para os TSTs que têm a obra (a mesma marcação e a mesma regra de acesso da aba e do aviso de não
  * conformidade do checklist), menos quem reabriu.
  *
- * O Obra 360 monta o e-mail inteiro (HTML e texto) e o Takt Hub só entrega, pelo modelo `obra360.html`, o mesmo do
- * relatório semanal e do embargo (`takt.email_enqueue`, payload `{ html, text }`; HTML começando por
- * `<!doctype html`, até 65000 caracteres, texto até 20000, assunto até 200 sem quebra de linha). Nada muda no Takt
- * Hub. O endereço vem do Supabase Auth; nenhum endereço nem texto do apontamento vai a log; o aviso nunca derruba
- * a reabertura, que já está gravada quando ele sai. */
+ * O Obra 360 monta o e-mail inteiro (HTML e texto) e o grava na fila própria (`outbound_emails`, migração 0076, por
+ * `enqueueOutboundEmail`), como o relatório semanal e o embargo; quem entrega é o fluxo do n8n da ATR, pela caixa
+ * aplicativo@atrincorporadora.com.br ("ATR · Obra 360 (não responda)"). Até 11/12/2026 saía pela fila do Takt Hub,
+ * com o modelo `obra360.html`. Detalhes em `docs/email.md`. A fila aceita HTML começando por `<!doctype html`, até
+ * 65000 caracteres, texto até 20000 e assunto até 200 sem quebra de linha. O endereço vem do Supabase Auth; nenhum
+ * endereço nem texto do apontamento vai a log; o aviso nunca derruba a reabertura, que já está gravada quando ele
+ * sai. */
 
 export const SAFETY_REOPEN_KIND = 'obra360.seguranca_reaberta';
-/** O modelo do Takt Hub que só entrega o e-mail já montado. */
-export const SAFETY_REOPEN_TEMPLATE = 'obra360.html';
-/** Teto do JSON `{ html, text }`: a mesma folga do relatório semanal e do embargo (a fila aceita 65536 bytes). */
+/** Teto do JSON `{ html, text }`, em bytes: o mesmo do relatório semanal e do embargo (veio da fila do Takt Hub, que
+ * aceitava 65536 bytes, e continua na fila própria). */
 export const SAFETY_REOPEN_BUDGET = 60_000;
-const MAX_HTML = 65_000;
-const MAX_TEXT = 20_000;
-const MAX_SUBJECT = 200;
 
 /** A chave identifica a reabertura (o apontamento e a contagem dela) e a pessoa: repetir o envio não duplica, e a
  * reabertura seguinte do mesmo apontamento avisa de novo. */
@@ -108,7 +112,7 @@ function whenText(iso: string | undefined): string {
 }
 const bytes = (email: Pick<SafetyReopenEmail, 'html' | 'text'>) =>
   new TextEncoder().encode(JSON.stringify({ html: email.html, text: email.text })).length;
-/** O e-mail cabe no modelo `obra360.html` e na fila? */
+/** O e-mail cabe na fila (`outbound_emails`) e no teto? */
 export const fitsReopenLimits = (email: SafetyReopenEmail) =>
   email.html.startsWith('<!doctype html') &&
   email.html.length <= MAX_HTML &&
@@ -237,23 +241,17 @@ async function profileName(id: string | undefined): Promise<string | undefined> 
   return (data as { name?: string } | null)?.name || undefined;
 }
 
+/** Grava o e-mail de uma pessoa na fila. O endereço é lido do Supabase Auth dentro de `enqueueOutboundEmail`, e a
+ * falha sai só com o código: a mensagem do Auth ou do Postgres pode citar o endereço, e ele não vai a log. */
 async function enqueue(email: SafetyReopenEmail, key: string, recipientId: string): Promise<void> {
-  const client = getServiceClient();
-  const user = await client.auth.admin.getUserById(recipientId);
-  const address = user.data?.user?.email;
-  // Só o código: a mensagem do Auth ou do Postgres pode citar o endereço, e ele não vai a log.
-  if (user.error || !address) throw new Error(`Destinatário sem e-mail no Supabase Auth (${user.error?.code ?? 'sem endereço'}).`);
-  const { error } = await client.schema('takt').rpc('email_enqueue', {
-    p_kind: SAFETY_REOPEN_TEMPLATE,
-    p_to_email: address,
-    p_subject: email.subject,
-    p_idempotency_key: key,
-    p_payload: { html: email.html, text: email.text },
-    p_template: SAFETY_REOPEN_TEMPLATE,
-    p_to_user_id: recipientId,
-    p_available_at: null,
+  await enqueueOutboundEmail({
+    kind: SAFETY_REOPEN_KIND,
+    toUserId: recipientId,
+    subject: email.subject,
+    html: email.html,
+    text: email.text,
+    idempotencyKey: key,
   });
-  if (error) throw new Error(`Falha ao enfileirar e-mail (${error.code ?? 'sem código'}).`);
 }
 
 /** Avisa os TSTs da obra sobre a reabertura. Nunca lança: cada falha vira uma linha de log, sem endereço nem texto

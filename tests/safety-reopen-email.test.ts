@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { SafetyItem } from '../src/domain/safety';
+import { outboundEmailProblem } from '../src/infrastructure/email/outbound-email';
 import {
   SAFETY_REOPEN_BUDGET,
+  SAFETY_REOPEN_KIND,
   fitsReopenLimits,
   reopenRecipients,
   safetyItemLink,
@@ -99,6 +101,11 @@ test('textos no limite cabem na fila; endereço de origem estranho tira o botão
   );
   assert.ok(fitsReopenLimits(email));
   assert.ok(new TextEncoder().encode(JSON.stringify({ html: email.html, text: email.text })).length <= SAFETY_REOPEN_BUDGET);
+  // O que cabe no teto cabe nas checagens da fila (`outbound_emails`, 11/12/2026), com o tipo próprio do aviso.
+  assert.equal(
+    outboundEmailProblem({ kind: SAFETY_REOPEN_KIND, toUserId: 'tst-1', idempotencyKey: safetyReopenKey('item-1', 1, 'tst-1'), ...email }),
+    null,
+  );
   assert.match(email.text, /e mais 20 pessoas\./);
   const noLink = safetyReopenEmail(input({ origin: 'javascript:alert(1)' }));
   assert.doesNotMatch(noLink.text, /Abrir o apontamento/);

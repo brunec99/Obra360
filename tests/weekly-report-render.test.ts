@@ -8,7 +8,8 @@ import {
   type ReportSection,
   type WeeklyReport,
 } from '../src/domain/weekly-report-types';
-import type { WeeklyCell, WeeklyVerdict } from '../src/domain/weekly-summary';
+import { WEEKLY_SUMMARY_KIND, weeklyIdempotencyKey, type WeeklyCell, type WeeklyVerdict } from '../src/domain/weekly-summary';
+import { outboundEmailProblem } from '../src/infrastructure/email/outbound-email';
 
 // Relatório semanal por e-mail (01/12/2026): o desenho do modelo aprovado "Relatório semanal do Obra 360" (regra 13).
 
@@ -453,6 +454,16 @@ test('relatório grande encolhe na ordem e cabe no teto', () => {
   const email = renderWeeklyReport(report, { firstName: 'Bruno', dashboardLink: DASHBOARD, pdfLink: PDF });
   assert.ok(renderedBytes(email) <= WEEKLY_REPORT_BUDGET, `${renderedBytes(email)} bytes`);
   assert.ok(email.html.startsWith('<!doctype html>'));
+  // O que cabe no teto cabe nas checagens da fila do Obra 360 (`outbound_emails`, 11/12/2026).
+  assert.equal(
+    outboundEmailProblem({
+      kind: WEEKLY_SUMMARY_KIND,
+      toUserId: 'u-1',
+      idempotencyKey: weeklyIdempotencyKey(report.week, 'u-1'),
+      ...email,
+    }),
+    null,
+  );
   // 1) sem uso; 2) sem os detalhes; 3) atenção com 3 pontos.
   assert.doesNotMatch(email.html, />Uso do sistema</);
   assert.doesNotMatch(email.text, /USO DO SISTEMA/);

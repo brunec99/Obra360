@@ -13,23 +13,29 @@ import {
 import { workPath } from '../../shared/format';
 import { logRouteError } from '../log';
 import { getServiceClient } from '../repositories/supabase/client';
+import {
+  OUTBOUND_MAX_HTML as MAX_HTML,
+  OUTBOUND_MAX_SUBJECT as MAX_SUBJECT,
+  OUTBOUND_MAX_TEXT as MAX_TEXT,
+  enqueueOutboundEmail,
+} from './outbound-email';
 
 /** E-mail da lista de presença (03/12/2026, decisão B): sai só quando alguém que não está liberado aparece como liberado.
  * - `tela`: o almoxarife trocou a marca à mão (❌/🟡 → ✅/⭕) e copiou a lista.
  * - `grupo`: a VM viu a lista no grupo da obra e o texto diz liberado para quem não está (mexido no WhatsApp, pessoa a
  *   mais ou lista sem passar pelo módulo).
  * Vai para quem tem a obra e a permissão "Aviso da lista de presença" (a responsável de SST, o engenheiro da obra e o
- * Bruno, marcados na grade de acessos) e para o almoxarife que montou a lista, quando se sabe quem é. A fila do Takt
- * Hub não tem cópia: cada pessoa recebe uma linha, e o corpo diz para quem mais foi. Mesmo modelo `obra360.html` e
- * mesmas regras do e-mail de embargo: endereço do Supabase Auth, nenhum endereço nem nome de funcionário em log, e o
- * aviso nunca derruba a gravação. */
+ * Bruno, marcados na grade de acessos) e para o almoxarife que montou a lista, quando se sabe quem é. A fila de e-mail
+ * não tem cópia: cada pessoa recebe uma linha, e o corpo diz para quem mais foi. Mesma entrega e mesmas regras do
+ * e-mail de embargo: o Obra 360 monta o e-mail inteiro e o grava na fila própria (`outbound_emails`, por
+ * `enqueueOutboundEmail`); quem entrega é o fluxo do n8n da ATR, pela caixa aplicativo@atrincorporadora.com.br
+ * ("ATR · Obra 360 (não responda)"; até 11/12/2026, o Takt Hub, com o modelo `obra360.html`; detalhes em
+ * `docs/email.md`). Endereço do Supabase Auth, nenhum endereço nem nome de funcionário em log, e o aviso nunca derruba
+ * a gravação. */
 
 export const PRESENCE_EMAIL_KIND = 'obra360.presenca';
-export const PRESENCE_EMAIL_TEMPLATE = 'obra360.html';
+/** Teto do JSON `{ html, text }`, em bytes: o mesmo do e-mail de embargo e do relatório semanal. */
 const BUDGET = 60_000;
-const MAX_HTML = 65_000;
-const MAX_TEXT = 20_000;
-const MAX_SUBJECT = 200;
 const MAX_FLAGS = 80;
 const MAX_BLOCKED = 40;
 
@@ -237,21 +243,20 @@ export async function loadPresenceRecipients(
   return [...people.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 }
 
+/** Grava o e-mail de uma pessoa na fila. O endereço é lido do Supabase Auth dentro de `enqueueOutboundEmail`, e a
+ * falha sai só com o código (a mensagem do Auth ou do Postgres pode citar o endereço). */
 async function enqueue(client: SupabaseClient, email: PresenceEmail, sourceId: string, recipientId: string): Promise<void> {
-  const user = await client.auth.admin.getUserById(recipientId);
-  const address = user.data?.user?.email;
-  if (user.error || !address) throw new Error(`Destinatário sem e-mail no Supabase Auth (${user.error?.code ?? 'sem endereço'}).`);
-  const { error } = await client.schema('takt').rpc('email_enqueue', {
-    p_kind: PRESENCE_EMAIL_TEMPLATE,
-    p_to_email: address,
-    p_subject: email.subject,
-    p_idempotency_key: presenceEmailKey(sourceId, recipientId),
-    p_payload: { html: email.html, text: email.text },
-    p_template: PRESENCE_EMAIL_TEMPLATE,
-    p_to_user_id: recipientId,
-    p_available_at: null,
-  });
-  if (error) throw new Error(`Falha ao enfileirar e-mail (${error.code ?? 'sem código'}).`);
+  await enqueueOutboundEmail(
+    {
+      kind: PRESENCE_EMAIL_KIND,
+      toUserId: recipientId,
+      subject: email.subject,
+      html: email.html,
+      text: email.text,
+      idempotencyKey: presenceEmailKey(sourceId, recipientId),
+    },
+    client,
+  );
 }
 
 /** Põe na fila um e-mail por pessoa. `sourceId` (a cópia ou a postagem) com a pessoa forma a chave de idempotência.

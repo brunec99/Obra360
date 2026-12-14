@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   brasiliaClock,
   buildWeeklySummary,
@@ -20,6 +21,7 @@ import {
   type WeeklyLine,
   type WeeklyWorkInput,
 } from '../src/domain/weekly-summary';
+import { loadWeeklyDelivery } from '../src/infrastructure/email/weekly-summary';
 import {
   weeklySchedulerBlocker,
   weeklySchedulerEnabled,
@@ -434,4 +436,102 @@ test('situação do envio (regra 11 do relatório semanal): saiu, na fila, ainda
   );
   // Sábado antes das 08:00 ainda fala do sábado anterior.
   assert.match(weeklyDeliveryStatus([], new Date('2026-11-28T10:00:00Z')).text, /sábado 21\/11 não saiu/);
+});
+
+// ─── Situação do envio lida das duas filas (11/12/2026) ─────────────────────────────────────────────
+
+interface DeliveryRow {
+  to_user_id: string;
+  idempotency_key: string;
+  status: 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled';
+  sent_at: string | null;
+  created_at: string;
+}
+/** Banco falso das duas filas: a do Obra 360 (`outbound_emails`) e a do Takt Hub (`takt.email_outbox`), com os
+ * filtros que cada leitura pediu. */
+function deliveryClient(tables: { own: DeliveryRow[] | { code: string }; takt: DeliveryRow[] | { code: string } }) {
+  const reads: { table: string; filters: unknown[][] }[] = [];
+  const chain = (table: string, result: DeliveryRow[] | { code: string }) => {
+    const read = { table, filters: [] as unknown[][] };
+    reads.push(read);
+    const builder = {
+      select: (...args: unknown[]) => (read.filters.push(['select', ...args]), builder),
+      in: (...args: unknown[]) => (read.filters.push(['in', ...args]), builder),
+      like: (...args: unknown[]) => (read.filters.push(['like', ...args]), builder),
+      gte: (...args: unknown[]) => (read.filters.push(['gte', ...args]), builder),
+      order: (...args: unknown[]) => (read.filters.push(['order', ...args]), builder),
+      limit: (...args: unknown[]) => (read.filters.push(['limit', ...args]), builder),
+      then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
+        Promise.resolve(Array.isArray(result) ? { data: result, error: null } : { data: null, error: result }).then(resolve, reject),
+    };
+    return builder;
+  };
+  const client = {
+    from: (table: string) => chain(table, tables.own),
+    schema: (name: string) => ({ from: (table: string) => chain(`${name}.${table}`, tables.takt) }),
+  };
+  return { client: client as unknown as SupabaseClient, reads };
+}
+
+test('situação do envio: lê a fila do Obra 360 e, para o histórico, a do Takt Hub, pela chave do envio automático', async () => {
+  const now = new Date('2026-12-15T15:00:00Z'); // terça 15/12, 12:00 em Brasília: fala do sábado 12/12
+  const row = (user: string, week: string, status: DeliveryRow['status'], sentAt: string | null): DeliveryRow => ({
+    to_user_id: user,
+    idempotency_key: `obra360.resumo_semanal:${week}:${user}`,
+    status,
+    sent_at: sentAt,
+    created_at: sentAt ?? `${week}T12:00:00Z`,
+  });
+  const { client, reads } = deliveryClient({
+    own: [
+      row('u-1', '2026-12-07', 'sent', '2026-12-12T11:05:00Z'),
+      // O avulso não entra, nem se a leitura o trouxer.
+      { ...row('u-2', '2026-12-07', 'sent', '2026-12-14T13:00:00Z'), idempotency_key: 'obra360.resumo_semanal:avulso:u-2:2026-12-14' },
+    ],
+    takt: [row('u-1', '2026-11-30', 'sent', '2026-12-05T11:05:00Z'), row('u-2', '2026-11-30', 'sent', '2026-12-05T11:05:00Z')],
+  });
+  const status = await loadWeeklyDelivery(['u-1', 'u-2'], now, client);
+  assert.deepEqual(status, {
+    'u-1': { text: 'Último relatório automático: sáb. 12/12 às 08:05.', tone: 'ok' },
+    'u-2': { text: 'O relatório de sábado 12/12 não saiu; o último saiu sáb. 05/12 às 08:05.', tone: 'bad' },
+  });
+  assert.deepEqual(
+    reads.map(read => read.table),
+    ['outbound_emails', 'takt.email_outbox'],
+  );
+  for (const read of reads) {
+    assert.deepEqual(
+      read.filters.find(filter => filter[0] === 'like'),
+      ['like', 'idempotency_key', 'obra360.resumo_semanal:2%'],
+    );
+    assert.deepEqual(
+      read.filters.find(filter => filter[0] === 'in'),
+      ['in', 'to_user_id', ['u-1', 'u-2']],
+    );
+    assert.deepEqual(
+      read.filters.find(filter => filter[0] === 'gte'),
+      ['gte', 'created_at', new Date(now.getTime() - 62 * 86_400_000).toISOString()],
+    );
+  }
+});
+
+test('situação do envio: a fila do Takt fora do ar não impede a leitura; a do Obra 360 fora do ar lança só com o código', async () => {
+  const now = new Date('2026-12-15T15:00:00Z');
+  const queued: DeliveryRow = {
+    to_user_id: 'u-1',
+    idempotency_key: 'obra360.resumo_semanal:2026-12-07:u-1',
+    status: 'pending',
+    sent_at: null,
+    created_at: '2026-12-12T11:00:00Z',
+  };
+  const tolerant = deliveryClient({ own: [queued], takt: { code: '42501' } });
+  assert.deepEqual(await loadWeeklyDelivery(['u-1'], now, tolerant.client), {
+    'u-1': { text: 'O relatório de sábado 12/12 está na fila de envio.', tone: 'neutral' },
+  });
+  const broken = deliveryClient({ own: { code: '42P01' }, takt: [] });
+  await assert.rejects(loadWeeklyDelivery(['u-1'], now, broken.client), /Falha ao ler a fila de e-mail \(42P01\)/);
+  // Sem ninguém, nem lê.
+  const idle = deliveryClient({ own: [], takt: [] });
+  assert.deepEqual(await loadWeeklyDelivery([], now, idle.client), {});
+  assert.equal(idle.reads.length, 0);
 });

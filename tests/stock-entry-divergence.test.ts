@@ -19,7 +19,6 @@ import {
 import {
   STOCK_ENTRY_DIVERGENCE_BUDGET,
   STOCK_ENTRY_DIVERGENCE_KIND,
-  STOCK_ENTRY_DIVERGENCE_TEMPLATE,
   STOCK_ENTRY_NOTHING_LAUNCHED,
   fitsStockEntryDivergenceLimits,
   notifyStockEntryDivergence,
@@ -28,6 +27,7 @@ import {
   stockEntryDivergenceKey,
   type StockEntryDivergenceInput,
 } from '../src/infrastructure/email/stock-entry-divergence';
+import { outboundEmailProblem } from '../src/infrastructure/email/outbound-email';
 
 /** E-mail "Avisar o Suprimentos" da entrada de nota do Estoque (aba 2.5, regra 9 do modelo de 07/12/2026): a nota
  * bipada não bate com o pedido, nada vai ao Sienge, e o Suprimentos e o engenheiro da obra recebem um e-mail por
@@ -455,6 +455,16 @@ test('nota enorme: resume para caber na fila e diz o que saiu', () => {
   assert.ok(email);
   assert.equal(fitsStockEntryDivergenceLimits(email), true);
   assert.ok(new TextEncoder().encode(JSON.stringify({ html: email.html, text: email.text })).length <= STOCK_ENTRY_DIVERGENCE_BUDGET);
+  // O que cabe no teto cabe nas checagens da fila (`outbound_emails`).
+  assert.equal(
+    outboundEmailProblem({
+      kind: STOCK_ENTRY_DIVERGENCE_KIND,
+      toUserId: 'u-1',
+      idempotencyKey: stockEntryDivergenceKey('entrada-0001', 'u-1'),
+      ...email,
+    }),
+    null,
+  );
   assert.ok(email.text.includes('Resumido para caber no e-mail:'));
   assert.ok(email.text.includes('A visão Entradas do Estoque tem tudo.'));
   assert.ok(email.text.includes('NÃO BATE COM O PEDIDO: 400 LINHAS COM ERRO'));
@@ -467,26 +477,33 @@ test('nota enorme: resume para caber na fila e diz o que saiu', () => {
   assert.ok(few?.text.includes('E mais 20 linhas.'));
 });
 
-test('chave de idempotência, tipo e modelo da fila', () => {
+test('chave de idempotência e tipo da fila', () => {
   assert.equal(STOCK_ENTRY_DIVERGENCE_KIND, 'obra360.estoque_divergencia');
   assert.equal(stockEntryDivergenceKey('entrada-0001', 'u-1'), 'obra360.estoque_divergencia:entrada-0001:u-1');
-  assert.equal(STOCK_ENTRY_DIVERGENCE_TEMPLATE, 'obra360.html');
+  // Tipo próprio na fila do Obra 360 (`outbound_emails`, 11/12/2026), no padrão `obra360.<nome>` da tabela.
+  assert.match(STOCK_ENTRY_DIVERGENCE_KIND, /^obra360\.[a-z0-9_]+$/);
 });
 
 // ─── Fila (banco falso) ─────────────────────────────────────────────────────────────────────────────
 
+/** Uma linha gravada em `outbound_emails` pelo `enqueueOutboundEmail`, com as opções do upsert. */
+interface Upsert {
+  row: Record<string, unknown>;
+  options: unknown;
+}
 interface FakeOptions {
   profiles?: { id: string; name: string | null }[];
   profilesError?: { code: string };
   emails?: Record<string, string>;
-  rpcError?: { code: string; message: string };
+  /** Recusa da gravação na fila (a mensagem pode citar o endereço; só o código pode ir a log). */
+  queueError?: { code: string; message: string };
   explode?: boolean;
 }
 function fakeClient(options: FakeOptions) {
   const calls = {
     from: [] as string[],
     contains: [] as [string, unknown][],
-    rpc: [] as { fn: string; args: Record<string, unknown> }[],
+    upserts: [] as Upsert[],
     schema: [] as string[],
   };
   const query = {
@@ -498,11 +515,20 @@ function fakeClient(options: FakeOptions) {
     then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
       Promise.resolve({ data: options.profiles ?? [], error: options.profilesError ?? null }).then(resolve, reject),
   };
+  const queue = {
+    upsert: (row: Record<string, unknown>, upsertOptions: unknown) => {
+      calls.upserts.push({ row, options: upsertOptions });
+      return {
+        select: async () =>
+          options.queueError ? { data: null, error: options.queueError } : { data: [{ id: `e-${calls.upserts.length}` }], error: null },
+      };
+    },
+  };
   const client = {
     from: (table: string) => {
       if (options.explode) throw new Error('banco fora do ar');
       calls.from.push(table);
-      return query;
+      return table === 'outbound_emails' ? queue : query;
     },
     auth: {
       admin: {
@@ -514,14 +540,10 @@ function fakeClient(options: FakeOptions) {
         },
       },
     },
+    // A fila do Takt Hub não é mais usada (11/12/2026): qualquer `schema(...)` fica registrado e o teste confere.
     schema: (name: string) => {
       calls.schema.push(name);
-      return {
-        rpc: async (fn: string, args: Record<string, unknown>) => {
-          calls.rpc.push({ fn, args });
-          return { data: null, error: options.rpcError ?? null };
-        },
-      };
+      return { rpc: async () => ({ data: null, error: null }) };
     },
   };
   return { client: client as unknown as SupabaseClient, calls };
@@ -533,39 +555,39 @@ const notifyInput = (over: Partial<StockEntryRecord> = {}) => ({
   route: 'POST /api/estoque/entrada',
 });
 
-test('fila: um e-mail por pessoa com a permissão e a obra, pelo modelo obra360.html, com a chave da tentativa', async t => {
+test('fila: um e-mail por pessoa com a permissão e a obra, na fila do Obra 360, com o tipo e a chave da tentativa', async t => {
   const errors = t.mock.method(console, 'error', () => {});
   const { client, calls } = fakeClient({
     profiles: [
       { id: 'u-caio', name: 'Caio Lima' },
       { id: 'u-amanda', name: 'Amanda Reis' },
     ],
-    emails: { 'u-caio': 'caio@example.com', 'u-amanda': 'amanda@example.com' },
+    emails: { 'u-caio': 'caio@example.com', 'u-amanda': 'Amanda@Example.com ' },
   });
   const result = await notifyStockEntryDivergence(notifyInput(), { client });
   assert.deepEqual(result, { notified: 2, recipients: 2 });
-  assert.deepEqual(calls.from, ['profiles']);
+  assert.deepEqual(calls.from, ['profiles', 'outbound_emails', 'outbound_emails']);
   assert.deepEqual(calls.contains, [
     ['module_access', [STOCK_ENTRY_NOTICE_PERMISSION]],
     ['work_ids', ['w-mozine']],
   ]);
-  assert.deepEqual(calls.schema, ['takt', 'takt']);
-  const byUser = new Map(calls.rpc.map(call => [call.args.p_to_user_id, call]));
+  assert.deepEqual(calls.schema, [], 'não passa mais pela fila do Takt Hub');
+  const byUser = new Map(calls.upserts.map(call => [call.row.to_user_id, call]));
   const amanda = byUser.get('u-amanda');
   assert.ok(amanda);
-  assert.equal(amanda.fn, 'email_enqueue');
-  assert.equal(amanda.args.p_kind, 'obra360.html');
-  assert.equal(amanda.args.p_template, 'obra360.html');
-  assert.equal(amanda.args.p_to_email, 'amanda@example.com');
-  assert.equal(amanda.args.p_idempotency_key, 'obra360.estoque_divergencia:entrada-0001:u-amanda');
-  assert.equal(amanda.args.p_subject, 'Nota 234089 de STROBELETRO não bate com o pedido 31474 (Mozine)');
-  assert.equal(amanda.args.p_available_at, null);
-  const payload = amanda.args.p_payload as { html: string; text: string };
-  assert.deepEqual(Object.keys(payload).sort(), ['html', 'text']);
+  assert.deepEqual(amanda.options, { onConflict: 'idempotency_key', ignoreDuplicates: true });
+  assert.equal(amanda.row.kind, 'obra360.estoque_divergencia');
+  // O endereço vem do Supabase Auth, em minúsculas e sem espaço.
+  assert.equal(amanda.row.to_email, 'amanda@example.com');
+  assert.equal(amanda.row.idempotency_key, 'obra360.estoque_divergencia:entrada-0001:u-amanda');
+  assert.equal(amanda.row.subject, 'Nota 234089 de STROBELETRO não bate com o pedido 31474 (Mozine)');
+  const html = String(amanda.row.html);
+  const text = String(amanda.row.text_body);
+  assert.ok(html.startsWith('<!doctype html'));
   // Cada cópia com o primeiro nome de quem recebe e a lista de todos, em ordem de nome.
-  assert.ok(payload.text.startsWith('Olá, Amanda.'));
-  assert.ok(payload.text.includes('Enviado para: Amanda Reis e Caio Lima.'));
-  assert.ok((byUser.get('u-caio')?.args.p_payload as { text: string }).text.startsWith('Olá, Caio.'));
+  assert.ok(text.startsWith('Olá, Amanda.'));
+  assert.ok(text.includes('Enviado para: Amanda Reis e Caio Lima.'));
+  assert.ok(String(byUser.get('u-caio')?.row.text_body).startsWith('Olá, Caio.'));
   assert.equal(errors.mock.callCount(), 0);
 });
 
@@ -573,7 +595,7 @@ test('fila: ninguém com a permissão devolve zero sem erro e sem enfileirar', a
   const errors = t.mock.method(console, 'error', () => {});
   const { client, calls } = fakeClient({ profiles: [] });
   assert.deepEqual(await notifyStockEntryDivergence(notifyInput(), { client }), { notified: 0, recipients: 0 });
-  assert.equal(calls.rpc.length, 0);
+  assert.equal(calls.upserts.length, 0);
   assert.equal(errors.mock.callCount(), 0);
 });
 
@@ -588,7 +610,7 @@ test('fila: quem não tem e-mail no Auth fica de fora, e o log não leva endere�
     emails: { 'u-amanda': 'amanda@example.com' },
   });
   assert.deepEqual(await notifyStockEntryDivergence(notifyInput(), { client }), { notified: 1, recipients: 2 });
-  assert.equal(calls.rpc.length, 1);
+  assert.equal(calls.upserts.length, 1);
   assert.equal(logged.length, 1);
   const line = JSON.parse(logged[0]) as Record<string, unknown>;
   assert.equal(line.entryId, 'entrada-0001');
@@ -597,17 +619,17 @@ test('fila: quem não tem e-mail no Auth fica de fora, e o log não leva endere�
     assert.ok(!logged[0].includes(secret), `vazou no log: ${secret}`);
 });
 
-test('fila: recusa da RPC conta como não enviado e vai a log só com o código', async t => {
+test('fila: recusa da gravação na fila conta como não enviado e vai a log só com o código', async t => {
   const logged: string[] = [];
   t.mock.method(console, 'error', (...args: unknown[]) => logged.push(args.map(String).join(' ')));
   const { client } = fakeClient({
     profiles: [{ id: 'u-amanda', name: 'Amanda Reis' }],
     emails: { 'u-amanda': 'amanda@example.com' },
-    rpcError: { code: 'P0001', message: 'destinatário amanda@example.com recusado' },
+    queueError: { code: '23514', message: 'destinatário amanda@example.com recusado' },
   });
   assert.deepEqual(await notifyStockEntryDivergence(notifyInput(), { client }), { notified: 0, recipients: 1 });
   assert.equal(logged.length, 1);
-  assert.ok(logged[0].includes('P0001'));
+  assert.ok(logged[0].includes('23514'));
   assert.ok(!logged[0].includes('amanda@example.com'));
 });
 

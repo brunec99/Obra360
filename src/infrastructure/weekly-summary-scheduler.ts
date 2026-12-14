@@ -3,9 +3,10 @@ import { logRouteError } from './log';
 
 /** Agendador do resumo semanal (12/11/2026, regra 20): um temporizador dentro do próprio servidor do Obra 360,
  * iniciado por `src/instrumentation.ts`. A cada 5 minutos confere o relógio de Brasília; no sábado, das 08:00
- * em diante, monta o resumo e o enfileira na fila de e-mail do Takt Hub. Se o servidor estava fora do ar às
- * 08:00, envia ao voltar, ainda no sábado. Nunca duplica: a fila recusa a mesma semana para a mesma pessoa
- * (chave de idempotência), e este processo lembra a semana que já enviou. Qualquer falha vai para o log e a
+ * em diante, monta o resumo e o grava na fila de e-mail do Obra 360 (`outbound_emails`; quem entrega é o fluxo do
+ * n8n da ATR, pela caixa aplicativo@, `docs/email.md`). Se o servidor estava fora do ar às 08:00, envia ao voltar,
+ * ainda no sábado. Nunca duplica: a fila não grava de novo a mesma semana para a mesma pessoa (chave de
+ * idempotência), e este processo lembra a semana que já enviou. Qualquer falha vai para o log e a
  * tentativa se repete no ciclo seguinte; nada aqui derruba o servidor. */
 
 const LABEL = 'resumo-semanal';

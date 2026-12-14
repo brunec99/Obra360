@@ -11,29 +11,33 @@ import { logRouteError } from '../log';
 import { getServiceClient } from '../repositories/supabase/client';
 import { listInspectors } from '../repositories/supabase/safety-repository';
 import { checklistLink } from './checklist-nc';
+import {
+  OUTBOUND_MAX_HTML as MAX_HTML,
+  OUTBOUND_MAX_SUBJECT as MAX_SUBJECT,
+  OUTBOUND_MAX_TEXT as MAX_TEXT,
+  enqueueOutboundEmail,
+} from './outbound-email';
 
 /** E-mail de embargo do equipamento (01/12/2026, pedido da responsável de SST: "quando a NC for citada pela
  * terceira vez consecutiva considerar um email com copia para o TST e engenheiro sobre a correção do item e
  * embargo do equipamento"). Sai quando uma inspeção NOVA (pelo QR ou pela tela) leva um item à 3ª não
  * conformidade seguida no mesmo equipamento, checklist e local (`embargoTrigger`, `domain/checklist-streak.ts`).
  * Vai para os TSTs da obra e para os engenheiros com a permissão "Aviso de embargo"
- * (`CHECKLIST_EMBARGO_PERMISSION`), sem tirar ninguém (nem quem registrou). A fila do Takt Hub não tem cópia:
+ * (`CHECKLIST_EMBARGO_PERMISSION`), sem tirar ninguém (nem quem registrou). A fila de e-mail não tem cópia:
  * cada pessoa recebe uma linha, e o corpo diz para quem mais foi ("Enviado para"), no papel da cópia.
  *
- * O Obra 360 monta o e-mail inteiro (HTML e texto) e o Takt Hub só entrega, pelo modelo `obra360.html`, o mesmo
- * do relatório semanal (`takt.email_enqueue`, payload `{ html, text }`; até 65000 caracteres de HTML começando
- * por `<!doctype html`, 20000 de texto, assunto de até 200 sem quebra de linha). Mesmas regras do aviso de não
- * conformidade (`checklist-nc.ts`): o endereço vem do Supabase Auth, nenhum endereço nem texto da inspeção vai a
- * log, e o aviso nunca derruba a gravação. */
+ * O Obra 360 monta o e-mail inteiro (HTML e texto) e o grava na fila própria (`outbound_emails`, migração 0076,
+ * por `enqueueOutboundEmail`); quem entrega é o fluxo do n8n da ATR, pela caixa aplicativo@atrincorporadora.com.br
+ * ("ATR · Obra 360 (não responda)"). Até 11/12/2026 saía pela fila do Takt Hub, com o modelo `obra360.html`.
+ * Detalhes em `docs/email.md`. A fila aceita até 65000 caracteres de HTML começando por `<!doctype html`, 20000 de
+ * texto e assunto de até 200 sem quebra de linha. Mesmas regras do aviso de não conformidade (`checklist-nc.ts`): o
+ * endereço vem do Supabase Auth, nenhum endereço nem texto da inspeção vai a log, e o aviso nunca derruba a
+ * gravação. */
 
 export const CHECKLIST_EMBARGO_KIND = 'obra360.checklist_embargo';
-/** O modelo do Takt Hub que só entrega o e-mail já montado. */
-export const CHECKLIST_EMBARGO_TEMPLATE = 'obra360.html';
-/** Teto do JSON `{ html, text }` (a fila aceita 65536 bytes neste modelo): a mesma folga do relatório semanal. */
+/** Teto do JSON `{ html, text }`, em bytes: o mesmo do relatório semanal. Vem da fila do Takt Hub (65536 bytes por
+ * e-mail) e continua na fila própria, por segurança: o e-mail fica bem abaixo do corte do Gmail (~102 KB). */
 export const CHECKLIST_EMBARGO_BUDGET = 60_000;
-const MAX_HTML = 65_000;
-const MAX_TEXT = 20_000;
-const MAX_SUBJECT = 200;
 
 /** A chave identifica a inspeção e a pessoa: repetir o envio não duplica o e-mail. */
 export const checklistEmbargoKey = (runId: string, userId: string) => `${CHECKLIST_EMBARGO_KIND}:${runId}:${userId}`;
@@ -73,7 +77,8 @@ export const embargoRecipientLabel = (person: Pick<ChecklistEmbargoRecipient, 'n
 
 // ─── Montagem (pura) ────────────────────────────────────────────────────────────────────────────────
 
-/** Rodapé padrão dos e-mails do Obra 360 (o mesmo `RODAPE_OBRA360` do Takt Hub). */
+/** Rodapé padrão dos e-mails do Obra 360 (o mesmo `RODAPE_OBRA360` dos modelos do Takt Hub, que entregava até
+ * 11/12/2026). */
 const OBRA360_FOOTER = 'Obra 360 · ATR Incorporadora — mensagem automática, não responda.';
 const INSTRUCTION =
   'Corrigir o item e manter o equipamento embargado até a correção. O equipamento volta a ser liberado com uma inspeção sem essa não conformidade.';
@@ -114,7 +119,7 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 const safeLink = (link: string) => (/^https?:\/\/\S+$/i.test(link) && link.length <= 600 ? link : undefined);
 const bytes = (email: Pick<ChecklistEmbargoEmail, 'html' | 'text'>) =>
   new TextEncoder().encode(JSON.stringify({ html: email.html, text: email.text })).length;
-/** O e-mail cabe no modelo `obra360.html` e na fila? */
+/** O e-mail cabe na fila (`outbound_emails`) e no teto? */
 export const fitsEmbargoLimits = (email: ChecklistEmbargoEmail) =>
   email.html.startsWith('<!doctype html') &&
   email.html.length <= MAX_HTML &&
@@ -307,8 +312,8 @@ function occurrenceText(occurrence: Occurrence, index: number): string[] {
   ];
 }
 
-/** Moldura do Obra 360 (a mesma do Takt Hub e do relatório semanal: faixa azul-escura, listra, rodapé padrão), em
- * 600 px. Tabelas para o layout e estilo inline em tudo, para o Gmail, o Outlook e o Apple Mail desenharem igual. */
+/** Moldura do Obra 360 (a mesma do relatório semanal e da `molduraObra360` do Takt Hub, de quando ele entregava:
+ * faixa azul-escura, listra, rodapé padrão), em 600 px. Tabelas para o layout e estilo inline em tudo, para o Gmail, o Outlook e o Apple Mail desenharem igual. */
 function frameHtml(subject: string, body: string): string {
   return `<!doctype html>
 <html lang="pt-BR">
@@ -353,22 +358,20 @@ async function loadEmbargoRecipients(client: SupabaseClient, workId: string, log
   return mergeEmbargoRecipients(tsts.status === 'fulfilled' ? tsts.value : [], engineers.status === 'fulfilled' ? engineers.value : []);
 }
 
+/** Grava o e-mail de uma pessoa na fila. O endereço é lido do Supabase Auth dentro de `enqueueOutboundEmail`, e a
+ * falha sai só com o código: a mensagem do Auth ou do Postgres pode citar o endereço, e ele não vai a log. */
 async function enqueue(client: SupabaseClient, email: ChecklistEmbargoEmail, runId: string, recipientId: string): Promise<void> {
-  const user = await client.auth.admin.getUserById(recipientId);
-  const address = user.data?.user?.email;
-  // Só o código: a mensagem do Auth ou do Postgres pode citar o endereço, e ele não vai a log.
-  if (user.error || !address) throw new Error(`Destinatário sem e-mail no Supabase Auth (${user.error?.code ?? 'sem endereço'}).`);
-  const { error } = await client.schema('takt').rpc('email_enqueue', {
-    p_kind: CHECKLIST_EMBARGO_TEMPLATE,
-    p_to_email: address,
-    p_subject: email.subject,
-    p_idempotency_key: checklistEmbargoKey(runId, recipientId),
-    p_payload: { html: email.html, text: email.text },
-    p_template: CHECKLIST_EMBARGO_TEMPLATE,
-    p_to_user_id: recipientId,
-    p_available_at: null,
-  });
-  if (error) throw new Error(`Falha ao enfileirar e-mail (${error.code ?? 'sem código'}).`);
+  await enqueueOutboundEmail(
+    {
+      kind: CHECKLIST_EMBARGO_KIND,
+      toUserId: recipientId,
+      subject: email.subject,
+      html: email.html,
+      text: email.text,
+      idempotencyKey: checklistEmbargoKey(runId, recipientId),
+    },
+    client,
+  );
 }
 
 /** Confere se a inspeção nova `run` leva algum item à 3ª não conformidade seguida (contando com `runs`, as inspeções

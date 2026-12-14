@@ -47,6 +47,8 @@ recomendações. As regras 12 a 20 de 12/11 continuam valendo onde o modelo novo
 12. Janela de envio de sábado 08:00 a segunda 07:59.
 13. O Obra 360 monta o e-mail inteiro e o Takt Hub só entrega (modelo `obra360.html`, 64 KB).
 
+> **Desde 11/12/2026** este e-mail sai pela caixa aplicativo@atrincorporadora.com.br ("ATR · Obra 360 (não responda)"), pela fila própria do Obra 360 (`outbound_emails`, migração 0076) e o n8n da ATR, e não mais pela fila do Takt Hub. A "situação do envio" (regra 11) lê as duas filas: a do Obra 360 e, para o histórico, a do Takt. Ver [E-mail pela caixa aplicativo@](email.md).
+
 ### Como funciona agora
 
 1. O agendador (`src/infrastructure/weekly-summary-scheduler.ts`) roda a cada 5 minutos. `weeklySendDue` abre a
@@ -58,11 +60,14 @@ recomendações. As regras 12 a 20 de 12/11 continuam valendo onde o modelo novo
    `buildWeeklyReport` (`src/domain/weekly-report.ts`) monta o relatório. O contrato entre as partes está em
    `src/domain/weekly-report-types.ts`.
 3. Para cada pessoa, `renderWeeklyReport` (`src/domain/weekly-report-render.ts`) desenha o HTML e o texto, e o
-   e-mail vai para `takt.email_enqueue` com `p_kind`/`p_template` `obra360.html` e payload `{ html, text }`. A
-   chave de idempotência continua `obra360.resumo_semanal:<segunda>:<id>`, então a troca de modelo não duplica.
-4. A Edge Function `email-dispatch` do Takt Hub só entrega (`renderObraHtml`, App-Takt).
+   e-mail vai para a fila própria do Obra 360 (`enqueueOutboundEmail`, tabela `outbound_emails`, tipo
+   `obra360.resumo_semanal`; até 10/12/2026 era `takt.email_enqueue` com o modelo `obra360.html`). A chave de
+   idempotência continua `obra360.resumo_semanal:<segunda>:<id>`, então nenhuma das trocas duplica.
+4. O fluxo "Obra 360 · fila de e-mail" do n8n da ATR entrega pela caixa aplicativo@ (até 10/12/2026, a Edge
+   Function `email-dispatch` do Takt Hub). Ver [E-mail pela caixa aplicativo@](email.md).
 5. `GET /api/dashboard/resumo-semanal` devolve a situação do envio de cada admin com a chave
-   (`loadWeeklyDelivery` lê `takt.email_outbox` pela chave de idempotência; a frase vem de
+   (`loadWeeklyDelivery` lê as duas filas, a do Obra 360 e a `takt.email_outbox` para o histórico, pela chave de
+   idempotência, com `loadOutboundRows`; a frase vem de
    `weeklyDeliveryStatus`, no domínio), mostrada embaixo da chave em `users-table.tsx`.
 
 ### Decisões onde o modelo era omisso (01/12/2026)

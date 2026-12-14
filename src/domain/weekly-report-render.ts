@@ -13,9 +13,10 @@ import {
 import { joinList, WEEKLY_VERDICT_LABEL, type WeeklyCell, type WeeklyVerdict } from './weekly-summary';
 
 /** Relatório semanal por e-mail (01/12/2026, modelo aprovado "Relatório semanal do Obra 360", regra 13): o desenho
- * do e-mail inteiro, em HTML e em texto. O Obra 360 monta e o Takt Hub só entrega (modelo `obra360.html`, payload
- * `{ html, text }`). Mesma linguagem visual da moldura do Obra 360 no Takt Hub (`molduraObra360`: faixa azul-escura,
- * listra, rodapé padrão), em 680 px. Para o Gmail (web e apps), o Outlook e o Apple Mail desenharem igual: tabelas
+ * do e-mail inteiro, em HTML e em texto. O Obra 360 monta e grava na fila própria (`outbound_emails`); quem entrega é
+ * o fluxo do n8n da ATR, pela caixa aplicativo@ (até 11/12/2026, o Takt Hub, pelo modelo `obra360.html`). Mesma
+ * linguagem visual da moldura do Obra 360 que o Takt Hub usava (`molduraObra360`: faixa azul-escura, listra, rodapé
+ * padrão), em 680 px. Para o Gmail (web e apps), o Outlook e o Apple Mail desenharem igual: tabelas
  * para o layout, estilo inline em tudo, nenhuma largura fixa além da moldura e todo texto escapado. Puro: recebe o
  * relatório pronto (`buildWeeklyReport`) e não decide número, cor nem ordem.
  *
@@ -28,7 +29,8 @@ import { joinList, WEEKLY_VERDICT_LABEL, type WeeklyCell, type WeeklyVerdict } f
 export const renderedBytes = (email: Pick<RenderedEmail, 'html' | 'text'>) =>
   new TextEncoder().encode(JSON.stringify({ html: email.html, text: email.text })).length;
 
-/** Rodapé padrão dos e-mails do Obra 360 (o mesmo `RODAPE_OBRA360` do Takt Hub). */
+/** Rodapé padrão dos e-mails do Obra 360 (o mesmo `RODAPE_OBRA360` dos modelos do Takt Hub, que entregava até
+ * 11/12/2026). */
 const OBRA360_FOOTER = 'Obra 360 · ATR Incorporadora — mensagem automática, não responda.';
 
 // ─── Cores e estilos (strings reaproveitadas: o tamanho do e-mail conta) ───────────────────────────
@@ -268,8 +270,8 @@ function compose(report: WeeklyReport, options: WeeklyReportRenderOptions, fit: 
   return { subject: report.subject, html: frameHtml(report.subject, html.filter(Boolean).join('\n')), text: text.join('\n') };
 }
 
-/** Moldura do Obra 360 (a mesma do Takt Hub, `molduraObra360(…, "Relatório semanal", 680)`, com as medidas do
- * modelo aprovado: corpo 15 px e margens de 24 px). */
+/** Moldura do Obra 360 (a mesma `molduraObra360(…, "Relatório semanal", 680)` do Takt Hub, de quando ele entregava,
+ * com as medidas do modelo aprovado: corpo 15 px e margens de 24 px). */
 function frameHtml(subject: string, body: string): string {
   return `<!doctype html>
 <html lang="pt-BR">
