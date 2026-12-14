@@ -8,15 +8,37 @@ SGI)", com o guia `n8n-ATR-acesso-Bruno.md` em anexo.
 
 | Parte                                                                                     | Estado                                                    |
 | ----------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Código (fila própria, sete avisos trocados, dois modelos trazidos do Takt Hub)            | pronto no ramo `email-aplicativo-atr`                     |
-| Migração `0076_outbound_emails.sql`                                                       | **criada, não aplicada** no `takt-hub`                    |
-| Senha e LOGIN do papel `obra360_mailer`                                                   | **não definidos** (passo à parte, ver "Papel do n8n")     |
-| Conta do usuário no n8n da ATR e chave da API                                             | **pendente do usuário** (link pessoal no e-mail do Thiago) |
-| Fluxo "Obra 360 · fila de e-mail" no n8n (`n8n/obra360-fila-email.json`)                  | escrito, **não publicado**                                |
-| Teste de ponta a ponta (e-mail real chegando pela caixa aplicativo@)                      | **não feito**                                             |
-| Publicação em produção                                                                    | **não feita**                                             |
+| Código (fila própria, sete avisos trocados, dois modelos trazidos do Takt Hub)            | pronto no ramo `email-aplicativo-atr`, **não publicado**  |
+| Migração `0076_outbound_emails.sql`                                                       | **aplicada no `takt-hub` em 14/12/2026**                  |
+| Senha e LOGIN do papel `obra360_mailer`                                                   | definidos em 14/12/2026 (senha só no `.env.local` e no n8n) |
+| Conta do usuário no n8n da ATR e chave da API                                             | feitas em 14/12/2026 (chave "Claudia", 90 dias)           |
+| Credencial "Obra 360 · banco (obra360_mailer)" no n8n                                     | criada em 14/12/2026 (`wrLxU3Iul0g96W67`)                 |
+| Fluxo "Obra 360 · fila de e-mail" no n8n (`8s1WGDXSZz8wddQO`)                             | criado; **não liga** até o Thiago publicar o subfluxo     |
+| Teste de ponta a ponta (e-mail real chegando pela caixa aplicativo@)                      | **feito em 14/12/2026 09h43** (execução manual)           |
+| Publicação em produção                                                                    | **não feita** (espera o fluxo ligado)                     |
 
 Atualize esta tabela a cada passo.
+
+### 14/12/2026: aplicação e teste
+
+- **0076 aplicada** no `takt-hub` pelo pooler, numa transação, junto com o `alter role obra360_mailer login password`.
+  Conferido no catálogo: tabela com RLS, as duas funções, papel com login, limite de 3 conexões e sem herança;
+  `anon` e `authenticated` sem EXECUTE nas funções e sem leitura da tabela; `service_role` lê e grava.
+- **Entrando como `obra360_mailer`** pelo pooler: `outbound_email_claim(1)` responde; ler `outbound_emails` ou `works`
+  dá `42501 permission denied`.
+- **n8n da ATR é a versão 2.49.9.** Não existe o escopo `workflow:execute` do guia do Thiago: a chave "Claudia" tem
+  `workflow:create/read/update/list/activate/deactivate`, `execution:read/list` e `credential:create` (criada pelo
+  usuário). A interface fica atrás do Cloudflare Access; `/api/v1` não (responde direto com a chave).
+- **O fluxo não liga:** `POST /workflows/{id}/activate` responde 400, "Node "Enviar e-mail ATR" references workflow
+  kVMfgqoE4odhnNuD ... which is not published. Please publish all referenced sub-workflows first." No n8n 2.x um fluxo
+  publicado só chama subfluxo publicado. O subfluxo é do Thiago; só ele publica.
+- **Execução manual (botão Execute):** os cinco nós rodaram com 1 item cada; a linha de teste (`obra360.teste_envio`)
+  ficou `sent`/`enviado` e o e-mail chegou à caixa de entrada do usuário (não ao spam) às 09h43, como
+  **"ATR · Obra 360 (não responda)" <aplicativo@atrincorporadora.com.br>**. O subfluxo acrescenta, depois do rodapé do
+  Obra 360, o rodapé da ATR: "Mensagem automática. Respostas a este e-mail são repassadas ao setor responsável uma vez
+  por dia; para assuntos urgentes, fale direto com a ATR." Ficam os dois; o manual da Claudia foi ajustado a ele.
+- **Por que não publicar o código antes:** com o fluxo desligado, os e-mails ficariam parados na fila nova (só sairiam
+  por execução manual). A produção segue na fila do Takt até o fluxo ligar.
 
 ## Antes e depois
 
@@ -157,7 +179,8 @@ update outbound_emails set status = 'pending', attempts = 0, available_at = now(
 
 ## Pendências
 
-- Os passos 1 a 5 de "Como publicar".
+- O Thiago publicar o subfluxo `kVMfgqoE4odhnNuD`; depois `node scripts/n8n/publicar-fluxo-email.mjs fluxo --ativar` e
+  publicar o código (passo 5 de "Como publicar").
 - Conferir no primeiro envio real: o que o subfluxo faz com o HTML completo (onde entra o rodapé da ATR) e se o
   `retido_teste` aparece (modo de teste do subfluxo).
 - Linhas antigas: a tabela guarda o HTML de cada e-mail. Se crescer demais, limpar `html` e `text_body` das linhas

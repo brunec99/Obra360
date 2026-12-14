@@ -251,7 +251,7 @@ Desde 11/12/2026 todo e-mail automático do Obra 360 sai da caixa **aplicativo@a
 
 O e-mail não sai na hora do clique: o sistema o põe numa fila, e a fila é esvaziada **a cada minuto**. O normal é chegar em até 2 minutos. Se a entrega falhar, o sistema tenta de novo sozinho (até 5 vezes, com intervalos de 5 a 20 minutos). Endereço inválido não é tentado de novo.
 
-**Não responda** a esses e-mails: ninguém lê as respostas para atender pedidos. Para falar com quem gerou o aviso, use o próprio sistema (a conversa do card, por exemplo) ou fale com a pessoa.
+**Não responda** a esses e-mails para pedir algo: as respostas só são repassadas ao setor responsável uma vez por dia (é o que diz o rodapé da ATR, embaixo do do Obra 360). Para falar com quem gerou o aviso, use o próprio sistema (a conversa do card, por exemplo) ou fale direto com a pessoa; para algo urgente, fale direto com a ATR.
 
 ## Quais avisos existem
 
