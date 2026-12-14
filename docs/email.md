@@ -37,6 +37,9 @@ Atualize esta tabela a cada passo.
   **"ATR · Obra 360 (não responda)" <aplicativo@atrincorporadora.com.br>**. O subfluxo acrescenta, depois do rodapé do
   Obra 360, o rodapé da ATR: "Mensagem automática. Respostas a este e-mail são repassadas ao setor responsável uma vez
   por dia; para assuntos urgentes, fale direto com a ATR." Ficam os dois; o manual da Claudia foi ajustado a ele.
+- **Pedido ao Thiago enviado em 14/12/2026** (resposta no e-mail "Acesso ao n8n da ATR (Obra 360 e SGI)"): publicar o
+  subfluxo `kVMfgqoE4odhnNuD`, com o erro do n8n e a observação do escopo `workflow:execute`. Antes disso ele tinha
+  liberado o e-mail do usuário na tela de proteção (Cloudflare Access) do n8n, que segurava o código de acesso.
 - **Por que não publicar o código antes:** com o fluxo desligado, os e-mails ficariam parados na fila nova (só sairiam
   por execução manual). A produção segue na fila do Takt até o fluxo ligar.
 
