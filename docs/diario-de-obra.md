@@ -620,4 +620,5 @@ Validação: `tests/daily-report-previous.test.ts` (9 testes) e a tela conferida
 simulados. No teste da tela, o dia sem diário abriu às 07:00; o "Copiar anterior (12/12)" trouxe a
 betoneira em uso, a grua quebrada e a escavadeira parada e depois ficou desabilitado; a foto sem local,
 ao ganhar o local, ficou marcada também depois de gravada; desmarcada e trocada de local, continuou
-desmarcada. Falta o uso real logado.
+desmarcada. **Publicado em 14/12/2026 como V1.34.1 (`27a489abdedb`)**, sobre a V1.33.4 (`e7e36c0af356`).
+Falta o uso real logado.
