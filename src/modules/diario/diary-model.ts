@@ -12,6 +12,7 @@ import {
   type DailyCrew,
   type DailyDaySummary,
   type DailyPhotoView,
+  type DailyPrevious,
   type DailyReport,
   type DailyReportCommand,
   type DailyReportResponse,
@@ -49,6 +50,9 @@ export interface DiaryDay {
   crews: DailyCrew[];
   days: DailyDaySummary[];
   support: DailySupport;
+  /** O que o dia aproveita dos diários anteriores (14/12/2026). Falta no dia guardado no aparelho antes disso e
+   * no dia aberto sem sinal pelo pacote: aí não há "Copiar anterior" e a jornada sugerida é a fixa. */
+  previous?: DailyPrevious;
   savedAt: string;
   /** Montado do pacote de apoio, sem leitura do servidor para esta data (aberto sem sinal). */
   fromPackage?: boolean;
@@ -67,8 +71,8 @@ export interface DiaryPackage {
 type AvailableResponse = Extract<DailyReportResponse, { available: true }>;
 
 export function dayFromResponse(workId: string, response: AvailableResponse, now = new Date()): DiaryDay {
-  const { canEdit, canAdmin, today, date, report, photos, crews, days, support } = response;
-  return { workId, date, today, canEdit, canAdmin, report, photos, crews, days, support, savedAt: now.toISOString() };
+  const { canEdit, canAdmin, today, date, report, photos, crews, days, support, previous } = response;
+  return { workId, date, today, canEdit, canAdmin, report, photos, crews, days, support, previous, savedAt: now.toISOString() };
 }
 
 /** Junta os resumos de dias: a leitura nova vale para os 60 dias que ela cobre; fora deles fica o que já havia. */
@@ -577,7 +581,8 @@ export function applyResult(day: DiaryDay, result: DailyCommandResult & { photos
  * id que o diário terá se ainda não existe nem no servidor nem na fila. */
 export function localDay(day: DiaryDay, queue: readonly QueuedOperation[], freshId: string): DiaryView {
   const own = queue.filter(queued => queued.workId === day.workId);
-  let content = day.report ? dailyContentOf(day.report) : emptyDailyContent();
+  // Dia sem diário: a jornada sugerida é a do último diário da obra (14/12/2026).
+  let content = day.report ? dailyContentOf(day.report) : emptyDailyContent(day.previous?.shiftTimes);
   let reportId = day.report?.id ?? freshId;
   let baseVersion = day.report?.version ?? null;
   let photos: DiaryPhoto[] = day.photos.map(photo => ({ ...photo, local: false, held: false }));

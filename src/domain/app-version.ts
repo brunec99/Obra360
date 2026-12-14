@@ -41,7 +41,19 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.34.1',
+    date: '2026-12-14',
+    level: 'feature',
+    title: 'Diário de Obra: copiar os equipamentos do dia anterior',
+    changes: [
+      'Equipamentos (2.4): o botão “Copiar anterior” repete os equipamentos do último diário da obra, com a quantidade e a situação (em uso, parado ou quebrado). O que o dia já tem não se repete.',
+      'Clima e jornada: o diário novo já vem com o horário do último diário da obra em cada turno. Quem entra às 7h lança 07:00 uma vez e os próximos dias vêm assim.',
+      'Fotos: ao escolher o local, a foto já vem marcada para o Relatório Fotográfico; desmarque só a que não deve ir.',
+    ],
+  },
+  {
     version: '1.33.4',
+    commit: 'e7e36c0af356',
     date: '2026-12-12',
     level: 'fix',
     title: 'Histograma: Empresa e Função em lista suspensa',

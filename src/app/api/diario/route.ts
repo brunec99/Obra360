@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { canAdminDailyReport, canWriteDailyReport, crewsOfDay } from '@/application/use-cases/daily-report-commands';
-import type { DailyReportResponse } from '@/domain/daily-report';
+import { EMPTY_DAILY_PREVIOUS, type DailyReportResponse } from '@/domain/daily-report';
 import { validateDate } from '@/domain/validation';
 import { getAuthUser } from '@/infrastructure/auth/supabase-server';
 import { todayInSaoPaulo } from '@/infrastructure/clock';
@@ -10,6 +10,7 @@ import { SupabasePlanningRepository } from '@/infrastructure/repositories/supaba
 import {
   DailyReportUnavailableError,
   loadDailyDays,
+  loadDailyPrevious,
   loadDailyReport,
   signDailyPhotos,
 } from '@/infrastructure/repositories/supabase/daily-report-repository';
@@ -20,8 +21,9 @@ export const maxDuration = 60;
 
 /** O diário de uma obra num dia (`?workId=&date=`, a data padrão é hoje em São Paulo): o diário e as fotos
  * (nulo e vazio se o dia ainda não tem), a mão de obra do dia lida do histograma (só leitura desde 04/12/2026: quem
- * preenche é a lista de presença do Histograma), os diários dos 60 dias
- * até a data e o apoio (listas do Sienge, locais, ligações, sugestões). Lê quem tem o módulo e a obra;
+ * preenche é a lista de presença do Histograma), os diários dos 60 dias até a data, o que o dia aproveita dos
+ * diários anteriores (equipamentos e jornada, 14/12/2026) e o apoio (listas do Sienge, locais, ligações,
+ * sugestões). Lê quem tem o módulo e a obra;
  * `canEdit` e `canAdmin` só escondem botões — quem barra são as rotas de gravação. O Sienge nunca derruba
  * esta rota: sem ele as listas vêm vazias e `support.supportError` explica. Sem a migração 0059 (ou sem o
  * histograma, 0045) responde "indisponível". */
@@ -54,11 +56,16 @@ export async function GET(request: NextRequest) {
     return dailyError('Data inválida.', 400);
   }
   try {
-    const [current, headcount, days] = await Promise.all([
+    const [current, headcount, days, previous] = await Promise.all([
       loadDailyReport(workId, date),
       // Só o dia: a mão de obra do diário é a do histograma naquele dia (sem sugestões desde 04/12/2026).
       loadHeadcountRange(workId, date, date),
       loadDailyDays(workId, date),
+      // Só ajuda a preencher ("Copiar anterior" e a jornada sugerida): falha aqui não derruba o diário.
+      loadDailyPrevious(workId, date).catch(error => {
+        logRouteError('GET /api/diario (anteriores)', error, { actorId: profile.id, workId, date });
+        return EMPTY_DAILY_PREVIOUS;
+      }),
     ]);
     const [photos, support] = await Promise.all([
       signDailyPhotos(current.photos),
@@ -75,6 +82,7 @@ export async function GET(request: NextRequest) {
       crews: crewsOfDay(headcount.entries, date),
       days,
       support,
+      previous,
     };
     return NextResponse.json(body, { headers: dailyHeaders });
   } catch (error) {

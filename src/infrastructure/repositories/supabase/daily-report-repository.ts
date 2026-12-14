@@ -1,12 +1,14 @@
 import {
   DAILY_BUCKET,
   dailyPhotoPaths,
+  dailyPreviousOf,
   type DailyCompanyLink,
   type DailyDaySummary,
   type DailyLocal,
   type DailyPhoto,
   type DailyPhotoSiengeStatus,
   type DailyPhotoView,
+  type DailyPrevious,
   type DailyReport,
   type DailyReportMutation,
   type DailyReportPlanData,
@@ -333,6 +335,30 @@ export async function loadDailyDays(workId: string, untilDate: string, days = 60
     photos: count.get(row.id)?.photos ?? 0,
     photosPending: count.get(row.id)?.pending ?? 0,
   }));
+}
+
+/** Quantos diários anteriores a leitura de `loadDailyPrevious` olha: basta para achar o último com
+ * equipamento e a jornada de cada turno sem trazer a obra inteira. */
+const PREVIOUS_LOOKBACK = 20;
+
+/** O que o diário de `date` aproveita dos anteriores da obra (14/12/2026): os equipamentos do último diário que
+ * teve equipamento ("Copiar anterior") e a jornada de cada turno (sugestão do diário novo). Só lê. */
+export async function loadDailyPrevious(workId: string, date: string): Promise<DailyPrevious> {
+  const { data, error } = await getServiceClient()
+    .from(REPORTS)
+    .select('report_date,shifts,equipments')
+    .eq('work_id', workId)
+    .lt('report_date', date)
+    .order('report_date', { ascending: false })
+    .limit(PREVIOUS_LOOKBACK);
+  check(error, 'ler os diários anteriores');
+  return dailyPreviousOf(
+    ((data ?? []) as { report_date: string; shifts: unknown; equipments: unknown }[]).map(row => ({
+      date: row.report_date,
+      shifts: Array.isArray(row.shifts) ? row.shifts : [],
+      equipments: Array.isArray(row.equipments) ? row.equipments : [],
+    })),
+  );
 }
 
 /** Dashboards (01/12/2026, Diário de Obra no Dashboard geral): os diários com data de `from` a `to`, as fotos

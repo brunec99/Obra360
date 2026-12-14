@@ -748,6 +748,7 @@ export function DiaryEditor({
             shifts={content.shifts}
             rainfall={content.rainfall}
             problems={problems}
+            shiftTimes={day.previous?.shiftTimes}
             disabled={!editable}
             onShifts={shifts => update({ shifts })}
             onRainfall={rainfall => update({ rainfall })}
@@ -764,6 +765,7 @@ export function DiaryEditor({
             equipments={content.equipments}
             types={support.equipmentTypes}
             resourceMode={(support.equipmentMode ?? support.dailyMode) === 'resource'}
+            previous={day.previous?.equipments}
             disabled={!editable}
             onChange={equipments => update({ equipments })}
           />

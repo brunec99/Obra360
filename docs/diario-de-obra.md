@@ -323,15 +323,20 @@ Obra 360 quando o sinal volta. Subir para o Obra 360 não é enviar ao Sienge.
 - **Dia e situação:** um diário por obra e dia, em rascunho ou enviado (com o número do Sienge). A tela
   lista os diários dos 60 dias até a data.
 - **Clima e jornada:** turnos manhã, tarde e noite, cada um com início, fim e clima (Aberto, Chuva leve,
-  Chuva forte, Impraticável). O diário novo vem com manhã (08:00–12:00) e tarde (13:00–17:00), a jornada
-  que o Atmos lançava no Sienge. Índice pluviométrico em mm, opcional.
+  Chuva forte, Impraticável). O diário novo vem com manhã e tarde, na jornada do **último diário da obra**
+  em cada turno (14/12/2026); sem diário anterior com o turno, vale a fixa: manhã 08:00–12:00, tarde
+  13:00–17:00 e noite 18:00–22:00, a jornada que o Atmos lançava no Sienge. Índice pluviométrico em mm,
+  opcional.
 - **Atividades:** trazidas dos compromissos do curto prazo da semana ou avulsas, com local (Locais da
   obra), quantidade, unidade e observação.
 - **Mão de obra:** as linhas do histograma do dia (empresa × função), só leitura desde 04/12/2026: vêm da
   lista de presença copiada no Histograma, com o link para a lista do dia.
-- **Equipamentos:** tipo (lista do Sienge), quantidade e situação (Em uso, Parado, Quebrado).
+- **Equipamentos:** tipo (lista do Sienge), quantidade e situação (Em uso, Parado, Quebrado). O botão
+  **"Copiar anterior"** (14/12/2026) repete os equipamentos do último diário da obra que teve equipamento,
+  com a quantidade e a situação.
 - **Ocorrências:** tipo (lista do Sienge) e descrição.
-- **Observações** e **fotos** com descrição e local.
+- **Observações** e **fotos** com descrição e local. Foto que ganha local entra com **"Mostrar no
+  Relatório Fotográfico"** marcada (14/12/2026); quem não quer a foto no relatório desmarca.
 - **Conferência e envio:** a tela monta o mesmo corpo que o servidor vai enviar e mostra o que impede o
   envio e o que vai ficar de fora; o botão **"Enviar ao Sienge"** cria o diário e manda as fotos.
 - **Ligações com o Sienge**, feitas na própria tela: o usuário do Sienge de quem preenche, o local da
@@ -579,3 +584,40 @@ Em 24/11/2026, no branch `diario-de-obra`:
 - Ferramentas da assistente (Claudia) para ler ou preencher o diário: hoje ela só explica a tela pelo
   manual.
 - O diário nos dashboards (aba 0 e Dashboard geral) e no resumo semanal.
+
+## Copiar anterior, jornada do último diário e foto marcada (14/12/2026)
+
+Sugestões de quem preenche o diário na obra, feitas sem migração:
+
+1. **"Copiar anterior" nos equipamentos.** O botão fica ao lado de "+ Equipamento" com a data do diário de
+   onde copia, por exemplo "Copiar anterior (12/12)". Ele traz o **último diário antes da data que teve
+   equipamento**: um dia sem equipamento no meio, como um sábado, não esconde o anterior. Cada linha vem
+   com tipo, quantidade e situação (Em uso, Parado, Quebrado). As linhas que o dia já tem, com o mesmo tipo
+   e a mesma situação, não se repetem, e o botão fica desabilitado quando não há mais nada a copiar. Vale
+   o limite de 40 linhas por diário. Regra em `copyPreviousEquipments`.
+2. **Jornada do último diário.** Antes, o diário novo sempre vinha com manhã das 08:00 às 12:00 e tarde
+   das 13:00 às 17:00. Esses horários são **fixos no Obra 360** (`DAILY_SHIFT_DEFAULT`) e **não vêm do
+   Sienge**, e a obra que entra às 7h tinha de corrigir todo dia. Agora o diário novo sugere, em cada
+   turno, o horário do **último diário da obra que teve aquele turno**: basta lançar 07:00 uma vez para os
+   próximos dias já virem assim. Ligar um turno desligado (a noite, por exemplo) também sugere o último
+   horário dele. A jornada fixa só vale quando a obra ainda não tem diário com o turno. Regra em
+   `dailyPreviousOf`, `dailyShiftSuggestion` e `emptyDailyContent(shiftTimes)`.
+3. **"Mostrar no Relatório Fotográfico" marcada.** A foto já nascia marcada, mas sem local o servidor
+   grava a caixa desmarcada (foto sem local não vai ao relatório). Quando a pessoa digitava a descrição
+   antes de escolher o local, a foto subia sem local, voltava desmarcada e continuava assim depois de
+   escolhido o local, e a foto ficava fora do relatório sem ninguém notar. Agora, quando a foto **ganha um
+   local**, a caixa é marcada. Trocar de um local para outro mantém a escolha da pessoa. As fotos já
+   gravadas não mudam.
+
+Como funciona: `GET /api/diario` passa a devolver `previous` (`DailyPrevious`), lido por
+`loadDailyPrevious`, que olha os 20 diários anteriores à data. Uma falha nessa leitura é registrada no log e
+devolve `previous` vazio, sem derrubar o diário. O dia guardado no aparelho antes desta versão e o dia
+aberto sem sinal pelo pacote não têm `previous`: nesses casos não aparece o "Copiar anterior" e a jornada
+sugerida é a fixa. Um diário do dia anterior que ainda está só na fila do aparelho também não conta, porque
+o servidor ainda não o tem.
+
+Validação: `tests/daily-report-previous.test.ts` (9 testes) e a tela conferida no navegador com dados
+simulados. No teste da tela, o dia sem diário abriu às 07:00; o "Copiar anterior (12/12)" trouxe a
+betoneira em uso, a grua quebrada e a escavadeira parada e depois ficou desabilitado; a foto sem local,
+ao ganhar o local, ficou marcada também depois de gravada; desmarcada e trocada de local, continuou
+desmarcada. Falta o uso real logado.

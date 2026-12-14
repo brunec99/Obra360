@@ -1,22 +1,25 @@
 'use client';
 import Link from 'next/link';
 import { useCallback, type ReactNode } from 'react';
-import { Camera, ImageOff, ImagePlus, LoaderCircle, Plus, RotateCcw, Trash2, Users, X } from 'lucide-react';
+import { Camera, Copy, ImageOff, ImagePlus, LoaderCircle, Plus, RotateCcw, Trash2, Users, X } from 'lucide-react';
 import {
+  copyPreviousEquipments,
   DAILY_EQUIPMENT_STATUS,
   DAILY_EQUIPMENT_STATUS_LABEL,
   DAILY_LIMITS,
-  DAILY_SHIFT_DEFAULT,
   DAILY_SHIFT_KEYS,
   DAILY_SHIFT_LABEL,
   DAILY_UNITS,
   DAILY_WEATHER_KEYS,
   DAILY_WEATHER_LABEL,
+  dailyShiftSuggestion,
   type DailyCrew,
   type DailyEquipment,
   type DailyEvent,
   type DailyLocal,
+  type DailyPrevious,
   type DailyShift,
+  type DailyShiftTimes,
   type DailySupport,
   type DailyTask,
   type DailyWeather,
@@ -143,6 +146,7 @@ export function ShiftsSection({
   shifts,
   rainfall,
   problems,
+  shiftTimes,
   disabled,
   onShifts,
   onRainfall,
@@ -150,6 +154,8 @@ export function ShiftsSection({
   shifts: DailyShift[];
   rainfall: number | null;
   problems: string[];
+  /** Jornada do último diário da obra em cada turno: é a que o turno ligado agora sugere (14/12/2026). */
+  shiftTimes?: DailyShiftTimes;
   disabled: boolean;
   onShifts: (shifts: DailyShift[]) => void;
   onRainfall: (rainfall: number | null) => void;
@@ -173,7 +179,7 @@ export function ShiftsSection({
                   onChange={event =>
                     onShifts(
                       event.target.checked
-                        ? [...shifts, { key, ...DAILY_SHIFT_DEFAULT[key], weather: 'fine' }]
+                        ? [...shifts, { key, ...dailyShiftSuggestion(key, shiftTimes), weather: 'fine' }]
                         : shifts.filter(item => item.key !== key),
                     )
                   }
@@ -552,6 +558,7 @@ export function EquipmentsSection({
   equipments,
   types,
   resourceMode = false,
+  previous = null,
   disabled,
   onChange,
 }: {
@@ -559,9 +566,12 @@ export function EquipmentsSection({
   types: SiengeOption[];
   /** Obra da Dreamis (05/12/2026): a lista são os insumos de equipamento do orçamento, os mais usados primeiro. */
   resourceMode?: boolean;
+  /** Equipamentos do último diário anterior que teve algum: o botão "Copiar anterior" repete (14/12/2026). */
+  previous?: DailyPrevious['equipments'];
   disabled: boolean;
   onChange: (equipments: DailyEquipment[]) => void;
 }) {
+  const toCopy = previous ? copyPreviousEquipments(equipments, previous.equipments, () => '').length - equipments.length : 0;
   return (
     <Section id="diario-equipamentos" title="Equipamentos" note={`${equipments.length} no dia`}>
       {equipments.map((equipment, index) => (
@@ -607,7 +617,23 @@ export function EquipmentsSection({
         (types.length === 0 ? (
           <Hint tone="warning">{resourceMode ? NO_RESOURCES : NO_TYPES}</Hint>
         ) : (
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
+            {previous && (
+              <button
+                type="button"
+                className={addClass}
+                disabled={toCopy === 0}
+                title={
+                  toCopy === 0
+                    ? `Os equipamentos do diário de ${formatDay(previous.date, false)} já estão no dia.`
+                    : `Repete os equipamentos do diário de ${formatDay(previous.date, false)}, com a quantidade e a situação.`
+                }
+                onClick={() => onChange(copyPreviousEquipments(equipments, previous.equipments, () => crypto.randomUUID()))}
+              >
+                <Copy size={16} aria-hidden /> Copiar anterior
+                <span className="text-xs font-normal text-slate-500">({formatDay(previous.date, false)})</span>
+              </button>
+            )}
             <button
               type="button"
               className={addClass}
@@ -857,7 +883,15 @@ export function PhotosSection({
                     locals={locals}
                     disabled={locked}
                     label={`Local da foto ${index + 1}`}
-                    onChange={localId => onChange(photo, { ...fields, localId })}
+                    // Foto que ganha local entra marcada no Relatório Fotográfico (14/12/2026): sem local o servidor
+                    // grava a caixa desmarcada, e ela ficava assim quando o local vinha depois da descrição.
+                    onChange={localId =>
+                      onChange(photo, {
+                        ...fields,
+                        localId,
+                        showInReports: photo.localId === null && localId !== null ? true : fields.showInReports,
+                      })
+                    }
                   />
                   {photo.localId !== null ? (
                     <label className="flex min-h-11 items-center gap-2 text-sm font-medium text-slate-700">

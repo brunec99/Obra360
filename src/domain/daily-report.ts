@@ -18,7 +18,8 @@ import type { SiengeAccount, SiengeDailyMode } from './sienge-account';
 export const DAILY_SHIFT_KEYS = ['morning', 'afternoon', 'night'] as const;
 export type DailyShiftKey = (typeof DAILY_SHIFT_KEYS)[number];
 export const DAILY_SHIFT_LABEL: Record<DailyShiftKey, string> = { morning: 'Manhã', afternoon: 'Tarde', night: 'Noite' };
-/** Jornada sugerida ao ligar um turno (a que o Atmos lançava no Sienge). */
+/** Jornada sugerida quando a obra ainda não tem diário com o turno (a que o Atmos lançava no Sienge). Depois
+ * do primeiro diário, vale a jornada do último (`dailyShiftSuggestion`). */
 export const DAILY_SHIFT_DEFAULT: Record<DailyShiftKey, { startTime: string; finishTime: string }> = {
   morning: { startTime: '08:00', finishTime: '12:00' },
   afternoon: { startTime: '13:00', finishTime: '17:00' },
@@ -321,6 +322,8 @@ export type DailyReportResponse =
       /** Diários dos 60 dias até a data, do mais novo para o mais antigo. */
       days: DailyDaySummary[];
       support: DailySupport;
+      /** O que o dia aproveita dos diários anteriores (14/12/2026). Opcional: falha na leitura não derruba a rota. */
+      previous?: DailyPrevious;
     };
 
 /** Resposta de POST /api/diario/commands: o estado novo do que o comando tocou. */
@@ -349,10 +352,81 @@ export const DAILY_READ_ONLY_MESSAGE = 'Seu perfil é de consulta: você vê o d
 export const DAILY_SENT_MESSAGE =
   'Este diário já foi enviado ao Sienge e está travado. Para corrigir, um administrador precisa excluí-lo do Sienge e reabrir.';
 
-export const emptyDailyContent = (): DailyContent => ({
+/** Jornada de um turno: `HH:mm` a `HH:mm`. */
+export type DailyShiftTimes = Partial<Record<DailyShiftKey, { startTime: string; finishTime: string }>>;
+
+/** O que o diário de um dia aproveita dos diários anteriores da obra (14/12/2026, sugestões de quem preenche):
+ * - `equipments`: o último diário antes da data que teve equipamento, para o botão "Copiar anterior";
+ * - `shiftTimes`: a jornada de cada turno no último diário que teve aquele turno. O diário novo sugere esses
+ *   horários no lugar dos fixos (`DAILY_SHIFT_DEFAULT`): a obra que entra às 7h lança 07:00 uma vez e os
+ *   próximos dias já vêm assim. */
+export interface DailyPrevious {
+  equipments: { date: string; equipments: DailyEquipment[] } | null;
+  shiftTimes: DailyShiftTimes;
+}
+
+export const EMPTY_DAILY_PREVIOUS: DailyPrevious = { equipments: null, shiftTimes: {} };
+
+const SHIFT_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** Monta `DailyPrevious` dos diários anteriores, do mais novo para o mais antigo. Linha com horário fora do
+ * formato ou com o fim antes do início não conta (o servidor não grava assim, mas o banco é lido como veio). */
+export function dailyPreviousOf(
+  rows: readonly { date: string; shifts: readonly DailyShift[]; equipments: readonly DailyEquipment[] }[],
+): DailyPrevious {
+  const ordered = [...rows].sort((a, b) => b.date.localeCompare(a.date));
+  const withEquipment = ordered.find(row => row.equipments.length > 0);
+  const shiftTimes: DailyShiftTimes = {};
+  for (const row of ordered)
+    for (const shift of row.shifts) {
+      if (!DAILY_SHIFT_KEYS.includes(shift.key) || shiftTimes[shift.key]) continue;
+      if (!SHIFT_TIME.test(shift.startTime) || !SHIFT_TIME.test(shift.finishTime) || shift.finishTime <= shift.startTime) continue;
+      shiftTimes[shift.key] = { startTime: shift.startTime, finishTime: shift.finishTime };
+    }
+  return {
+    equipments: withEquipment
+      ? {
+          date: withEquipment.date,
+          equipments: withEquipment.equipments.map(({ id, typeId, typeLabel, quantity, status }) => ({
+            id,
+            typeId,
+            typeLabel,
+            quantity,
+            status,
+          })),
+        }
+      : null,
+    shiftTimes,
+  };
+}
+
+/** Jornada sugerida ao ligar um turno: a do último diário da obra que teve o turno; sem ele, a fixa. */
+export const dailyShiftSuggestion = (key: DailyShiftKey, shiftTimes: DailyShiftTimes = {}) => shiftTimes[key] ?? DAILY_SHIFT_DEFAULT[key];
+
+/** "Copiar anterior" nos equipamentos: acrescenta ao dia as linhas do diário anterior (tipo, quantidade e
+ * situação) que o dia ainda não tem. Linha igual é a do mesmo tipo e da mesma situação, então clicar duas
+ * vezes não duplica nada. Respeita o limite de linhas do diário. `newId` dá o id de cada linha copiada. */
+export function copyPreviousEquipments(
+  current: readonly DailyEquipment[],
+  previous: readonly DailyEquipment[],
+  newId: () => string,
+): DailyEquipment[] {
+  const key = (equipment: DailyEquipment) => `${equipment.typeId}|${equipment.status}`;
+  const present = new Set(current.map(key));
+  const out = [...current];
+  for (const equipment of previous) {
+    if (out.length >= DAILY_LIMITS.equipments) break;
+    if (present.has(key(equipment))) continue;
+    present.add(key(equipment));
+    out.push({ ...equipment, id: newId() });
+  }
+  return out;
+}
+
+export const emptyDailyContent = (shiftTimes: DailyShiftTimes = {}): DailyContent => ({
   shifts: [
-    { key: 'morning', ...DAILY_SHIFT_DEFAULT.morning, weather: 'fine' },
-    { key: 'afternoon', ...DAILY_SHIFT_DEFAULT.afternoon, weather: 'fine' },
+    { key: 'morning', ...dailyShiftSuggestion('morning', shiftTimes), weather: 'fine' },
+    { key: 'afternoon', ...dailyShiftSuggestion('afternoon', shiftTimes), weather: 'fine' },
   ],
   rainfall: null,
   notes: '',

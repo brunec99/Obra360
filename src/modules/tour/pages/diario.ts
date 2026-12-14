@@ -17,7 +17,7 @@ export const steps: TourStep[] = [
   {
     target: 'diario-turnos',
     title: 'Clima e jornada',
-    body: 'Ligue os turnos trabalhados (manhã, tarde, noite) e informe início, fim e clima de cada um; o índice pluviométrico, em milímetros, fica ao lado. Pelo menos um turno é obrigatório para o Sienge aceitar o diário.',
+    body: 'Ligue os turnos trabalhados (manhã, tarde, noite) e informe início, fim e clima de cada um. O diário novo já vem com o horário do último diário da obra em cada turno. O índice pluviométrico, em milímetros, fica ao lado. Pelo menos um turno é obrigatório para o Sienge aceitar o diário.',
   },
   {
     target: 'diario-mao-de-obra',
@@ -27,7 +27,7 @@ export const steps: TourStep[] = [
   {
     target: 'diario-fotos',
     title: 'Fotos',
-    body: 'Cada foto leva descrição e local. Foto sem local, ou com local ainda não ligado ao local do Sienge, sobe para o diário mas não entra no Relatório Fotográfico do Sienge. Foto nova pode entrar mesmo depois do envio.',
+    body: 'Cada foto leva descrição e local. Ao escolher o local, a foto já vem marcada para o Relatório Fotográfico; desmarque só a que não deve ir. Foto sem local, ou com local ainda não ligado ao local do Sienge, sobe para o diário mas não entra no Relatório Fotográfico do Sienge. Foto nova pode entrar mesmo depois do envio.',
   },
   {
     target: 'diario-enviar',

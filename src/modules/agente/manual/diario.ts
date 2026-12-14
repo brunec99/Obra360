@@ -73,6 +73,9 @@ A assistente ainda não lê nem preenche o diário: ela explica a tela por este 
       'atividades do diário',
       'mão de obra do diário',
       'editar mão de obra do diário',
+      'copiar anterior',
+      'copiar equipamentos',
+      'horário da jornada',
       'lista de presença no diário',
       'diário sem mão de obra',
       'equipamentos do diário',
@@ -88,7 +91,8 @@ Escolha a **data** no topo da tela (abre em hoje). A tela mostra também os diá
 
 ### Clima e jornada
 
-- Ligue os **turnos** trabalhados: **Manhã**, **Tarde** e **Noite**. Um diário novo já vem com manhã (08:00 às 12:00) e tarde (13:00 às 17:00); a noite sugere 18:00 às 22:00.
+- Ligue os **turnos** trabalhados: **Manhã**, **Tarde** e **Noite**. Um diário novo já vem com manhã e tarde, no **horário do último diário da obra** em cada turno: se a obra entra às 7h, basta lançar 07:00 uma vez e os próximos dias já vêm assim. Ligar a noite também sugere o último horário dela.
+- Esse horário sugerido **não vem do Sienge** e não tem cadastro: é o Obra 360 que repete o último diário. Quando a obra ainda não tem diário com o turno, vale o horário fixo: manhã 08:00 às 12:00, tarde 13:00 às 17:00 e noite 18:00 às 22:00.
 - Em cada turno, informe **início**, **fim** e o **clima**: Aberto, Chuva leve, Chuva forte ou Impraticável.
 - **Pelo menos um turno** é obrigatório: é o que o Sienge exige, junto com a obra e a data.
 - O **índice pluviométrico** é em milímetros e é opcional.
@@ -113,7 +117,13 @@ Desde 04/12/2026 a mão de obra do diário **vem pronta da lista de presença do
 
 ### Equipamentos
 
-Tipo de equipamento (lista do Sienge), **quantidade** inteira maior que zero e a situação: Em uso, Parado ou Quebrado. No **Tauá** (Sienge da Dreamis) a lista são os **insumos de equipamento do orçamento** da obra: primeiro os já usados nos diários recentes (como Escavadeira PC 200 e Mini escavadeira), depois os demais.
+Tipo de equipamento (lista do Sienge), **quantidade** inteira maior que zero e a situação: Em uso, Parado ou Quebrado.
+
+- **"Copiar anterior"**, ao lado de "+ Equipamento", repete os equipamentos do **último diário da obra que teve equipamento** (a data aparece no botão, por exemplo "Copiar anterior (12/12)"), com a quantidade e a situação de cada um. Depois é só ajustar o que mudou no dia.
+- O que o dia já tem, com o mesmo tipo e a mesma situação, não se repete. Quando não há mais nada a copiar, o botão fica desabilitado.
+- O botão não aparece quando a obra ainda não tem diário anterior com equipamento, nem no dia aberto sem sinal que o aparelho nunca leu.
+
+No **Tauá** (Sienge da Dreamis) a lista são os **insumos de equipamento do orçamento** da obra: primeiro os já usados nos diários recentes (como Escavadeira PC 200 e Mini escavadeira), depois os demais.
 
 ### Ocorrências
 
@@ -143,6 +153,7 @@ O que se preenche fica gravado como rascunho no Obra 360. Se outra pessoa gravou
       'modo de campo do diário',
       'rascunho no aparelho',
       'foto depois do envio',
+      'mostrar no relatório fotográfico',
       'campo diario',
     ],
     screen: 'diario',
@@ -150,7 +161,7 @@ O que se preenche fica gravado como rascunho no Obra 360. Se outra pessoa gravou
 
 - Cada foto leva uma **descrição** (até 500 letras; sem ela o diário não é enviado) e um **local**, escolhido na lista de Locais da obra. O diário aceita até 30 fotos.
 - A foto é reduzida no próprio aparelho antes de subir.
-- Dá para marcar se a foto aparece ou não nos relatórios do Sienge.
+- A caixa **"Mostrar no Relatório Fotográfico"** aparece quando a foto tem local e já vem **marcada** quando o local é escolhido: desmarque só a foto que não deve ir ao relatório.
 
 ### Por que o local importa
 
