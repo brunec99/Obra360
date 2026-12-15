@@ -3281,7 +3281,7 @@ Pedido do Gabriel Andrade (e-mail "Feedback Obra 360", 15/12/2026): "não conseg
 
 O sistema não fazia isso. Em `lobWeights` o peso de cada bloco era só o custo do próprio pacote: o item sem pacote ficava fora do peso. Como o IDP é uma razão, deixar o item de fora equivalia a repartir o indireto na proporção do custo apropriado, não em partes iguais. O texto da tela dizia "Eles não entram no peso até serem apontados a um pacote".
 
-### Comportamento entregue (V1.36.1, sem migração)
+### Comportamento entregue (V1.36.1, sem migração, publicada em `1063f4853e17` em 15/12/2026, junto com a V1.35.1 de outra sessão)
 
 1. **Custo indireto em partes iguais** (`src/domain/lob-performance.ts`): o item sem pacote (ou de pacote que não existe mais) é o custo indireto (`indirectCostOf`). No peso por custo, cada pacote com blocos pesa o custo próprio mais `indirectCost ÷ número de pacotes com blocos` (`indirectShare`); dentro do pacote, pela duração dos blocos, como antes. `LobWeights` ganhou `indirectCost`, `indirectShare` e `weightedCost` (apropriado + indireto); `totalCost` continua sendo só o apropriado. A tabela por pacote (`servicePerformance`) traz `indirect`.
 2. **Regra 6 mantida:** o peso só passa ao custo quando todo pacote com blocos tem item próprio; o indireto não supre a falta. Item apropriado a um pacote sem blocos continua fora do peso. O recuo "soma zero" agora olha o `weightedCost`.
@@ -3306,7 +3306,13 @@ Peso do indireto e IDP da linha de base antes → depois: Atmos 3,4% (0,92 → 0
 - CI local: typecheck, lint (35 avisos, os mesmos de antes), Prettier, 2.640+ testes, `verify:portal-kit`, `validate:migrations`, build e e2e (12).
 - Navegador (página de prévia com dados simulados, apagada antes do commit): cartões, "+ R$ … indireto" em cada pacote, a janela com o filtro "fachada", "Marcar os 3 mostrados", o critério pela duração (32, 20 e 16 dias úteis → 47,1%, 29,4% e 23,5% de R$ 96.000,01) e o selo depois do rateio; sem erro no console.
 
+### Publicação e conferência (15/12/2026)
+
+- A CI da V1.35.1 (`7bf328f`, outra sessão) tinha falhado num teste que dependia do ambiente (`unlinkedSchedulerBlocker(env, undefined)` caía no padrão, a URL da CI); corrigido em `1063f48` (só teste). A outra sessão publicou `1063f4853e17`, com as duas versões.
+- Conferido logado em produção, no Atmos: cartão "Custo indireto · não apropriado" com 64 itens sem pacote repartidos pelos 49 pacotes com blocos, a parte de cada pacote em cada linha da tabela, IDP 0,92 (o mesmo de antes) e o botão de ratear nos itens.
+- Resposta ao Gabriel Andrade no fio "Feedback Obra 360" (Jorge e Jonatan em cópia) enviada em 15/12/2026.
+
 ### Pendências
 
-- Uso real logado (Gabriel e Jorge no Atmos e no Blentt) e conferir na tela os números acima.
+- Uso real do "Ratear" pelas equipes (Gabriel e Jorge no Atmos e no Blentt).
 
