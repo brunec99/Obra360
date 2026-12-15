@@ -17,9 +17,10 @@ ligado ao Sienge) e quem tem perfil de consulta.
 
 ## Empresa sem ligação com o Sienge: sugerir, avisar e confirmar, com o coringa (14/12/2026)
 
-**Situação:** publicado como **V1.35.1** em 15/12/2026. A migração `0077_diario_sem_ligacao.sql` foi **aplicada no
-`takt-hub` em 15/12/2026**, antes da publicação (tabela com RLS e grant só para `service_role`, conferidos no
-catálogo). A permissão "Aviso de empresa sem ligação com o Sienge" foi marcada só para o usuário (Bruno), a pedido
+**Situação:** publicado como **V1.35.1** em 15/12/2026, no ar em `1063f4853e17` junto com a V1.36.1 (custos, de
+outra sessão; o commit da V1.35.1 sozinha, `7bf328f81952`, não foi ao ar porque um teste do agendador falhava no
+CI). A migração `0077_diario_sem_ligacao.sql` foi **aplicada no `takt-hub` em 15/12/2026**, antes da publicação
+(tabela com RLS e grant só para `service_role`, conferidos no catálogo). A permissão "Aviso de empresa sem ligação com o Sienge" foi marcada só para o usuário (Bruno), a pedido
 dele. Ainda sem uso logado.
 
 ### De onde veio
