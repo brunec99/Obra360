@@ -34,7 +34,7 @@ test('agendador do aviso: só em produção, no Node, com as credenciais do serv
   assert.equal(unlinkedSchedulerBlocker({ ...env, NEXT_RUNTIME: 'edge' }, 'https://x'), 'runtime sem Node');
   assert.equal(unlinkedSchedulerBlocker({ ...env, NEXT_PHASE: 'phase-production-build' }, 'https://x'), 'durante o build');
   assert.equal(unlinkedSchedulerBlocker({ ...env, SIENGE_UNLINKED_DISABLED: '1' }, 'https://x'), 'SIENGE_UNLINKED_DISABLED ligada');
-  assert.equal(unlinkedSchedulerBlocker(env, undefined), 'sem NEXT_PUBLIC_SUPABASE_URL');
+  assert.equal(unlinkedSchedulerBlocker(env, ''), 'sem NEXT_PUBLIC_SUPABASE_URL');
   assert.equal(
     unlinkedSchedulerBlocker({ ...env, SUPABASE_SERVICE_ROLE_KEY: 'apenas-para-o-build' }, 'https://x'),
     'sem SUPABASE_SERVICE_ROLE_KEY',
