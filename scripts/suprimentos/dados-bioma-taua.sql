@@ -3,14 +3,16 @@
 -- upsert; os fluxos só mudam se a revisão ainda for a lida em 15/12 (fluxo editado depois fica como está e aparece
 -- na contagem do fim).
 --
---   1. De-para dos 52 serviços do Bioma e dos 58 do Tauá (lob_service_standards), gerado de depara.json com a mesma
+--   1. De-para de 55 dos 56 serviços do Bioma e dos 58 do Tauá (lob_service_standards), gerado de depara.json com a mesma
 --      normalização de `serviceKey` (src/domain/supply.ts): 67 atividades padrão, 24 pares diretos, 5 a conferir.
 --   2. Esquadrias de alumínio no Tauá: 107 dias úteis de fornecedor (64 internos + 107 = 171), planilha de 15/12.
 --   3. Os 6 fluxos do Bioma viram os fluxos padrão (regra 4): cada serviço ganha `standardActivityId` e o fluxo
 --      ganha o nome padrão. A revisão NÃO sobe: a Linha de Balanço do Bioma não pergunta "Atualizar pelo fluxo".
 begin;
 
--- 1. De-para do Bioma (52 serviços; "Grua" entrou na Linha de Balanço em 15/12 às 15h39)
+-- 1. De-para do Bioma (55 serviços). Entraram na Linha de Balanço em 15/12 à tarde: "Grua" (15h39) e, às 16h, Drenagem,
+--    Esgoto Enterrado e Pluvial Enterrada (infra externa, como "Infras externa enterradas") e SPDA, que fica sem ligação
+--    (não há atividade padrão parecida; a equipe decide no de-para da obra).
 insert into lob_service_standards (work_id, service_key, service_name, standard_activity_id, updated_by, updated_at) values
   ('92ee29b7-0de0-4149-9166-789a0adaab39', 'alvenaria', 'Alvenaria', 'ap-alvenaria', 'de-para-15-12-2026', now()),
   ('92ee29b7-0de0-4149-9166-789a0adaab39', 'alvenarias externas', 'Alvenarias externas', 'ap-alvenaria-externa-e-muros', 'de-para-15-12-2026', now()),
@@ -21,10 +23,12 @@ insert into lob_service_standards (work_id, service_key, service_name, standard_
   ('92ee29b7-0de0-4149-9166-789a0adaab39', 'contrapiso', 'Contrapiso', 'ap-contrapiso-convencional', 'de-para-15-12-2026', now()),
   ('92ee29b7-0de0-4149-9166-789a0adaab39', 'contrapiso externo', 'Contrapiso externo', 'ap-contrapiso-convencional', 'de-para-15-12-2026', now()),
   ('92ee29b7-0de0-4149-9166-789a0adaab39', 'contrapiso interno', 'Contrapiso interno', 'ap-contrapiso-convencional', 'de-para-15-12-2026', now()),
+  ('92ee29b7-0de0-4149-9166-789a0adaab39', 'drenagem', 'Drenagem', 'ap-infra-externa', 'de-para-15-12-2026', now()),
   ('92ee29b7-0de0-4149-9166-789a0adaab39', 'efiacao', 'Efiação', 'ap-enfiacao', 'de-para-15-12-2026', now()),
   ('92ee29b7-0de0-4149-9166-789a0adaab39', 'emboco interno', 'Emboço Interno', 'ap-emboco-interno', 'de-para-15-12-2026', now()),
   ('92ee29b7-0de0-4149-9166-789a0adaab39', 'embocos externos', 'Emboços externos', 'ap-emboco-externo', 'de-para-15-12-2026', now()),
   ('92ee29b7-0de0-4149-9166-789a0adaab39', 'escavacao', 'Escavação', 'ap-escavacao', 'de-para-15-12-2026', now()),
+  ('92ee29b7-0de0-4149-9166-789a0adaab39', 'esgoto enterrado', 'Esgoto Enterrado', 'ap-infra-externa', 'de-para-15-12-2026', now()),
   ('92ee29b7-0de0-4149-9166-789a0adaab39', 'esquadrias de aluminio', 'Esquadrias de alumínio', 'ap-esquadrias-de-aluminio', 'de-para-15-12-2026', now()),
   ('92ee29b7-0de0-4149-9166-789a0adaab39', 'estacas de fundacao', 'Estacas de fundação', 'ap-estacas', 'de-para-15-12-2026', now()),
   ('92ee29b7-0de0-4149-9166-789a0adaab39', 'estrutura', 'Estrutura', 'ap-estrutura-de-concreto', 'de-para-15-12-2026', now()),
@@ -54,6 +58,7 @@ insert into lob_service_standards (work_id, service_key, service_name, standard_
   ('92ee29b7-0de0-4149-9166-789a0adaab39', 'massa corrida + 1 demao de pintura', 'Massa corrida + 1 demão de pintura', 'ap-massa-corrida-e-1-demao', 'de-para-15-12-2026', now()),
   ('92ee29b7-0de0-4149-9166-789a0adaab39', 'piso de concreto', 'Piso de concreto', 'ap-piso-de-concreto', 'de-para-15-12-2026', now()),
   ('92ee29b7-0de0-4149-9166-789a0adaab39', 'piso vinilico/ laminado', 'Piso Vinílico/ laminado', 'ap-piso-vinilico-ou-laminado', 'de-para-15-12-2026', now()),
+  ('92ee29b7-0de0-4149-9166-789a0adaab39', 'pluvial enterrada', 'Pluvial Enterrada', 'ap-infra-externa', 'de-para-15-12-2026', now()),
   ('92ee29b7-0de0-4149-9166-789a0adaab39', 'portas de madeira', 'Portas de madeira', 'ap-portas-de-madeira', 'de-para-15-12-2026', now()),
   ('92ee29b7-0de0-4149-9166-789a0adaab39', 'quadros eletricos e infras', 'Quadros elétricos e infras', 'ap-quadros-eletricos', 'de-para-15-12-2026', now()),
   ('92ee29b7-0de0-4149-9166-789a0adaab39', 'reboco externo', 'Reboco Externo', 'ap-emboco-externo', 'de-para-15-12-2026', now()),
@@ -153,7 +158,7 @@ update service_flows set name = 'Pavimento tipo', document = '{"services": [{"id
 update service_flows set name = 'Fundação com subsolo e tirantes', document = '{"services": [{"id": "a21f6c57-18f4-43c8-8e84-4b2dffdc2e7f", "name": "Contenção Atirantada", "unit": "laje", "color": "#2a78d6", "durationDays": 20, "predecessors": [], "standardActivityId": "ap-contencao"}, {"id": "f49b3b8e-37fc-47e1-8654-b26d291dbf7c", "name": "Escavação", "unit": "m³", "color": "#eb6834", "durationDays": 40, "predecessors": [{"lagDays": 10, "serviceId": "a21f6c57-18f4-43c8-8e84-4b2dffdc2e7f"}], "standardActivityId": "ap-escavacao"}, {"id": "98f43d5b-3500-45ff-8eb1-23d5ed1d33f9", "name": "Estacas de fundação", "unit": "m³", "color": "#1baf7a", "durationDays": 20, "predecessors": [{"lagDays": 0, "serviceId": "f49b3b8e-37fc-47e1-8654-b26d291dbf7c"}], "standardActivityId": "ap-estacas"}, {"id": "0a7973ba-c937-4f79-8da9-354625e7e78e", "name": "Blocos de fundação", "unit": "m³", "color": "#eda100", "durationDays": 40, "predecessors": [{"lagDays": 0, "serviceId": "98f43d5b-3500-45ff-8eb1-23d5ed1d33f9"}], "standardActivityId": "ap-blocos-de-fundacao"}, {"id": "66af426c-88ea-4998-8149-6fc04c51f988", "name": "Estrutura de concreto", "color": "#008300", "durationDays": 30, "predecessors": [{"lagDays": 0, "serviceId": "0a7973ba-c937-4f79-8da9-354625e7e78e"}], "standardActivityId": "ap-estrutura-de-concreto"}, {"id": "e808cc20-b16d-4674-8fb4-ff4c7f4d6e28", "name": "Piso de concreto", "unit": "m²", "color": "#e87ba4", "durationDays": 40, "predecessors": [{"lagDays": 120, "serviceId": "0a7973ba-c937-4f79-8da9-354625e7e78e"}], "standardActivityId": "ap-piso-de-concreto"}]}'::jsonb, updated_at = now()
   where id = 'c8c85fd5-2113-4a5e-af87-4a5f7f3cdc88' and revision = 36;
 
--- Conferência: 52 + 58 ligações, 1 lead time da obra e 6 fluxos com o nome padrão.
+-- Conferência: 55 + 58 ligações, 1 lead time da obra e 6 fluxos com o nome padrão.
 select
   (select count(*) from lob_service_standards where work_id = '92ee29b7-0de0-4149-9166-789a0adaab39') as bioma,
   (select count(*) from lob_service_standards where work_id = '36c2e3e1-67ce-4c01-83d7-17c5d670923b') as taua,

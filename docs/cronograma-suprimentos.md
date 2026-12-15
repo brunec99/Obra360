@@ -16,11 +16,11 @@ veio da central de compras de 09/12, o script de dados, as validações e as pen
 | Item | Situação em 15/12/2026 |
 | --- | --- |
 | Modelo "Cronograma de suprimentos" (4 telas, 16 regras numeradas, decisões D1 a D9) | Publicado e **aprovado pelo usuário em 15/12/2026, com todas as recomendações (a)** |
-| Código (contrato de domínio, rotas `/api/suprimentos/*`, telas, PDF, resumo semanal, Claudia, retirada da central) | Em implementação na branch `cronograma-suprimentos` (pasta `Obra360-suprimentos`), em paralelo por vários agentes sobre o mesmo contrato (`src/domain/supply.ts` e `src/modules/suprimentos/api.ts`). **Sem commit e sem publicação.** Versão prevista: V1.37.1 |
-| Migração `0078_supply_schedule.sql` | **Criada, NÃO aplicada.** Não reescreve `commit_planning` e não é crítica: sem ela, a aba Suprimentos e as telas ligadas respondem "indisponível" e o resto do sistema segue normal |
-| Script `scripts/suprimentos/dados-bioma-taua.sql` | **Criado, NÃO rodado.** Roda uma vez, depois da 0078 |
+| Código (contrato de domínio, rotas `/api/suprimentos/*`, telas, PDF, resumo semanal, Claudia, retirada da central) | Feito na branch `cronograma-suprimentos` (pasta `Obra360-suprimentos`), em paralelo por vários agentes sobre o mesmo contrato (`src/domain/supply.ts` e `src/modules/suprimentos/api.ts`). **Publicado como V1.37.1 em 15/12/2026 (commit `de4e15f5b9d6`)**, com CI e imagem verdes |
+| Migração `0078_supply_schedule.sql` | **Aplicada no `takt-hub` em 15/12/2026**, antes da V1.37.1, pelo pooler, na mesma transação do script de dados (ensaio com rollback antes). Conferidos: 67 atividades, 25 insumos, 34 ligações da receita, RLS nas 8 tabelas, `service_role` com leitura e gravação, `anon` e `authenticated` sem leitura (os mesmos privilégios das tabelas existentes), leitura REST com a chave de serviço. Não reescreve `commit_planning`; sem ela as telas respondiam "indisponível" |
+| Script `scripts/suprimentos/dados-bioma-taua.sql` | **Rodado no `takt-hub` em 15/12/2026**, junto com a 0078: 55 ligações do Bioma, 58 do Tauá, 1 lead time da obra e 6 fluxos do Bioma no padrão |
 | Central de compras (0071) | Código retirado nesta etapa. As tabelas da 0071 **ficam no banco, sem uso** (nada é apagado) |
-| Uso real logado | Não feito |
+| Uso real logado | Não feito (sem login, `/dashboard/suprimentos` vai ao login e `/api/suprimentos/geral` responde 401) |
 | Resposta à Giovanna (Suprimentos) | Pendente ([O que falta](#o-que-falta)) |
 
 ## Origem e decisão
@@ -118,7 +118,7 @@ seguinte do modelo (a 15 do código é a 16 do modelo). Os comentários do códi
 | D8 · Mão de obra | (a) O cadastro aceita o tipo desde já; o cronograma abre só com material e equipamento | `DEFAULT_SUPPLY_KINDS = mat + eqp`. A mão de obra aparece ao marcar o filtro "Tipo" |
 | D9 · Visão da primeira entrega | (a) Cronograma e lista | O alternador Cronograma \| Lista. O Kanban por etapa fica para depois |
 
-## Banco (migração 0078, criada e NÃO aplicada)
+## Banco (migração 0078, aplicada em 15/12/2026)
 
 `supabase/migrations/0078_supply_schedule.sql` só acrescenta oito tabelas e o catálogo inicial. Ela vale com a versão
 no ar (que não lê nada disto) e com a nova, então pode ser aplicada antes ou depois do deploy.
@@ -365,7 +365,7 @@ redireciona para `/dashboard/suprimentos`. Quem não tem o módulo volta para a 
 
 - **Aviso "Faltam atividades do macrofluxo padrão"**, acima dos indicadores (D6). Aparece para obra do cronograma
   com algo a resolver: atividade padrão que falta, serviço sem ligação ou obra sem calendário. Fica fechado por
-  padrão, numa linha como "Faltam 27 atividades do macrofluxo padrão nesta Linha de Balanço · 3 compras sem data
+  padrão, numa linha como "Faltam 26 atividades do macrofluxo padrão nesta Linha de Balanço · 3 compras sem data
   (elevador cremalheira, balancim, …)". Aberto, mostra o que falta por etapa e os insumos que ficam sem data
   por causa disso. Cada atividade tem "Não se aplica nesta obra", que grava a exclusão.
 - **Painel do bloco, aba "Suprimentos"** (no lugar de "Pacotes de compra" da central). Mostra:
@@ -509,7 +509,7 @@ O `eqp` no check da etiqueta do card também veio da 0071 e **continua em uso**.
 `scripts/suprimentos/dados-bioma-taua.sql` roda **uma vez no `takt-hub`, depois da 0078, numa transação**, e pode
 ser rodado de novo. Ele faz três coisas:
 
-1. **De-para.** Grava os 52 serviços do Bioma (obra `92ee29b7-…`) e os 58 do Tauá (obra `36c2e3e1-…`) em
+1. **De-para.** Grava 55 dos serviços do Bioma (obra `92ee29b7-…`) e os 58 do Tauá (obra `36c2e3e1-…`) em
    `lob_service_standards`, com `updated_by = 'de-para-15-12-2026'`. A normalização é a mesma de `serviceKey`.
    Entra por upsert.
 2. **Esquadrias no Tauá.** Grava 107 dias úteis de fornecedor em `supply_item_overrides`, com a fonte "64 internos +
@@ -526,10 +526,15 @@ ser rodado de novo. Ele faz três coisas:
    Cada fluxo só muda se a revisão ainda for a lida em 15/12. Fluxo editado depois fica como está e aparece na
    contagem do fim. A revisão **não sobe**, então a Linha de Balanço do Bioma não pergunta "Atualizar pelo fluxo".
 
-No fim, uma consulta de conferência deve dar 52, 58, 1 e 6: as ligações do Bioma, as do Tauá, o lead time da obra e
+No fim, uma consulta de conferência deve dar 55, 58, 1 e 6: as ligações do Bioma, as do Tauá, o lead time da obra e
 os fluxos com o nome padrão.
 
-**Estado: criado, NÃO rodado.** A Sonatta não está no script: ela entra lançada pelos fluxos padrão (D6).
+**Estado: rodado no `takt-hub` em 15/12/2026**, na transação da 0078 (deu 55, 58, 1 e 6). O Bioma estava sendo
+preenchido nessa tarde: "Grua" (15h39) entrou no script ligada a `ap-grua`; Drenagem, Esgoto Enterrado e Pluvial
+Enterrada (16h) entraram ligados a `ap-infra-externa`, como "Infras externa enterradas"; **SPDA** ficou sem ligação (não
+há atividade padrão parecida, nem no Tauá) e **Impermeabilização Blocos** (16h10) entrou depois do script. Esses dois,
+e o que vier depois, se ligam no de-para da obra (aviso da Linha de Balanço ou Configurações › Macrofluxo padrão).
+A Sonatta não está no script: ela entra lançada pelos fluxos padrão (D6).
 
 ## Código
 
@@ -626,12 +631,17 @@ com a conta real sobre as Linhas de Balanço do Bioma e do Tauá:
 - o aviso do Bioma: "Faltam 28 atividades do macrofluxo padrão nesta Linha de Balanço · 4 compras sem data (grua,
   elevador cremalheira, elevadores definitivos, …) (antes da linha "Grua"; com ela, 27 e 3) · obra sem calendário cadastrado", aberto por etapa.
 
-**Não feito:** uso real logado, a aplicação da 0078 e o script de dados.
+**Produção (15/12/2026):** CI e imagem do GitHub verdes em `de4e15f5b9d6`; 0078 e script de dados aplicados numa
+transação (ensaio com rollback antes); V1.37.1 publicada pelo `PUBLICAR.md` e conferida no `ver`. Conta refeita com os
+dados do banco depois da publicação: 56 contratações, 6 atrasadas, 3 sem data, 4 com serviço iniciado, 5 insumos com
+"cotar junto"; o aviso do Bioma lista **26 atividades** (a infra externa já não falta) e SPDA e Impermeabilização Blocos
+aparecem sem ligação.
+
+**Não feito:** uso real logado.
 
 ## O que falta
 
-1. **Aplicar a 0078 no `takt-hub`**, numa transação pelo pooler, com o estado lido antes e depois. Em seguida,
-   **rodar o script de dados** e conferir a contagem final (52, 58, 1, 6).
+1. **Ligar SPDA e Impermeabilização Blocos** do Bioma no de-para da obra (ou marcar fora do padrão).
 2. **Calendários do Bioma e da Sonatta** (D5): cadastrar os feriados e o recesso. Até lá, a conta usa segunda a
    sexta, sem feriados.
 3. **Lançar a Sonatta pelos fluxos do Bioma** (D6), e conferir se ela nasce com o de-para feito.
@@ -645,7 +655,7 @@ com a conta real sobre as Linhas de Balanço do Bioma e do Tauá:
    equipe precisa do módulo Suprimentos.
 7. **De-para das demais obras** (D7): Atmos, Blentt, Brizz, Essenza e Mozine entram quando alguém fizer o de-para
    delas em Configurações › Macrofluxo padrão. Conferir também os 5 pares "a conferir" do de-para do Bioma com o Tauá.
-8. **Publicar** (V1.37.1, pelo `PUBLICAR.md`) e conferir logado: a aba, as duas telas de Configurações, o aviso no
+8. **Conferir logado** (V1.37.1 no ar desde 15/12/2026): a aba, as duas telas de Configurações, o aviso no
    Bioma, o painel do bloco, o PDF e o resumo de sábado.
 
 ## Fora desta etapa (próximas etapas, não implementado)
