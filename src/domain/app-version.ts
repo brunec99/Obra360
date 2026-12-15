@@ -41,7 +41,17 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.36.2',
+    date: '2026-12-15',
+    level: 'fix',
+    title: 'Diário de Obra: o aviso de empresa sem ligação com o Sienge não some mais sozinho',
+    changes: [
+      'O número no item 2.4 e a lista do aviso sumiam minutos depois de aparecer: o servidor de testes, sem o Sienge, apagava o que a produção tinha conferido. Agora só a produção mexe na lista, e o e-mail do dia sai só dela.',
+    ],
+  },
+  {
     version: '1.36.1',
+    commit: '1063f4853e17',
     date: '2026-12-15',
     level: 'feature',
     title: 'Custos: custo indireto em partes iguais e rateio de um item entre pacotes',

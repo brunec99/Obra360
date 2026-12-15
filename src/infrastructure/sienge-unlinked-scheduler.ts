@@ -1,5 +1,5 @@
 import type { DailyCompanyLink, SiengeOption } from '../domain/daily-report';
-import type { SiengeAccount, SiengeDailyMode, SiengeLink } from '../domain/sienge-account';
+import { SIENGE_ACCOUNTS, type SiengeAccount, type SiengeDailyMode, type SiengeLink } from '../domain/sienge-account';
 import { brasiliaClock } from '../domain/weekly-summary';
 import type { UnlinkedNoticeWork, UnlinkedRecipient } from './email/sienge-unlinked-email';
 import { logRouteError } from './log';
@@ -55,6 +55,8 @@ export interface UnlinkedTickState {
   running?: boolean;
   /** A tabela da 0077 não respondeu: registrado uma vez, sem repetir a cada ciclo. */
   notedMissing?: boolean;
+  /** Nenhuma conta do Sienge neste servidor: registrado uma vez. */
+  notedNoSienge?: boolean;
   /** Dia de Brasília de `sentTo`. */
   sentDay?: string;
   /** Quem já recebeu (ou a fila já tinha) o e-mail do dia: não se tenta de novo até o dia seguinte. */
@@ -153,6 +155,21 @@ export function planUnlinkedNotices(
 }
 
 /** O primeiro nome, para a saudação. */
+/** O que o ciclo faz com uma obra (15/12/2026). `apagar` só pelo que está no banco (obra inativa ou sem empreendimento),
+ * que é igual em qualquer servidor. Conta do Sienge sem as variáveis NESTE servidor = `pular`, sem tocar nas linhas: em
+ * 15/12/2026 a homologação, com o mesmo banco e sem o Sienge, apagou minutos depois as 83 linhas que a produção tinha
+ * acabado de gravar. */
+export function unlinkedWorkAction(
+  work: { active: boolean | null },
+  link: Pick<SiengeLink, 'account' | 'buildingId'> | null,
+  configured: (account: SiengeAccount) => boolean,
+): 'conferir' | 'apagar' | 'pular' {
+  if (work.active === false) return 'apagar';
+  if (!link) return 'pular';
+  if (link.buildingId === null) return 'apagar';
+  return configured(link.account) ? 'conferir' : 'pular';
+}
+
 export const firstNameOf = (name: string) => name.trim().split(/\s+/)[0] ?? '';
 
 // ─── O ciclo de verdade (servidor) ──────────────────────────────────────────────
@@ -185,6 +202,13 @@ async function scanAndNotify(state: UnlinkedTickState, day: string, note: Note):
     import('./email/sienge-unlinked-email'),
     import('./public-origin'),
   ]);
+  // Servidor sem nenhuma conta do Sienge (a homologação, 15/12/2026): o ciclo não faz nada. Nem apaga o que a produção
+  // gravou, nem manda o e-mail com o endereço deste servidor.
+  if (!SIENGE_ACCOUNTS.some(siengeAccountConfigured)) {
+    if (!state.notedNoSienge) note('Aviso de empresa sem ligação parado: nenhuma conta do Sienge configurada neste servidor.');
+    state.notedNoSienge = true;
+    return;
+  }
   const client = getServiceClient();
   const nowIso = new Date().toISOString();
   const from = daysBefore(day, UNLINKED_LOOKBACK_DAYS - 1);
@@ -197,14 +221,15 @@ async function scanAndNotify(state: UnlinkedTickState, day: string, note: Note):
   const eligible: { id: string; name: string; link: SiengeLink }[] = [];
   const ineligible = new Set<string>();
   for (const work of works) {
-    if (work.active === false) {
+    if (unlinkedWorkAction(work, null, siengeAccountConfigured) === 'apagar') {
       ineligible.add(work.id);
       continue;
     }
     try {
       const link = await loadSiengeLink(work.id);
-      if (link.buildingId === null || !siengeAccountConfigured(link.account)) ineligible.add(work.id);
-      else eligible.push({ id: work.id, name: work.name ?? '', link });
+      const action = unlinkedWorkAction(work, link, siengeAccountConfigured);
+      if (action === 'apagar') ineligible.add(work.id);
+      else if (action === 'conferir') eligible.push({ id: work.id, name: work.name ?? '', link });
     } catch (cause) {
       logRouteError(LABEL, cause, { part: 'ligacao', workId: work.id });
     }

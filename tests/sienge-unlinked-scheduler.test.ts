@@ -8,6 +8,7 @@ import {
   unlinkedSchedulerBlocker,
   unlinkedTick,
   unlinkedWindowOpen,
+  unlinkedWorkAction,
   type UnlinkedTickState,
   type UnlinkedWorkContext,
 } from '../src/infrastructure/sienge-unlinked-scheduler';
@@ -154,4 +155,21 @@ test('quem recebe o quê: quem já recebeu hoje fica de fora, e linha sem ningu�
   );
   // Nada novo: ninguém recebe.
   assert.deepEqual(planUnlinkedNotices([row({ notifiedAt: '2026-12-14T10:00:00Z' })], contexts, recipients).deliveries, []);
+});
+
+test('obra no ciclo: só apaga pelo banco (inativa ou sem empreendimento); servidor sem a conta pula sem apagar', () => {
+  const both = () => true;
+  const none = () => false;
+  const atr = { account: 'atr' as const, buildingId: 32 };
+  assert.equal(unlinkedWorkAction({ active: true }, atr, both), 'conferir');
+  assert.equal(unlinkedWorkAction({ active: false }, atr, both), 'apagar');
+  assert.equal(unlinkedWorkAction({ active: false }, null, none), 'apagar', 'inativa apaga em qualquer servidor');
+  assert.equal(unlinkedWorkAction({ active: true }, { account: 'atr', buildingId: null }, none), 'apagar');
+  assert.equal(unlinkedWorkAction({ active: true }, null, both), 'pular', 'ligação ainda não lida');
+  // 15/12/2026: a homologação, sem o Sienge, apagou as linhas da produção. Agora ela pula.
+  assert.equal(unlinkedWorkAction({ active: true }, atr, none), 'pular');
+  assert.equal(
+    unlinkedWorkAction({ active: null }, { account: 'dreamis', buildingId: 1 }, account => account === 'atr'),
+    'pular',
+  );
 });

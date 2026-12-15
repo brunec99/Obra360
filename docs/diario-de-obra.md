@@ -112,7 +112,13 @@ precisamos ter uma empresa coringa".
   `SIENGE_UNLINKED_DISABLED=1`. Sem a tabela da 0077, para na primeira volta e não tenta de novo.
 - Cada obra ativa ligada a um empreendimento: as empresas dos últimos 30 dias sem ligação vão para
   `sienge_unlinked_companies` (`replaceUnlinkedForWork`). Obra cujo Sienge não respondeu fica como estava; obra que
-  deixou de enviar tem as linhas apagadas.
+  deixou de enviar (inativa ou sem empreendimento) tem as linhas apagadas.
+- **Correção de 15/12/2026 (V1.36.2):** a primeira volta da produção gravou 83 linhas às 15h04 e o e-mail saiu às
+  15h05; às 15h09 a tabela estava vazia. A causa provável é a homologação, que segue a imagem mais nova, usa o mesmo
+  banco e não tem o Sienge: ela tratava toda obra como "deixou de enviar" e apagava as linhas. Agora a decisão é
+  `unlinkedWorkAction`: só apaga pelo que está no banco (obra inativa ou sem empreendimento); conta do Sienge sem as
+  variáveis no servidor = pula, sem tocar. E servidor sem nenhuma conta do Sienge não roda o ciclo (nem apaga, nem
+  manda o e-mail com o endereço dele).
 - **E-mail** (`src/infrastructure/email/sienge-unlinked-email.ts`, molde `obra360.html` do Takt Hub): no máximo um
   por pessoa e por dia (chave `obra360.sienge-sem-ligacao:{dia}:{pessoa}`), com as empresas novas de todas as obras
   dela, para quem tem a permissão `diario-sem-ligacao-aviso` ("Aviso de empresa sem ligação com o Sienge", grupo
