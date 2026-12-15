@@ -39,6 +39,10 @@ HOTFLOOR SISTEMAS DE CLIMAT E AUTOM LTDA → 20 HOTFLOOR. Conferido com `resolve
 do efetivo do Blentt passaria a seguir; só IMPERMAD e LIMA ficam de fora (não há tipo de equipe delas). Os
 diários já enviados não foram mexidos. Dois nomes no mesmo tipo somam numa linha só (o envio agrupa por código).
 
+**15/12/2026:** mais duas ligações pelas sugestões, depois que alguém criou os tipos no Sienge: OLIVEIRA CAMPOS → 56
+OLIVEIRA E CAMPOS e MRS - LIMPEZAS LTDA (Dois Irmãos) → 59 MRS LIMPEZA. IMPERMAD passou a seguir pelo nome igual (58
+IMPERMAD). LIMA e FIORESE continuam sem tipo de equipe parecido: vão para o coringa quando ele existir.
+
 O modelo de UX (página publicada em 14/12/2026, 14 regras numeradas) foi aprovado com o coringa: "em último caso
 precisamos ter uma empresa coringa".
 
@@ -118,7 +122,9 @@ precisamos ter uma empresa coringa".
   banco e não tem o Sienge: ela tratava toda obra como "deixou de enviar" e apagava as linhas. Agora a decisão é
   `unlinkedWorkAction`: só apaga pelo que está no banco (obra inativa ou sem empreendimento); conta do Sienge sem as
   variáveis no servidor = pula, sem tocar. E servidor sem nenhuma conta do Sienge não roda o ciclo (nem apaga, nem
-  manda o e-mail com o endereço dele).
+  manda o e-mail com o endereço dele). Publicada em `913435ecdac6`: a produção regravou a lista às 15h28 (81 linhas)
+  e ela continuou lá depois da volta da homologação; o e-mail do dia saiu uma vez só. Como a lista foi refeita, as
+  linhas perderam a marca de avisadas: o e-mail do dia seguinte repete essas empresas uma vez.
 - **E-mail** (`src/infrastructure/email/sienge-unlinked-email.ts`, molde `obra360.html` do Takt Hub): no máximo um
   por pessoa e por dia (chave `obra360.sienge-sem-ligacao:{dia}:{pessoa}`), com as empresas novas de todas as obras
   dela, para quem tem a permissão `diario-sem-ligacao-aviso` ("Aviso de empresa sem ligação com o Sienge", grupo
