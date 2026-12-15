@@ -6,6 +6,7 @@
  * IDP da tela saem de `lob-performance.ts` sobre o rascunho, antes de gravar. */
 import { LOB_LIMITS, normalizeName, type LobCostInput, type LobCostItem, type LobId, type LobService } from '@/domain/lob';
 import { parseMoney } from '@/domain/lob-performance';
+import { splitCents } from '@/domain/lob-prevision-costs';
 
 export type DraftCost = LobCostItem;
 
@@ -117,6 +118,98 @@ export function moveItems(draft: readonly DraftCost[], ids: Iterable<LobId>, ser
 export function removeItems(draft: readonly DraftCost[], ids: Iterable<LobId>): DraftCost[] {
   const set = new Set(ids);
   return draft.filter(item => !set.has(item.id));
+}
+
+// ─── Ratear um item entre pacotes (15/12/2026) ──────────────────────────────────
+
+/** Rateio pedido pelo Gabriel Andrade: uma linha do orçamento que serve a vários pacotes (os balancins
+ * entre os pacotes de fachada, por exemplo) vira uma linha por pacote, com o mesmo código e a mesma
+ * descrição e a parte do valor de cada um. É o mesmo formato do item repartido das cargas do Prevision e
+ * do Sienge: o "Buscar do Sienge" trata as linhas de mesmo código como um item só e mantém a repartição. */
+export type SplitBasis = 'equal' | 'duration' | 'cost';
+export const SPLIT_BASIS_LABEL: Record<SplitBasis, string> = {
+  equal: 'Partes iguais',
+  duration: 'Pela duração dos blocos',
+  cost: 'Pelo custo já apropriado',
+};
+export const SPLIT_BASIS_HINT: Record<SplitBasis, string> = {
+  equal: 'cada pacote marcado recebe o mesmo valor',
+  duration: 'na proporção dos dias úteis somados dos blocos de cada pacote',
+  cost: 'na proporção do custo que cada pacote já tem (sem os itens que estão sendo rateados)',
+};
+
+/** O peso de cada pacote marcado, na ordem dada. Pela duração, `days` (dias úteis dos blocos); pelo
+ * custo, o custo de cada pacote no rascunho sem os itens que estão sendo rateados. Sem peso nenhum (todos
+ * zero), `splitCents` cai em partes iguais. */
+export function splitWeights(
+  draft: readonly DraftCost[],
+  itemIds: Iterable<LobId>,
+  serviceIds: readonly LobId[],
+  basis: SplitBasis,
+  days: ReadonlyMap<LobId, number>,
+): number[] {
+  if (basis === 'equal') return serviceIds.map(() => 1);
+  if (basis === 'duration') return serviceIds.map(id => days.get(id) ?? 0);
+  const skip = new Set(itemIds);
+  const cost = new Map<LobId, number>();
+  for (const item of draft)
+    if (item.serviceId && !skip.has(item.id)) cost.set(item.serviceId, (cost.get(item.serviceId) ?? 0) + item.amount);
+  return serviceIds.map(id => cost.get(id) ?? 0);
+}
+
+/** A parte de cada pacote no rateio de um valor: centavos inteiros e a soma igual ao valor. */
+export const splitAmounts = (amount: number, weights: readonly number[]) => splitCents(amount, weights);
+
+/** Rateia cada item escolhido entre os pacotes, pelos pesos dados (um por pacote, na mesma ordem). A
+ * primeira parte fica com o id e a ordem do item (ele continua sendo o mesmo item, agora num pacote), as
+ * outras entram logo depois dele na ordem do orçamento. Parte de R$ 0,00 não entra, a menos que todas
+ * sejam zero (o item continua, no primeiro pacote). Item que não está no rascunho é ignorado. */
+export function splitItems(
+  draft: readonly DraftCost[],
+  itemIds: Iterable<LobId>,
+  serviceIds: readonly LobId[],
+  weights: readonly number[],
+  context: DraftContext,
+): DraftCost[] {
+  const chosen = new Set(itemIds);
+  if (!chosen.size || !serviceIds.length) return [...draft];
+  const result: DraftCost[] = [];
+  for (const item of draft) {
+    if (!chosen.has(item.id)) {
+      result.push(item);
+      continue;
+    }
+    const amounts = splitAmounts(item.amount, weights);
+    let parts = serviceIds.map((serviceId, index) => ({ serviceId, amount: amounts[index] })).filter(part => part.amount > 0);
+    if (!parts.length) parts = [{ serviceId: serviceIds[0], amount: 0 }];
+    parts.forEach((part, index) => {
+      if (index === 0) result.push({ ...item, serviceId: part.serviceId, amount: part.amount });
+      else
+        result.push({
+          ...makeItem(
+            { serviceId: part.serviceId, code: item.code, description: item.description, amount: part.amount },
+            item.orderIndex,
+            context,
+          ),
+        });
+    });
+  }
+  return result;
+}
+
+/** Em quantos pacotes cada código está (item rateado = o mesmo código em dois ou mais pacotes). Item sem
+ * código não entra: sem código não há como saber que duas linhas são o mesmo item do orçamento. */
+export function splitPackagesByCode(draft: readonly DraftCost[]): Map<string, number> {
+  const services = new Map<string, Set<LobId>>();
+  for (const item of draft) {
+    if (!item.code || !item.serviceId) continue;
+    const set = services.get(item.code) ?? new Set<LobId>();
+    set.add(item.serviceId);
+    services.set(item.code, set);
+  }
+  const result = new Map<string, number>();
+  for (const [code, set] of services) if (set.size > 1) result.set(code, set.size);
+  return result;
 }
 
 // ─── Gravação ───────────────────────────────────────────────────────────────────

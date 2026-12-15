@@ -13,6 +13,9 @@ import {
   readAmount,
   saveBlocker,
   setPackageAmount,
+  splitItems,
+  splitPackagesByCode,
+  splitWeights,
   SUGGEST_BATCH,
   SUGGEST_MAX,
   suggestedItems,
@@ -323,5 +326,69 @@ test('suggestionSummary e suggestedItems: contagem do aviso e ordem da revisão'
       ['b', 'media'],
       ['a', 'alta'],
     ],
+  );
+});
+
+// ─── Ratear entre pacotes (15/12/2026) ──────────────────────────────────────────
+
+test('ratear: o item vira uma linha por pacote, mesmo código e descrição, soma igual ao valor', () => {
+  const draft = [item('bal', { code: 'UC7 04.001', description: 'Balancins', amount: 1000, orderIndex: 5 }), item('x', { orderIndex: 9 })];
+  const next = splitItems(draft, ['bal'], ['s-alv', 's-ele', 's-pin'], [1, 1, 1], context());
+  const parts = next.filter(i => i.code === 'UC7 04.001');
+  assert.deepEqual(
+    parts.map(i => [i.id, i.serviceId, i.amount, i.description, i.orderIndex]),
+    [
+      ['bal', 's-alv', 333.34, 'Balancins', 5],
+      ['novo-1', 's-ele', 333.33, 'Balancins', 5],
+      ['novo-2', 's-pin', 333.33, 'Balancins', 5],
+    ],
+  );
+  assert.equal(next.length, 4);
+  assert.equal(next[3].id, 'x');
+  // No servidor: o item original muda de pacote e valor, as outras partes são novas.
+  const diff = costsDiff(draft, next);
+  assert.equal(diff.upsert.length, 3);
+  assert.deepEqual(diff.remove, []);
+  assert.deepEqual(splitPackagesByCode(next), new Map([['UC7 04.001', 3]]));
+});
+
+test('ratear vários itens: cada um pelos mesmos pesos; parte zerada não entra', () => {
+  const draft = [item('a', { amount: 300 }), item('b', { amount: 0.01 }), item('c')];
+  const next = splitItems(draft, ['a', 'b'], ['s-alv', 's-pin'], [2, 1], context());
+  assert.deepEqual(
+    next.map(i => [i.id, i.serviceId ?? null, i.amount]),
+    [
+      ['a', 's-alv', 200],
+      ['novo-1', 's-pin', 100],
+      ['b', 's-alv', 0.01],
+      ['c', null, 100],
+    ],
+  );
+  // Item de valor zero continua, no primeiro pacote.
+  const zero = splitItems([item('z', { amount: 0 })], ['z'], ['s-ele', 's-pin'], [1, 1], context());
+  assert.deepEqual(
+    zero.map(i => [i.id, i.serviceId, i.amount]),
+    [['z', 's-ele', 0]],
+  );
+});
+
+test('pesos do rateio: iguais, pela duração e pelo custo já apropriado (sem os itens rateados)', () => {
+  const draft = [
+    item('p1', { serviceId: 's-alv', amount: 600 }),
+    item('p2', { serviceId: 's-pin', amount: 200 }),
+    item('alvo', { serviceId: 's-alv', amount: 999 }),
+  ];
+  const days = new Map([
+    ['s-alv', 30],
+    ['s-pin', 10],
+  ]);
+  assert.deepEqual(splitWeights(draft, ['alvo'], ['s-alv', 's-pin', 's-ele'], 'equal', days), [1, 1, 1]);
+  assert.deepEqual(splitWeights(draft, ['alvo'], ['s-alv', 's-pin', 's-ele'], 'duration', days), [30, 10, 0]);
+  assert.deepEqual(splitWeights(draft, ['alvo'], ['s-alv', 's-pin', 's-ele'], 'cost', days), [600, 200, 0]);
+  // Sem peso nenhum, o rateio sai em partes iguais.
+  const next = splitItems([item('k', { amount: 10 })], ['k'], ['s-ele', 's-pin'], [0, 0], context());
+  assert.deepEqual(
+    next.map(i => i.amount),
+    [5, 5],
   );
 });

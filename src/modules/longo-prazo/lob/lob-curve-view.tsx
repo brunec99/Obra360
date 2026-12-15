@@ -262,8 +262,9 @@ export function LobCurveView({ workId }: { workId: string }) {
       </p>
       <p>
         O peso de cada bloco é o mesmo do avanço físico e do IDP: pelo custo quando todos os pacotes com blocos têm custo apropriado, senão
-        pela duração. A linha de base é a escolhida no seletor; sem escolha, a manual mais recente, como no IDP. Bloco criado depois da
-        linha de base entra nela com as datas atuais.
+        pela duração. No peso por custo, o custo indireto (itens sem pacote) entra em partes iguais entre os pacotes com blocos. A linha de
+        base é a escolhida no seletor; sem escolha, a manual mais recente, como no IDP. Bloco criado depois da linha de base entra nela com
+        as datas atuais.
       </p>
     </HelpNote>
   );

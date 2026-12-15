@@ -815,7 +815,7 @@ Aberta pelo botão "Custos" da Linha de Balanço (o selo mostra quantos pacotes 
 - **Resumo**: pacotes com custo, total apropriado e o peso que vale.
 - **Pacotes**: uma linha por pacote de serviço, com o custo (digitado direto na linha do pacote ou somado dos itens do orçamento apropriados a ele), a fatia de cada pacote no peso da obra e o IDP do pacote.
 - **Itens e "Colar do orçamento"**: cole as linhas copiadas do Excel (código, descrição e valor); uma célula com o nome do pacote já apropria o item, e linhas sem valor, como o cabeçalho, ficam de fora com o motivo.
-- **Não apropriados**: itens sem pacote. Eles não entram no peso.
+- **Não apropriados** = custo indireto, repartido em partes iguais (seção do custo indireto e do rateio).
 - **"Buscar do Sienge"**: traz o orçamento direto do Sienge, sem planilha (detalhes abaixo).
 - Planejador, gestor e admin apropriam. O perfil de consulta vê a visão com as porcentagens de cada item e pacote, nunca os valores em reais; o peso e o IDP saem iguais.
 
@@ -835,6 +835,51 @@ Na visão Custos, o botão "Buscar do Sienge" aparece para quem pode editar (pla
 - Itens digitados ou colados da planilha (código sem "UC") nunca são mexidos pela busca. Se o mesmo orçamento já tinha sido colado da planilha, exclua esses itens para o custo não contar duas vezes.
 - Mensagens: "O usuário de API do Sienge não tem esta consulta liberada" pede liberar as "Planilhas de Orçamento" no Painel de Integrações do Sienge; "Sienge não configurado" indica que faltam as variáveis do Sienge no servidor (é com quem administra o servidor); "Limite de consultas ao Sienge atingido" pede esperar um minuto.
 - Se o avanço físico ou o IDP não batem com o Prevision: o Prevision pesa pelo financeiro; aqui o peso só vira custo quando todos os pacotes com blocos têm custo apropriado. Até lá vale a duração, e os números ficam diferentes.`,
+  },
+  {
+    id: 'longo-prazo-custo-indireto-rateio',
+    title: 'Custo indireto (itens não apropriados) em partes iguais e "Ratear" um item entre vários pacotes na visão Custos',
+    summary: 'Custo indireto em partes iguais entre os pacotes e "Ratear": um item do orçamento repartido entre vários pacotes.',
+    keywords: [
+      'custo indireto',
+      'custos indiretos',
+      'rateio',
+      'ratear',
+      'ratear entre pacotes',
+      'ratear selecionados',
+      'repartir item',
+      'dividir item do orçamento',
+      'apropriar em vários pacotes',
+      'proporcional',
+      'não apropriado',
+      'não apropriados',
+      'partes iguais',
+      'balancim',
+      'instalações provisórias',
+      'agilean',
+    ],
+    screen: 'longo-prazo',
+    body: `## Custo indireto
+Desde 15/12/2026, o que fica em "Não apropriados" na visão Custos é o **custo indireto** da obra (canteiro, instalações provisórias, projetos, equipe da obra, taxas): os itens do orçamento sem pacote de serviço.
+- Ele entra no peso repartido em **partes iguais** entre os pacotes de serviço com blocos, como no Agilean. Dentro de cada pacote, a parte dele se reparte entre os blocos pela duração, como o custo próprio.
+- O cartão **"Custo indireto · não apropriado"** fica sempre à vista no alto da visão Custos: o total, quantos itens são e quanto cada pacote recebe ("em partes iguais: R$ X em cada um dos N pacotes com blocos"). Sem item sem pacote, ele mostra R$ 0,00.
+- Na tabela dos pacotes, embaixo do custo de cada pacote, aparece "+ R$ X indireto": a parte igual que ele recebe. A coluna "Peso" já conta essa parte.
+- O cartão "Custo apropriado" mostra o custo dos pacotes com blocos e, com indireto, o total que vai ao peso ("com o indireto, R$ Y no peso").
+- A regra de antes continua: o peso só passa ao custo quando todo pacote com blocos tem ao menos um item próprio (o indireto sozinho não basta). Item apropriado a um pacote sem blocos continua fora do peso.
+- Antes de 15/12/2026, o item sem pacote ficava fora do peso. Por isso o IDP e o avanço físico pelo custo podem ter mudado um pouco nas obras com itens não apropriados.
+- Nos Dashboards, o valor agregado e o valor planejado em reais contam o custo indireto também.
+
+## Ratear um item entre vários pacotes
+Para a linha do orçamento que serve a alguns pacotes só (por exemplo, os balancins entre todos os pacotes de fachada):
+1. Na visão Custos, clique em **"Ratear"** no item: na lista "Não apropriados" ele fica ao lado da escolha do pacote; no painel "Itens do pacote", é o ícone ao lado de "Mover para…". Para vários itens de uma vez, marque-os em "Não apropriados" e use **"Ratear selecionados"**.
+2. Na janela "Ratear entre pacotes", marque os pacotes que recebem o custo. O campo "Filtrar pelo nome" ajuda: digite "fachada" e use "Marcar os N mostrados".
+3. Escolha o critério: **Partes iguais** (o mesmo valor para cada pacote), **Pela duração dos blocos** (na proporção dos dias úteis de cada pacote) ou **Pelo custo já apropriado** (na proporção do custo que cada pacote já tem).
+4. Confira a prévia "Parte de cada pacote" (valor e %; a soma é sempre o valor do item) e clique em "Ratear em N pacotes".
+5. Clique em "Salvar" na barra de baixo. Até lá nada é gravado; "Descartar" volta tudo.
+- O item vira uma linha em cada pacote, com o mesmo código e a mesma descrição e a parte do valor. No painel do pacote, ele ganha o selo "rateado em N pacotes".
+- O "Buscar do Sienge" trata essas linhas como um item só: se o valor mudar no Sienge, o novo valor é repartido na mesma proporção, e o rateio continua.
+- Para desfazer depois de salvo, mova as partes de volta para um pacote só (ou para "Não apropriado") pelo "Mover para…" de cada linha.
+- Item que não precisa ir para pacotes específicos pode ficar em "Não apropriados": já entra como custo indireto, em partes iguais entre todos os pacotes com blocos.`,
   },
   {
     id: 'longo-prazo-idp-sobre-o-previsto',

@@ -3272,3 +3272,41 @@ No Tauá o IDP subiu porque a linha de base ativa do Prevision espera menos avan
 **Pendências:**
 - Conferir, logado, a planilha de uma obra com ATR ENG (o "(sem ATR ENG)" no PPC) e os dois dashboards; o primeiro resumo de sábado depois da publicação já sai sem ela.
 - O mock (`src/mocks/planning.ts`) e o CSV de exemplo (`scripts/exemplo-curto-prazo.csv`) ainda usam "ATR ENG" como empresa da equipe de Elétrica; no modo de demonstração, essas linhas ficam fora do PPC.
+
+## Longo prazo: custo indireto em partes iguais e rateio de um item entre pacotes (15/12/2026)
+
+Pedido do Gabriel Andrade (e-mail "Feedback Obra 360", 15/12/2026): "não conseguimos encontrar como fazer um rateio de uma linha de orçamento entre várias linhas do planejamento". Itens como instalações provisórias, histograma e projetos deveriam se dividir entre todas as linhas de forma igualitária, e os balancins entre os itens de fachada. A Claudia tinha respondido, corretamente, que a tela não repartia um item. Regra do usuário: "assim como no Agilean, nosso sistema considera custos não apropriados como distribuídos igualmente; se não, fazer ser"; "permita que custos sejam rateados para o caso de linhas que entram em mais de um serviço"; "na tela deixar sempre indicado quanto é considerado custo indireto".
+
+### Diagnóstico
+
+O sistema não fazia isso. Em `lobWeights` o peso de cada bloco era só o custo do próprio pacote: o item sem pacote ficava fora do peso. Como o IDP é uma razão, deixar o item de fora equivalia a repartir o indireto na proporção do custo apropriado, não em partes iguais. O texto da tela dizia "Eles não entram no peso até serem apontados a um pacote".
+
+### Comportamento entregue (V1.36.1, sem migração)
+
+1. **Custo indireto em partes iguais** (`src/domain/lob-performance.ts`): o item sem pacote (ou de pacote que não existe mais) é o custo indireto (`indirectCostOf`). No peso por custo, cada pacote com blocos pesa o custo próprio mais `indirectCost ÷ número de pacotes com blocos` (`indirectShare`); dentro do pacote, pela duração dos blocos, como antes. `LobWeights` ganhou `indirectCost`, `indirectShare` e `weightedCost` (apropriado + indireto); `totalCost` continua sendo só o apropriado. A tabela por pacote (`servicePerformance`) traz `indirect`.
+2. **Regra 6 mantida:** o peso só passa ao custo quando todo pacote com blocos tem item próprio; o indireto não supre a falta. Item apropriado a um pacote sem blocos continua fora do peso. O recuo "soma zero" agora olha o `weightedCost`.
+3. **Tela Custos** (`costs-view.tsx`): o terceiro cartão virou **"Custo indireto · não apropriado"**, sempre à vista (R$ 0,00 sem itens), com "N itens sem pacote · em partes iguais: R$ X em cada um dos M pacotes com blocos"; o cartão "Custo apropriado" mostra "com o indireto, R$ Y no peso"; cada linha da tabela mostra "+ R$ X indireto" embaixo do custo; o painel virou "Não apropriados · custo indireto", com a explicação; a ajuda "Como funciona" explica as duas coisas.
+4. **"Ratear"** (`costs-split-dialog.tsx`, funções puras em `costs-model.ts`): botão em cada item de "Não apropriados", "Ratear selecionados" na barra dos marcados e o ícone em cada item do painel do pacote. A janela tem a lista dos pacotes com filtro pelo nome e "Marcar os N mostrados", três critérios (`SplitBasis`: partes iguais, pela duração dos blocos, pelo custo já apropriado sem os itens rateados) e a prévia com valor e %; a soma é sempre o valor do item (`splitCents`, maior resto). Cada item vira uma linha por pacote com o mesmo código e descrição (`splitItems`); a primeira parte fica com o id e a ordem do item, parte de R$ 0,00 não entra. É o formato do item repartido das cargas do Prevision e do Sienge, então o "Buscar do Sienge" mantém a repartição. O item rateado ganha o selo "rateado em N pacotes" (`splitPackagesByCode`, por código). Nada grava até "Salvar"; vai no mesmo `save_costs`.
+5. **Dashboards** (`buildCostBlock`): valor agregado e planejado em reais saem de `weightedCost`, a mesma base do peso; o `budget` continua sendo o apropriado aos pacotes.
+6. **Claudia:** seção nova do manual `longo-prazo-custo-indireto-rateio`; a seção do IDP aponta para ela; a descrição do `consultar_lob` e a linha do IDP dizem que o indireto entra em partes iguais. Textos de ajuda da Linha de Balanço e da Curva S também.
+
+### Decisões
+
+- **"Partes iguais" é por pacote com blocos**, não pela duração: é o que o usuário e o Gabriel pediram ("de forma igualitária"). O rateio pela duração continua possível item a item, pelo "Ratear".
+- **O orçamento dos dashboards (`budget`) não inclui o indireto**, para o "% apropriado aos pacotes" continuar dizendo quanto do orçamento foi apontado.
+- **Desfazer um rateio salvo** é mover as partes de volta pelo "Mover para…"; não há "Juntar" (próxima etapa, se pedirem).
+
+### Efeito nas obras (`takt-hub`, 15/12/2026, só leitura, nada gravado)
+
+Peso do indireto e IDP da linha de base antes → depois: Atmos 3,4% (0,92 → 0,92), Blentt 5,0% (0,78 → 0,77), Brizz 0,8% (0,96 → 0,96), Essenza 8,0% (0,82 → 0,81), Mozine 7,6% (0,81 → 0,80), Tauá 1,7% (1,61 → 1,61). O avanço físico pelo custo cai de 0 a 1,2 ponto (Mozine 80,6% → 79,4%). Bioma segue pela duração (nenhum pacote com custo). Nas cargas de 02 a 07/12 os indiretos já tinham sido repartidos pela duração; sobram sem pacote só os itens sem pacote na LOB (piscina, tecnologia, pisos especiais, personalizações etc.), que agora entram como indireto.
+
+### Validação
+
+- `tests/lob-performance.test.ts`: indireto em partes iguais, item de pacote excluído como indireto, pacote sem blocos fora, regra 6 com indireto, soma zero com indireto e o IDP 0,94 → 0,90 no exemplo do arquivo. `tests/lob-costs-model.test.ts`: rateio em três partes com centavos, vários itens, parte zerada, item zerado, os três critérios e o `costsDiff` do rateio. `tests/agent-global-tools.test.ts` e `tests/dashboard-extras-blocks.test.ts` refeitos com o indireto no peso.
+- CI local: typecheck, lint (35 avisos, os mesmos de antes), Prettier, 2.640+ testes, `verify:portal-kit`, `validate:migrations`, build e e2e (12).
+- Navegador (página de prévia com dados simulados, apagada antes do commit): cartões, "+ R$ … indireto" em cada pacote, a janela com o filtro "fachada", "Marcar os 3 mostrados", o critério pela duração (32, 20 e 16 dias úteis → 47,1%, 29,4% e 23,5% de R$ 96.000,01) e o selo depois do rateio; sem erro no console.
+
+### Pendências
+
+- Uso real logado (Gabriel e Jorge no Atmos e no Blentt) e conferir na tela os números acima.
+

@@ -197,7 +197,7 @@ const fullCosts = (): LobData['costs'] => {
     { id: 'c1', ...base, serviceId: 'S1', description: 'Alvenaria de vedação', amount: 1_234_567.89, orderIndex: 0 },
     { id: 'c2', ...base, serviceId: 'S2', code: '05.01', description: 'Pintura interna', amount: 2_000_000, orderIndex: 1 },
     { id: 'c3', ...base, serviceId: 'S2', code: '05.02', description: 'Pintura externa', amount: 469_135.78, orderIndex: 2 },
-    // Não apropriado: fica fora do peso.
+    // Não apropriado: custo indireto, entra em partes iguais entre os dois pacotes com blocos (15/12/2026).
     { id: 'c4', ...base, description: 'Administração local', amount: 999_999.99, orderIndex: 3 },
   ];
 };
@@ -589,12 +589,13 @@ const lobWith = async (lob: LobData) =>
 
 test('consultar_lob: com todos os pacotes custeados, avanço, previsto e IDP passam ao peso por custo, sem valor em reais', async () => {
   const lines = await lobWith({ ...lobData(), costs: fullCosts() });
-  // Peso por bloco: Alvenaria 1.234.567,89 em dois blocos de 10 dias; Pintura 2.469.135,78 num bloco só (o dobro).
-  // Hoje: medido (½×100 + ½×20) ÷ 3 = 20%; previsto (½×100 + ½×70) ÷ 3 = 28,3%. Em 23/10: 20% ÷ 25% = 0,80.
-  assert.equal(lines[1], 'Avanço físico medido: 20%; previsto para hoje: 28% (8 pontos abaixo do previsto); peso por custo.');
+  // Peso por pacote: Alvenaria 1.234.567,89 e Pintura 2.469.135,78, cada um mais a metade dos 999.999,99 sem pacote
+  // (custo indireto, 15/12/2026): Alvenaria pesa 36,9% da obra. Hoje: medido 60% × 36,9% = 22%; previsto 85% × 36,9%
+  // = 31%. Em 23/10 a Pintura não começou: 22,1% ÷ 27,7% = 0,80, o mesmo IDP de antes.
+  assert.equal(lines[1], 'Avanço físico medido: 22%; previsto para hoje: 31% (9 pontos abaixo do previsto); peso por custo.');
   assert.equal(
     lines[2],
-    'IDP (desempenho de prazo) na medição nº 1 de 23/10/2026: 0,80 — atrasado (real 20,0% ÷ planejado 25,0%, contra o cronograma atual), peso por custo.',
+    'IDP (desempenho de prazo) na medição nº 1 de 23/10/2026: 0,80 — atrasado (real 22,1% ÷ planejado 27,7%, contra o cronograma atual), peso por custo (com o custo indireto, os itens sem pacote, em partes iguais entre os pacotes com blocos).',
   );
   // Dentro do pacote o peso é a duração nos dois modos: o IDP por serviço não muda.
   assert.ok(lines.includes('Alvenaria | Alfa | 2 | 05/10/2026–30/10/2026 | 85% | 60% | 0,80 | atrasado: 1 de 2 blocos, até 5 dias úteis'));
@@ -687,7 +688,7 @@ test('consultar_lob: sem medição fechada ou sem nada previsto até a data, o I
   });
   assert.equal(
     early[2],
-    'IDP (desempenho de prazo) na medição nº 1 de 02/10/2026: — (nada previsto até a data, contra o cronograma atual), peso por custo.',
+    'IDP (desempenho de prazo) na medição nº 1 de 02/10/2026: — (nada previsto até a data, contra o cronograma atual), peso por custo (com o custo indireto, os itens sem pacote, em partes iguais entre os pacotes com blocos).',
   );
 });
 

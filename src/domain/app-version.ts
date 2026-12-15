@@ -41,7 +41,19 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.36.1',
+    date: '2026-12-15',
+    level: 'feature',
+    title: 'Custos: custo indireto em partes iguais e rateio de um item entre pacotes',
+    changes: [
+      'Longo prazo, visão Custos (1.1): os itens sem pacote (não apropriados) são o custo indireto e entram no peso do avanço físico e do IDP em partes iguais entre os pacotes com blocos, como no Agilean. Antes ficavam de fora.',
+      'O cartão “Custo indireto · não apropriado” fica sempre à vista, com o total e quanto cada pacote recebe; na tabela, cada pacote mostra a parte dele (“+ R$ … indireto”).',
+      '“Ratear”: um item do orçamento (ou vários marcados) se reparte entre os pacotes escolhidos, em partes iguais, pela duração dos blocos ou pelo custo que cada pacote já tem, com prévia. O filtro pelo nome marca, por exemplo, todos os pacotes de fachada de uma vez.',
+    ],
+  },
+  {
     version: '1.35.1',
+    commit: '7bf328f81952',
     date: '2026-12-15',
     level: 'feature',
     title: 'Diário de Obra: empresa sem ligação com o Sienge (sugestão, coringa e aviso)',

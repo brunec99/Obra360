@@ -173,6 +173,60 @@ test('todos os pacotes com custo zero: volta para a duração', () => {
   assert.deepEqual(weights.missingServiceIds, []);
 });
 
+test('custo indireto (15/12/2026): item sem pacote entra em partes iguais entre os pacotes com blocos', () => {
+  // A 900 (dois blocos de 10 dias), B 100 (um bloco de 20), 200 sem pacote: A e B recebem 100 cada.
+  const weights = lobWeights(services, activities, [...fullCosts(), cost(undefined, 200)]);
+  assert.equal(weights.mode, 'cost');
+  assert.equal(weights.totalCost, 1000);
+  assert.equal(weights.indirectCost, 200);
+  assert.equal(weights.indirectShare, 100);
+  assert.equal(weights.weightedCost, 1200);
+  assert.equal(weights.weight.get('a1'), 500);
+  assert.equal(weights.weight.get('a2'), 500);
+  assert.equal(weights.weight.get('b1'), 200);
+  // Item de pacote que não existe mais conta como indireto; item de pacote sem blocos (C) não.
+  const stale = lobWeights(services, activities, [...fullCosts(), cost('Z', 50), cost('C', 70)]);
+  assert.equal(stale.indirectCost, 50);
+  assert.equal(stale.weightedCost, 1050);
+  // Sem indireto, nada muda.
+  const none = lobWeights(services, activities, fullCosts());
+  assert.equal(none.indirectCost, 0);
+  assert.equal(none.indirectShare, 0);
+  assert.equal(none.weightedCost, 1000);
+  assert.equal(none.weight.get('a1'), 450);
+});
+
+test('custo indireto não supre a falta de custo próprio (regra 6) e soma ao zero', () => {
+  const missing = lobWeights(services, activities, [cost('A', 900), cost(undefined, 500)]);
+  assert.equal(missing.mode, 'duration');
+  assert.equal(missing.fallback, 'missing');
+  assert.equal(missing.indirectCost, 500);
+  // Todos os pacotes com item de valor zero e algum indireto: o indireto dá o peso, em partes iguais.
+  const zero = lobWeights(services, activities, [cost('A', 0), cost('B', 0), cost(undefined, 300)]);
+  assert.equal(zero.mode, 'cost');
+  assert.equal(zero.weight.get('a1'), 75);
+  assert.equal(zero.weight.get('b1'), 150);
+});
+
+test('IDP e tabela por pacote com o custo indireto repartido', () => {
+  // Real (500×50% + 200×10%) ÷ 1200 = 22,5%; planejado (500×50% + 200×25%) ÷ 1200 = 25%: IDP 0,90 (sem indireto, 0,94).
+  const data = obra({ costs: [...fullCosts(), cost(undefined, 200)] });
+  const performance = lobPerformance(data);
+  close(performance.point?.real, 22.5);
+  close(performance.point?.planned, 25);
+  close(performance.point?.idp, 0.9);
+  const rows = servicePerformance(data, performance);
+  assert.deepEqual(
+    rows.map(r => [r.serviceId, r.cost, r.indirect]),
+    [
+      ['A', 900, 100],
+      ['B', 100, 100],
+      ['C', undefined, undefined],
+    ],
+  );
+  close(rows[0].share, (100 * 1000) / 1200);
+});
+
 test('IDP pela duração e pelo custo na última medição fechada', () => {
   const byDuration = lobPerformance(obra({ costs: [cost('A', 900)] }));
   assert.equal(byDuration.status, 'ok');

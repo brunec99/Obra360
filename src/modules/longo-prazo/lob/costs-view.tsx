@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent } from 'react';
-import { ClipboardPaste, DownloadCloud, Plus, RefreshCw, Sparkles, Trash2, Undo2 } from 'lucide-react';
+import { ClipboardPaste, DownloadCloud, Plus, RefreshCw, Sparkles, Split, Trash2, Undo2 } from 'lucide-react';
 import { LOB_LIMITS, type LobCostAccess, type LobId, type LobService } from '@/domain/lob';
 import {
   formatIdp,
@@ -31,6 +31,7 @@ import { Pill } from './measurement-sheet';
 import { CostsImportDialog } from './costs-import-dialog';
 import { mergeSiengeBudget } from './costs-sienge';
 import { CostsSiengeDialog } from './costs-sienge-dialog';
+import { CostsSplitDialog } from './costs-split-dialog';
 import { requestCostSuggestions } from './costs-suggest-api';
 import {
   addItems,
@@ -49,6 +50,9 @@ import {
   removeItems,
   saveBlocker,
   setPackageAmount,
+  splitItems,
+  splitPackagesByCode,
+  splitWeights,
   SUGGEST_BATCH,
   SUGGEST_MAX,
   suggestedItems,
@@ -60,6 +64,7 @@ import {
   usableSuggestions,
   type DraftContext,
   type DraftCost,
+  type SplitBasis,
   type SuggestionConfidence,
   type SuggestionMarks,
   type SuggestionSummary,
@@ -75,7 +80,12 @@ import {
  *
  * "Sugerir com a Claudia" (16/11/2026): manda os itens não apropriados (id, código e descrição, nunca o
  * valor) em lotes, aplica os pacotes sugeridos só no rascunho e marca cada item com o selo "Sugestão da
- * Claudia" até a pessoa mexer nele ou salvar. Quem confere e grava é o engenheiro. */
+ * Claudia" até a pessoa mexer nele ou salvar. Quem confere e grava é o engenheiro.
+ *
+ * Custo indireto e rateio (15/12/2026, pedido do Gabriel Andrade): o item sem pacote é o custo indireto e
+ * se reparte em partes iguais entre os pacotes com blocos (`lobWeights`); o cartão "Custo indireto" fica
+ * sempre à vista, com o valor e a parte de cada pacote, e a tabela mostra essa parte em cada linha.
+ * "Ratear" reparte um item (ou vários marcados) entre os pacotes escolhidos (`costs-split-dialog.tsx`). */
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`;
 const pct = (value: number) => `${value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
@@ -115,6 +125,16 @@ function SuggestionBadge({ confidence }: { confidence: SuggestionConfidence }) {
         Sugestão da Claudia
       </span>
       {confidence === 'baixa' && <span className="rounded-full bg-warning-soft px-2 py-0.5 text-warning">confira</span>}
+    </span>
+  );
+}
+
+/** Selo do item rateado: o mesmo código em dois ou mais pacotes (15/12/2026). */
+function SplitBadge({ count }: { count: number }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] leading-4 font-semibold text-brand-800">
+      <Split size={11} aria-hidden />
+      rateado em {count} pacotes
     </span>
   );
 }
@@ -224,6 +244,8 @@ export function CostsView({ workId }: { workId: string }) {
   const [selectedId, setSelectedId] = useState<LobId>();
   const [importing, setImporting] = useState(false);
   const [fetchingSienge, setFetchingSienge] = useState(false);
+  /** Itens no diálogo "Ratear entre pacotes"; `null` = fechado. */
+  const [splitting, setSplitting] = useState<LobId[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [retrying, setRetrying] = useState(false);
   /** Itens que a Claudia apontou nesta sessão (pacote e confiança); o selo vale enquanto o item seguir lá. */
@@ -383,6 +405,17 @@ export function CostsView({ workId }: { workId: string }) {
         <strong>pesado pela duração</strong>. Um item de valor zero conta como informado.
       </p>
       <p>
+        <strong>Custo indireto</strong> é o que fica em <strong>Não apropriados</strong> (canteiro, instalações provisórias, projetos,
+        equipe da obra). Ele entra no peso repartido em <strong>partes iguais</strong> entre os pacotes com blocos, como no Agilean: o
+        cartão “Custo indireto” mostra o total e a parte de cada pacote, e a coluna Custo mostra essa parte em cada linha.
+      </p>
+      <p>
+        <strong>Ratear</strong>: para a linha que serve a alguns pacotes só (os balancins entre os pacotes de fachada, por exemplo), use
+        “Ratear” no item, ou marque vários em Não apropriados e use “Ratear selecionados”. Escolha os pacotes (o filtro pelo nome marca
+        todos de uma vez) e o critério: partes iguais, pela duração dos blocos ou pelo custo que cada pacote já tem. Cada item vira uma
+        linha por pacote, com o mesmo código, e o “Buscar do Sienge” mantém a repartição.
+      </p>
+      <p>
         O peso é um só na aba: o avanço físico, o previsto, a curva das Medições e o IDP usam o mesmo. Pacote sem blocos não entra no peso.
       </p>
       <p>
@@ -519,6 +552,18 @@ export function CostsView({ workId }: { workId: string }) {
   const isAssigned = (item: DraftCost) => !!item.serviceId && serviceById.has(item.serviceId);
   const unassigned = costs.filter(item => !isAssigned(item)).sort(byItemOrder);
   const unassignedTotal = unassigned.reduce((sum, item) => sum + item.amount, 0);
+  const splitByCode = splitPackagesByCode(costs);
+  const daysByService = new Map(rows.map(r => [r.serviceId, r.days]));
+  const splitTargets = splitting ? costs.filter(item => splitting.includes(item.id)) : [];
+  const applySplit = (ids: LobId[], serviceIds: LobId[], basis: SplitBasis) => {
+    unmark(ids);
+    edit(current => splitItems(current, ids, serviceIds, splitWeights(current, ids, serviceIds, basis, daysByService), draftContext()));
+    toast({
+      title: `${plural(ids.length, 'item rateado', 'itens rateados')} em ${plural(serviceIds.length, 'pacote', 'pacotes')}`,
+      description: 'Confira e clique em Salvar para gravar.',
+      tone: 'info',
+    });
+  };
   const noBlocksCost = rows.filter(r => !r.blocks && r.cost !== undefined).reduce((sum, r) => sum + (r.cost ?? 0), 0);
   const weights = performance.weights;
   const withBlocks = weights.servicesWithBlocks.length;
@@ -661,9 +706,9 @@ export function CostsView({ workId }: { workId: string }) {
           hint={
             masked
               ? 'os valores em R$ ficam com quem edita os custos'
-              : noBlocksCost > 0
-                ? `nos pacotes com blocos · mais ${formatMoney(noBlocksCost)} em pacotes sem blocos`
-                : 'soma dos pacotes com blocos'
+              : `${noBlocksCost > 0 ? `nos pacotes com blocos · mais ${formatMoney(noBlocksCost)} em pacotes sem blocos` : 'soma dos pacotes com blocos'}${
+                  weights.indirectCost > 0 && withBlocks ? ` · com o indireto, ${formatMoney(weights.weightedCost)} no peso` : ''
+                }`
           }
         />
         <StatCard
@@ -672,13 +717,18 @@ export function CostsView({ workId }: { workId: string }) {
           tone={missing ? 'warning' : 'default'}
           hint={coverageHint}
         />
+        {/* Custo indireto (15/12/2026): sempre à vista, mesmo zerado, com a parte de cada pacote. */}
         <StatCard
-          label={`Não apropriado${pending}`}
-          value={unassigned.length ? (masked ? pct(unassignedTotal) : formatMoney(unassignedTotal)) : '—'}
+          label={`Custo indireto · não apropriado${pending}`}
+          value={<span data-testid="custos-indireto">{money(unassignedTotal)}</span>}
           hint={
             unassigned.length
-              ? `${masked ? 'do total · ' : ''}${plural(unassigned.length, 'item sem pacote', 'itens sem pacote')}`
-              : 'todos os itens estão em pacotes'
+              ? `${plural(unassigned.length, 'item sem pacote', 'itens sem pacote')}${
+                  withBlocks
+                    ? ` · em partes iguais: ${money(weights.indirectShare)} em cada um dos ${plural(withBlocks, 'pacote com blocos', 'pacotes com blocos')}`
+                    : ''
+                }`
+              : 'nenhum item sem pacote: não há custo indireto a repartir'
           }
         />
         <StatCard
@@ -798,6 +848,8 @@ export function CostsView({ workId }: { workId: string }) {
               editable={editable}
               money={money}
               marks={live}
+              splitByCode={splitByCode}
+              onSplit={id => setSplitting([id])}
               onUpdate={(id, patch) => {
                 unmark([id]);
                 edit(current => updateItem(current, id, patch));
@@ -817,9 +869,12 @@ export function CostsView({ workId }: { workId: string }) {
             items={unassigned}
             services={services}
             total={unassignedTotal}
+            share={withBlocks ? weights.indirectShare : undefined}
+            withBlocks={withBlocks}
             editable={editable}
             masked={masked}
             money={money}
+            onSplit={ids => setSplitting(ids)}
             onMove={(ids, serviceId) => edit(current => moveItems(current, ids, serviceId))}
             onRemove={ids => edit(current => removeItems(current, ids))}
           />
@@ -864,6 +919,16 @@ export function CostsView({ workId }: { workId: string }) {
             });
           }}
           onClose={() => setImporting(false)}
+        />
+      )}
+      {splitting && splitTargets.length > 0 && (
+        <CostsSplitDialog
+          items={splitTargets}
+          draft={costs}
+          services={services}
+          days={daysByService}
+          onApply={(serviceIds, basis) => applySplit(splitting, serviceIds, basis)}
+          onClose={() => setSplitting(null)}
         />
       )}
       {fetchingSienge && (
@@ -922,7 +987,7 @@ function PackagesTable({
     ? performance.weights.fallback === 'zero'
       ? 'Peso pela duração: todos os pacotes têm custo, mas a soma é zero.'
       : 'Peso pela duração: enquanto algum pacote com blocos estiver sem custo, a fatia de cada pacote segue a duração dos blocos dele.'
-    : 'Fatia do pacote no peso por custo da obra.';
+    : 'Fatia do pacote no peso por custo da obra: o custo próprio mais a parte igual do custo indireto.';
   const th = 'px-2.5 py-2.5 text-[11px] font-bold tracking-wider whitespace-nowrap text-brand-800 uppercase first:pl-4 last:pr-4';
   const td = 'px-2.5 py-2 align-middle first:pl-4 last:pr-4';
   return (
@@ -1029,6 +1094,14 @@ function PackagesTable({
                     ) : (
                       <span className={muted ? '' : 'font-semibold text-warning'}>sem custo</span>
                     )}
+                    {row?.indirect !== undefined && (
+                      <span
+                        className="mt-0.5 block text-[11px] whitespace-nowrap text-slate-400"
+                        title="Parte igual do custo indireto (itens não apropriados) que este pacote recebe no peso"
+                      >
+                        + {money(row.indirect)} indireto
+                      </span>
+                    )}
                   </td>
                   <td
                     className={`${td} text-right tabular-nums ${byDuration ? 'text-slate-400' : ''}`}
@@ -1065,8 +1138,10 @@ function ItemsPanel({
   items,
   hasBlocks,
   marks,
+  splitByCode,
   editable,
   money,
+  onSplit,
   onUpdate,
   onMove,
   onRemove,
@@ -1078,8 +1153,11 @@ function ItemsPanel({
   hasBlocks: boolean;
   /** Itens deste pacote que vieram de sugestão da Claudia e ainda não foram conferidos. */
   marks: SuggestionMarks;
+  /** Em quantos pacotes está cada código (item rateado), para o selo "rateado em N pacotes". */
+  splitByCode: ReadonlyMap<string, number>;
   editable: boolean;
   money: (value: number) => string;
+  onSplit: (id: LobId) => void;
   onUpdate: (id: LobId, patch: { code?: string; description?: string; amount?: number }) => void;
   onMove: (id: LobId, serviceId: LobId | null) => void;
   onRemove: (id: LobId) => void;
@@ -1134,6 +1212,7 @@ function ItemsPanel({
                 {editable ? (
                   <div className="space-y-1.5">
                     {marks.has(item.id) && <SuggestionBadge confidence={marks.get(item.id)!.confidence} />}
+                    {item.code && splitByCode.has(item.code) && <SplitBadge count={splitByCode.get(item.code)!} />}
                     <div className="flex gap-1.5">
                       <CommitField
                         value={item.code ?? ''}
@@ -1179,6 +1258,15 @@ function ItemsPanel({
                       </select>
                       <button
                         type="button"
+                        className="button-ghost shrink-0 p-1.5"
+                        aria-label={`Ratear ${item.description} entre pacotes`}
+                        title="Ratear entre pacotes"
+                        onClick={() => onSplit(item.id)}
+                      >
+                        <Split size={14} aria-hidden />
+                      </button>
+                      <button
+                        type="button"
                         className="button-ghost shrink-0 p-1.5 hover:text-danger"
                         aria-label={`Excluir o item ${item.description}`}
                         title="Excluir item"
@@ -1193,6 +1281,11 @@ function ItemsPanel({
                     <span className="min-w-0">
                       {item.code && <span className="mr-1.5 text-xs text-slate-400 tabular-nums">{item.code}</span>}
                       <span className="break-words text-slate-800">{item.description}</span>
+                      {item.code && splitByCode.has(item.code) && (
+                        <span className="mt-0.5 block">
+                          <SplitBadge count={splitByCode.get(item.code)!} />
+                        </span>
+                      )}
                     </span>
                     <span className="shrink-0 text-slate-700 tabular-nums">{money(item.amount)}</span>
                   </div>
@@ -1362,18 +1455,25 @@ function UnassignedPanel({
   items,
   services,
   total,
+  share,
+  withBlocks,
   editable,
   masked,
   money,
+  onSplit,
   onMove,
   onRemove,
 }: {
   items: DraftCost[];
   services: LobService[];
   total: number;
+  /** A parte igual de cada pacote com blocos; ausente sem pacote com blocos. */
+  share?: number;
+  withBlocks: number;
   editable: boolean;
   masked: boolean;
   money: (value: number) => string;
+  onSplit: (ids: LobId[]) => void;
   onMove: (ids: LobId[], serviceId: LobId | null) => void;
   onRemove: (ids: LobId[]) => void;
 }) {
@@ -1398,11 +1498,14 @@ function UnassignedPanel({
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-4 py-3">
         <div>
           <h3 id="custos-nao-apropriados-titulo" className="text-sm font-bold text-slate-900">
-            Não apropriados
+            Não apropriados · custo indireto
           </h3>
           <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-            {plural(items.length, 'item sem pacote', 'itens sem pacote')} · {money(total)}. Eles não entram no peso até serem apontados a um
-            pacote.
+            {plural(items.length, 'item sem pacote', 'itens sem pacote')} · {money(total)}.{' '}
+            {share !== undefined
+              ? `São o custo indireto: entram no peso em partes iguais entre os ${plural(withBlocks, 'pacote com blocos', 'pacotes com blocos')}, ${money(share)} em cada um.`
+              : 'São o custo indireto: entram no peso em partes iguais quando houver pacotes com blocos.'}{' '}
+            {editable && 'Para mandar um item só a alguns pacotes, use “Ratear”.'}
           </p>
         </div>
       </div>
@@ -1439,6 +1542,17 @@ function UnassignedPanel({
             }}
           >
             Apropriar
+          </button>
+          <button
+            type="button"
+            className="button-ghost py-1"
+            title="Reparte cada item marcado entre os pacotes que você escolher"
+            onClick={() => {
+              onSplit(selected);
+              setChecked(new Set());
+            }}
+          >
+            <Split size={14} aria-hidden /> Ratear selecionados
           </button>
           <button
             type="button"
@@ -1502,20 +1616,31 @@ function UnassignedPanel({
                 <td className={`${td} min-w-56 text-slate-800`}>{item.description}</td>
                 <td className={`${td} text-right whitespace-nowrap tabular-nums`}>{money(item.amount)}</td>
                 {editable && (
-                  <td className={`${td} min-w-48`}>
-                    <select
-                      className="field py-1 text-xs"
-                      aria-label={`Pacote de ${item.description}`}
-                      value=""
-                      onChange={event => event.target.value && onMove([item.id], event.target.value)}
-                    >
-                      <option value="">Não apropriado</option>
-                      {services.map(s => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </select>
+                  <td className={`${td} min-w-56`}>
+                    <span className="flex items-center gap-1.5">
+                      <select
+                        className="field min-w-0 flex-1 py-1 text-xs"
+                        aria-label={`Pacote de ${item.description}`}
+                        value=""
+                        onChange={event => event.target.value && onMove([item.id], event.target.value)}
+                      >
+                        <option value="">Não apropriado</option>
+                        {services.map(s => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="button-ghost shrink-0 px-2 py-1 text-xs"
+                        aria-label={`Ratear ${item.description} entre pacotes`}
+                        title="Ratear entre pacotes"
+                        onClick={() => onSplit([item.id])}
+                      >
+                        <Split size={13} aria-hidden /> Ratear
+                      </button>
+                    </span>
                   </td>
                 )}
               </tr>

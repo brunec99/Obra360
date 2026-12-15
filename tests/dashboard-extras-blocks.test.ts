@@ -812,12 +812,15 @@ test('custo: orçamento dos pacotes com blocos, itens sem pacote, valor agregado
   assert.equal(block.servicesWithCost, 2);
   assert.equal(block.unassignedItems, 2);
   assert.equal(block.weighting, 'cost');
-  assert.equal(Math.round(block.real! * 10) / 10, 23.5);
-  assert.equal(block.planned, 25);
+  // Desde 15/12/2026 os 75,50 sem pacote são o custo indireto: 37,75 a mais em A e em B, base do peso 1.075,50.
+  // Real (468,875×50% + 137,75×10%) ÷ 1.075,50 = 23,1%; planejado (468,875×50% + 137,75×25%) ÷ 1.075,50 = 25%.
+  assert.equal(Math.round(block.real! * 10) / 10, 23.1);
+  assert.ok(Math.abs(block.planned! - 25) < 1e-9);
   assert.equal(block.measurementDate, '2026-11-06');
   assert.equal(block.measurementNumber, 1);
   assert.equal(block.siengeLinked, true);
-  assert.deepEqual(block.money, { budget: 1000, unassigned: 75.5, earned: 235, plannedValue: 250 });
+  // O orçamento continua sendo o apropriado aos pacotes; agregado e planejado contam o indireto.
+  assert.deepEqual(block.money, { budget: 1000, unassigned: 75.5, earned: 248.21, plannedValue: 268.88 });
   // A medição seguinte só entra quando o período a alcança.
   const later = buildCostBlock(data, { start: '2026-11-16', end: '2026-11-21', today: '2026-11-30' }, { siengeLinked: true, money: true })!;
   assert.equal(later.measurementNumber, 2);

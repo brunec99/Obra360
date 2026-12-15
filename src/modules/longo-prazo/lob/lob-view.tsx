@@ -1694,7 +1694,8 @@ function LobViewInner({ workId }: { workId: string }) {
           <p>
             O <strong>IDP</strong> (desempenho de prazo) é o avanço real ÷ o planejado na última medição fechada, contra a linha de base
             escolhida (sem escolha, a manual mais recente): 1,00 ou mais está em dia, abaixo de 0,90 atrasado. Com o custo de todos os
-            pacotes apropriado em <strong>Custos</strong>, ele e o avanço físico passam a pesar pelo custo; até lá, pela duração.
+            pacotes apropriado em <strong>Custos</strong>, ele e o avanço físico passam a pesar pelo custo; até lá, pela duração. O custo
+            indireto (itens sem pacote) entra em partes iguais entre os pacotes com blocos.
           </p>
         </HelpNote>
       </div>

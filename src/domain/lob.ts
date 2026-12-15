@@ -144,7 +144,9 @@ export interface LobMeasurementItem extends Stamped {
 }
 /** Item de custo apropriado (11/11/2026, IDP ponderado por custo): uma linha do orçamento da obra
  * ligada a um pacote de serviço. O custo do pacote é a soma dos itens dele; item sem pacote fica
- * "não apropriado" e não entra no peso. Um pacote com um item só é o caso de quem digita o custo
+ * "não apropriado": é o custo indireto, que desde 15/12/2026 entra no peso em partes iguais entre os
+ * pacotes com blocos (`lobWeights`). Um item repartido entre pacotes é uma linha por pacote, com o mesmo
+ * código. Um pacote com um item só é o caso de quem digita o custo
  * direto na linha do pacote. Valores em reais, com duas casas. */
 export interface LobCostItem extends Stamped {
   workId: LobId;

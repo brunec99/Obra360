@@ -562,7 +562,11 @@ const cents = (value: number) => Math.round(value * 100) / 100;
  * é a base do peso por custo; só assim valor agregado = orçamento × % real é o mesmo número que o IDP pondera. O
  * item apropriado a um pacote sem bloco não entra no avanço físico de nenhum bloco, então não entra no orçamento
  * (nem no agregado); o item sem pacote sai à parte em `unassigned`. Agregado e planejado só no peso por custo: no
- * peso por duração (algum pacote com blocos sem custo) o % real não é proporcional ao dinheiro. */
+ * peso por duração (algum pacote com blocos sem custo) o % real não é proporcional ao dinheiro.
+ *
+ * Desde 15/12/2026 o item sem pacote é o custo indireto e entra no peso em partes iguais entre os pacotes com
+ * blocos: agregado e planejado saem de `weightedCost` (apropriado + indireto), a mesma base do peso. O
+ * `budget` continua sendo o apropriado aos pacotes, que é o que o quadro compara com o orçamento carregado. */
 export function buildCostBlock(
   data: LobBlockData,
   range: ExtrasRange,
@@ -586,7 +590,12 @@ export function buildCostBlock(
           money: {
             budget,
             unassigned: cents(unassignedItems.reduce((sum, item) => sum + item.amount, 0)),
-            ...(valued ? { earned: cents((budget * point.real) / 100), plannedValue: cents((budget * point.planned) / 100) } : {}),
+            ...(valued
+              ? {
+                  earned: cents((weights.weightedCost * point.real) / 100),
+                  plannedValue: cents((weights.weightedCost * point.planned) / 100),
+                }
+              : {}),
           },
         }
       : {}),

@@ -12,6 +12,12 @@
  *     pela duração.
  *  6. Enquanto algum pacote com blocos estiver sem item de custo, tudo segue pesado pela duração.
  *     Um item de valor zero conta como informado.
+ *
+ * Custo indireto (15/12/2026, pedido do Gabriel Andrade, regra do usuário "como no Agilean"): o item sem
+ * pacote (não apropriado) é o custo indireto da obra e entra no peso repartido em PARTES IGUAIS entre os
+ * pacotes com blocos; dentro do pacote, pela duração dos blocos, como o custo próprio. Antes ele ficava
+ * de fora do peso, o que equivalia a reparti-lo na proporção do custo apropriado. A regra 6 não muda:
+ * o pacote precisa de item próprio para o peso passar ao custo. Item num pacote sem blocos continua fora.
  *  7. Um peso só na aba: o avanço físico, o previsto até hoje, a curva das Medições e o IDP usam o
  *     mesmo `LobWeights`.
  * 10. Faixas: 1,00 ou mais verde; 0,90 a 0,99 amarelo; abaixo de 0,90 vermelho, pelo número mostrado
@@ -115,14 +121,28 @@ export interface LobWeights {
   servicesWithBlocks: LobId[];
   /** Pacotes com blocos e sem item de custo (regra 6), na ordem da obra. */
   missingServiceIds: LobId[];
-  /** Custo somado dos pacotes com blocos (zero quando nenhum tem custo). */
+  /** Custo apropriado aos pacotes com blocos (zero quando nenhum tem custo), sem o indireto. */
   totalCost: number;
+  /** Custo indireto: a soma dos itens sem pacote (ou de pacote que não existe mais), 15/12/2026. */
+  indirectCost: number;
+  /** A parte do indireto que cada pacote com blocos recebe: `indirectCost` ÷ número de pacotes com blocos. */
+  indirectShare: number;
+  /** A base do peso por custo: `totalCost` + `indirectCost` (só o apropriado quando não há pacote com blocos). */
+  weightedCost: number;
 }
 
 const byOrder = (a: LobService, b: LobService) => a.orderIndex - b.orderIndex || a.name.localeCompare(b.name, 'pt-BR');
 
+/** Custo indireto (15/12/2026): a soma dos itens sem pacote. Item de um pacote que não está em `services`
+ * (pacote excluído) conta como sem pacote, como na tela. */
+export function indirectCostOf(services: readonly Pick<LobService, 'id'>[], costs: readonly LobCostItem[]): number {
+  const known = new Set(services.map(s => s.id));
+  return cents(costs.reduce((sum, item) => (item.serviceId && known.has(item.serviceId) ? sum : sum + item.amount), 0));
+}
+
 /** O peso dos blocos (regras 5 e 6): por custo quando todo pacote com blocos tem custo e a soma passa
- * de zero; senão, pela duração, que é o peso de antes do IDP. */
+ * de zero; senão, pela duração, que é o peso de antes do IDP. No peso por custo, cada pacote com blocos
+ * pesa o custo próprio mais a parte igual do indireto (15/12/2026). */
 export function lobWeights(services: readonly LobService[], activities: readonly LobActivity[], costs: readonly LobCostItem[]): LobWeights {
   const days = new Map<LobId, number>();
   for (const a of activities) days.set(a.serviceId, (days.get(a.serviceId) ?? 0) + a.durationDays);
@@ -133,10 +153,15 @@ export function lobWeights(services: readonly LobService[], activities: readonly
   const costOf = serviceCosts(costs);
   const missingServiceIds = servicesWithBlocks.filter(id => !costOf.has(id));
   const totalCost = cents(servicesWithBlocks.reduce((sum, id) => sum + (costOf.get(id) ?? 0), 0));
+  const indirectCost = indirectCostOf(ordered, costs);
+  const indirectShare = servicesWithBlocks.length ? indirectCost / servicesWithBlocks.length : 0;
+  const weightedCost = servicesWithBlocks.length ? cents(totalCost + indirectCost) : totalCost;
+  const costTotals = { totalCost, indirectCost, indirectShare, weightedCost };
   const weight = new Map<LobId, number>();
-  if (servicesWithBlocks.length && !missingServiceIds.length && totalCost > 0) {
-    for (const a of activities) weight.set(a.id, ((costOf.get(a.serviceId) ?? 0) * a.durationDays) / days.get(a.serviceId)!);
-    return { mode: 'cost', weight, servicesWithBlocks, missingServiceIds, totalCost };
+  if (servicesWithBlocks.length && !missingServiceIds.length && weightedCost > 0) {
+    for (const a of activities)
+      weight.set(a.id, (((costOf.get(a.serviceId) ?? 0) + indirectShare) * a.durationDays) / days.get(a.serviceId)!);
+    return { mode: 'cost', weight, servicesWithBlocks, missingServiceIds, ...costTotals };
   }
   for (const a of activities) weight.set(a.id, a.durationDays);
   return {
@@ -145,7 +170,7 @@ export function lobWeights(services: readonly LobService[], activities: readonly
     weight,
     servicesWithBlocks,
     missingServiceIds,
-    totalCost,
+    ...costTotals,
   };
 }
 
@@ -305,6 +330,9 @@ export interface LobServicePerformance {
   itemCount: number;
   /** Custo do pacote; ausente = sem item de custo. */
   cost?: number;
+  /** A parte igual do custo indireto que o pacote recebe no peso (15/12/2026); ausente para pacote sem blocos
+   * ou obra sem custo indireto. */
+  indirect?: number;
   /** Fatia do pacote no peso da obra (0–100), no peso vigente; ausente para pacote sem blocos. */
   share?: number;
   /** Real e planejado do pacote na data da última medição fechada; ausentes sem medição fechada ou sem blocos. */
@@ -337,6 +365,7 @@ export function servicePerformance(data: PerformanceData, performance: LobPerfor
       days,
       itemCount: itemCount.get(service.id) ?? 0,
       ...(costOf.has(service.id) ? { cost: costOf.get(service.id)! } : {}),
+      ...(blocks.length && performance.weights.indirectShare > 0 ? { indirect: cents(performance.weights.indirectShare) } : {}),
       ...(blocks.length && totalWeight > 0 ? { share: (100 * weight) / totalWeight } : {}),
     };
     if (point && blocks.length) {
