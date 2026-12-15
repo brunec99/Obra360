@@ -910,3 +910,42 @@ Pedido do usuário: "o IDP deve calcular sempre em cima da linha de base; até s
 - **Aba 0:** `buildShortTermPanel` filtra as linhas por `ppcLines` (`src/domain/ppc-scope.ts`) antes de tudo: PPC da semana e do período, série, histórico desde a semana 1, PPC geral, ranking, causas, Pareto e NCs da FVS saem sem a ATR ENG, e uma linha dela sem Status não deixa a semana em aberto. Obra só com linha da ATR ENG fica sem o quadro do curto prazo. O seletor de empreiteiros não oferece a ATR ENG pelo curto prazo (`shortTermCompanies`).
 - **Dashboard geral:** `composePortfolio` (servidor: e-mail e Claudia) e `usePortfolio` (página) tiram a ATR ENG das linhas de cada obra antes da âncora do período; `periodCompanies` também. A semana 1 de cada obra continua sendo a primeira com qualquer linha.
 - Regras, grafias aceitas ("ATR" sozinho continua contando), validação e pendências na seção [Curto prazo: ATR ENG fora de todo PPC](planejamento-tres-niveis.md#curto-prazo-atr-eng-fora-de-todo-ppc-12122026).
+
+# Mão de obra no Sienge nos dashboards (14/12/2026)
+
+Pedido da engenharia depois do caso do Blentt (de 02 a 14/12/2026 os diários saíram com 18 a 25 pessoas a menos no Sienge que na lista de presença): conferir "efetivo na lista × efetivo no Sienge". O envio do diário passou a guardar a foto da mão de obra (`daily_reports.sent_crews`, migração 0077; módulo descrito em `docs/diario-de-obra.md`), e, pela premissa de 01/12/2026, os números entraram no mesmo trabalho na aba 0, no Dashboard geral, nos dois PDFs e na Claudia. **Implementado e conferido por tipos, lint e testes; sem commit, sem publicação, sem uso real logado e PDF não medido no Chromium.**
+
+## Regras
+
+1. Só os diários **enviados** do período **com a foto do envio** entram: os enviados antes de 14/12/2026 não a têm, e toda tela diz "nos diários enviados desde 14/12/2026". Rascunho (ou diário reaberto) não conta, mesmo com foto antiga.
+2. Tudo em **pessoas·dia** (as pessoas de cada diário, somadas): na lista no envio (todas as linhas da foto), ao Sienge (ligação feita à mão, nome igual ou coringa), no coringa e de fora (`via` de `SiengeCrewLine`). Na lista = ao Sienge + de fora. Quantidade inválida conta zero.
+3. **%** = ao Sienge ÷ na lista; com alguém de fora nunca mostra 100% (`crewShareLabel`). Cor: verde quando ninguém ficou de fora, âmbar quando alguém ficou.
+4. **Empresas de fora** e **no coringa**: todas, pareadas pelo nome sem acento nem caixa (`headcountKey`), da que tem mais pessoas·dia para a que tem menos; no geral, com a parte de cada obra e a grafia de mais pessoas·dia.
+5. **Empresas sem ligação**: a contagem de `sienge_unlinked_companies` da obra (`countUnlinkedForWork`), retrato de **hoje** (o agendador olha os últimos 30 dias; o coringa não conta como ligação), em âmbar quando passa de zero. Sem a tabela ou com erro, nula: o cartão some e a célula do diário nunca falha por ela.
+6. Sem diário com a foto no período e com a contagem nula ou zero, a seção não vem e o quadro fica como antes. Com só empresas sem ligação, vem o aviso "Nenhum diário enviado … (o registro começou em 14/12/2026)" e o cartão.
+
+## Contrato e servidor
+
+- `DailyBlock.crew?: DailyCrewBlock` (`src/modules/dashboard/extras/types.ts`): `reports`, `listed`, `toSienge`, `wildcard`, `excluded`, `share?`, `excludedCompanies`, `wildcardCompanies` e `unlinkedCompanies`. Montado por `buildDailyCrew` (`extras/blocks.ts`), chamado por `buildDailyBlock` com `options.sentCrews` e `options.unlinkedCompanies`.
+- `readDashboardExtras` (`src/infrastructure/repositories/supabase/dashboard-extras.ts`) passa o `sentCrews` de `loadDailyRange` e a contagem de `countUnlinkedForWork` (em paralelo, com `.catch(() => null)`). Uma consulta curta a mais por obra.
+- Geral: `PortfolioTotals.daily.crew` (`PortfolioDailyCrewTotals`: obras, diários, pessoas·dia e empresas sem ligação somando só as obras cuja contagem se sabe) em `extraTotalsOf`, e `PortfolioData.dailyCrew` (`dailyCrewOf`, `portfolio/extras.ts`).
+- Textos comuns em `extras/extras-summary.ts`: `CREW_SCOPE`, `crewSummaryText` ("47 de 52 (90%) · 5 no coringa · 0 de fora"), `crewShareLabel`, `crewTone`.
+
+## Onde aparece
+
+- **Aba 0, tela** (`extras/panels.tsx`, `CrewBlocks`): terceira faixa do quadro 2.4 com "Mão de obra no Sienge" (cartões "Foram ao Sienge" com o %, "No coringa", "De fora" em vermelho quando há, "Empresas sem ligação" em âmbar), "De fora do Sienge" e "No coringa" (5 linhas e "Ver todas (N)"). `Frame` ganhou a faixa opcional `extra`.
+- **Aba 0, PDF** (`dashboard-print.tsx`, pelo mesmo `DailyPanel`): sexto bloco do painel da folha "Diário de Obra", com os cartões e as empresas de fora e no coringa numa tabela só, até `CREW_PAPER_ROWS = 4` linhas; passando disso, as duas listas inteiras nas folhas "Listas completas" (`controlDetailItems`, chaves `sienge-de-fora` e `sienge-coringa`).
+- **Dashboard geral, tela** (`portfolio/extras-charts.tsx`, `portfolio-overview.tsx`): no quadro do Diário de Obra, só com alguma obra com a seção, "Mão de obra no Sienge, por obra" (`DailyCrewRows`: barra ligação ou nome igual × coringa × de fora, "N de M" com o %, coringa, de fora e as empresas sem ligação hoje; linha "Todas") e as tabelas "De fora do Sienge" e "No coringa" somando as obras (`DailyCrewTable`, 10 linhas e "Ver todas").
+- **Dashboard geral, PDF** (`portfolio-print.tsx`, `controlFlowItems`): os painéis `daily-crew`, `daily-crew-out` e `daily-crew-wildcard`, depois dos equipamentos; as listas inteiras, quebradas em "(1 de N)", e somem vazias.
+- **Claudia** (`panorama_obras`, `portfolio/portfolio-text.ts`): cada obra diz "mão de obra no Sienge (pessoas·dia nos diários enviados desde 14/12/2026, N diários) 47 de 52 (90%) · 5 no coringa · 0 de fora" e as empresas sem ligação hoje (versão curta sem o escopo; com até 3 obras, as empresas de fora e no coringa); o fim do texto traz a soma das obras e as duas listas. Descrição de `panorama_obras` (`agent-global-tools.ts`) e manual (`dashboard.ts`, seção de dúvidas comuns, e `dashboard-geral.ts`) atualizados. O índice do manual não mudou (nenhuma seção nova); a seção `dashboard-quadros-controles-sst` está em 8.971 de 9.000 caracteres, então a explicação da aba 0 ficou em `dashboard-duvidas-comuns`.
+
+## Validação (14/12/2026)
+
+- Testes novos: `tests/dashboard-extras-blocks.test.ts` (o caso do Blentt: ATR 13 por nome, GMO 6 por ligação, IMPERMAD 2 e LIMA 3 no coringa → 24 na lista, 24 no Sienge, 5 no coringa, 0 de fora; de fora somado por empresa entre diários, fora do período, sem foto e rascunho ignorados; seção ausente sem foto e sem empresa sem ligação), `tests/dashboard-extras-panels.test.ts` (textos, tela, papel, corte em 4 e listas completas) e `tests/dashboard-portfolio-full.test.ts` (soma, pareamento, tela, painéis do PDF e texto da Claudia).
+- `npm run typecheck`, ESLint e Prettier nos arquivos tocados; `npm test` inteiro verde.
+
+## Pendências
+
+- Medir no Chromium a folha "Diário de Obra" da aba 0 com 8 ocorrências, 8 equipamentos e a mão de obra (o bloco novo divide a segunda fileira e foi dimensionado por estimativa) e ver logado com os diários do Blentt a partir de 14/12/2026.
+- Resumo semanal por e-mail: não fala da mão de obra no Sienge.
+- Coluna no Comparativo das obras e cartão no topo: ficaram de fora (não entra no estado da obra).

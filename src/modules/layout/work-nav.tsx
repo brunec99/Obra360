@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { BarChart3, Boxes, ExternalLink, Layers, Wallet, RefreshCw, Settings2 } from 'lucide-react';
 import { useDeveloper, useModules, usePlanning } from '@/modules/planejamento/planning-provider';
@@ -189,6 +189,61 @@ export function PortfolioLink() {
   );
 }
 
+/** Empresas da lista de presença sem ligação com o Sienge (14/12/2026, regra 6 do modelo "empresa sem ligação"): o
+ * número âmbar no item 2.4, só para o administrador (é ele quem liga, no Diário de Obra → "Ligações com o Sienge"). O
+ * agendador do servidor mantém a contagem; aqui é uma leitura leve por obra e por troca de tela, que a lateral e a
+ * faixa do celular dividem (`UNLINKED_REUSE_MS`). O coringa não zera o número; ligar zera. Falha não mostra nada. */
+const UNLINKED_REUSE_MS = 10_000;
+const unlinkedReads = new Map<string, { at: number; value: Promise<number> }>();
+function readUnlinkedCount(workId: string): Promise<number> {
+  const hit = unlinkedReads.get(workId);
+  if (hit && Date.now() - hit.at < UNLINKED_REUSE_MS) return hit.value;
+  const value = fetch(`/api/diario/sem-ligacao?workId=${encodeURIComponent(workId)}`, { cache: 'no-store' })
+    .then(res => (res.ok ? res.json() : null))
+    .then((body: { count?: unknown } | null) => (typeof body?.count === 'number' && body.count > 0 ? body.count : 0))
+    .catch(() => 0);
+  unlinkedReads.set(workId, { at: Date.now(), value });
+  return value;
+}
+const safeDecode = (text: string) => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+function useUnlinkedCount(workId: string | undefined, enabled: boolean): number {
+  const pathname = usePathname();
+  const [read, setRead] = useState<{ workId: string; count: number } | null>(null);
+  useEffect(() => {
+    if (!workId || !enabled) return;
+    let alive = true;
+    readUnlinkedCount(safeDecode(workId)).then(count => {
+      if (alive) setRead({ workId, count });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [workId, enabled, pathname]);
+  return enabled && read && read.workId === workId ? read.count : 0;
+}
+
+/** O número âmbar do item 2.4 (ver `useUnlinkedCount`). */
+function UnlinkedBadge({ count, spaced = true }: { count: number; spaced?: boolean }) {
+  if (count <= 0) return null;
+  const text = `${count} ${count === 1 ? 'empresa' : 'empresas'} da lista de presença sem ligação com o Sienge`;
+  return (
+    <span
+      role="img"
+      aria-label={text}
+      title={text}
+      className={`${spaced ? 'ml-1.5 ' : ''}inline-grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-amber-400 px-1 align-[1px] text-[10px] font-bold leading-none tabular-nums text-amber-950`}
+    >
+      {count > 99 ? '99+' : count}
+    </span>
+  );
+}
+
 function useWork() {
   const pathname = usePathname();
   const context = usePlanning();
@@ -207,17 +262,21 @@ function useWork() {
   // O vagão não tem item próprio: com ele aberto, acende o longo prazo, de onde ele se abre.
   const menu = tabs.filter(t => !('menu' in t));
   const activeSection = menu.find(t => isActive(t.section))?.section ?? (isActive('vagoes') ? 'longo-prazo' : undefined);
+  const admin = context.state === 'ready' && context.planning.data.users.find(u => u.id === context.actorId)?.role === 'admin';
+  const unlinked = useUnlinkedCount(workId, admin && menu.some(t => t.section === 'diario'));
   return {
     workId,
     work,
     isActive: (section: string) => (menu.some(t => t.section === section) ? section === activeSection : isActive(section)),
     tabs: menu,
     support,
+    /** O número do item 2.4 (só o administrador; zero = nada a mostrar). */
+    unlinked,
   };
 }
 
 export function WorkNav() {
-  const { workId, work, isActive, tabs, support } = useWork();
+  const { workId, work, isActive, tabs, support, unlinked } = useWork();
   if (!workId) return null;
   return (
     <div data-tour="work-nav">
@@ -257,6 +316,7 @@ export function WorkNav() {
                       <span className="min-w-0">
                         <span className={`block text-sm font-semibold leading-snug ${active ? 'text-white' : 'text-brand-50/90'}`}>
                           {'nav' in tab ? tab.nav : tab.label}
+                          {section === 'diario' && <UnlinkedBadge count={unlinked} />}
                         </span>
                         <span className={`block truncate text-xs leading-4 ${active ? 'text-brand-200' : 'text-brand-300/75'}`}>
                           {hint}
@@ -319,7 +379,7 @@ export function WorkNav() {
 /** No celular a lateral vira a gaveta do menu; as quatro abas também ficam numa faixa rolável sob
  * o cabeçalho, para a troca de nível não exigir abrir o menu. */
 export function WorkTabsMobile() {
-  const { workId, isActive, tabs } = useWork();
+  const { workId, isActive, tabs, unlinked } = useWork();
   const strip = useRef<HTMLElement>(null);
   const pathname = usePathname();
   // A aba aberta rola para a vista: no celular o curto prazo, por muito tempo a única liberada, ficava
@@ -351,6 +411,7 @@ export function WorkTabsMobile() {
               {number}
             </span>
             {short}
+            {section === 'diario' && <UnlinkedBadge count={unlinked} spaced={false} />}
           </Link>
         );
       })}

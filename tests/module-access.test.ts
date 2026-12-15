@@ -233,11 +233,16 @@ test('Catálogo: os abertos não são liberáveis, e a lista gravada é limpa e 
   // 01/12/2026: "Aviso de embargo" (e-mail da 3ª não conformidade seguida no checklist) é outra permissão, logo
   // depois do checklist de equipamentos. 03/12/2026: "Aviso da lista de presença", logo depois do histograma.
   // 07/12/2026: "Aviso de divergência de nota" (e-mail de "Avisar o Suprimentos" na entrada de nota), logo depois do
-  // estoque.
+  // estoque. 14/12/2026: "Aviso de empresa sem ligação com o Sienge" (e-mail do Diário de Obra), logo depois do diário.
   assert.deepEqual(
     MODULES.filter(m => m.permission).map(m => m.section),
-    ['seguranca-concluir', 'presenca-aviso', 'estoque-divergencia', 'checklist-embargo'],
+    ['seguranca-concluir', 'presenca-aviso', 'diario-sem-ligacao-aviso', 'estoque-divergencia', 'checklist-embargo'],
   );
+  assert.equal(
+    MODULES.findIndex(m => m.section === 'diario-sem-ligacao-aviso'),
+    MODULES.findIndex(m => m.section === 'diario') + 1,
+  );
+  assert.equal(MODULES.find(m => m.section === 'diario-sem-ligacao-aviso')?.notice, true);
   assert.equal(
     MODULES.findIndex(m => m.section === 'estoque-divergencia'),
     MODULES.findIndex(m => m.section === 'estoque') + 1,
@@ -254,7 +259,7 @@ test('Catálogo: os abertos não são liberáveis, e a lista gravada é limpa e 
     MODULES.findIndex(m => m.section === 'checklist-embargo'),
     MODULES.findIndex(m => m.section === 'checklist') + 1,
   );
-  for (const permission of ['seguranca-concluir', 'checklist-embargo', 'estoque-divergencia']) {
+  for (const permission of ['seguranca-concluir', 'checklist-embargo', 'estoque-divergencia', 'diario-sem-ligacao-aviso']) {
     assert.ok(!(RESTRICTED_SECTIONS as readonly string[]).includes(permission), permission);
     assert.equal(grantableSection(permission), true, permission);
     assert.equal(restrictedSectionOf(`/obras/obra-1/${permission}`), null, permission);

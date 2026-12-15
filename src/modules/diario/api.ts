@@ -110,8 +110,11 @@ export async function uploadDiaryPhoto(key: DiaryUploadKey, files: { image: Blob
 /** POST /api/diario/enviar: cria o diário no Sienge (se ainda não criou) e devolve as fotos que faltam.
  * Erros: 400 `{ error, blocking }`; 409 `{ error, siengeId? }`; 422/502 `{ error, report }` quando o Sienge
  * recusa (o `report` do erro substitui o local: a rota sobe a versão antes de chamar o Sienge); 503 sem as
- * variáveis do Sienge. */
-export const sendDiaryToSienge = (workId: string, reportId: string) => post<DailySendResult>('/api/diario/enviar', { workId, reportId });
+ * variáveis do Sienge. Desde 14/12/2026 (regra 11), com gente de fora do Sienge (sem ligação, sem nome igual e sem
+ * coringa), o envio só passa com `confirmExcluded` ("Enviar mesmo assim" marcado); sem ele a rota responde 400
+ * `{ error, blocking, excluded }`. Por padrão, não confirma. */
+export const sendDiaryToSienge = (workId: string, reportId: string, options: { confirmExcluded?: boolean } = {}) =>
+  post<DailySendResult>('/api/diario/enviar', { workId, reportId, ...(options.confirmExcluded === true && { confirmExcluded: true }) });
 /** POST /api/diario/enviar/foto: manda uma foto ao Sienge. Recusa do Sienge: 422/502 `{ error, photo }`, com a
  * foto já marcada com o erro; 409 quando a mesma foto já está em envio. */
 export const sendDiaryPhotoToSienge = (workId: string, photoId: string) =>

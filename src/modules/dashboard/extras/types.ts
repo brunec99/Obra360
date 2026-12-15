@@ -117,7 +117,8 @@ export interface ProductionBlock {
 }
 
 /** Diário de Obra (2.4), 01/12/2026 (premissa do usuário: todo dado no Dashboard geral). Fluxo do período: um
- * diário por obra e dia (`daily_reports`); a mão de obra do diário é o histograma, que tem quadro próprio. */
+ * diário por obra e dia (`daily_reports`); a mão de obra do diário é o histograma, que tem quadro próprio. Desde
+ * 14/12/2026, `crew` diz como essa mão de obra foi ao Sienge nos diários enviados. */
 export interface DailyBlock {
   /** Diários com data no período, enviados ao Sienge e ainda em rascunho (somam `reports`). */
   reports: number;
@@ -151,6 +152,45 @@ export interface DailyBlock {
   /** Fotos dos diários do período e quantas ainda não foram ao Sienge (pendentes ou com erro). */
   photos: number;
   photosPending: number;
+  /** Mão de obra no Sienge (14/12/2026, empresa sem ligação): "efetivo na lista × efetivo no Sienge" dos diários
+   * enviados do período e as empresas da obra sem ligação agora. Ausente quando nenhum diário do período tem a foto do
+   * envio (os enviados antes de 14/12/2026 não têm) e a contagem de empresas sem ligação é nula ou zero: o quadro de
+   * um período antigo fica como antes. */
+  crew?: DailyCrewBlock;
+}
+
+/** Uma empresa (ou função, na obra com a mão de obra por função) nas listas da mão de obra no Sienge: o nome como o
+ * diário guardou e as pessoas·dia somadas nos diários do período. */
+export interface DailyCrewCompany {
+  name: string;
+  personDays: number;
+}
+
+/** Como a mão de obra dos diários ENVIADOS do período foi ao Sienge, pela foto do envio (`daily_reports.sent_crews`,
+ * migração 0077, `SiengeCrewLine`), desde 14/12/2026. Números em pessoas·dia (as pessoas de cada diário, somadas), só
+ * dos diários com a foto. Caso que motivou: no Blentt, de 02 a 14/12/2026, os diários saíram com 18 a 25 pessoas a
+ * menos que a lista de presença, porque os nomes do portal não batiam com os tipos de equipe. */
+export interface DailyCrewBlock {
+  /** Diários enviados do período com a foto da mão de obra no envio. */
+  reports: number;
+  /** Pessoas na lista no envio (todas as linhas da foto) = `toSienge` + `excluded`. */
+  listed: number;
+  /** As que foram ao Sienge: por ligação feita à mão, nome igual ou coringa. */
+  toSienge: number;
+  /** Das que foram, as que foram no coringa da conta (último caso, provisório). */
+  wildcard: number;
+  /** As que ficaram de fora: sem ligação, sem nome igual e sem coringa. */
+  excluded: number;
+  /** % das pessoas da lista que foram ao Sienge (0–100, uma casa); ausente sem pessoa na lista. */
+  share?: number;
+  /** TODAS as empresas que ficaram de fora e as que foram no coringa, pareadas pelo nome sem acento nem caixa, da que
+   * tem mais pessoas·dia para a que tem menos. */
+  excludedCompanies: DailyCrewCompany[];
+  wildcardCompanies: DailyCrewCompany[];
+  /** Empresas (ou funções) da lista de presença da obra sem ligação com o Sienge AGORA (`sienge_unlinked_companies`,
+   * mantida pelo agendador com os últimos 30 dias): retrato de hoje, não do período. O coringa não conta como
+   * ligação. Nulo sem a tabela (0077) ou com erro na leitura. */
+  unlinkedCompanies: number | null;
 }
 
 /** Quadro de Restrições (1.4), regra 6. O retrato é no menor entre o fim do período e hoje (`asOf`): card em

@@ -333,7 +333,7 @@ test('avisos: empresa sem tipo de equipe, atividade e foto sem local do Sienge',
   assert.deepEqual(result.blocking, []);
   assert.deepEqual(result.warnings, [
     '2 fotos sem local ligado ao Sienge: ficam fora do Relatório Fotográfico.',
-    'Empresas sem tipo de equipe no Sienge (a mão de obra delas não segue): Beta Gesso, Zeta Pinturas.',
+    'Empresas sem tipo de equipe no Sienge (a mão de obra delas não segue): Beta Gesso 4, Zeta Pinturas 2.',
     '2 atividades com local sem código do Sienge: vão sem local.',
   ]);
   const body = result.body!;
@@ -360,7 +360,7 @@ test('avisos: empresa sem tipo de equipe, atividade e foto sem local do Sienge',
   );
   assert.deepEqual(single.warnings, [
     '1 foto sem local ligado ao Sienge: fica fora do Relatório Fotográfico.',
-    'Empresa sem tipo de equipe no Sienge (a mão de obra dela não segue): Zeta Pinturas.',
+    'Empresa sem tipo de equipe no Sienge (a mão de obra dela não segue): Zeta Pinturas 2.',
     '1 atividade com local sem código do Sienge: vai sem local.',
   ]);
   assert.equal(single.body!.crews, undefined);

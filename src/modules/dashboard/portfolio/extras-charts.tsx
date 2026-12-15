@@ -19,7 +19,7 @@ import { PENDING_TAG_NAMES } from '@/domain/pending-board';
 import { checklistFillPath, formatDate, workPath } from '@/shared/format';
 import { seriesColor } from '@/shared/palette';
 import { Legend } from '../charts';
-import { blockDurations, idpCurrentView } from '../extras/extras-summary';
+import { blockDurations, CREW_SCOPE, crewShareLabel, crewSummaryText, crewTone, idpCurrentView } from '../extras/extras-summary';
 import { dayMonth, pct, plural, signedPoints } from '../model';
 import {
   appropriatedShare,
@@ -45,6 +45,8 @@ import type {
   PortfolioContractors,
   PortfolioCrewRank,
   PortfolioCrewSeries,
+  PortfolioDailyCrewRow,
+  PortfolioDailyCrewTotals,
   PortfolioDailyEquipment,
   PortfolioDailyEvents,
   PortfolioPillars,
@@ -1566,6 +1568,162 @@ export function DailyEquipmentTable({ rows, limit, paper }: { rows: PortfolioDai
     <ListTable
       caption="Equipamentos dos diários por tipo, somando as obras"
       columns={dailyEquipmentColumns}
+      items={rows}
+      rowKey={row => row.key}
+      limit={limit}
+      paper={paper}
+    />
+  );
+}
+
+// ─── Mão de obra no Sienge (Diário de Obra, 14/12/2026) ─────────────────────────────────────────────────
+
+const VIA_LINK = '#2a78d6';
+const VIA_WILDCARD = '#f5a524';
+const VIA_OUT = '#be123c';
+const unlinkedText = (count: number | null) =>
+  count === null ? '' : count > 0 ? plural(count, 'empresa sem ligação', 'empresas sem ligação') : 'todas as empresas ligadas';
+
+function CrewBar({ crew }: { crew: Pick<PortfolioDailyCrewTotals, 'listed' | 'toSienge' | 'wildcard' | 'excluded'> }) {
+  if (crew.listed <= 0) return <span className="muted">nenhum diário enviado com a mão de obra</span>;
+  const linked = Math.max(0, crew.toSienge - crew.wildcard);
+  return (
+    <span className="pf-stackb" role="img" aria-label={`Mão de obra no Sienge: ${crewSummaryText(crew)}`}>
+      {linked > 0 && <b style={{ flex: linked, background: VIA_LINK }} />}
+      {crew.wildcard > 0 && <b style={{ flex: crew.wildcard, background: VIA_WILDCARD }} />}
+      {crew.excluded > 0 && <b style={{ flex: crew.excluded, background: VIA_OUT }} />}
+    </span>
+  );
+}
+function CrewMeta({ crew }: { crew: Pick<PortfolioDailyCrewTotals, 'listed' | 'toSienge' | 'excluded'> }) {
+  const share = crewShareLabel(crew);
+  return (
+    <span className="meta">
+      <b>
+        {int(crew.toSienge)} de {int(crew.listed)}
+      </b>{' '}
+      {share && <span className={`dsh-tag ${crewTone(crew)}`}>{share}</span>}
+    </span>
+  );
+}
+
+/** Mão de obra no Sienge por obra (14/12/2026): das pessoas da lista no envio, as que foram por ligação ou nome igual,
+ * no coringa e de fora (pessoas·dia), nos diários enviados com a foto do envio; embaixo, as empresas da obra sem
+ * ligação agora (âmbar quando há alguma). Só as obras com a seção `crew`. */
+export function DailyCrewRows({
+  rows,
+  total,
+  withTotal = true,
+}: {
+  rows: readonly PortfolioRow[];
+  total: PortfolioTotals['daily'];
+  withTotal?: boolean;
+}) {
+  const list = rows.filter(row => row.daily?.crew);
+  if (!list.length) return <p className="dsh-empty">Nenhuma obra com diário enviado {CREW_SCOPE}.</p>;
+  const t = total.crew;
+  return (
+    <>
+      <div className="pf-rows">
+        {list.map(row => {
+          const c = row.daily!.crew!;
+          const unlinked = unlinkedText(c.unlinkedCompanies);
+          return (
+            <div
+              key={row.work.id}
+              className="pf-rowx"
+              title={`${row.work.name}\nMão de obra no Sienge: ${crewSummaryText(c)}, em ${plural(c.reports, 'diário enviado', 'diários enviados')}${
+                unlinked ? `\n${unlinked} com o Sienge hoje` : ''
+              }`}
+            >
+              <Name work={row.work} sub={plural(c.reports, 'diário com a mão de obra', 'diários com a mão de obra')} />
+              <CrewBar crew={c} />
+              <CrewMeta crew={c} />
+              <span className="sub2">
+                {int(c.wildcard)} no coringa · <span className={c.excluded ? 't-bad' : undefined}>{int(c.excluded)} de fora</span>
+                {unlinked && (
+                  <>
+                    {' · '}
+                    <span className={c.unlinkedCompanies ? 't-warn' : undefined}>{unlinked} com o Sienge</span>
+                  </>
+                )}
+              </span>
+            </div>
+          );
+        })}
+        {withTotal && t.works > 1 && (
+          <div className="pf-rowx total" title={`Mão de obra no Sienge, somando as obras: ${crewSummaryText(t)}`}>
+            <span className="nm">
+              Todas<small>{plural(t.works, 'obra', 'obras')}</small>
+            </span>
+            <CrewBar crew={t} />
+            <CrewMeta crew={t} />
+            <span className="sub2">
+              {int(t.wildcard)} no coringa · <span className={t.excluded ? 't-bad' : undefined}>{int(t.excluded)} de fora</span>
+              {t.unlinkedKnown > 0 && (
+                <>
+                  {' · '}
+                  <span className={t.unlinked ? 't-warn' : undefined}>
+                    {t.unlinked
+                      ? `${plural(t.unlinked, 'empresa sem ligação', 'empresas sem ligação')} em ${plural(t.unlinkedWorks, 'obra', 'obras')}`
+                      : 'todas as empresas ligadas'}
+                  </span>
+                </>
+              )}
+            </span>
+          </div>
+        )}
+      </div>
+      <Legend
+        items={[
+          { color: VIA_LINK, text: 'ligação ou nome igual' },
+          { color: VIA_WILDCARD, text: 'coringa' },
+          { color: VIA_OUT, text: 'de fora do Sienge' },
+        ]}
+      />
+    </>
+  );
+}
+
+const crewByWork = (row: PortfolioDailyCrewRow) => row.byWork.map(cell => `${codeOf(cell.work)} ${int(cell.personDays)}`).join(' · ');
+export const dailyCrewColumns: ListColumn<PortfolioDailyCrewRow>[] = [
+  { label: 'Empresa', text: true, width: 46, measure: row => row.name, cell: row => <span title={row.name}>{row.name}</span> },
+  { label: 'Pessoas·dia', width: 18, hint: 'Pessoas somadas nos diários enviados do período', cell: row => <b>{int(row.personDays)}</b> },
+  {
+    label: 'Por obra',
+    text: true,
+    width: 36,
+    measure: crewByWork,
+    cell: row => (
+      <span className="t-mut" title={row.byWork.map(cell => `${cell.work.name}: ${int(cell.personDays)}`).join('\n')}>
+        {crewByWork(row)}
+      </span>
+    ),
+  },
+];
+
+/** As empresas de fora (`excluded`) ou no coringa (`wildcard`) do Sienge, somando as obras: todas, por pessoas·dia. */
+export function DailyCrewTable({
+  rows,
+  kind,
+  limit,
+  paper,
+}: {
+  rows: readonly PortfolioDailyCrewRow[];
+  kind: 'excluded' | 'wildcard';
+  limit?: number;
+  paper?: boolean;
+}) {
+  if (!rows.length)
+    return (
+      <p className="dsh-empty">
+        {kind === 'excluded' ? 'Ninguém ficou de fora do Sienge' : 'Ninguém foi no coringa'} {CREW_SCOPE} no período.
+      </p>
+    );
+  return (
+    <ListTable
+      caption={kind === 'excluded' ? 'Empresas de fora do Sienge, somando as obras' : 'Empresas no coringa do Sienge, somando as obras'}
+      columns={dailyCrewColumns}
       items={rows}
       rowKey={row => row.key}
       limit={limit}

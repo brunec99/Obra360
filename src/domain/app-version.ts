@@ -41,7 +41,22 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.35.1',
+    date: '2026-12-15',
+    level: 'feature',
+    title: 'Diário de Obra: empresa sem ligação com o Sienge (sugestão, coringa e aviso)',
+    changes: [
+      'Ligações com o Sienge (2.4): cada empresa sem ligação mostra os tipos de equipe parecidos, com o motivo, e o botão “Confirmar”. Nada é ligado sem o clique.',
+      'Coringa: o administrador escolhe um tipo de equipe para receber, em último caso, a empresa sem ligação. Quem foi no coringa aparece nas observações do diário.',
+      'Conferência do envio: cada empresa diz se vai no coringa ou se não segue, e a hora das listas da manhã e da tarde. Com alguém de fora, o envio pede “Enviar mesmo assim”.',
+      'Aviso ao administrador: número no item 2.4 do menu, aviso no topo do Diário com “Ligar agora” e e-mail diário a quem tem a permissão.',
+      'Diário enviado: avisa quando a lista de presença mudou depois do envio, com quantas pessoas a mais ou a menos.',
+      'Dashboards (aba 0, geral, PDFs e Claudia): quanto do efetivo da lista foi ao Sienge, no coringa e de fora, nos diários enviados desde 14/12.',
+    ],
+  },
+  {
     version: '1.34.1',
+    commit: '27a489abdedb',
     date: '2026-12-14',
     level: 'feature',
     title: 'Diário de Obra: copiar os equipamentos do dia anterior',

@@ -386,7 +386,7 @@ Lançamentos e homens-dia do período, a parcela com produção medida (o resto 
 
 ## Diário de Obra (aba 2.4, desde 01/12/2026)
 
-Diários do período: enviados ao Sienge, rascunhos e recusados pelo Sienge (rascunho com a última tentativa recusada); dias úteis com diário sobre os esperados (mesma regra e cores dos dias lançados do histograma, com os dias que faltaram); último diário e último enviado; clima por dia (o pior entre os turnos: Aberto, Chuva leve, Chuva forte, Impraticável; diário sem turno não conta), turnos trabalhados, chuva acumulada em mm, atividades (quantas vieram do curto prazo), ocorrências por tipo, equipamentos por situação e por tipo (quantidade × dias) e fotos, com quantas ainda não foram ao Sienge. A mão de obra do diário é o histograma, que tem quadro próprio.
+Diários do período: enviados ao Sienge, rascunhos e recusados pelo Sienge (rascunho com a última tentativa recusada); dias úteis com diário sobre os esperados (mesma regra e cores dos dias lançados do histograma, com os dias que faltaram); último diário e último enviado; clima por dia (o pior entre os turnos: Aberto, Chuva leve, Chuva forte, Impraticável; diário sem turno não conta), turnos trabalhados, chuva acumulada em mm, atividades (quantas vieram do curto prazo), ocorrências por tipo, equipamentos por situação e por tipo (quantidade × dias) e fotos, com quantas ainda não foram ao Sienge. A mão de obra do diário é o histograma, que tem quadro próprio. Faixa "Mão de obra no Sienge" (14/12/2026): ver dashboard-duvidas-comuns.
 
 ## Custo (visão Custos da aba 1.1, desde 01/12/2026)
 
@@ -469,9 +469,18 @@ Escolha a escala e o período antes de gerar. Como tudo conta até o sábado fin
       'onde foi parar a semana analisada',
       'ppc do mês',
       'diferente do dashboard geral',
+      'mão de obra no sienge',
+      'efetivo na lista × efetivo no sienge',
+      'coringa no dashboard',
+      'empresas de fora do sienge',
+      'empresas sem ligação no dashboard',
     ],
     screen: 'dashboard',
-    body: `## "Onde foi parar a Semana analisada?"
+    body: `## "O Sienge recebeu toda a mão de obra do diário?" (desde 14/12/2026)
+
+No quadro 2.4 (Diário de Obra), a faixa **"Mão de obra no Sienge"** responde: nos diários **enviados** do período, as pessoas da lista de presença no envio × as que foram ao Sienge (por ligação, nome igual ou coringa), com o % (verde = todas; âmbar = alguém ficou de fora), quantas foram **no coringa** e quantas ficaram **de fora**, em pessoas·dia; as tabelas **"De fora do Sienge"** e **"No coringa"** com todas as empresas; e o cartão **"Empresas sem ligação"**, as empresas da lista da obra sem ligação com o Sienge **hoje** (últimos 30 dias; o coringa não conta como ligação), em âmbar quando há alguma. Só entram os diários enviados **desde 14/12/2026**: antes, o envio não guardava a mão de obra. Sem nada disso no período, a faixa não aparece. No PDF, a folha "Diário de Obra" traz os números e até 4 empresas; o resto vai para "Listas completas". Motivo: no Blentt, de 02 a 14/12/2026, os diários saíram com 18 a 25 pessoas a menos que a lista.
+
+## "Onde foi parar a Semana analisada?"
 
 Em 04/11/2026 ela virou dois seletores, "Escala" e "Período". Na escala **Semanal**, que é a que a aba abre, o "Período" é a mesma lista de semanas de antes, numerada como na planilha; os links antigos continuam abrindo nessa semana. As outras escalas (Mensal, Trimestral, Anual e Personalizado) mostram a obra num mês, trimestre, ano ou intervalo inteiro.
 

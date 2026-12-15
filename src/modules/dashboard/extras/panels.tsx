@@ -29,7 +29,11 @@ import {
   coverageLabel,
   coverageTone,
   coverageValue,
+  CREW_SCOPE,
   crewLabel,
+  crewShareLabel,
+  crewSummaryText,
+  crewTone,
   idpCurrentView,
   idpView,
   lobStatusText,
@@ -47,6 +51,7 @@ import type {
   ChecklistBlock,
   CostBlock,
   DailyBlock,
+  DailyCrewBlock,
   HeadcountBlock,
   HeadcountRankItem,
   LobBlock,
@@ -111,7 +116,8 @@ type Columns = keyof typeof COLUMNS_CLASS;
 
 /** Corpo comum: na tela, colunas de blocos; no papel, um painel com título, descrição e os mesmos blocos.
  * `more` (01/12/2026) é uma segunda faixa de blocos na tela, abaixo da primeira (as tabelas completas); no papel
- * ela entra no mesmo painel, em `paperColumns` colunas quando dado. */
+ * ela entra no mesmo painel, em `paperColumns` colunas quando dado. `extra` (14/12/2026, a mão de obra no Sienge do
+ * Diário de Obra) é uma terceira faixa na tela, em `extraColumns`; no papel entra no mesmo painel, depois de `more`. */
 export function Frame({
   variant,
   title,
@@ -119,6 +125,8 @@ export function Frame({
   columns = 2,
   more,
   moreColumns = 2,
+  extra,
+  extraColumns = 3,
   paperColumns,
   ctx,
   children,
@@ -129,6 +137,8 @@ export function Frame({
   columns?: Columns;
   more?: ReactNode;
   moreColumns?: Columns;
+  extra?: ReactNode;
+  extraColumns?: Columns;
   paperColumns?: number;
   ctx: ExtrasPanelContext;
   children: ReactNode;
@@ -144,6 +154,7 @@ export function Frame({
         <div className="dsh-xp-b" style={paperColumns ? { gridTemplateColumns: `repeat(${paperColumns}, minmax(0, 1fr))` } : undefined}>
           {children}
           {more}
+          {extra}
         </div>
       </div>
     );
@@ -154,6 +165,7 @@ export function Frame({
         <NoFilterNote ctx={ctx} />
       </div>
       {more && <div className={`dsh-mod-b ${COLUMNS_CLASS[moreColumns]}`}>{more}</div>}
+      {extra && <div className={`dsh-mod-b ${COLUMNS_CLASS[extraColumns]}`}>{extra}</div>}
     </>
   );
 }
@@ -199,6 +211,10 @@ export const SCREEN_ROWS = 5;
 /** Ocorrências e equipamentos por tipo na folha do diário; passando disso, a lista inteira vai para "Listas
  * completas". Oito é o que cabe na folha, medido no Chromium em A4 com a nota de recorte e sete dias faltando. */
 export const DAILY_PAPER_ROWS = 8;
+/** Empresas de fora e no coringa na folha do diário (14/12/2026), numa tabela só: o bloco divide a segunda fileira da
+ * folha com as ocorrências e os equipamentos e, com os quatro cartões, não pode passar da altura deles. Passando
+ * disso, as duas listas inteiras vão para "Listas completas". */
+export const CREW_PAPER_ROWS = 4;
 
 export type CellKind = 'txt' | 'num' | 'plain' | 'muted';
 const CELL_CLASS: Record<CellKind, string> = { txt: 'txt', num: 'num', plain: 'num plain', muted: 'muted' };
@@ -378,6 +394,28 @@ export function equipmentTable(data: DailyBlock): GridTable {
       title: row.label,
       cells: [row.label, row.quantity, row.outOfOrder ? <span className="t-bad">{row.outOfOrder}</span> : 0],
     })),
+  };
+}
+
+/** Mão de obra no Sienge (14/12/2026): as empresas que ficaram de fora ou que foram no coringa, por pessoas·dia. */
+export function crewCompaniesTable(crew: DailyCrewBlock, kind: 'excluded' | 'wildcard'): GridTable {
+  const list = kind === 'excluded' ? crew.excludedCompanies : crew.wildcardCompanies;
+  return {
+    label: kind === 'excluded' ? 'Empresas de fora do Sienge' : 'Empresas no coringa do Sienge',
+    columns: [NAME('Empresa'), { label: 'Pessoas·dia', width: '78px', kind: 'num' }],
+    rows: list.map((row, index) => ({ key: `${row.name}-${index}`, title: row.name, cells: [row.name, row.personDays] })),
+  };
+}
+/** No papel, as duas listas numa tabela só, as de fora primeiro. */
+function crewPaperTable(crew: DailyCrewBlock): GridTable {
+  const rows = [
+    ...crew.excludedCompanies.map(row => ({ ...row, how: <span className="t-bad">de fora</span> })),
+    ...crew.wildcardCompanies.map(row => ({ ...row, how: 'coringa' })),
+  ];
+  return {
+    label: 'Empresas de fora e no coringa do Sienge',
+    columns: [NAME('Empresa'), { label: 'Como', width: '52px', kind: 'muted' }, { label: 'Pessoas·dia', width: '70px', kind: 'num' }],
+    rows: rows.map((row, index) => ({ key: `${row.name}-${index}`, title: row.name, cells: [row.name, row.how, row.personDays] })),
   };
 }
 
@@ -981,9 +1019,121 @@ export const DAILY_EQUIPMENT_COLORS: Record<DailyEquipmentStatus, string> = {
   out_of_order: CHART.late,
 };
 
+/** "Empresas sem ligação" (14/12/2026): quantas empresas da lista de presença da obra estão sem ligação com o Sienge
+ * agora, em âmbar quando há alguma. É retrato de hoje (o agendador olha os últimos 30 dias), não do período. */
+function UnlinkedMini({ count }: { count: number }) {
+  return (
+    <Mini
+      label="Empresas sem ligação"
+      value={count}
+      tone={count > 0 ? 'warn' : undefined}
+      hint={count > 0 ? 'com o Sienge, hoje (lista dos últimos 30 dias)' : 'todas ligadas ao Sienge hoje'}
+    />
+  );
+}
+
+/** Mão de obra no Sienge (14/12/2026, empresa sem ligação; caso do Blentt de 02 a 14/12/2026, com 18 a 25 pessoas a
+ * menos no Sienge): "efetivo na lista × efetivo no Sienge" dos diários enviados com a foto do envio e as empresas da
+ * obra sem ligação agora. Na tela, três blocos: os números, "De fora" e "No coringa", com "Ver todas (N)"; no papel, um
+ * bloco com os números e as duas listas numa tabela de até `CREW_PAPER_ROWS` linhas (o resto em "Listas completas").
+ * Sem diário enviado com a foto no período, só o aviso e as empresas sem ligação. */
+export function CrewBlocks({ crew, paper, ctx }: { crew: DailyCrewBlock; paper: boolean; ctx: ExtrasPanelContext }) {
+  const unlinked = crew.unlinkedCompanies;
+  const share = crewShareLabel(crew);
+  const numbers = crew.reports ? (
+    <div className={`dsh-mini${paper ? ' compact' : ''}`} role="group" aria-label={`Mão de obra no Sienge: ${crewSummaryText(crew)}`}>
+      <Mini
+        label="Foram ao Sienge"
+        value={
+          <>
+            {crew.toSienge} de {crew.listed}
+            {share && (
+              <>
+                {' '}
+                <span className={`dsh-tag ${crewTone(crew)}`}>{share}</span>
+              </>
+            )}
+          </>
+        }
+        hint={`pessoas·dia em ${plural(crew.reports, 'diário', 'diários')}`}
+      />
+      <Mini label="No coringa" value={crew.wildcard} hint={crew.wildcard ? 'foram no tipo coringa' : 'ninguém no coringa'} />
+      <Mini
+        label="De fora"
+        value={crew.excluded}
+        tone={crew.excluded > 0 ? 'bad' : undefined}
+        hint={crew.excluded ? 'não foram ao Sienge' : 'ninguém de fora'}
+      />
+      {unlinked !== null && <UnlinkedMini count={unlinked} />}
+    </div>
+  ) : (
+    <>
+      <p className="dsh-empty">
+        Nenhum diário enviado {ctx.periodIn} com a mão de obra registrada no envio (o registro começou em 14/12/2026).
+      </p>
+      {unlinked !== null && (
+        <div className={`dsh-mini${paper ? ' compact' : ''}`} style={{ marginTop: 8 }}>
+          <UnlinkedMini count={unlinked} />
+        </div>
+      )}
+    </>
+  );
+  const title = 'Mão de obra no Sienge';
+  if (paper) {
+    const table = crewPaperTable(crew);
+    return (
+      <Block title={title} desc={`Lista de presença no envio × Sienge, em pessoas·dia, ${CREW_SCOPE}.`}>
+        {numbers}
+        {crew.reports > 0 &&
+          (table.rows.length ? (
+            <>
+              <Grid table={table} rows={table.rows.slice(0, CREW_PAPER_ROWS)} />
+              {table.rows.length > CREW_PAPER_ROWS && (
+                <p className="dsh-legend">
+                  <span>E mais {table.rows.length - CREW_PAPER_ROWS}: as listas inteiras estão na folha &quot;Listas completas&quot;.</span>
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="dsh-empty">Ninguém de fora nem no coringa.</p>
+          ))}
+      </Block>
+    );
+  }
+  return (
+    <>
+      <Block
+        title={title}
+        desc={`Pessoas da lista de presença no envio × as que foram ao Sienge (por ligação, nome igual ou coringa), em pessoas·dia, ${CREW_SCOPE}.`}
+      >
+        {numbers}
+      </Block>
+      {crew.reports > 0 && (
+        <>
+          <Block title="De fora do Sienge" desc="Empresas da lista que não foram ao Sienge: sem ligação, sem nome igual e sem coringa.">
+            {crew.excludedCompanies.length ? (
+              <ScreenTable table={crewCompaniesTable(crew, 'excluded')} gender="f" />
+            ) : (
+              <p className="dsh-empty">Ninguém ficou de fora {ctx.periodIn}.</p>
+            )}
+          </Block>
+          <Block title="No coringa" desc="Empresas que foram ao Sienge no tipo coringa da conta, provisório até alguém fazer a ligação.">
+            {crew.wildcardCompanies.length ? (
+              <ScreenTable table={crewCompaniesTable(crew, 'wildcard')} gender="f" />
+            ) : (
+              <p className="dsh-empty">Ninguém foi no coringa {ctx.periodIn}.</p>
+            )}
+          </Block>
+        </>
+      )}
+    </>
+  );
+}
+
 /** O quadro 2.4 (01/12/2026): todos os campos do `DailyBlock`. Na tela, duas faixas de blocos; no PDF, um painel
  * na folha "Diário de Obra", com as ocorrências e os equipamentos por tipo até `DAILY_PAPER_ROWS` (a lista
- * inteira, quando passa disso, vai para "Listas completas"). */
+ * inteira, quando passa disso, vai para "Listas completas"). Desde 14/12/2026, com a seção `crew`, a terceira faixa
+ * "Mão de obra no Sienge" (`CrewBlocks`); no papel, o sexto bloco do painel. */
 export function DailyPanel({ data, variant, ctx }: { data: DailyBlock; variant: Variant; ctx: ExtrasPanelContext }) {
   const paper = variant === 'paper';
   const withWeather = weatherTotal(data);
@@ -1029,6 +1179,7 @@ export function DailyPanel({ data, variant, ctx }: { data: DailyBlock; variant: 
       columns={3}
       paperColumns={3}
       ctx={ctx}
+      extra={data.crew ? <CrewBlocks crew={data.crew} paper={paper} ctx={ctx} /> : undefined}
       more={
         // Sem ocorrência e sem equipamento no período (o comum em 01/12/2026), a faixa some e o terceiro bloco
         // diz isso numa linha, em vez de dois blocos vazios.
@@ -1349,8 +1500,9 @@ export const detailFlowItem = (item: DetailItem): FlowItem =>
 
 /** As listas inteiras dos controles de obra presentes, na ordem do menu: 2.2 (empresas, funções, observações),
  * 2.3 (observações, serviços medidos, empreiteiros, serviços a medir) e 2.4 (ocorrências e equipamentos por tipo,
- * só quando passam do que a folha do diário mostra). Lista vazia não entra; um módulo sem nenhuma lista e sem
- * observação também não. */
+ * só quando passam do que a folha do diário mostra; desde 14/12/2026, as empresas de fora e no coringa do Sienge,
+ * quando juntas passam de `CREW_PAPER_ROWS`). Lista vazia não entra; um módulo sem nenhuma lista e sem observação
+ * também não. */
 export function controlDetailItems(
   data: { headcount?: HeadcountBlock; production?: ProductionBlock; daily?: DailyBlock },
   ctx: Pick<ExtrasPanelContext, 'periodIn'>,
@@ -1425,6 +1577,22 @@ export function controlDetailItems(
         `Todos os equipamentos dos diários ${ctx.periodIn}: quantidade × dias e quantos quebrados, do mais usado ao menos.`,
         equipmentTable(daily),
       );
+    // Mão de obra no Sienge (14/12/2026): as duas listas inteiras quando juntas passam do que a folha do diário mostra.
+    const crew = daily.crew;
+    if (crew && crew.excludedCompanies.length + crew.wildcardCompanies.length > CREW_PAPER_ROWS) {
+      table(
+        'sienge-de-fora',
+        `2.4 Diário de Obra · ${plural(crew.excludedCompanies.length, 'empresa de fora', 'empresas de fora')} do Sienge`,
+        `Empresas da lista de presença que não foram ao Sienge ${ctx.periodIn} (sem ligação, sem nome igual e sem coringa), por pessoas·dia, ${CREW_SCOPE}.`,
+        crewCompaniesTable(crew, 'excluded'),
+      );
+      table(
+        'sienge-coringa',
+        `2.4 Diário de Obra · ${plural(crew.wildcardCompanies.length, 'empresa no coringa', 'empresas no coringa')} do Sienge`,
+        `Empresas que foram ao Sienge no tipo coringa da conta ${ctx.periodIn}, por pessoas·dia, ${CREW_SCOPE}.`,
+        crewCompaniesTable(crew, 'wildcard'),
+      );
+    }
   }
   return items;
 }

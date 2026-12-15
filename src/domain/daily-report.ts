@@ -1,5 +1,7 @@
 import { formatDay } from './headcount';
 import type { SiengeAccount, SiengeDailyMode } from './sienge-account';
+import type { UnlinkedCompany } from './sienge-crew-match';
+import type { SiengeCrewLine } from './sienge-daily-report';
 
 /** Diário de Obra (2.4), 24/11/2026. O diário do dia é preenchido no Obra 360 e enviado ao Sienge pela API
  * REST `construction-daily-report`, com o botão "Enviar" (decisão do usuário: nada sai sozinho).
@@ -304,6 +306,14 @@ export interface DailyDaySummary {
   photosPending: number;
 }
 
+/** A lista de presença de um turno do dia, para a conferência do envio (14/12/2026, regra 12 do modelo): quantas
+ * pessoas e a hora da última mudança, para quem envia ver se a lista da tarde já entrou. */
+export interface DailyPresenceSummary {
+  shift: 'manha' | 'tarde';
+  people: number;
+  updatedAt: string;
+}
+
 /** GET /api/diario?workId=&date= */
 export type DailyReportResponse =
   | { available: false }
@@ -324,6 +334,17 @@ export type DailyReportResponse =
       support: DailySupport;
       /** O que o dia aproveita dos diários anteriores (14/12/2026). Opcional: falha na leitura não derruba a rota. */
       previous?: DailyPrevious;
+      /** Empresa sem ligação com o Sienge (14/12/2026). Todos opcionais: pacote antigo guardado no aparelho não tem.
+       * - `presence`: as listas de presença do dia (manhã e tarde), com pessoas e hora da última mudança;
+       * - `unlinked`: as empresas (ou funções) dos últimos 30 dias sem ligação nem nome igual no Sienge, para o aviso
+       *   do topo (só com a obra ligada a um empreendimento e a lista do Sienge carregada);
+       * - `sentCrews`: a mão de obra como foi no envio (0077; nulo em diário enviado antes dela);
+       * - `crewsChangedAt`: a última mudança na Folha do dia (lista de presença), para o aviso "a lista mudou depois
+       *   do envio". */
+      presence?: DailyPresenceSummary[];
+      unlinked?: UnlinkedCompany[];
+      sentCrews?: SiengeCrewLine[] | null;
+      crewsChangedAt?: string | null;
     };
 
 /** Resposta de POST /api/diario/commands: o estado novo do que o comando tocou. */

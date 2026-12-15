@@ -25,6 +25,7 @@ import { mapLimited } from './portfolio-sources';
 import { loadPresenceRange, PresenceDashboardUnavailableError } from './presence-dashboard-repository';
 import { loadProductionRange, ProductionUnavailableError } from './production-repository';
 import { loadSafetyOverview, SafetyUnavailableError } from './safety-repository';
+import { countUnlinkedForWork } from './sienge-unlinked-repository';
 import { listStockEntriesForWorks, StockEntryUnavailableError } from './stock-entry-repository';
 
 /** Quadros novos dos dashboards (12/11/2026, modelo aprovado "Dashboards completos e resumo semanal", regra 11):
@@ -254,8 +255,13 @@ export async function readDashboardExtras(request: DashboardExtrasRequest): Prom
         buildChecklistBlock(await loadChecklist(workId, checklistSince), range),
       ),
       cell('daily', workId, DailyReportUnavailableError, async () => {
-        const { reports, photos, lastDay, lastSentDay } = await loadDailyRange(workId, range.start, range.end);
-        return buildDailyBlock(reports, photos, range, { lastDay, lastSentDay });
+        // Desde 14/12/2026, a mão de obra como foi ao Sienge (a foto do envio vem na mesma leitura) e as empresas da
+        // obra sem ligação: a contagem é só informação e nunca derruba a célula.
+        const [{ reports, photos, lastDay, lastSentDay, sentCrews }, unlinkedCompanies] = await Promise.all([
+          loadDailyRange(workId, range.start, range.end),
+          countUnlinkedForWork(workId).catch(() => null),
+        ]);
+        return buildDailyBlock(reports, photos, range, { lastDay, lastSentDay, sentCrews, unlinkedCompanies });
       }),
       cell('presence', workId, PresenceDashboardUnavailableError, async () =>
         buildPresenceBlock(await loadPresenceRange(workId, range.start, range.end), range),

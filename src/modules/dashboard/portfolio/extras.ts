@@ -28,6 +28,9 @@ import type {
   PortfolioContractors,
   PortfolioCrewRank,
   PortfolioCrewSeries,
+  PortfolioDailyCrew,
+  PortfolioDailyCrewRow,
+  PortfolioDailyCrewTotals,
   PortfolioDailyEquipment,
   PortfolioDailyEvents,
   PortfolioRestrictionTag,
@@ -339,6 +342,7 @@ export function extraTotalsOf(rows: readonly PortfolioRow[]): ExtraTotals {
       >,
       photos: sum(daily, item => item.photos),
       photosPending: sum(daily, item => item.photosPending),
+      crew: dailyCrewTotalsOf(daily),
     },
   };
 }
@@ -629,6 +633,59 @@ export function dailyEquipmentOf(rows: readonly PortfolioRow[]): PortfolioDailyE
     byWork: [...group.byWork].sort((a, b) => b.quantity - a.quantity || byName(a.work, b.work)),
   }));
   return { rows: list.sort((a, b) => b.quantity - a.quantity || b.outOfOrder - a.outOfOrder || byText(a.label, b.label)) };
+}
+
+/** Mão de obra no Sienge somando as obras (14/12/2026): os números da seção `crew` de cada bloco; as empresas sem
+ * ligação somam só as obras cuja contagem se sabe. */
+function dailyCrewTotalsOf(blocks: readonly DailyBlock[]): PortfolioDailyCrewTotals {
+  const crews = blocks.flatMap(block => (block.crew ? [block.crew] : []));
+  const known = crews.filter(crew => crew.unlinkedCompanies !== null);
+  return {
+    works: crews.length,
+    reports: sum(crews, crew => crew.reports),
+    listed: sum(crews, crew => crew.listed),
+    toSienge: sum(crews, crew => crew.toSienge),
+    wildcard: sum(crews, crew => crew.wildcard),
+    excluded: sum(crews, crew => crew.excluded),
+    unlinked: sum(known, crew => crew.unlinkedCompanies ?? 0),
+    unlinkedWorks: known.filter(crew => (crew.unlinkedCompanies ?? 0) > 0).length,
+    unlinkedKnown: known.length,
+  };
+}
+
+/** % das pessoas da lista que foram ao Sienge, uma casa; ausente sem pessoa na lista. */
+export const crewShare = (crew: Pick<PortfolioDailyCrewTotals, 'listed' | 'toSienge'>) =>
+  crew.listed > 0 ? Math.round((crew.toSienge / crew.listed) * 1000) / 10 : undefined;
+
+/** As empresas de fora e as do coringa dos diários enviados (14/12/2026), somando as obras: pareadas pelo nome sem
+ * acento nem caixa (`headcountKey`, como o histograma), com a grafia de mais pessoas·dia. Todas, da que tem mais
+ * pessoas·dia para a que tem menos. */
+export function dailyCrewOf(rows: readonly PortfolioRow[]): PortfolioDailyCrew {
+  const group = (pick: (block: NonNullable<DailyBlock['crew']>) => readonly { name: string; personDays: number }[]) => {
+    const groups = new Map<string, { spellings: Map<string, number>; byWork: PortfolioDailyCrewRow['byWork'] }>();
+    for (const row of rows) {
+      if (!row.daily?.crew) continue;
+      for (const item of pick(row.daily.crew)) {
+        if (item.personDays <= 0) continue;
+        const key = headcountKey(item.name) || item.name;
+        const entry = groups.get(key) ?? { spellings: new Map<string, number>(), byWork: [] };
+        entry.spellings.set(item.name, (entry.spellings.get(item.name) ?? 0) + item.personDays);
+        const cell = entry.byWork.find(c => c.work.id === row.work.id);
+        if (cell) cell.personDays += item.personDays;
+        else entry.byWork.push({ work: row.work, personDays: item.personDays });
+        groups.set(key, entry);
+      }
+    }
+    return [...groups.entries()]
+      .map(([key, entry]) => ({
+        key,
+        name: spellingOf(entry.spellings),
+        personDays: sum(entry.byWork, cell => cell.personDays),
+        byWork: [...entry.byWork].sort((a, b) => b.personDays - a.personDays || byName(a.work, b.work)),
+      }))
+      .sort((a, b) => b.personDays - a.personDays || byText(a.name, b.name));
+  };
+  return { excluded: group(crew => crew.excludedCompanies), wildcard: group(crew => crew.wildcardCompanies) };
 }
 
 // ─── Cartões e frase (regra 9) ──────────────────────────────────────────────────────────────────────────

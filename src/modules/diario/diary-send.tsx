@@ -3,7 +3,16 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, LoaderCircle, Send, TriangleAlert, X } from 'lucide-react';
 import { DAILY_LIMITS, type DailySupport } from '@/domain/daily-report';
-import { normalizeSiengeUserCode, resolveCrewLink, type SiengeUserCheck } from '@/domain/sienge-daily-report';
+import { CREW_SUGGESTION_REASON, suggestCrewTypes } from '@/domain/sienge-crew-match';
+import {
+  excludedWarning,
+  normalizeSiengeUserCode,
+  resolveCrewLink,
+  WILDCARD_CREW_COMPANY,
+  wildcardCrewTypeId,
+  wildcardOption,
+  type SiengeUserCheck,
+} from '@/domain/sienge-daily-report';
 import { headcountKey } from '@/domain/headcount';
 import { SIENGE_ACCOUNT_NAME } from '@/domain/sienge-account';
 import { checkSiengeUserCode, errorMessage } from './api';
@@ -30,7 +39,9 @@ export function ConferencePanel({
   histogramHref?: string;
 }) {
   const blocking = [...extraBlocking, ...data.build.blocking];
-  const { warnings } = data.build;
+  // A caixa de quem fica de fora (regra 11) já traz os nomes e as quantidades: o mesmo aviso sai da lista.
+  const repeated = data.excluded ? excludedWarning(data.build.excluded, data.resourceMode ? 'resource' : 'type') : null;
+  const warnings = data.build.warnings.filter(message => message !== repeated);
   const row = 'flex items-baseline justify-between gap-3 border-t border-slate-100 py-1.5 first:border-t-0';
   return (
     <div className="grid gap-3 text-sm">
@@ -56,6 +67,13 @@ export function ConferencePanel({
       {blocking.length === 0 && warnings.length === 0 && (
         <p className="rounded-lg border border-success-ring bg-success-soft px-3 py-2 text-emerald-800">Tudo certo para enviar.</p>
       )}
+      {/* Quem fica de fora do Sienge (14/12/2026, regra 11): aqui só o aviso; a marcação "Enviar mesmo assim" fica no
+          diálogo do envio. */}
+      {data.excluded && (
+        <p className="rounded-lg border border-warning-ring bg-warning-soft px-3 py-2 text-amber-900">
+          <b>{data.excluded.title}</b> {data.excluded.detail}
+        </p>
+      )}
       <dl className="tabular-nums">
         <div className={row}>
           <dt className="text-slate-500">Turnos</dt>
@@ -79,14 +97,37 @@ export function ConferencePanel({
           <dt className="text-slate-500">Atividades</dt>
           <dd className="font-medium text-slate-800">{data.tasks}</dd>
         </div>
+        {/* Regra 12 (14/12/2026): as listas de presença do dia, para quem envia ver se a da tarde já entrou. */}
+        {data.presence && (
+          <div className={row}>
+            <dt className="text-slate-500">Lista de presença</dt>
+            <dd className="text-right font-medium text-slate-800">
+              {data.presence.map(line => (
+                <span key={line} className="block">
+                  {line}
+                </span>
+              ))}
+            </dd>
+          </div>
+        )}
         <div className={row}>
           <dt className="text-slate-500">Mão de obra</dt>
           <dd className="text-right font-medium text-slate-800">
             {count(data.people, 'pessoa', 'pessoas')}
+            {/* Regra 10: cada empresa diz se vai no coringa ou se não segue; a que vai pela ligação ou pelo nome, nada. */}
             {data.companies.map(company => (
-              <span key={company.company} className={`block text-xs font-normal ${company.linked ? 'text-slate-500' : 'text-warning'}`}>
+              <span
+                key={company.company}
+                className={`block text-xs font-normal ${company.via === 'link' || company.via === 'name' ? 'text-slate-500' : 'text-warning'}`}
+              >
                 {company.company}: {company.quantity}
-                {company.linked ? '' : data.resourceMode ? ' (não segue: sem insumo no Sienge)' : ' (não segue: sem tipo de equipe)'}
+                {company.via === 'wildcard'
+                  ? ' (vai no coringa)'
+                  : company.via === 'excluded'
+                    ? data.resourceMode
+                      ? ' (não segue: sem insumo no Sienge)'
+                      : ' (não segue: sem tipo de equipe)'
+                    : ''}
               </span>
             ))}
           </dd>
@@ -127,32 +168,41 @@ export type SendStep =
   | { step: 'sending' }
   | { step: 'photos'; current: number; total: number }
   | { step: 'done'; siengeId: number | null; photos: number; failed: number }
-  | { step: 'error'; message: string; blocking: string[] };
+  /** `retry`: a recusa pede uma nova conferência (a lista de presença mudou e há quem fique de fora): o diálogo
+   * oferece "Conferir de novo", com a marcação "Enviar mesmo assim" desfeita (regra 11). */
+  | { step: 'error'; message: string; blocking: string[]; retry?: boolean };
 
 /** O diálogo do envio: conferência, confirmação e progresso ("Foto 2 de 5"). É um `<dialog>` modal, como a
- * confirmação do sistema; durante o envio não fecha. */
+ * confirmação do sistema; durante o envio não fecha. Com gente de fora do Sienge (14/12/2026, regra 11), o envio só
+ * libera com "Enviar mesmo assim" marcado, e a marcação vale para aquele grupo: se a lista muda, desmarca. */
 export function SendDialog({
   state,
   data,
   histogramHref,
   extraBlocking,
   onConfirm,
+  onReview,
   onClose,
 }: {
   state: SendStep;
   data: Conference;
   histogramHref?: string;
   extraBlocking: string[];
-  onConfirm: () => void;
+  onConfirm: (options: { confirmExcluded: boolean }) => void;
+  /** Volta à conferência depois de uma recusa com `retry`. */
+  onReview: () => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [confirmedFor, setConfirmedFor] = useState<string | null>(null);
   const working = state.step === 'sending' || state.step === 'photos';
   useEffect(() => {
     const element = dialog.current;
     if (element && !element.open) element.showModal();
   }, []);
   const blocked = extraBlocking.length + data.build.blocking.length > 0;
+  const excluded = data.excluded;
+  const confirmed = excluded !== null && confirmedFor === excluded.key;
   return (
     <dialog
       ref={dialog}
@@ -182,12 +232,29 @@ export function SendDialog({
         {state.step === 'review' && (
           <>
             <ConferencePanel data={data} extraBlocking={extraBlocking} histogramHref={histogramHref} />
+            {excluded && !blocked && (
+              <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-warning-ring bg-white px-3 py-2 text-sm font-semibold text-amber-900">
+                <input
+                  type="checkbox"
+                  required
+                  className="h-5 w-5 shrink-0 accent-[var(--color-warning)]"
+                  checked={confirmed}
+                  onChange={event => setConfirmedFor(event.target.checked ? excluded.key : null)}
+                />
+                {excluded.confirmLabel}
+              </label>
+            )}
             <p className="callout callout-warning">{LOCK_TEXT}</p>
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" className="button-ghost min-h-11" onClick={onClose}>
                 Voltar ao diário
               </button>
-              <button type="button" className="button min-h-11" disabled={blocked} onClick={onConfirm}>
+              <button
+                type="button"
+                className="button min-h-11"
+                disabled={blocked || (excluded !== null && !confirmed)}
+                onClick={() => onConfirm({ confirmExcluded: confirmed })}
+              >
                 <Send size={16} aria-hidden /> Enviar ao Sienge
               </button>
             </div>
@@ -228,18 +295,32 @@ export function SendDialog({
                 <TriangleAlert size={18} className="mt-0.5 shrink-0" aria-hidden /> O diário não foi enviado.
               </p>
               <p className="mt-1">{state.message}</p>
-              {state.blocking.length > 0 && (
+              {state.blocking.some(message => message !== state.message) && (
                 <ul className="mt-1 list-disc pl-5">
-                  {state.blocking.map(message => (
-                    <li key={message}>{message}</li>
-                  ))}
+                  {state.blocking
+                    .filter(message => message !== state.message)
+                    .map(message => (
+                      <li key={message}>{message}</li>
+                    ))}
                 </ul>
               )}
             </div>
-            <div className="flex justify-end">
+            <div className="flex flex-wrap justify-end gap-2">
               <button type="button" className="button-ghost min-h-11" onClick={onClose}>
                 Voltar ao diário
               </button>
+              {state.retry && (
+                <button
+                  type="button"
+                  className="button min-h-11"
+                  onClick={() => {
+                    setConfirmedFor(null);
+                    onReview();
+                  }}
+                >
+                  Conferir de novo
+                </button>
+              )}
             </div>
           </>
         )}
@@ -414,6 +495,154 @@ function CommitInput({
   );
 }
 
+/* "Ligar agora" no aviso do topo (14/12/2026, regra 7): abre o painel e leva à linha da empresa. */
+export const LINKS_PANEL_ID = 'diario-ligacoes';
+export const linkRowId = (company: string) => `diario-ligacao-${headcountKey(company).replace(/[^a-z0-9]+/g, '-')}`;
+/** Abre "Ligações com o Sienge", rola até a linha da empresa e põe o foco no primeiro "Confirmar" (ou na lista). Sem
+ * a linha (lista do Sienge não carregada), fica no painel aberto. */
+export function openLinkRow(company: string) {
+  const panel = document.getElementById(LINKS_PANEL_ID);
+  if (panel instanceof HTMLDetailsElement) panel.open = true;
+  requestAnimationFrame(() => {
+    const target = document.getElementById(linkRowId(company)) ?? panel;
+    if (!target) return;
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const focus = target.querySelector<HTMLElement>('[data-link-focus]') ?? target.querySelector<HTMLElement>('select, button');
+    focus?.focus({ preventScroll: true });
+  });
+}
+
+/** Uma empresa (ou função) em "Ligações com o Sienge". Com ligação feita à mão, a lista mostra a ligação, como antes.
+ * Sem ligação (14/12/2026, regras 1 a 3): os tipos de equipe parecidos, cada um com "Confirmar" (nada liga sozinho e,
+ * com mais de um, nenhum vem marcado), e a lista inteira como "Outro…"; sem parecido, o que fazer no Sienge. */
+function CompanyLinkRow({
+  company,
+  support,
+  wildcardActive,
+  onCommand,
+}: {
+  company: string;
+  support: DailySupport;
+  /** Há coringa válido: a empresa sem ligação vai nele até alguém ligar. */
+  wildcardActive: boolean;
+  onCommand: (command: DiarySideCommand) => void;
+}) {
+  const resourceMode = support.dailyMode === 'resource';
+  const linked = support.companyLinks.find(link => link.companyKey === headcountKey(company))?.crewTypeId ?? null;
+  /** Ligação feita à mão a um insumo que não está na lista de mão de obra (08/12/2026): o Sienge recusaria. */
+  const invalid = resolveCrewLink(company, support.companyLinks, support.crewTypes, support.dailyMode).invalid;
+  const suggestions = linked === null ? suggestCrewTypes(company, support.crewTypes, support.companyLinks) : [];
+  const link = (crewTypeId: number | null) => onCommand({ type: 'link_company', company, crewTypeId });
+  const select = (
+    <select
+      className={`${inputClass}${invalid !== null ? ' border-warning-ring bg-warning-soft' : ''}`}
+      aria-label={resourceMode ? `Insumo de mão de obra do Sienge para ${company}` : `Tipo de equipe do Sienge para ${company}`}
+      value={linked ?? ''}
+      onChange={event => link(event.target.value ? Number(event.target.value) : null)}
+    >
+      <option value="">{suggestions.length > 0 ? 'Outro…' : resourceMode ? 'Sem insumo' : 'Sem tipo de equipe'}</option>
+      {invalid !== null && <option value={invalid}>Cód. {invalid} (não é mão de obra do orçamento: troque)</option>}
+      {support.crewTypes.map(type => (
+        <option key={type.id} value={type.id}>
+          {type.label}
+        </option>
+      ))}
+    </select>
+  );
+  if (linked !== null)
+    return (
+      <div id={linkRowId(company)} className="grid scroll-mt-36 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
+        <span className="min-w-0 truncate text-sm text-slate-700">{company}</span>
+        {select}
+      </div>
+    );
+  const kind = resourceMode ? 'insumo de mão de obra' : 'tipo de equipe';
+  return (
+    <div
+      id={linkRowId(company)}
+      className="grid scroll-mt-36 gap-2 rounded-lg border border-warning-ring p-3 focus-within:border-primary"
+      role="group"
+      aria-label={`${company}: sem ligação com o Sienge`}
+    >
+      <p className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
+        <span className="min-w-0 font-semibold text-slate-800">{company}</span>
+        <span className="text-xs text-warning">sem ligação</span>
+      </p>
+      {suggestions.length > 0 ? (
+        <ul className="grid gap-1.5" aria-label={`Parecidos no Sienge com ${company}`}>
+          {suggestions.map((suggestion, index) => (
+            <li key={suggestion.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-slate-50 py-1 pl-3 pr-1">
+              <span className="min-w-0 flex-1 text-sm text-slate-800">
+                <b>{suggestion.label}</b> <span className="text-xs text-slate-500">· {CREW_SUGGESTION_REASON[suggestion.reason]}</span>
+              </span>
+              <button
+                type="button"
+                className="button-secondary min-h-11"
+                data-link-focus={index === 0 ? '' : undefined}
+                aria-label={`Confirmar ${suggestion.label} para ${company}`}
+                onClick={() => link(suggestion.id)}
+              >
+                <Check size={16} aria-hidden /> Confirmar
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Hint tone="warning">
+          Nenhum {resourceMode ? 'insumo' : 'tipo'} parecido no Sienge: cadastre o {kind} lá e volte aqui.{' '}
+          {wildcardActive ? 'Até lá, vai no coringa.' : 'Até lá, a mão de obra dela não segue.'}
+        </Hint>
+      )}
+      {select}
+    </div>
+  );
+}
+
+/** O coringa da conta (14/12/2026, regra 4): o tipo de equipe (ou insumo) que recebe, em último caso, quem não tem
+ * ligação nem nome igual no Sienge. Gravado como a ligação da "empresa" `WILDCARD_CREW_COMPANY`. */
+function WildcardSelect({ support, onCommand }: { support: DailySupport; onCommand: (command: DiarySideCommand) => void }) {
+  const resourceMode = support.dailyMode === 'resource';
+  const current = wildcardCrewTypeId(support.companyLinks);
+  const option = wildcardOption(support.companyLinks, support.crewTypes);
+  return (
+    <div className="grid gap-1.5 border-t border-slate-100 pt-3">
+      <label className="grid gap-1 text-sm font-semibold text-slate-800">
+        {resourceMode ? 'Insumo coringa (último caso)' : 'Tipo de equipe coringa (último caso)'}
+        <select
+          className={`${inputClass}${option && !option.valid ? ' border-warning-ring bg-warning-soft' : ''}`}
+          value={current ?? ''}
+          onChange={event =>
+            onCommand({
+              type: 'link_company',
+              company: WILDCARD_CREW_COMPANY,
+              crewTypeId: event.target.value ? Number(event.target.value) : null,
+            })
+          }
+        >
+          <option value="">Sem coringa</option>
+          {option && !option.valid && <option value={option.id}>Cód. {option.id} (não vale: troque)</option>}
+          {support.crewTypes.map(type => (
+            <option key={type.id} value={type.id}>
+              {type.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Hint>
+        Recebe a {resourceMode ? 'função' : 'empresa'} sem ligação e sem nome igual no Sienge. Os nomes vão nas observações do diário. Vale
+        para todas as obras da conta.
+      </Hint>
+      {option && !option.valid && (
+        <Hint tone="warning">
+          {resourceMode
+            ? `O coringa escolhido (cód. ${option.id}) não é insumo de mão de obra do orçamento desta obra: aqui ele não vale, e quem não tem ligação não segue. Escolha outro.`
+            : `O coringa escolhido (cód. ${option.id}) não está mais ativo no Sienge: não vale, e quem não tem ligação não segue. Escolha outro.`}
+        </Hint>
+      )}
+    </div>
+  );
+}
+
 export function LinksPanel({
   workId,
   support,
@@ -424,8 +653,9 @@ export function LinksPanel({
 }: {
   workId: string;
   support: DailySupport;
-  /** Empresas do dia cujo nome não bate com um tipo de equipe do Sienge (nas obras da Dreamis, funções sem insumo
-   * de mão de obra com o mesmo nome). */
+  /** Empresas cujo nome não bate com um tipo de equipe do Sienge (nas obras da Dreamis, funções sem insumo de mão de
+   * obra com o mesmo nome): as do dia e, desde 14/12/2026, as sem ligação dos últimos 30 dias (`companiesToLink`). O
+   * coringa não entra: ele tem a lista própria no fim. */
   companies: string[];
   canAdmin: boolean;
   settingsHref: string;
@@ -436,12 +666,14 @@ export function LinksPanel({
   const linkOf = (company: string) => support.companyLinks.find(link => link.companyKey === headcountKey(company))?.crewTypeId ?? null;
   /** Ligação feita à mão a um insumo que não está na lista de mão de obra (08/12/2026): o Sienge recusaria. */
   const invalidOf = (company: string) => resolveCrewLink(company, support.companyLinks, support.crewTypes, support.dailyMode).invalid;
+  // O coringa não é pendência (regra 4): só as empresas sem ligação contam.
   const missing =
     (support.siengeUserCode ? 0 : 1) +
     unlinkedLocals +
     (canAdmin ? companies.filter(company => linkOf(company) === null || invalidOf(company) !== null).length : 0);
+  const wildcardActive = wildcardOption(support.companyLinks, support.crewTypes)?.valid === true;
   return (
-    <details className="panel group min-w-0">
+    <details id={LINKS_PANEL_ID} className="panel group min-w-0 scroll-mt-36">
       <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-bold text-slate-900 [&::-webkit-details-marker]:hidden">
         <span className="min-w-0 flex-1">Ligações com o Sienge</span>
         {missing > 0 && (
@@ -555,32 +787,15 @@ export function LinksPanel({
                   : 'Os tipos de equipe do Sienge não foram carregados. Abra o diário com sinal para ligar as empresas.'}
               </Hint>
             ) : (
-              companies.map(company => {
-                const invalid = invalidOf(company);
-                return (
-                  <div key={company} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
-                    <span className="min-w-0 truncate text-sm text-slate-700">{company}</span>
-                    <select
-                      className={`${inputClass}${invalid !== null ? ' border-warning-ring bg-warning-soft' : ''}`}
-                      aria-label={
-                        resourceMode ? `Insumo de mão de obra do Sienge para ${company}` : `Tipo de equipe do Sienge para ${company}`
-                      }
-                      value={linkOf(company) ?? ''}
-                      onChange={event =>
-                        onCommand({ type: 'link_company', company, crewTypeId: event.target.value ? Number(event.target.value) : null })
-                      }
-                    >
-                      <option value="">{resourceMode ? 'Sem insumo' : 'Sem tipo de equipe'}</option>
-                      {invalid !== null && <option value={invalid}>Cód. {invalid} (não é mão de obra do orçamento: troque)</option>}
-                      {support.crewTypes.map(type => (
-                        <option key={type.id} value={type.id}>
-                          {type.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                );
-              })
+              companies.map(company => (
+                <CompanyLinkRow
+                  key={headcountKey(company)}
+                  company={company}
+                  support={support}
+                  wildcardActive={wildcardActive}
+                  onCommand={onCommand}
+                />
+              ))
             )}
             {companies.some(company => invalidOf(company) !== null) && (
               <Hint tone="warning">
@@ -590,9 +805,11 @@ export function LinksPanel({
             )}
             <Hint>
               {resourceMode
-                ? `A ligação vale para todas as obras do Sienge da ${SIENGE_ACCOUNT_NAME[support.siengeAccount]} que mandam a mão de obra por função. A mão de obra vai por função, somando as empresas, como o insumo de mão de obra do orçamento com o mesmo nome (sem o grupo “Pessoal /”); função sem insumo não segue.`
-                : 'A ligação vale para todas as obras. Empresa sem tipo de equipe não segue na mão de obra do Sienge.'}
+                ? `A ligação vale para todas as obras do Sienge da ${SIENGE_ACCOUNT_NAME[support.siengeAccount]} que mandam a mão de obra por função. A mão de obra vai por função, somando as empresas, como o insumo de mão de obra do orçamento com o mesmo nome (sem o grupo “Pessoal /”); função sem insumo ${wildcardActive ? 'vai no coringa' : 'não segue'}.`
+                : `A ligação vale para todas as obras. Empresa sem tipo de equipe ${wildcardActive ? 'vai no coringa' : 'não segue na mão de obra do Sienge'}.`}
             </Hint>
+            {/* Mesmo sem empresa a ligar, o coringa fica à mão (regra 4); sem a lista do Sienge não há o que escolher. */}
+            {support.crewTypes.length > 0 && <WildcardSelect support={support} onCommand={onCommand} />}
           </div>
         )}
       </div>

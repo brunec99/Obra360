@@ -6,10 +6,12 @@ import type { HeadcountEntry } from '../src/domain/headcount';
 import type { LobActivity, LobBaseline, LobCostItem, LobMeasurement, LobMeasurementItem, LobService } from '../src/domain/lob';
 import type { PendingCard } from '../src/domain/pending-board';
 import type { ProductionEntry } from '../src/domain/production';
+import type { SiengeCrewLine } from '../src/domain/sienge-daily-report';
 import {
   buildChecklistBlock,
   buildCostBlock,
   buildDailyBlock,
+  buildDailyCrew,
   buildHeadcountBlock,
   buildLobBlock,
   buildProductionBlock,
@@ -398,6 +400,98 @@ test('diário: obra sem diário fica sem dado; a que parou sai com zeros e todas
   const wednesday = buildDailyBlock([daily('r1', '2026-11-11')], [], { ...WEEK, today: '2026-11-11' })!;
   assert.deepEqual(wednesday.coverage, { expected: 2, launched: 0, missing: ['2026-11-09', '2026-11-10'], missingCount: 2 });
   assert.equal(wednesday.reports, 1);
+});
+
+// ─── Diário de Obra: mão de obra no Sienge (14/12/2026) ───────────────────────────────────────────────
+
+const crewLine = (name: string, quantity: number, via: SiengeCrewLine['via'], id: number | null = via === 'excluded' ? null : 1) => ({
+  name,
+  quantity,
+  id,
+  via,
+});
+
+test('diário, mão de obra no Sienge: o caso do Blentt com o coringa (24 na lista, 24 no Sienge, 5 no coringa, 0 de fora)', () => {
+  const reports = [daily('r1', '2026-11-09', { status: 'sent' })];
+  const sentCrews = {
+    r1: [crewLine('ATR', 13, 'name'), crewLine('GMO', 6, 'link'), crewLine('IMPERMAD', 2, 'wildcard'), crewLine('LIMA', 3, 'wildcard')],
+  };
+  const block = buildDailyBlock(reports, [], WEEK, { sentCrews, unlinkedCompanies: 2 })!;
+  assert.deepEqual(block.crew, {
+    reports: 1,
+    listed: 24,
+    toSienge: 24,
+    wildcard: 5,
+    excluded: 0,
+    share: 100,
+    excludedCompanies: [],
+    wildcardCompanies: [
+      { name: 'LIMA', personDays: 3 },
+      { name: 'IMPERMAD', personDays: 2 },
+    ],
+    unlinkedCompanies: 2,
+  });
+});
+
+test('diário, mão de obra no Sienge: de fora somado por empresa entre os diários, só enviados do período com a foto', () => {
+  const reports = [
+    daily('r0', '2026-11-06', { status: 'sent' }), // fora do período
+    daily('r1', '2026-11-09', { status: 'sent' }),
+    daily('r2', '2026-11-10', { status: 'sent' }),
+    daily('r3', '2026-11-11', { status: 'sent' }), // enviado antes de 14/12/2026: sem a foto
+    daily('r4', '2026-11-12'), // rascunho (reaberto) com foto antiga não conta
+  ];
+  const sentCrews = {
+    r0: [crewLine('Fora', 50, 'excluded')],
+    r1: [crewLine('ATR', 13, 'name'), crewLine('ESS Pinturas LTDA', 4, 'excluded'), crewLine('LLS', 2, 'wildcard')],
+    r2: [
+      crewLine('ATR', 12, 'name'),
+      crewLine('ess pinturas ltda', 3, 'excluded'),
+      crewLine('Rosa', 1, 'excluded'),
+      crewLine('X', Number.NaN, 'link'),
+    ],
+    r4: [crewLine('Rascunho', 9, 'excluded')],
+  };
+  const block = buildDailyBlock(reports, [], WEEK, { sentCrews, unlinkedCompanies: null })!;
+  assert.deepEqual(block.crew, {
+    reports: 2,
+    listed: 35,
+    toSienge: 27,
+    wildcard: 2,
+    excluded: 8,
+    share: 77.1,
+    excludedCompanies: [
+      { name: 'ESS Pinturas LTDA', personDays: 7 },
+      { name: 'Rosa', personDays: 1 },
+    ],
+    wildcardCompanies: [{ name: 'LLS', personDays: 2 }],
+    unlinkedCompanies: null,
+  });
+});
+
+test('diário, mão de obra no Sienge: sem foto e sem empresa sem ligação o bloco fica como antes; só as sem ligação também valem', () => {
+  const reports = [daily('r1', '2026-11-09', { status: 'sent' })];
+  for (const unlinkedCompanies of [undefined, null, 0]) {
+    const block = buildDailyBlock(reports, [], WEEK, { sentCrews: {}, unlinkedCompanies })!;
+    assert.equal('crew' in block, false, String(unlinkedCompanies));
+  }
+  assert.equal('crew' in buildDailyBlock(reports, [], WEEK)!, false);
+  // Sem diário enviado com a foto, mas com empresas sem ligação hoje: a seção vem, zerada, com a contagem.
+  assert.deepEqual(buildDailyCrew(reports, {}, 3), {
+    reports: 0,
+    listed: 0,
+    toSienge: 0,
+    wildcard: 0,
+    excluded: 0,
+    excludedCompanies: [],
+    wildcardCompanies: [],
+    unlinkedCompanies: 3,
+  });
+  // Foto vazia (nenhuma pessoa na lista): conta o diário, sem %.
+  const empty = buildDailyCrew(reports, { r1: [] }, 0)!;
+  assert.equal(empty.reports, 1);
+  assert.equal('share' in empty, false);
+  assert.equal(empty.unlinkedCompanies, 0);
 });
 
 // ─── Quadro de Restrições ────────────────────────────────────────────────────────────────────────────

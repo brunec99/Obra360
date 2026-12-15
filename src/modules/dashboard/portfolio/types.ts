@@ -338,7 +338,24 @@ export interface PortfolioTotals {
     equipment: Record<DailyEquipmentStatus, number>;
     photos: number;
     photosPending: number;
+    /** Mão de obra no Sienge (14/12/2026), somando as obras com a seção `crew` do bloco: diários enviados com a foto do
+     * envio e pessoas·dia na lista, ao Sienge, no coringa e de fora; empresas sem ligação agora, somando as obras cuja
+     * contagem se sabe (`unlinkedKnown`), e em quantas obras há alguma (`unlinkedWorks`). */
+    crew: PortfolioDailyCrewTotals;
   };
+}
+
+/** Os números da mão de obra no Sienge somados entre as obras (14/12/2026). `works` = obras com a seção `crew`. */
+export interface PortfolioDailyCrewTotals {
+  works: number;
+  reports: number;
+  listed: number;
+  toSienge: number;
+  wildcard: number;
+  excluded: number;
+  unlinked: number;
+  unlinkedWorks: number;
+  unlinkedKnown: number;
 }
 
 /** "Serviços medidos em mais de uma obra" (regra 5): o mesmo serviço (nome sem acento nem caixa) na mesma
@@ -418,6 +435,18 @@ export interface PortfolioUnmeasured {
 /** Ocorrências do Diário de Obra por tipo, somando as obras (01/12/2026): TODOS os tipos. */
 export interface PortfolioDailyEvents {
   rows: { key: string; label: string; total: number; byWork: { work: PortfolioWork; count: number }[] }[];
+}
+/** Mão de obra no Sienge dos diários enviados (14/12/2026): TODAS as empresas que ficaram de fora e as que foram no
+ * coringa, somando as obras (pareadas pelo nome sem acento nem caixa), por pessoas·dia, com a parte de cada obra. */
+export interface PortfolioDailyCrew {
+  excluded: PortfolioDailyCrewRow[];
+  wildcard: PortfolioDailyCrewRow[];
+}
+export interface PortfolioDailyCrewRow {
+  key: string;
+  name: string;
+  personDays: number;
+  byWork: { work: PortfolioWork; personDays: number }[];
 }
 /** Equipamentos do Diário de Obra por tipo, somando as obras (01/12/2026): TODOS, quantidade × dias e quebrados. */
 export interface PortfolioDailyEquipment {
@@ -529,6 +558,8 @@ export interface PortfolioData {
   unmeasured: PortfolioUnmeasured;
   dailyEvents: PortfolioDailyEvents;
   dailyEquipment: PortfolioDailyEquipment;
+  /** Mão de obra no Sienge (14/12/2026): as empresas de fora e as do coringa, somando as obras. */
+  dailyCrew: PortfolioDailyCrew;
   /** Lista de presença (2.2), desde 03/12/2026: as contas somando as obras e TODAS as linhas de cada obra. */
   presence: PortfolioPresence;
   /** Por módulo, as obras do período sem dado dele ("Sem plano de longo prazo: …"). */

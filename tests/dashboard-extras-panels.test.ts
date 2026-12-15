@@ -7,6 +7,8 @@ import { composeSummary, MAX_KPIS } from '../src/modules/dashboard/summary';
 import {
   coverageLabel,
   coverageTone,
+  crewShareLabel,
+  crewSummaryText,
   DETAIL_FLOW,
   flowColumns,
   flowSheets,
@@ -23,6 +25,7 @@ import {
   ChecklistPanel,
   controlDetailItems,
   CostPanel,
+  CREW_PAPER_ROWS,
   DailyPanel,
   DAILY_PAPER_ROWS,
   DetailColumn,
@@ -41,6 +44,7 @@ import type {
   ChecklistBlock,
   CostBlock,
   DailyBlock,
+  DailyCrewBlock,
   HeadcountBlock,
   HeadcountRankItem,
   LegalizationBlock,
@@ -788,6 +792,118 @@ test('2.4 sem ocorrência nem equipamento no período: a faixa some e o quadro d
   assert.doesNotMatch(html, /Ocorrências por tipo|Equipamentos por tipo/);
   assert.match(html, /Nenhuma ocorrência nem equipamento nos diários na semana/);
   assert.match(html, /nenhuma na semana/);
+});
+
+// ─── 2.4 · Mão de obra no Sienge (14/12/2026) ────────────────────────────────────────────────────────
+
+const crew: DailyCrewBlock = {
+  reports: 3,
+  listed: 52,
+  toSienge: 47,
+  wildcard: 5,
+  excluded: 5,
+  share: 90.4,
+  excludedCompanies: [
+    { name: 'ESS Pinturas LTDA', personDays: 4 },
+    { name: 'Rosa Construtora', personDays: 1 },
+  ],
+  wildcardCompanies: [
+    { name: 'LIMA', personDays: 3 },
+    { name: 'IMPERMAD', personDays: 2 },
+  ],
+  unlinkedCompanies: 2,
+};
+
+test('mão de obra no Sienge, textos: "47 de 52 (90%) · 5 no coringa · 5 de fora"; com alguém de fora nunca 100%', () => {
+  assert.equal(crewSummaryText(crew), '47 de 52 (90%) · 5 no coringa · 5 de fora');
+  assert.equal(crewSummaryText({ listed: 24, toSienge: 24, wildcard: 5, excluded: 0 }), '24 de 24 (100%) · 5 no coringa · 0 de fora');
+  assert.equal(crewShareLabel({ listed: 1000, toSienge: 999, excluded: 1 }), '99%');
+  assert.equal(crewSummaryText({ listed: 0, toSienge: 0, wildcard: 0, excluded: 0 }), 'nenhuma pessoa na lista no envio');
+});
+
+test('2.4 mão de obra no Sienge: na tela, a terceira faixa com os números, "De fora" e "No coringa"; no papel, um bloco', () => {
+  const screen = render(createElement(DailyPanel, { data: { ...daily, crew }, variant: 'screen', ctx }));
+  assert.equal(screen.match(/class="dsh-mod-b /g)?.length, 3);
+  assert.match(screen, /Mão de obra no Sienge/);
+  assert.match(screen, /nos diários enviados desde 14\/12\/2026/);
+  assert.match(screen, /aria-label="Mão de obra no Sienge: 47 de 52 \(90%\) · 5 no coringa · 5 de fora"/);
+  assert.match(screen, /47 de 52 <span class="dsh-tag warn">90%<\/span>/);
+  assert.match(screen, /pessoas·dia em 3 diários/);
+  assert.match(screen, /De fora<\/div><div class="v t-bad">5</);
+  // Empresas sem ligação hoje, em âmbar.
+  assert.match(screen, /Empresas sem ligação<\/div><div class="v t-warn">2</);
+  assert.match(screen, /De fora do Sienge/);
+  assert.match(screen, /ESS Pinturas LTDA<\/span><span role="cell" class="num">4</);
+  assert.match(screen, /No coringa/);
+  assert.match(screen, /LIMA<\/span><span role="cell" class="num">3</);
+
+  const paper = render(createElement(DailyPanel, { data: { ...daily, crew }, variant: 'paper', ctx }));
+  assert.equal(paper.match(/class="dsh-mod-b /g), null);
+  assert.match(paper, /<h5>Mão de obra no Sienge<\/h5>/);
+  assert.match(paper, /Empresas de fora e no coringa do Sienge/);
+  assert.match(paper, /<span class="t-bad">de fora<\/span>/);
+  assert.match(paper, /IMPERMAD/);
+  // Quatro empresas cabem; a lista inteira não se repete.
+  assert.equal(crew.excludedCompanies.length + crew.wildcardCompanies.length, CREW_PAPER_ROWS);
+  assert.doesNotMatch(paper, /as listas inteiras estão na folha/);
+  assert.deepEqual(controlDetailItems({ daily: { ...daily, crew } }, ctx), []);
+
+  // Período antigo (sem a seção): o quadro fica como antes.
+  assert.doesNotMatch(render(createElement(DailyPanel, { data: daily, variant: 'screen', ctx })), /Mão de obra no Sienge/);
+});
+
+test('2.4 mão de obra no Sienge: todos foram (verde, ninguém de fora); só empresas sem ligação; listas longas no PDF', () => {
+  const all: DailyCrewBlock = {
+    reports: 1,
+    listed: 24,
+    toSienge: 24,
+    wildcard: 5,
+    excluded: 0,
+    share: 100,
+    excludedCompanies: [],
+    wildcardCompanies: [
+      { name: 'LIMA', personDays: 3 },
+      { name: 'IMPERMAD', personDays: 2 },
+    ],
+    unlinkedCompanies: 0,
+  };
+  const html = render(createElement(DailyPanel, { data: { ...daily, crew: all }, variant: 'screen', ctx }));
+  assert.match(html, /24 de 24 <span class="dsh-tag good">100%<\/span>/);
+  assert.match(html, /Ninguém ficou de fora na semana/);
+  assert.match(html, /todas ligadas ao Sienge hoje/);
+
+  const onlyUnlinked: DailyCrewBlock = {
+    ...all,
+    reports: 0,
+    listed: 0,
+    toSienge: 0,
+    wildcard: 0,
+    wildcardCompanies: [],
+    unlinkedCompanies: 4,
+  };
+  delete onlyUnlinked.share;
+  const quiet = render(createElement(DailyPanel, { data: { ...daily, crew: onlyUnlinked }, variant: 'screen', ctx }));
+  assert.match(quiet, /Nenhum diário enviado na semana com a mão de obra registrada no envio \(o registro começou em 14\/12\/2026\)/);
+  assert.match(quiet, /Empresas sem ligação<\/div><div class="v t-warn">4</);
+  assert.doesNotMatch(quiet, /De fora do Sienge|No coringa/);
+
+  const many: DailyCrewBlock = {
+    ...crew,
+    excludedCompanies: Array.from({ length: 6 }, (_, index) => ({ name: `Empresa ${index + 1}`, personDays: 10 - index })),
+  };
+  const paper = render(createElement(DailyPanel, { data: { ...daily, crew: many }, variant: 'paper', ctx }));
+  assert.match(paper, new RegExp(`Empresa ${CREW_PAPER_ROWS}<`));
+  assert.doesNotMatch(paper, new RegExp(`Empresa ${CREW_PAPER_ROWS + 1}<`));
+  assert.match(paper, /E mais 4: as listas inteiras estão na folha &quot;Listas completas&quot;/);
+  const items = controlDetailItems({ daily: { ...daily, crew: many } }, ctx);
+  assert.deepEqual(
+    items.map(item => [item.key, item.kind === 'table' ? item.table.rows.length : 0]),
+    [
+      ['sienge-de-fora', 6],
+      ['sienge-coringa', 2],
+    ],
+  );
+  assert.match(items[0].title, /2\.4 Diário de Obra · 6 empresas de fora do Sienge/);
 });
 
 test('aba 0, risco de morte: a idade do mais antigo e quantos finalizados entram na média (09/12/2026)', () => {

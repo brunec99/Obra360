@@ -92,7 +92,7 @@ test('modo resource: uma linha por insumo de mão de obra, somando as empresas d
   // Equipamento também por insumo.
   assert.deepEqual(built.body?.equipments, [{ resourceId: 5501, quantity: 1, status: 'IN_USE' }]);
   // "Ajudante" tem dois insumos no orçamento: não casa sozinho e avisa pela função.
-  assert.deepEqual(built.warnings, ['Função sem insumo de mão de obra no Sienge (a mão de obra dela não segue): Ajudante.']);
+  assert.deepEqual(built.warnings, ['Função sem insumo de mão de obra no Sienge (a mão de obra dela não segue): Ajudante 4.']);
   assert.ok(!JSON.stringify(built.body).includes('crewTypeId'));
   assert.ok(!JSON.stringify(built.body).includes('equipmentTypeId'));
 });
@@ -223,7 +223,7 @@ test('ligação a insumo que não está na lista de mão de obra bloqueia o envi
     'Função ligada a um insumo que o Sienge não aceita como mão de obra (não é de mão de obra no orçamento da obra, ou saiu dele): Operador de maquinas → cód. 5502. O administrador troca a ligação em "Ligações com o Sienge", seção Funções.',
   ]);
   // A função sem ligação nenhuma continua só aviso.
-  assert.deepEqual(built.warnings, ['Função sem insumo de mão de obra no Sienge (a mão de obra dela não segue): Topógrafo.']);
+  assert.deepEqual(built.warnings, ['Função sem insumo de mão de obra no Sienge (a mão de obra dela não segue): Topógrafo 1.']);
   // Trocada a ligação para o insumo de mão de obra (7089, criado pelo usuário em 08/12/2026), segue.
   const fixed = buildSiengeDailyReport({
     report: report(),

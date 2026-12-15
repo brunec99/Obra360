@@ -21,6 +21,8 @@ import {
   CostRows,
   CrewRankTable,
   CrewSeriesChart,
+  DailyCrewRows,
+  DailyCrewTable,
   DailyRows,
   DailyWorksTable,
   PillarsTable,
@@ -434,6 +436,128 @@ test('PDF: as listas se dividem em pedaços que cabem na folha e nenhuma faixa p
     pillarFlowItems(data, () => true).map(item => item.key),
     ['pillars', 'cost'],
   );
+});
+
+// ─── Mão de obra no Sienge (14/12/2026) ─────────────────────────────────────────────────────────────
+
+/** Horizonte = o caso do Blentt depois do coringa (24 na lista, todos no Sienge, 5 no coringa); Mirante com 5 de fora. */
+const crewRows = () => [
+  row(horizonte, {
+    daily: daily({
+      crew: {
+        reports: 1,
+        listed: 24,
+        toSienge: 24,
+        wildcard: 5,
+        excluded: 0,
+        share: 100,
+        excludedCompanies: [],
+        wildcardCompanies: [
+          { name: 'LIMA', personDays: 3 },
+          { name: 'IMPERMAD', personDays: 2 },
+        ],
+        unlinkedCompanies: 2,
+      },
+    }),
+  }),
+  row(mirante, {
+    daily: daily({
+      crew: {
+        reports: 2,
+        listed: 28,
+        toSienge: 23,
+        wildcard: 1,
+        excluded: 5,
+        share: 82.1,
+        excludedCompanies: [
+          { name: 'ESS Pinturas LTDA', personDays: 4 },
+          { name: 'Lima', personDays: 1 },
+        ],
+        wildcardCompanies: [{ name: 'lima', personDays: 1 }],
+        unlinkedCompanies: null,
+      },
+    }),
+  }),
+];
+
+test('mão de obra no Sienge: soma entre as obras, empresas pareadas pelo nome e a contagem sem ligação só das obras que sabem', () => {
+  const data = aggregatePortfolio({ period: october, rows: crewRows(), shown: ALL });
+  assert.deepEqual(data.totals.daily.crew, {
+    works: 2,
+    reports: 3,
+    listed: 52,
+    toSienge: 47,
+    wildcard: 6,
+    excluded: 5,
+    unlinked: 2,
+    unlinkedWorks: 1,
+    unlinkedKnown: 1,
+  });
+  assert.deepEqual(
+    data.dailyCrew.wildcard.map(r => [r.name, r.personDays, r.byWork.map(c => `${c.work.code} ${c.personDays}`).join(',')]),
+    [
+      ['LIMA', 4, 'HRZ 3,MRT 1'],
+      ['IMPERMAD', 2, 'HRZ 2'],
+    ],
+  );
+  assert.deepEqual(
+    data.dailyCrew.excluded.map(r => [r.name, r.personDays]),
+    [
+      ['ESS Pinturas LTDA', 4],
+      ['Lima', 1],
+    ],
+  );
+  // Sem obra com a seção, tudo zerado e as listas vazias.
+  const none = aggregatePortfolio({ period: october, rows: rows(), shown: ALL });
+  assert.equal(none.totals.daily.crew.works, 0);
+  assert.deepEqual(none.dailyCrew, { excluded: [], wildcard: [] });
+});
+
+test('mão de obra no Sienge na tela, no PDF e no texto da Claudia', () => {
+  const data = aggregatePortfolio({ period: october, rows: crewRows(), shown: ALL });
+  const t = data.totals.daily;
+  const html = render(createElement(DailyCrewRows, { rows: data.rows, total: t }));
+  assert.match(html, /<b>24 de 24<\/b> <span class="dsh-tag good">100%<\/span>/);
+  assert.match(html, /<b>23 de 28<\/b> <span class="dsh-tag warn">82%<\/span>/);
+  assert.match(html, /<span class="t-warn">2 empresas sem ligação com o Sienge<\/span>/);
+  assert.match(html, /<b>47 de 52<\/b> <span class="dsh-tag warn">90%<\/span>/);
+  assert.match(html, /2 empresas sem ligação em 1 obra/);
+  assert.match(html, /coringa/);
+  const table = render(createElement(DailyCrewTable, { rows: data.dailyCrew.excluded, kind: 'excluded', limit: 10 }));
+  assert.match(table, /ESS Pinturas LTDA/);
+  assert.match(table, /MRT 4/);
+  assert.match(
+    render(createElement(DailyCrewTable, { rows: [], kind: 'excluded' })),
+    /Ninguém ficou de fora do Sienge nos diários enviados desde 14\/12\/2026 no período/,
+  );
+
+  // PDF: o quadro por obra e as duas listas, só com alguma obra com a seção.
+  const keys = controlFlowItems(data, new Set<PortfolioModule>(['diario']), module => module === 'diario').map(item => item.key);
+  assert.deepEqual(keys.slice(-3), ['daily-crew', 'daily-crew-out', 'daily-crew-wildcard']);
+  for (const sheet of flowSheets(controlFlowItems(data, new Set<PortfolioModule>(['diario']), module => module === 'diario')))
+    for (const band of sheet) assert.ok(band.reduce((sum, panel) => sum + panel.span, 0) <= 3);
+
+  // Claudia: por obra e somando as obras, com as duas listas.
+  const said = portfolioText(data);
+  assert.match(
+    said,
+    /mão de obra no Sienge \(pessoas·dia nos diários enviados desde 14\/12\/2026, 1 diário\) 24 de 24 \(100%\) · 5 no coringa · 0 de fora/,
+  );
+  assert.match(said, /empresas sem ligação com o Sienge hoje 2/);
+  assert.match(
+    said,
+    /Mão de obra no Sienge somando as obras \(pessoas·dia nos diários enviados desde 14\/12\/2026, 3 diários em 2 obras\): 47 de 52 \(90%\) · 6 no coringa · 5 de fora; empresas sem ligação com o Sienge hoje 2 em 1 obra\./,
+  );
+  assert.match(
+    said,
+    /Empresas de fora do Sienge nos diários enviados \(pessoas·dia\) \(2\): ESS Pinturas LTDA 4 \(MRT\); Lima 1 \(MRT\)\./,
+  );
+  assert.match(said, /Empresas no coringa do Sienge nos diários enviados \(pessoas·dia\) \(2\): LIMA 4 \(HRZ, MRT\); IMPERMAD 2 \(HRZ\)\./);
+  // Com até 3 obras, o detalhe traz as empresas de cada obra.
+  assert.match(said, /de fora do Sienge \(2\): ESS Pinturas LTDA 4; Lima 1/);
+  assert.match(said, /no coringa \(2\): LIMA 3; IMPERMAD 2/);
+  // Sem a seção, o texto não fala da mão de obra no Sienge.
+  assert.doesNotMatch(portfolioText(aggregatePortfolio({ period: october, rows: rows(), shown: ALL })), /mão de obra no Sienge/i);
 });
 
 test('texto da Claudia: diário, custo, pilares e as listas somando as obras, dentro do limite', () => {

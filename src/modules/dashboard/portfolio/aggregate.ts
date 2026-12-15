@@ -11,6 +11,7 @@ import {
   crewCompaniesOf,
   crewRolesOf,
   crewSeriesOf,
+  dailyCrewOf,
   dailyEquipmentOf,
   dailyEventsOf,
   extraKpisOf,
@@ -717,6 +718,7 @@ export function aggregatePortfolio({ period, rows, shown }: PortfolioAggregateIn
     unmeasured: unmeasuredOf(started),
     dailyEvents: dailyEventsOf(started),
     dailyEquipment: dailyEquipmentOf(started),
+    dailyCrew: dailyCrewOf(started),
     presence: presencePortfolioOf(started),
     noData: noDataOf(started),
   };

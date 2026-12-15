@@ -62,6 +62,28 @@ export function missingText(coverage: WorkdayCoverage, show = 4): string {
   return `${total === 1 ? 'faltou' : 'faltaram'} ${list}`;
 }
 
+// ─── Mão de obra no Sienge (Diário de Obra, 14/12/2026) ─────────────────────────────────────────────
+/** Desde quando o envio do diário guarda a mão de obra como foi ao Sienge (`daily_reports.sent_crews`, migração
+ * 0077): os diários enviados antes não entram nas contas, e toda tela diz isso. */
+export const CREW_SINCE = '14/12/2026';
+export const CREW_SCOPE = `nos diários enviados desde ${CREW_SINCE}`;
+type CrewCounts = { listed: number; toSienge: number; wildcard: number; excluded: number };
+/** % das pessoas da lista que foram ao Sienge ("90%"); com alguém de fora nunca mostra 100%. Vazio sem pessoa. */
+export function crewShareLabel(crew: Pick<CrewCounts, 'listed' | 'toSienge' | 'excluded'>): string {
+  if (crew.listed <= 0) return '';
+  const value = Math.round((crew.toSienge / crew.listed) * 100);
+  return pct(crew.excluded > 0 ? Math.min(99, value) : value);
+}
+/** Tom da parte que foi ao Sienge: todos = bom; alguém de fora = atenção; sem pessoa, neutro. */
+export const crewTone = (crew: Pick<CrewCounts, 'listed' | 'excluded'>): Tone =>
+  crew.listed <= 0 ? 'neutral' : crew.excluded > 0 ? 'warn' : 'good';
+/** "47 de 52 (90%) · 5 no coringa · 0 de fora", em pessoas·dia, como a aba 0, o geral, o PDF e a Claudia dizem. */
+export function crewSummaryText(crew: CrewCounts): string {
+  if (crew.listed <= 0) return 'nenhuma pessoa na lista no envio';
+  const n = (value: number) => Math.round(value).toLocaleString('pt-BR');
+  return `${n(crew.toSienge)} de ${n(crew.listed)} (${crewShareLabel(crew)}) · ${n(crew.wildcard)} no coringa · ${n(crew.excluded)} de fora`;
+}
+
 // ─── Linha de Balanço ───────────────────────────────────────────────────────────────────────────────
 export const weightingText = (lob: Pick<LobBlock, 'weighting'>) => (lob.weighting === 'cost' ? 'peso por custo' : 'peso por duração');
 /** O que dizer no lugar do IDP quando ele não existe. */

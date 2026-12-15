@@ -408,6 +408,10 @@ Ao lado de "Gerar PDF", administradores veem o botão que envia o resumo semanal
       'orçamento apropriado',
       'diário de obra no dashboard geral',
       'diários enviados ao sienge',
+      'mão de obra no sienge das obras',
+      'coringa do sienge',
+      'empresas de fora do sienge',
+      'empresas sem ligação com o sienge',
       'clima das obras',
       'empresas do histograma',
       'funções do histograma',
@@ -439,6 +443,8 @@ Vem da visão **Custos** da Linha de Balanço (aba 1.1). Por obra: % físico rea
 ## Diário de Obra (2.4)
 
 Por obra: diários do período (enviados ao Sienge, rascunhos e recusados pelo Sienge), a pílula de dias úteis com diário sobre os esperados (mesmas regras e cores dos dias lançados do histograma), dias que faltaram, último diário e último enviado; clima por dia (o pior entre os turnos) e chuva acumulada; turnos; atividades (quantas vieram do curto prazo); ocorrências e equipamentos por tipo, somando as obras; equipamentos por situação; fotos e quantas faltam ir ao Sienge; e a linha "Todas". Diário abaixo de 70% dos dias conta como "Atenção" no estado da obra. No Comparativo, a coluna "Dias com diário".
+
+Desde 14/12/2026, **"Mão de obra no Sienge, por obra"** ("efetivo na lista × efetivo no Sienge"): para cada obra, nos diários **enviados desde 14/12/2026** (antes o envio não guardava a mão de obra), as pessoas da lista de presença no envio × as que foram ao Sienge, em pessoas·dia, numa barra (azul = ligação ou nome igual, laranja = coringa, vermelho = de fora) com o % (verde = todas foram, âmbar = alguém de fora), quantas no coringa, quantas de fora e, embaixo, as **empresas sem ligação com o Sienge hoje** (em âmbar quando há alguma); a linha "Todas" soma as obras. Ao lado, as tabelas **"De fora do Sienge"** e **"No coringa"**, somando as obras (empresa, pessoas·dia e a parte de cada obra), com "Ver todas (N)". O quadro só aparece quando alguma obra tem diário enviado com a mão de obra ou empresa sem ligação. No PDF, os mesmos números e as duas listas inteiras, na folha "Controles de obra e SST". Motivo: no Blentt, de 02 a 14/12/2026, os diários saíram com 18 a 25 pessoas a menos no Sienge que na lista de presença.
 
 ## Histograma e produtividade completos
 

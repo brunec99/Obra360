@@ -15,6 +15,150 @@ Sienge foi validada com gravações reais no Atmos** (diários de teste criados 
 passo a passo com o pedido de uso e de retorno. Ficaram de fora os engenheiros da Takt (o Tauá não está
 ligado ao Sienge) e quem tem perfil de consulta.
 
+## Empresa sem ligação com o Sienge: sugerir, avisar e confirmar, com o coringa (14/12/2026)
+
+**Situação:** publicado como **V1.35.1** em 15/12/2026. A migração `0077_diario_sem_ligacao.sql` foi **aplicada no
+`takt-hub` em 15/12/2026**, antes da publicação (tabela com RLS e grant só para `service_role`, conferidos no
+catálogo). A permissão "Aviso de empresa sem ligação com o Sienge" foi marcada só para o usuário (Bruno), a pedido
+dele. Ainda sem uso logado.
+
+### De onde veio
+
+E-mail do Gabriel Andrade (BLT, 14/12/2026): "em alguns dias o Sienge não está puxando o efetivo da obra". No
+diário de 07/12 do Blentt (nº 537) o Obra 360 tinha 46 pessoas e o Sienge recebeu 22: 15 de empresas com nome
+diferente do tipo de equipe (a lista de presença passou a trazer os nomes do portal: "GMO", "ESS Pinturas LTDA",
+"L. L. S. CONSTRUCAO CIVIL LTDA (LLS)"), 5 de empresas sem tipo de equipe no Sienge (IMPERMAD, LIMA) e 4 que entraram
+na lista da **manhã**, alterada às 15h49, depois do envio das 14h42. O mesmo em todos os diários de 02 a 14/12
+(534 a 542, com 18 a 25 pessoas a menos). A tela só avisava e deixava enviar.
+
+**Feito no banco em 14/12/2026, a pedido do usuário:** os 10 nomes ligados à mão em `sienge_crew_links` (conta
+`atr`): GMO → 30 GMO CONSTRUÇÃO; ESS e ESS Pinturas LTDA → 25 ESS PINTURAS; L. L. S. … (LLS) → 54 LLS; RC → 26 RC
+CONTRUÇÕES; ROSA CONSTRUTORA → 55 ROSA; JWS e JWS ENGENHARIA LTDA → 28 JWS ENGENHARIA; LF Furação → 12 LF FURAÇÕES;
+HOTFLOOR SISTEMAS DE CLIMAT E AUTOM LTDA → 20 HOTFLOOR. Conferido com `resolveCrewLink`: de 01 a 14/12, de 87% a 94%
+do efetivo do Blentt passaria a seguir; só IMPERMAD e LIMA ficam de fora (não há tipo de equipe delas). Os
+diários já enviados não foram mexidos. Dois nomes no mesmo tipo somam numa linha só (o envio agrupa por código).
+
+O modelo de UX (página publicada em 14/12/2026, 14 regras numeradas) foi aprovado com o coringa: "em último caso
+precisamos ter uma empresa coringa".
+
+### O que muda
+
+1. **Sugestão de ligação** (`suggestCrewTypes`, `src/domain/sienge-crew-match.ts`): em "Ligações com o Sienge",
+   cada empresa (ou função) sem ligação mostra os tipos de equipe (ou insumos) parecidos, no máximo 3, com o motivo:
+   sigla entre parênteses (… (LLS) → LLS), nome igual sem a razão social (ESS Pinturas LTDA → ESS PINTURAS), começo
+   igual palavra a palavra (GMO → GMO CONSTRUÇÃO; ROSA CONSTRUTORA → ROSA) ou primeira palavra igual, de duas letras
+   ou mais (LF Furação → LF FURAÇÕES). Nunca liga sozinha: "Confirmar" grava a ligação de sempre (`link_company`).
+   Com os 10 nomes do Blentt, a sugestão dá exatamente as 8 ligações feitas à mão; IMPERMAD e LIMA não têm parecido
+   (ROCHA IMPERMEABILIZAÇÕES é outra empresa). O coringa nunca é sugerido.
+2. **Quem vale** (`resolveCrewRoute`, `src/domain/sienge-daily-report.ts`): 1º a ligação feita à mão; 2º o nome
+   igual; 3º o coringa. Ligação inválida (insumo fora da lista de mão de obra, 08/12/2026) continua bloqueando e não
+   cai no coringa.
+3. **Coringa:** um tipo de equipe (na Dreamis, insumo de mão de obra) por conta do Sienge, escolhido pelo
+   administrador no fim da seção Empresas. Fica em `sienge_crew_links` como uma ligação com a chave `*coringa`
+   (`WILDCARD_CREW_KEY`): sem tabela nova, e a ligação de sempre (`link_company` com a empresa `*coringa`) grava e
+   desfaz. Nenhum nome da lista de presença vira essa chave (a chave é o nome sem acento e minúsculo, e
+   `resolveCrewLink` recusa a chave reservada). Coringa desativado no Sienge (ou, na Dreamis, fora do orçamento da
+   obra) não vale: com a lista do Sienge carregada, `wildcardOption` diz `valid: false`, a mão de obra fica de fora e
+   a conferência avisa. O envio soma no coringa e acrescenta às observações do diário
+   `Mão de obra no coringa OUTRAS EMPRESAS: IMPERMAD 2, LIMA 3.` (`wildcardNotesLine`): a linha de mão de obra do
+   Sienge só tem tipo, quantidade e vínculo, e sem isso ninguém saberia quem foi no coringa. **O Sienge da ATR não
+   tinha tipo genérico ativo em 14/12/2026** (o 33 "EMPRESAS (MEI)" está inativo): a recomendação ao usuário foi criar
+   lá "OUTRAS EMPRESAS" e escolher como coringa. A API que usamos só lê os tipos de equipe.
+4. **Confirmação no envio:** `buildSiengeDailyReport` devolve também `lines` (cada empresa, o código e por onde vai:
+   `link`, `name`, `wildcard`, `excluded`), `wildcard` e `excluded`. Com alguém de fora (sem ligação, sem nome igual
+   e sem coringa), a rota `POST /api/diario/enviar` só envia com `confirmExcluded: true` ("Enviar mesmo assim, sem
+   estas N pessoas" na conferência); sem a marca, responde 400 com `excludedConfirmMessage`. O diário não fica
+   bloqueado. Os avisos de quem fica de fora passaram a trazer as pessoas ("IMPERMAD 2, LIMA 3").
+5. **Aviso ao administrador:** `GET /api/diario` traz `unlinked` (as empresas dos últimos 30 dias,
+   `UNLINKED_LOOKBACK_DAYS`, sem ligação nem nome igual; o coringa não conta como ligação, porque é provisório), só
+   com a obra ligada a um empreendimento e a lista do Sienge carregada. O topo do Diário mostra o aviso ao
+   administrador (empresa, desde quando, pessoas·dia e "Ligar agora") e, a quem envia sem ser administrador, que o
+   administrador foi avisado. O agendador do servidor mantém `sienge_unlinked_companies` (0077), que dá o número no
+   item 2.4 do menu do administrador (`GET /api/diario/sem-ligacao`) e o e-mail diário a quem tem a permissão
+   "Aviso de empresa sem ligação com o Sienge". Ligar a empresa tira a linha na hora (`clearUnlinkedCompany`).
+6. **Hora das listas:** `GET /api/diario` traz `presence` (lista da manhã e da tarde do dia, pessoas e hora da última
+   mudança, de `presence_lists`), e a conferência mostra.
+7. **Lista mexida depois do envio:** o envio grava em `daily_reports.sent_crews` (0077) a mão de obra como foi;
+   `GET /api/diario` traz `sentCrews` e `crewsChangedAt` (a última mudança na Folha do dia). Quando a Folha mudou
+   depois do envio, o diário enviado diz quando e quantas pessoas a mais ou a menos, e aponta o caminho que já existe
+   (o administrador exclui no Sienge e o diário volta a rascunho). Nada é reenviado sozinho.
+
+### Na tela (`src/modules/diario/`)
+
+- **Conferência** (`conference` em `diary-model.ts`, `diary-send.tsx`): cada empresa diz por onde vai (`via`): pela
+  ligação ou pelo nome, nada a mais; "(vai no coringa)"; ou "(não segue: sem tipo de equipe)" ("sem insumo no Sienge"
+  na Dreamis). A caixa de quem fica de fora (`excludedNotice`) traz pessoas, empresas e o total que sai ("O diário
+  sai com 47 de 52"); o mesmo aviso sai da lista de avisos (`excludedWarning`), para não repetir os nomes. A linha
+  "Lista de presença" mostra manhã e tarde, com pessoas e "alterada às" (`presenceLines`).
+- **Enviar mesmo assim:** a marcação fica no diálogo do envio e vale só para aquele grupo (a chave muda quando muda
+  quem fica de fora); sem ela o botão não envia. A API recebe `confirmExcluded` (`sendDiaryToSienge`).
+- **Ligações com o Sienge** (painel `diario-ligacoes`): cada empresa sem ligação tem as sugestões com o motivo e
+  "Confirmar", a lista completa como antes e, no fim da seção Empresas (ou Funções), o seletor do coringa, com o
+  aviso quando o escolhido não vale. "Ligar agora", no aviso do topo, abre o painel já na linha da empresa.
+- **Topo do Diário:** ao administrador, as empresas sem ligação (desde quando e pessoas·dia, `unlinkedAdminTitle` e
+  `unlinkedAdminLine`); a quem envia sem ser administrador, o aviso curto (`unlinkedEditorText`), sem botão. A
+  ligação feita no aparelho tira a empresa do aviso sem esperar a próxima leitura (`pendingUnlinked`).
+- **Depois do envio:** o diário enviado diz quando a Folha mudou e quantas pessoas a mais ou a menos
+  (`crewsChangedNotice`); com o envio e a mudança em dias diferentes, vai também a data. Se a composição ficou
+  igual, não há aviso.
+- **Menu:** o item 2.4 do administrador ganha o número de empresas sem ligação (`work-nav.tsx`, na lateral e na
+  faixa do celular, lido de `GET /api/diario/sem-ligacao` com 10 s de cache). Sem a 0077, nada aparece.
+
+### Agendador e e-mail (`src/infrastructure/sienge-unlinked-scheduler.ts`)
+
+- Só em produção, iniciado por `src/instrumentation.ts` como o do resumo semanal: primeira volta 3 minutos depois
+  de subir e depois a cada 30 minutos, de segunda a sábado, das 07:00 às 20:00 de Brasília. Desliga com
+  `SIENGE_UNLINKED_DISABLED=1`. Sem a tabela da 0077, para na primeira volta e não tenta de novo.
+- Cada obra ativa ligada a um empreendimento: as empresas dos últimos 30 dias sem ligação vão para
+  `sienge_unlinked_companies` (`replaceUnlinkedForWork`). Obra cujo Sienge não respondeu fica como estava; obra que
+  deixou de enviar tem as linhas apagadas.
+- **E-mail** (`src/infrastructure/email/sienge-unlinked-email.ts`, molde `obra360.html` do Takt Hub): no máximo um
+  por pessoa e por dia (chave `obra360.sienge-sem-ligacao:{dia}:{pessoa}`), com as empresas novas de todas as obras
+  dela, para quem tem a permissão `diario-sem-ligacao-aviso` ("Aviso de empresa sem ligação com o Sienge", grupo
+  Planejamento, só aviso) **e** a obra. A empresa fica avisada quando pelo menos uma pessoa recebeu: quem ganhar a
+  permissão depois, no mesmo dia, não recebe aquela empresa por e-mail (vê no menu e no Diário). Empresa sem
+  ninguém com a permissão fica pendente e vai a log, sem nome de empresa nem de pessoa.
+
+### Nos dashboards
+
+O quadro do Diário (2.4) na aba 0, no Dashboard geral, nos dois PDFs e no panorama da Claudia mostra "efetivo na
+lista × efetivo no Sienge" nos diários enviados desde 14/12/2026 (os que têm `sent_crews`): quantos foram, quantos no
+coringa, quantos de fora, as listas por empresa e as empresas sem ligação de hoje. Detalhes em `docs/dashboard.md`,
+seção "Mão de obra no Sienge nos dashboards (14/12/2026)". Sem diário com a foto e sem empresa sem ligação, o quadro
+fica como antes.
+
+### Migração 0077 e ordem de publicação
+
+`0077_diario_sem_ligacao.sql` só acrescenta (coluna `daily_reports.sent_crews` e tabela
+`sienge_unlinked_companies`, RLS ligada e grant para `service_role`). O código funciona sem ela: sem a coluna o
+envio não grava a foto e o aviso de lista mexida não conta pessoas; sem a tabela não há número no menu nem e-mail, e
+o aviso do topo do Diário (calculado na hora) continua. Pode ser aplicada antes do deploy. O número 0076 é da fila de
+e-mail pela caixa aplicativo@ (outro ramo, já aplicada).
+
+### Validação
+
+- `tests/sienge-coringa.test.ts` (novo): sugestão com os 10 nomes reais do Blentt e os tipos de equipe do Sienge da
+  ATR de 14/12; coringa nunca sugerido; chave reservada; ordem ligação → nome → coringa; coringa desativado; corpo do
+  envio com coringa (soma, observações, avisos, `lines`) e sem coringa (`excluded` e a mensagem da confirmação);
+  resumo das empresas sem ligação (primeiro dia, pessoas·dia, modo por função).
+- `tests/sienge-daily-report*.test.ts`: os textos de quem fica de fora agora trazem as pessoas.
+- `tests/diary-coringa-ui.test.ts` (novo) e `tests/daily-report-model.test.ts`: conferência com `via`, caixa de quem
+  fica de fora, linha das listas, avisos do topo e aviso de lista mexida depois do envio.
+- `tests/sienge-unlinked-scheduler.test.ts` e `tests/sienge-unlinked-email.test.ts` (novos): janela de horário,
+  bloqueios do agendador, destinatários (permissão e obra), um e-mail por pessoa e por dia.
+- `tests/daily-report-accounts-db.test.ts`: ligar a empresa apaga a linha dela em `sienge_unlinked_companies`;
+  `tests/delete-work.test.ts`: a exclusão da obra leva as linhas junto (`on delete cascade`).
+- `npm run validate:migrations`: OK com a 0077.
+- Sequência do CI no worktree em 14/12/2026: portal-kit, typecheck, lint (0 erros; os avisos são de arquivos que não
+  mudaram), Prettier, `npm test` 2668 de 2668, build e e2e 12 de 12. Não foi visto logado nem medido o PDF da aba 0.
+
+### Pendências
+
+- Criar no Sienge da ATR o tipo de equipe coringa (sugestão: "OUTRAS EMPRESAS") e escolhê-lo em "Ligações com o
+  Sienge"; cadastrar IMPERMAD e LIMA, se quiserem o nome próprio.
+- Uso real logado; medir no Chromium o bloco novo do PDF da aba 0; conferir o primeiro e-mail do aviso.
+- Fora desta etapa: o resumo semanal por e-mail não traz estes números; nem coluna no Comparativo do geral.
+
 ## Tauá pelo Sienge da Dreamis (05/12/2026)
 
 **Situação:** V1.21.1, **publicada em 05/12/2026** em `dc6cdaaa1f07` (PR #14), a pedido do usuário antes das

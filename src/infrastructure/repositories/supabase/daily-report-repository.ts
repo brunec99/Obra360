@@ -8,6 +8,7 @@ import {
   type DailyPhoto,
   type DailyPhotoSiengeStatus,
   type DailyPhotoView,
+  type DailyPresenceSummary,
   type DailyPrevious,
   type DailyReport,
   type DailyReportMutation,
@@ -21,8 +22,10 @@ import {
   type SiengeAccount,
   type SiengeLink,
 } from '../../../domain/sienge-account';
+import { WILDCARD_CREW_KEY, type SiengeCrewLine } from '../../../domain/sienge-daily-report';
 import { logRouteError } from '../../log';
 import { getServiceClient } from './client';
+import { clearUnlinkedCompany } from './sienge-unlinked-repository';
 
 /** Leitura e gravação do Diário de Obra (migração 0059). Mesmo desenho do histograma
  * (`headcount-repository.ts`): fora do snapshot do planejamento, cada comando grava só o que mudou. O diário
@@ -374,6 +377,8 @@ export async function loadDailyRange(
   photos: Pick<DailyPhoto, 'reportId' | 'siengeStatus'>[];
   lastDay: string | null;
   lastSentDay: string | null;
+  /** A mão de obra como foi no envio, por diário enviado (0077, 14/12/2026). Só os que têm a foto; sem a coluna, vazio. */
+  sentCrews: Record<string, SiengeCrewLine[]>;
 }> {
   const db = getServiceClient();
   const lastOf = async (sentOnly: boolean): Promise<string | null> => {
@@ -384,7 +389,7 @@ export async function loadDailyRange(
     return ((data ?? []) as { report_date: string }[])[0]?.report_date ?? null;
   };
   const [lastDay, lastSentDay] = await Promise.all([lastOf(false), lastOf(true)]);
-  if (!lastDay || lastDay < from) return { reports: [], photos: [], lastDay, lastSentDay };
+  if (!lastDay || lastDay < from) return { reports: [], photos: [], lastDay, lastSentDay, sentCrews: {} };
   // Um diário por dia: um ano de obra são uns 365. A página de 1000 é a mesma dos outros leitores por intervalo.
   const rows: ReportRow[] = [];
   for (let at = 0; ; at += RANGE_PAGE) {
@@ -424,7 +429,36 @@ export async function loadDailyRange(
   };
   for (const batch of await Promise.all(batches.map(loadBatch)))
     for (const row of batch) photos.push({ reportId: row.report_id, siengeStatus: row.sienge_status });
-  return { reports, photos, lastDay, lastSentDay };
+  return { reports, photos, lastDay, lastSentDay, sentCrews: await loadSentCrewsRange(workId, from, to) };
+}
+
+/** As fotos da mão de obra no envio dos diários enviados do intervalo. Leitura à parte de `REPORT_COLUMNS`, para o
+ * resto funcionar antes da 0077 (sem a coluna, vazio). */
+async function loadSentCrewsRange(workId: string, from: string, to: string): Promise<Record<string, SiengeCrewLine[]>> {
+  const found: Record<string, SiengeCrewLine[]> = {};
+  const db = getServiceClient();
+  for (let at = 0; ; at += RANGE_PAGE) {
+    const { data, error } = await db
+      .from(REPORTS)
+      .select('id,sent_crews')
+      .eq('work_id', workId)
+      .eq('status', 'sent')
+      .not('sent_crews', 'is', null)
+      .gte('report_date', from)
+      .lte('report_date', to)
+      .order('id')
+      .range(at, at + RANGE_PAGE - 1);
+    if (error) {
+      if (!missingColumn(error.code)) logRouteError('daily-report loadSentCrewsRange', error, { workId });
+      return {};
+    }
+    for (const row of (data ?? []) as { id: string; sent_crews: unknown }[]) {
+      const lines = parseSentCrews(row.sent_crews);
+      if (lines) found[row.id] = lines;
+    }
+    if ((data ?? []).length < RANGE_PAGE) break;
+  }
+  return found;
 }
 
 /** As ligações com o Sienge de uma conta (valem para todas as obras dessa conta): empresa → tipo de equipe na ATR,
@@ -443,6 +477,57 @@ export async function loadCompanyLinks(account: SiengeAccount = DEFAULT_SIENGE_A
     company: row.company,
     crewTypeId: row.crew_type_id,
   }));
+}
+
+/** As listas de presença do dia (manhã e tarde), com as pessoas e a hora da última mudança (14/12/2026, regra 12 do
+ * modelo "empresa sem ligação"): a conferência do envio mostra, para quem envia ver se a lista da tarde já entrou.
+ * Sem a tabela (antes da 0066) ou com erro, vazio: é só informação. */
+export async function loadPresenceSummary(workId: string, date: string): Promise<DailyPresenceSummary[]> {
+  const { data, error } = await getServiceClient()
+    .from('presence_lists')
+    .select('shift,entries,updated_at')
+    .eq('work_id', workId)
+    .eq('day', date);
+  if (error) {
+    if (!missingTable(error.code) && !missingColumn(error.code)) logRouteError('daily-report loadPresenceSummary', error, { workId, date });
+    return [];
+  }
+  return ((data ?? []) as { shift: string; entries: unknown; updated_at: string }[])
+    .filter(
+      (row): row is { shift: 'manha' | 'tarde'; entries: unknown; updated_at: string } => row.shift === 'manha' || row.shift === 'tarde',
+    )
+    .map(row => ({ shift: row.shift, people: Array.isArray(row.entries) ? row.entries.length : 0, updatedAt: row.updated_at }))
+    .sort((a, b) => (a.shift === b.shift ? 0 : a.shift === 'manha' ? -1 : 1));
+}
+
+const SENT_CREW_VIAS = new Set(['link', 'name', 'wildcard', 'excluded']);
+/** A foto da mão de obra no envio (`daily_reports.sent_crews`, 0077), limpa. Nulo quando não há (diário enviado antes
+ * da migração, ou a coluna ainda não existe). */
+export async function loadDailySentCrews(reportId: string): Promise<SiengeCrewLine[] | null> {
+  const { data, error } = await getServiceClient().from(REPORTS).select('sent_crews').eq('id', reportId).maybeSingle();
+  if (error) {
+    if (!missingColumn(error.code) && !missingTable(error.code)) logRouteError('daily-report loadDailySentCrews', error, { reportId });
+    return null;
+  }
+  return parseSentCrews((data as { sent_crews?: unknown } | null)?.sent_crews);
+}
+
+/** O `sent_crews` como veio do banco, limpo; nulo quando não é lista. */
+function parseSentCrews(raw: unknown): SiengeCrewLine[] | null {
+  if (!Array.isArray(raw)) return null;
+  return raw.flatMap(item => {
+    if (!item || typeof item !== 'object') return [];
+    const { name, quantity, id, via } = item as Record<string, unknown>;
+    if (typeof name !== 'string' || typeof quantity !== 'number' || typeof via !== 'string' || !SENT_CREW_VIAS.has(via)) return [];
+    return [{ name, quantity, id: typeof id === 'number' ? id : null, via: via as SiengeCrewLine['via'] }];
+  });
+}
+
+/** Grava a foto da mão de obra no envio. Nunca lança: o diário já está no Sienge, e sem a foto só o aviso "a lista mudou
+ * depois do envio" perde a conta de pessoas. */
+export async function saveDailySentCrews(reportId: string, lines: readonly SiengeCrewLine[]): Promise<void> {
+  const { error } = await getServiceClient().from(REPORTS).update({ sent_crews: lines }).eq('id', reportId);
+  if (error && !missingColumn(error.code)) logRouteError('daily-report saveDailySentCrews', error, { reportId });
 }
 
 /** Os logins de uma pessoa nos Sienges que não são o da ATR (`profiles.sienge_user_codes`, migração 0067), como
@@ -764,6 +849,8 @@ export async function applyDailyMutation(
         ({ error } = await db.from(LINKS).upsert(row));
       if (error && (missingColumn(error.code) || error.code === '42P10')) throw new DailyReportUnavailableError(MIGRATION_0067_MESSAGE);
       check(error, 'ligar a empresa ao Sienge');
+      // A empresa ligada sai na hora do aviso do administrador (número do 2.4 e e-mail), sem esperar o agendador.
+      if (link.companyKey !== WILDCARD_CREW_KEY) await clearUnlinkedCompany(account, link.companyKey);
     }
   }
   if (mutation.siengeUser) {

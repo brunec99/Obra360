@@ -224,7 +224,7 @@ Antes de enviar, a tela confere o diário e mostra o que impede e o que vai fica
 ### O que não impede, mas fica de fora
 
 - Sem o seu **usuário do Sienge** ligado, o envio fica bloqueado (veja "Seu usuário do Sienge").
-- Empresa **sem tipo de equipe do Sienge** (ou, por função, função **sem insumo de mão de obra**): a mão de obra dela não segue (continua no histograma).
+- Empresa **sem tipo de equipe do Sienge** (ou, por função, função **sem insumo de mão de obra**), desde 14/12/2026: vai no **coringa** da conta, quando o administrador escolheu um; a conferência mostra "(vai no coringa)" e o envio acrescenta às observações do diário quem foi ("Mão de obra no coringa OUTRAS EMPRESAS: IMPERMAD 2, LIMA 3."), porque a linha de mão de obra do Sienge não tem campo de nome. **Sem coringa**, a mão de obra dela não segue (continua no histograma) e o botão "Enviar ao Sienge" só libera depois de marcar **"Enviar mesmo assim, sem estas N pessoas"**; o diário não fica bloqueado.
 - **Bloqueia** (desde 08/12/2026): função ligada a um insumo que **não é de mão de obra** no orçamento (ou que saiu dele). O Sienge recusaria o diário inteiro ("O insumo Operador de maquinário não é do tipo esperado", caso do Tauá em 08/12); a conferência diz a função e o código, e o administrador troca a ligação em "Ligações com o Sienge", seção Funções, onde a ligação aparece marcada. A lista de insumos só oferece insumos de mão de obra.
 - Atividade com local **sem código do Sienge**: vai sem local.
 - Foto sem local ligado ao Sienge: fica fora do Relatório Fotográfico.
@@ -252,7 +252,7 @@ Um diário que ainda é rascunho pode ser excluído por quem preenche; as fotos 
   {
     id: 'diario-ligacoes-sienge',
     title: 'Diário de Obra: ligações com o Sienge e o que ainda falta',
-    summary: 'Usuário, local e tipo de equipe do Sienge; o que ainda falta.',
+    summary: 'Usuário, local, tipo de equipe e coringa do Sienge; empresa sem ligação; o que ainda falta.',
     keywords: [
       'ligações com o sienge',
       'usuário do sienge',
@@ -276,6 +276,16 @@ Um diário que ainda é rascunho pode ser excluído por quem preenche; as fotos 
       'mão de obra no diário de obra',
       'não é do tipo esperado',
       'diário do brizz',
+      'coringa',
+      'empresa coringa',
+      'tipo de equipe coringa',
+      'empresa sem ligação',
+      'empresa sem tipo de equipe',
+      'enviar mesmo assim',
+      'sugestão de ligação',
+      'efetivo a menos no sienge',
+      'lista mudou depois do envio',
+      'aviso de empresa sem ligação',
     ],
     screen: 'diario',
     body: `## Ligações com o Sienge
@@ -310,6 +320,17 @@ O Sienge recebe a mão de obra por **tipo de equipe** (são 57 tipos cadastrados
 
 **Nas obras que mandam a mão de obra por função** (o Tauá, no Sienge da Dreamis, e o Brizz desde 08/12/2026) a ligação é **função × insumo de mão de obra**: a seção se chama **"Funções"** e lista as funções do dia sem insumo com o mesmo nome (por exemplo Mestre de obra → Mestre Geral, Almoxarife → Apontador / Almoxarife, TST → Técnico de Segurança; no Brizz, Carpinteiro → Pessoal / Carpinteiro, Servente → Pessoal / Servente I). O nome casa sozinho também quando o insumo vem com o grupo "Pessoal /". Quando o orçamento tem dois insumos com o mesmo nome (Ajudante por hora e por dia; os dois "Pessoal / Carpinteiro" do Brizz), a lista mostra o código e o administrador escolhe. A ligação vale para todas as obras do mesmo Sienge que vão por função. Função sem insumo não segue na mão de obra do Sienge; função ligada a um insumo que não é de mão de obra bloqueia o envio até a troca (a lista só oferece insumos de mão de obra).
 
+### 5. Empresa sem ligação: sugerir, avisar e confirmar (14/12/2026)
+
+Caso que motivou: no Blentt, de 02 a 14/12/2026, os diários saíram com 18 a 25 pessoas a menos no Sienge, porque a lista de presença passou a trazer os nomes do portal ("GMO", "ESS Pinturas LTDA", "L. L. S. CONSTRUCAO CIVIL LTDA (LLS)") e eles não batiam com os tipos de equipe. As 8 empresas foram ligadas à mão em 14/12. Desde então:
+
+- **Sugestão:** em "Ligações com o Sienge", seção Empresas (ou Funções), cada empresa sem ligação mostra o tipo de equipe parecido, com o motivo (começo igual: GMO → GMO CONSTRUÇÃO, ROSA CONSTRUTORA → ROSA; nome igual sem LTDA: ESS Pinturas LTDA → ESS PINTURAS; sigla entre parênteses: … (LLS) → LLS; primeira palavra igual: LF Furação → LF FURAÇÕES) e um botão **"Confirmar"**. Nada é ligado sem o clique; com mais de um parecido, aparecem todos e nenhum vem marcado. A lista de sempre continua como "Outro…". Sem nenhum parecido (IMPERMAD, LIMA), a linha diz que falta cadastrar o tipo de equipe no Sienge.
+- **Quem vale:** 1º a ligação feita à mão; 2º o nome igual no Sienge; 3º o **coringa**.
+- **Coringa:** um tipo de equipe por conta do Sienge (na Dreamis, um insumo de mão de obra do orçamento), escolhido pelo administrador no fim da seção ("Tipo de equipe coringa (último caso)"). Recebe a empresa sem ligação e sem nome igual, e os nomes vão nas observações do diário. O Sienge da ATR não tinha tipo genérico ativo em 14/12/2026 (o 33 "EMPRESAS (MEI)" está inativo): a recomendação é criar lá um "OUTRAS EMPRESAS". Coringa desativado no Sienge (ou, na Dreamis, fora do orçamento da obra) não vale, e a conferência avisa.
+- **Aviso ao administrador:** quando a lista de presença de uma obra que envia ao Sienge traz empresa sem ligação, o administrador vê um número no item **2.4** do menu e um aviso no topo do Diário, com a empresa, desde quando aparece e quantas pessoas·dia, e o botão **"Ligar agora"**. Quem envia, sem ser administrador, vê só que o administrador foi avisado. O coringa não apaga o aviso: ele é provisório. Quem tem a permissão **"Aviso de empresa sem ligação com o Sienge"** (grade de acessos) recebe também um e-mail, no máximo um por dia, com as empresas novas.
+- **Hora das listas:** a conferência do envio mostra quantas pessoas tem a lista da manhã e a da tarde e a hora da última mudança de cada uma.
+- **Lista mexida depois do envio:** em 07/12 a lista da manhã do Blentt foi alterada às 15h49, depois do envio das 14h42, e o Sienge ficou com 4 pessoas a menos. O diário enviado agora mostra que a lista mudou depois do envio (quando, e quantas pessoas a mais ou a menos); para corrigir, o administrador exclui no Sienge e o diário volta a rascunho para reenviar. Nada é reenviado sozinho, e os diários já enviados antes continuam como foram.
+
 ## O que ainda falta (situação em 24/11/2026, revista em 04/12/2026)
 
 - O envio ao Sienge foi testado com diários de teste no **Atmos** (obra piloto), excluídos em seguida. O primeiro diário de verdade pela tela ainda não foi feito.
@@ -317,6 +338,7 @@ O Sienge recebe a mão de obra por **tipo de equipe** (são 57 tipos cadastrados
 - 04/12/2026: a mão de obra passou a vir só da lista de presença do Histograma e o envio exige mão de obra no dia (implementado; confira na tela se já está no ar).
 - 05/12/2026: o **Tauá** passou a enviar ao **Sienge da Dreamis**, com mão de obra e equipamento por insumo. O formato foi testado com um diário de teste no Tauá, excluído em seguida; o primeiro diário de verdade pela tela ainda não foi feito.
 - 08/12/2026: o modo da mão de obra (por empresa ou por função) passou a ser escolhido **por obra**, em Configurações da obra; o **Brizz** foi posto por função, com as funções ligadas aos insumos que a equipe já usava à mão. O diário nº 119 do Brizz, enviado antes só com "ATR", só se corrige excluindo do Sienge e reabrindo (administrador) e enviando de novo.
+- 14/12/2026: sugestão de ligação, coringa, aviso ao administrador e "Enviar mesmo assim" (seção 5). O coringa da ATR depende de o tipo de equipe ser criado no Sienge e escolhido pelo administrador; IMPERMAD e LIMA (Blentt) ainda não têm tipo de equipe no Sienge.
 - **Fora desta etapa:** corrigir só uma parte de um diário já enviado (hoje é excluir e reabrir), sugestão automática do clima e a assistente ler ou preencher o diário.
 
 Se algo disso já estiver diferente na tela, vale a tela: esta lista é a situação do dia em que o módulo foi criado.`,

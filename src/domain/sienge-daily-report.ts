@@ -86,6 +86,24 @@ export interface SiengeBuildInput {
   };
 }
 
+/** Uma empresa (modo `type`) ou função (modo `resource`) com a quantidade de pessoas do dia. */
+export interface SiengeCrewCount {
+  name: string;
+  quantity: number;
+}
+
+/** Como cada empresa (ou função) do dia vai ao Sienge, para a conferência e para a foto do envio (`sent_crews`):
+ * - `link`: ligação feita à mão em "Ligações com o Sienge";
+ * - `name`: o tipo de equipe (ou insumo) com o mesmo nome no Sienge;
+ * - `wildcard`: o coringa da conta, em último caso (14/12/2026);
+ * - `excluded`: não vai (sem ligação, sem nome igual e sem coringa, ou ligação inválida). */
+export type SiengeCrewVia = 'link' | 'name' | 'wildcard' | 'excluded';
+export interface SiengeCrewLine extends SiengeCrewCount {
+  /** O código que segue ao Sienge; nulo quando `excluded`. */
+  id: number | null;
+  via: SiengeCrewVia;
+}
+
 export interface SiengeBuildResult {
   /** Nulo quando há algum bloqueio. */
   body: SiengeDailyReportBody | null;
@@ -93,6 +111,14 @@ export interface SiengeBuildResult {
   blocking: string[];
   /** Não impedem: dizem o que vai ficar de fora. */
   warnings: string[];
+  /** Cada empresa (ou função) do dia e como vai, na ordem do nome. */
+  lines: SiengeCrewLine[];
+  /** O que foi no coringa (14/12/2026): o nome do tipo de equipe (ou insumo) coringa, as pessoas e quem. Nulo quando
+   * ninguém foi no coringa. */
+  wildcard: { id: number; label: string; people: number; names: SiengeCrewCount[] } | null;
+  /** O que NÃO vai ao Sienge (sem ligação, sem nome igual e sem coringa): o envio pede “Enviar mesmo assim”. As
+   * ligações inválidas não entram aqui: elas bloqueiam. */
+  excluded: { people: number; names: SiengeCrewCount[] };
 }
 
 const DAILY_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -122,6 +148,30 @@ const RESOURCE_GROUP_PREFIX = /^pessoal\s*\/\s*/;
 /** O nome do tipo de equipe ou do insumo como chave de comparação com a empresa ou a função. */
 export const crewOptionKey = (label: string) => headcountKey(label).replace(RESOURCE_GROUP_PREFIX, '');
 
+/** O coringa (14/12/2026, decisão do usuário: "em último caso precisamos ter uma empresa coringa"): o tipo de equipe
+ * (ATR) ou insumo de mão de obra (Dreamis) que recebe a empresa ou função sem ligação e sem nome igual no Sienge, para
+ * ninguém ficar fora do efetivo. Um por conta do Sienge, escolhido pelo administrador em "Ligações com o Sienge", e
+ * guardado em `sienge_crew_links` como uma ligação com esta chave (nenhum nome do histograma vira "*coringa": a chave
+ * de empresa é o nome sem acento e minúsculo, e a lista de presença não traz asterisco). */
+export const WILDCARD_CREW_COMPANY = '*coringa';
+export const WILDCARD_CREW_KEY = headcountKey(WILDCARD_CREW_COMPANY);
+export const isWildcardLink = (link: Pick<DailyCompanyLink, 'companyKey'>) => link.companyKey === WILDCARD_CREW_KEY;
+/** O código do coringa ligado na conta, ou nulo. */
+export const wildcardCrewTypeId = (links: readonly DailyCompanyLink[]) => links.find(isWildcardLink)?.crewTypeId ?? null;
+
+/** O coringa como vale para o envio: o código, o nome no Sienge e se ainda é válido. Com a lista do Sienge carregada,
+ * coringa que não está nela (tipo de equipe desativado; na Dreamis, insumo fora do orçamento desta obra) não vale:
+ * a mão de obra sem ligação fica de fora, como sem coringa. Lista vazia (Sienge fora) não invalida. Puro. */
+export function wildcardOption(
+  links: readonly DailyCompanyLink[],
+  crewTypes: readonly SiengeOption[],
+): { id: number; label: string; valid: boolean } | null {
+  const id = wildcardCrewTypeId(links);
+  if (id === null) return null;
+  const type = crewTypes.find(item => item.id === id);
+  return { id, label: type?.label ?? `cód. ${id}`, valid: crewTypes.length === 0 || !!type };
+}
+
 /** O que a ligação de uma empresa (modo `type`) ou função (modo `resource`) do histograma dá:
  * - `id`: o código que segue ao Sienge. 1º a ligação feita à mão; 2º o tipo de equipe ou insumo cujo nome no Sienge é
  *   o mesmo (sem acento, caixa nem espaço sobrando; no insumo, sem o grupo "Pessoal / "). Sem os dois, nulo.
@@ -136,7 +186,7 @@ export function resolveCrewLink(
   mode: SiengeDailyMode = 'type',
 ): { id: number | null; invalid: number | null } {
   const key = headcountKey(company);
-  if (!key) return { id: null, invalid: null };
+  if (!key || key === WILDCARD_CREW_KEY) return { id: null, invalid: null };
   const link = links.find(item => item.companyKey === key);
   if (link) {
     if (mode === 'resource' && crewTypes.length > 0 && !crewTypes.some(type => type.id === link.crewTypeId))
@@ -144,6 +194,50 @@ export function resolveCrewLink(
     return { id: link.crewTypeId, invalid: null };
   }
   return { id: crewTypes.find(type => crewOptionKey(type.label) === key)?.id ?? null, invalid: null };
+}
+
+/** Como a empresa (ou função) vai ao Sienge, com o coringa em último caso (14/12/2026): 1º a ligação feita à mão; 2º o
+ * nome igual; 3º o coringa da conta, quando válido (`wildcardOption`). Ligação inválida (`invalid`) não cai no coringa:
+ * ela bloqueia o envio, para o administrador trocar. Puro. */
+export function resolveCrewRoute(
+  company: string,
+  links: readonly DailyCompanyLink[],
+  crewTypes: readonly SiengeOption[],
+  mode: SiengeDailyMode = 'type',
+): { id: number | null; via: SiengeCrewVia; invalid: number | null } {
+  const { id, invalid } = resolveCrewLink(company, links, crewTypes, mode);
+  if (id !== null) {
+    const key = headcountKey(company);
+    return { id, via: links.some(link => link.companyKey === key) ? 'link' : 'name', invalid: null };
+  }
+  if (invalid !== null) return { id: null, via: 'excluded', invalid };
+  const wildcard = wildcardOption(links, crewTypes);
+  if (wildcard?.valid && headcountKey(company)) return { id: wildcard.id, via: 'wildcard', invalid: null };
+  return { id: null, via: 'excluded', invalid: null };
+}
+
+const countText = (items: readonly SiengeCrewCount[]) => items.map(item => `${item.name} ${item.quantity}`).join(', ');
+
+/** A linha que o envio acrescenta às observações do diário quando alguém foi no coringa: a linha de mão de obra do
+ * Sienge não tem campo de nome, e sem isto ninguém saberia quem é "OUTRAS EMPRESAS". Puro. */
+export const wildcardNotesLine = (label: string, names: readonly SiengeCrewCount[]) =>
+  `Mão de obra no coringa ${label}: ${countText(names)}.`;
+
+/** O texto de quem fica de fora do Sienge, para a confirmação "Enviar mesmo assim" (regra 11) e a recusa da rota quando
+ * ela não vem marcada. Puro. */
+export function excludedConfirmMessage(excluded: SiengeBuildResult['excluded'], mode: SiengeDailyMode = 'type'): string {
+  const who = plural(excluded.names.length, mode === 'resource' ? 'função' : 'empresa', mode === 'resource' ? 'funções' : 'empresas');
+  return `${plural(excluded.people, 'pessoa', 'pessoas')} de ${who} não ${excluded.people === 1 ? 'vai' : 'vão'} ao Sienge (${countText(excluded.names)}). Para enviar assim, marque "Enviar mesmo assim" na conferência.`;
+}
+
+/** O aviso de quem não segue ao Sienge, como sai em `warnings`, ou nulo. Exportado para a conferência, que já mostra
+ * a caixa de quem fica de fora (regra 11) e tira este aviso da lista para não repetir os mesmos nomes. */
+export function excludedWarning(excluded: Pick<SiengeBuildResult['excluded'], 'names'>, mode: SiengeDailyMode = 'type'): string | null {
+  if (!excluded.names.length) return null;
+  const one = excluded.names.length === 1;
+  return mode === 'resource'
+    ? `${one ? 'Função' : 'Funções'} sem insumo de mão de obra no Sienge (a mão de obra ${one ? 'dela' : 'delas'} não segue): ${countText(excluded.names)}.`
+    : `${one ? 'Empresa' : 'Empresas'} sem tipo de equipe no Sienge (a mão de obra ${one ? 'dela' : 'delas'} não segue): ${countText(excluded.names)}.`;
 }
 
 /** O código do Sienge de uma empresa ou função, ou nulo (sem ligação, ou ligação inválida: ver `resolveCrewLink`). */
@@ -189,34 +283,53 @@ export function buildSiengeDailyReport(input: SiengeBuildInput): SiengeBuildResu
   // Mão de obra: uma linha por tipo de equipe (somando as funções da empresa) ou, no modo `resource`, por insumo
   // de mão de obra (somando as empresas da função). O Sienge não repete o insumo no mesmo diário: nos 60 diários
   // mais recentes do Tauá, feitos à mão, nenhum tinha o mesmo insumo duas vezes.
+  // Desde 14/12/2026, o que não tem ligação nem nome igual vai no coringa da conta, quando há um válido; sem ele, fica
+  // de fora e o envio pede "Enviar mesmo assim".
   const crewByType = new Map<number, { quantity: number; own: boolean }>();
-  const unlinked = new Map<string, string>();
+  const lineByKey = new Map<string, SiengeCrewLine>();
   const invalidLinks = new Map<string, { name: string; code: number }>();
   for (const crew of crews) {
     if (!Number.isInteger(crew.quantity) || crew.quantity <= 0) continue;
     const name = crewLinkName(crew, mode);
-    const { id: crewTypeId, invalid } = resolveCrewLink(name, support.companyLinks, support.crewTypes, mode);
-    if (crewTypeId === null) {
-      const key = headcountKey(name);
-      if (invalid !== null) invalidLinks.set(key, { name, code: invalid });
-      else if (!unlinked.has(key)) unlinked.set(key, name);
+    const key = headcountKey(name);
+    const route = resolveCrewRoute(name, support.companyLinks, support.crewTypes, mode);
+    const line = lineByKey.get(key);
+    if (line) line.quantity += crew.quantity;
+    else lineByKey.set(key, { name, quantity: crew.quantity, id: route.id, via: route.via });
+    if (route.id === null) {
+      if (route.invalid !== null) invalidLinks.set(key, { name, code: route.invalid });
       continue;
     }
     const own = isDailyOwnCompany(crew.company);
-    const current = crewByType.get(crewTypeId);
+    const current = crewByType.get(route.id);
     // Tipo que junta própria e terceira vai como terceira: é o que não subestima o empreiteiro.
-    if (current) crewByType.set(crewTypeId, { quantity: current.quantity + crew.quantity, own: current.own && own });
-    else crewByType.set(crewTypeId, { quantity: crew.quantity, own });
+    if (current) crewByType.set(route.id, { quantity: current.quantity + crew.quantity, own: current.own && own });
+    else crewByType.set(route.id, { quantity: crew.quantity, own });
   }
-  if (unlinked.size) {
-    const names = [...unlinked.values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-    const one = names.length === 1;
+  const lines = [...lineByKey.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  const counts = (via: SiengeCrewVia) =>
+    lines.filter(line => line.via === via && !invalidLinks.has(headcountKey(line.name))).map(({ name, quantity }) => ({ name, quantity }));
+  const sum = (items: readonly SiengeCrewCount[]) => items.reduce((total, item) => total + item.quantity, 0);
+  const wildcardNames = counts('wildcard');
+  const option = wildcardOption(support.companyLinks, support.crewTypes);
+  const wildcard =
+    wildcardNames.length && option ? { id: option.id, label: option.label, people: sum(wildcardNames), names: wildcardNames } : null;
+  const excludedNames = counts('excluded');
+  const excluded = { people: sum(excludedNames), names: excludedNames };
+  if (wildcard) {
+    const one = wildcard.people === 1;
     warnings.push(
-      mode === 'resource'
-        ? `${one ? 'Função' : 'Funções'} sem insumo de mão de obra no Sienge (a mão de obra ${one ? 'dela' : 'delas'} não segue): ${names.join(', ')}.`
-        : `${one ? 'Empresa' : 'Empresas'} sem tipo de equipe no Sienge (a mão de obra ${one ? 'dela' : 'delas'} não segue): ${names.join(', ')}.`,
+      `${plural(wildcard.people, 'pessoa', 'pessoas')} de ${plural(wildcard.names.length, mode === 'resource' ? 'função' : 'empresa', mode === 'resource' ? 'funções' : 'empresas')} sem ligação ${one ? 'vai' : 'vão'} no coringa ${wildcard.label} (${countText(wildcard.names)}). Os nomes vão nas observações do diário.`,
     );
   }
+  if (option && !option.valid && (excluded.people > 0 || wildcardNames.length))
+    warnings.push(
+      mode === 'resource'
+        ? `O coringa (cód. ${option.id}) não é insumo de mão de obra do orçamento desta obra: não vale aqui. O administrador troca em "Ligações com o Sienge".`
+        : `O coringa (cód. ${option.id}) não está mais ativo no Sienge: não vale. O administrador troca em "Ligações com o Sienge".`,
+    );
+  const excludedText = excludedWarning(excluded, mode);
+  if (excludedText) warnings.push(excludedText);
   // Ligação a insumo que a API recusaria (não é mão de obra, ou saiu do orçamento): o Sienge devolveria "O insumo X
   // não é do tipo esperado" e nada entraria. Melhor parar aqui, dizendo qual função e qual código trocar.
   if (invalidLinks.size) {
@@ -254,7 +367,8 @@ export function buildSiengeDailyReport(input: SiengeBuildInput): SiengeBuildResu
   if (!responsibleId)
     blocking.push('Ligue seu usuário do Sienge antes de enviar (em "Ligações com o Sienge"): ele vai como responsável do diário.');
 
-  if (blocking.length || support.siengeBuildingId === null) return { body: null, blocking, warnings };
+  const result = { lines, wildcard, excluded };
+  if (blocking.length || support.siengeBuildingId === null) return { body: null, blocking, warnings, ...result };
 
   const body: SiengeDailyReportBody = {
     buildingId: support.siengeBuildingId,
@@ -266,7 +380,8 @@ export function buildSiengeDailyReport(input: SiengeBuildInput): SiengeBuildResu
       weatherCondition: SIENGE_WEATHER[shift.weather],
     })),
   };
-  if (report.notes.trim()) body.notes = report.notes.trim();
+  const notes = [report.notes.trim(), wildcard ? wildcardNotesLine(wildcard.label, wildcard.names) : ''].filter(Boolean).join('\n\n');
+  if (notes) body.notes = notes;
   if (responsibleId) body.responsibleId = responsibleId;
   if (report.rainfall !== null) body.rainfallIndex = report.rainfall;
   if (detachedTasks.length) body.detachedTasks = detachedTasks;
@@ -284,7 +399,7 @@ export function buildSiengeDailyReport(input: SiengeBuildInput): SiengeBuildResu
       quantity: equipment.quantity,
       status: SIENGE_EQUIPMENT_STATUS[equipment.status],
     }));
-  return { body, blocking, warnings };
+  return { body, blocking, warnings, ...result };
 }
 
 /** Parâmetros da rota de anexo. `localId` e `showInReports` só vão quando o local da foto está ligado ao

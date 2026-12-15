@@ -246,6 +246,15 @@ async function seedWork(db: PGlite, required: Map<string, Columns>, p: string, c
     thumb_path: `${w}/${p}-diario/foto-thumb.jpg`,
     created_by: 'u1',
   });
+  // 0077: as empresas sem ligação com o Sienge da obra (aviso do 2.4) saem pela cascata de work_id.
+  await insert('sienge_unlinked_companies', {
+    sienge_account: 'atr',
+    work_id: w,
+    company_key: `${p}-impermad`,
+    company: 'IMPERMAD',
+    first_seen: '2026-11-03',
+    last_seen: '2026-11-03',
+  });
   // 0061: as movimentações e os mínimos do estoque saem pela cascata de work_id; o insumo e o código de
   // barras são do cadastro da empresa e ficam (por isso o id do insumo não começa pelo prefixo da obra).
   await insert('stock_items', { id: `insumo-${p}`, name: `Cimento ${p}`, name_key: `cimento ${p}`, unit: 'saco', created_by: 'u1' });

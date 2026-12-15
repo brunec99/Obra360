@@ -35,10 +35,13 @@ import {
   type PendingTag,
 } from '@/domain/pending-board';
 import { crewSize, perManDay, productionSummary, productivityBy, type ProductionEntry } from '@/domain/production';
+import type { SiengeCrewLine } from '@/domain/sienge-daily-report';
 import type {
   ChecklistBlock,
   CostBlock,
   DailyBlock,
+  DailyCrewBlock,
+  DailyCrewCompany,
   ExtrasRange,
   ExtrasSeriesPoint,
   HeadcountBlock,
@@ -251,6 +254,11 @@ export function buildProductionBlock(
  * diário enviado ao Sienge até o fim do período (`null` = nenhum; ausente = sai dos próprios diários). */
 export interface DailyBlockOptions extends BlockOptions {
   lastSentDay?: LocalDate | null;
+  /** A mão de obra como foi ao Sienge, por id de diário enviado (`loadDailyRange().sentCrews`, 14/12/2026): só os que
+   * têm a foto do envio. */
+  sentCrews?: Readonly<Record<string, readonly SiengeCrewLine[]>>;
+  /** Empresas da obra sem ligação com o Sienge agora (`countUnlinkedForWork`); nulo ou ausente = não se sabe. */
+  unlinkedCompanies?: number | null;
 }
 
 /** Só o que o quadro usa de cada foto. */
@@ -267,7 +275,9 @@ const typeName = (label: string | null | undefined, typeId: number) => label?.re
 /** O Diário de Obra no período: diários (enviados, rascunhos, recusados pelo Sienge), cobertura de dias úteis,
  * clima, turnos, chuva, atividades, ocorrências, equipamentos e fotos. `reports` são os diários do período (o
  * que estiver fora dele é ignorado) e `photos` as fotos deles. Sem diário até o fim do período, sem dado. A mão
- * de obra do diário é o histograma, que já tem quadro próprio. */
+ * de obra do diário é o histograma, que já tem quadro próprio; desde 14/12/2026, `crew` (`buildDailyCrew`) diz como
+ * ela foi ao Sienge nos diários enviados com a foto do envio (`options.sentCrews`) e quantas empresas da obra estão
+ * sem ligação agora (`options.unlinkedCompanies`). */
 export function buildDailyBlock(
   reports: readonly DailyReport[],
   photos: readonly DailyBlockPhoto[],
@@ -356,6 +366,67 @@ export function buildDailyBlock(
     equipmentTypes: [...equipmentTypes.values()].sort((a, b) => b.quantity - a.quantity || byLabel(a, b)),
     photos: ownPhotos.length,
     photosPending: ownPhotos.filter(photo => photo.siengeStatus !== 'sent').length,
+    ...withCrew(buildDailyCrew(inPeriod, options?.sentCrews, options?.unlinkedCompanies)),
+  };
+}
+
+const withCrew = (crew: DailyCrewBlock | undefined) => (crew ? { crew } : {});
+
+/** Mão de obra no Sienge (14/12/2026, empresa sem ligação): soma a foto do envio dos diários ENVIADOS de `reports`
+ * (os do período), em pessoas·dia: na lista, ao Sienge (ligação, nome igual ou coringa), no coringa e de fora, com
+ * TODAS as empresas de fora e as do coringa, pareadas pelo nome sem acento nem caixa (vale a primeira grafia). Linha
+ * com quantidade inválida conta zero. Sem diário com a foto e sem empresa sem ligação (contagem nula ou zero), sem
+ * dado: o quadro de um período antigo fica como antes. Puro. */
+export function buildDailyCrew(
+  reports: readonly Pick<DailyReport, 'id' | 'status'>[],
+  sentCrews: Readonly<Record<string, readonly SiengeCrewLine[]>> | undefined,
+  unlinkedCompanies: number | null | undefined,
+): DailyCrewBlock | undefined {
+  const unlinked =
+    unlinkedCompanies === undefined || unlinkedCompanies === null || !Number.isFinite(unlinkedCompanies) ? null : unlinkedCompanies;
+  let count = 0;
+  let listed = 0;
+  let wildcard = 0;
+  let excluded = 0;
+  const outside = new Map<string, DailyCrewCompany>();
+  const inWildcard = new Map<string, DailyCrewCompany>();
+  const add = (list: Map<string, DailyCrewCompany>, name: string, people: number) => {
+    const label = name.replace(/\s+/g, ' ').trim() || 'Sem nome';
+    const key = headcountKey(label) || label;
+    const item = list.get(key) ?? { name: label, personDays: 0 };
+    item.personDays += people;
+    list.set(key, item);
+  };
+  for (const report of reports) {
+    const lines = report.status === 'sent' ? sentCrews?.[report.id] : undefined;
+    if (!lines) continue;
+    count++;
+    for (const line of lines) {
+      const people = Number.isFinite(line.quantity) && line.quantity > 0 ? line.quantity : 0;
+      listed += people;
+      if (line.via === 'excluded') {
+        excluded += people;
+        add(outside, line.name, people);
+      } else if (line.via === 'wildcard') {
+        wildcard += people;
+        add(inWildcard, line.name, people);
+      }
+    }
+  }
+  if (!count && !unlinked) return undefined;
+  const toSienge = listed - excluded;
+  const sorted = (list: Map<string, DailyCrewCompany>) =>
+    [...list.values()].filter(item => item.personDays > 0).sort((a, b) => b.personDays - a.personDays || byName(a, b));
+  return {
+    reports: count,
+    listed,
+    toSienge,
+    wildcard,
+    excluded,
+    ...(listed > 0 ? { share: Math.round((toSienge / listed) * 1000) / 10 } : {}),
+    excludedCompanies: sorted(outside),
+    wildcardCompanies: sorted(inWildcard),
+    unlinkedCompanies: unlinked,
   };
 }
 

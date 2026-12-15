@@ -10,7 +10,8 @@ import { FREQUENCY_LABEL } from '@/domain/equipment-checklist';
 import { lobDurationsText, planDurationText } from '@/domain/lob-agent-summary';
 import { formatDate } from '@/shared/format';
 import { fvsNcTallyText } from '@/domain/fvs-ncs-week';
-import { blockDurations, idpCurrentText, idpCurrentView } from '../extras/extras-summary';
+import { blockDurations, CREW_SCOPE, crewSummaryText, idpCurrentText, idpCurrentView } from '../extras/extras-summary';
+import type { DailyCrewBlock } from '../extras/types';
 import { dayMonth, monthShort, pct, PORTFOLIO_MODULES, signedDays, signedPoints, type PortfolioModule } from '../model';
 import { scaleLabel } from '../period';
 import { daysText, presencePortfolioText, presenceSummaryText } from '../presence-panel';
@@ -49,6 +50,11 @@ import type { PortfolioData, PortfolioRow, PortfolioWork } from './types';
  * Desde 12/12/2026 (IDP sobre o previsto): a Linha de Balanço de cada obra com linha de base manual traz, logo depois
  * do IDP, "IDP sobre o previsto X,XX (faixa)", o real ÷ previsto pelo cronograma atual na mesma data e no mesmo peso
  * (na versão completa, também o real × previsto). Sem linha de base o número seria o IDP repetido e não sai.
+ *
+ * Desde 14/12/2026 (empresa sem ligação com o Sienge): o Diário de Obra de cada obra diz a mão de obra como foi ao
+ * Sienge nos diários enviados desde 14/12/2026 (na lista × no Sienge, no coringa e de fora, em pessoas·dia) e as
+ * empresas sem ligação hoje; com o detalhe, as empresas de fora e no coringa. O fim do texto traz a soma das obras e
+ * as duas listas de empresas.
  *
  * Se o texto completo passar do limite, sai a versão curta (sem os detalhes secundários de cada quadro e com as
  * listas menores); se ainda passar, as últimas obras saem com o aviso de quantas ficaram de fora. Puro. */
@@ -347,11 +353,33 @@ function dailyText(row: PortfolioRow, compact: boolean, detail: boolean): string
       `fotos ${int(d.photos)} (${int(d.photosPending)} pendentes no Sienge)`,
     );
   }
+  if (d.crew) parts.push(crewText(d.crew, compact, detail));
   if (detail) {
     parts.push(`turnos: ${DAILY_SHIFT_KEYS.map(key => `${DAILY_SHIFT_LABEL[key]} ${int(d.shifts[key] ?? 0)}`).join(', ')}`);
     parts.push(
       `equipamentos (quantidade × dias): ${DAILY_EQUIPMENT_STATUS.map(key => `${DAILY_EQUIPMENT_STATUS_LABEL[key]} ${int(d.equipment[key] ?? 0)}`).join(', ')}`,
     );
+  }
+  return parts.join(', ');
+}
+
+/** Mão de obra no Sienge da obra (14/12/2026): na lista × no Sienge, no coringa e de fora, em pessoas·dia, nos
+ * diários enviados desde 14/12/2026, e as empresas sem ligação hoje; com o detalhe, as empresas de fora e no coringa. */
+function crewText(crew: DailyCrewBlock, compact: boolean, detail: boolean): string {
+  const unlinked = crew.unlinkedCompanies === null ? '' : `empresas sem ligação com o Sienge hoje ${int(crew.unlinkedCompanies)}`;
+  if (!crew.reports) return [`mão de obra no Sienge: nenhum diário enviado ${CREW_SCOPE} no período`, unlinked].filter(Boolean).join(', ');
+  const parts = [
+    `mão de obra no Sienge ${compact ? '' : `(pessoas·dia ${CREW_SCOPE}, ${plural(crew.reports, 'diário', 'diários')}) `}${crewSummaryText(crew)}`,
+  ];
+  if (unlinked) parts.push(unlinked);
+  if (detail) {
+    const names = (list: DailyCrewBlock['excludedCompanies']) =>
+      list
+        .slice(0, DETAIL_COMPANIES)
+        .map(item => `${item.name} ${int(item.personDays)}`)
+        .join('; ');
+    if (crew.excludedCompanies.length) parts.push(`de fora do Sienge (${crew.excludedCompanies.length}): ${names(crew.excludedCompanies)}`);
+    if (crew.wildcardCompanies.length) parts.push(`no coringa (${crew.wildcardCompanies.length}): ${names(crew.wildcardCompanies)}`);
   }
   return parts.join(', ');
 }
@@ -707,12 +735,35 @@ function listsText(data: PortfolioData, shown: readonly PortfolioModule[], compa
         key => `${DAILY_EQUIPMENT_STATUS_LABEL[key]} ${int(t.equipment[key] ?? 0)}`,
       ).join(', ')}; fotos ${int(t.photos)} (${int(t.photosPending)} pendentes no Sienge).`,
     );
+    const crew = t.crew;
+    if (crew?.works) {
+      const unlinked = crew.unlinkedKnown
+        ? `; empresas sem ligação com o Sienge hoje ${int(crew.unlinked)}${crew.unlinked ? ` em ${plural(crew.unlinkedWorks, 'obra', 'obras')}` : ''}`
+        : '';
+      out.push(
+        `Mão de obra no Sienge somando as obras (pessoas·dia ${CREW_SCOPE}, ${plural(crew.reports, 'diário', 'diários')} em ${plural(crew.works, 'obra', 'obras')}): ${
+          crew.reports ? crewSummaryText(crew) : 'nenhum diário enviado com a mão de obra no período'
+        }${unlinked}.`,
+      );
+    }
     for (const [title, list] of [
       ['Ocorrências dos diários por tipo', (data.dailyEvents?.rows ?? []).map(row => `${row.label} ${int(row.total)}`)],
       [
         'Equipamentos dos diários por tipo (quantidade × dias)',
         (data.dailyEquipment?.rows ?? []).map(
           row => `${row.label} ${int(row.quantity)}${row.outOfOrder ? ` (${int(row.outOfOrder)} quebrados)` : ''}`,
+        ),
+      ],
+      [
+        'Empresas de fora do Sienge nos diários enviados (pessoas·dia)',
+        (data.dailyCrew?.excluded ?? []).map(
+          row => `${row.name} ${int(row.personDays)}${compact ? '' : ` (${codesOf(row.byWork.map(cell => cell.work))})`}`,
+        ),
+      ],
+      [
+        'Empresas no coringa do Sienge nos diários enviados (pessoas·dia)',
+        (data.dailyCrew?.wildcard ?? []).map(
+          row => `${row.name} ${int(row.personDays)}${compact ? '' : ` (${codesOf(row.byWork.map(cell => cell.work))})`}`,
         ),
       ],
     ] as const)

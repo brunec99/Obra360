@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatDate } from '@/shared/format';
 import { DASHBOARD_STYLE } from '../styles';
+import { CREW_SCOPE } from '../extras/extras-summary';
 import { KpiCards, Text } from '../dashboard-overview';
 import { dayMonth, pct, plural, PORTFOLIO_MODULES, type PortfolioModule } from '../model';
 import { GROUPING_NOUN, scaleLabel } from '../period';
@@ -68,6 +69,9 @@ import {
   crewRankColumns,
   CrewRankTable,
   CrewSeriesChart,
+  dailyCrewColumns,
+  DailyCrewRows,
+  DailyCrewTable,
   DailyEquipmentStatusBar,
   dailyEquipmentColumns,
   DailyEquipmentTable,
@@ -820,6 +824,8 @@ const LIST_KEYS = new Set([
   'prod-unmeasured',
   'daily-events',
   'daily-equipment',
+  'daily-crew-out',
+  'daily-crew-wildcard',
   'presence-days',
   'presence-companies',
   'presence-blocked',
@@ -833,7 +839,7 @@ const LIST_KEYS = new Set([
 /** Os painéis da folha "Controles de obra e SST", na ordem da tela: o comparativo dos controles e os serviços em
  * mais de uma obra; o histograma (por obra, série, empresas, funções); a produtividade (por obra, profissionais ×
  * ajudantes, serviços medidos, empreiteiros, a medir); o Diário de Obra (por obra, clima, tabela, ocorrências,
- * equipamentos); o checklist. Desde 03/12/2026, logo depois do histograma, a lista de presença: o resumo, por obra,
+ * equipamentos e, desde 14/12/2026, a mão de obra no Sienge com as empresas de fora e no coringa); o checklist. Desde 03/12/2026, logo depois do histograma, a lista de presença: o resumo, por obra,
  * presentes por dia, empresas, quem trabalhou bloqueado, marcas à mão (e por almoxarife), rascunhos, listas do grupo e
  * pessoas a conferir, todas inteiras. */
 export function controlFlowItems(
@@ -1144,6 +1150,39 @@ export function controlFlowItems(
         </>
       ),
     });
+    // Mão de obra no Sienge (14/12/2026): só com alguma obra com a seção (diário enviado com a foto do envio ou
+    // empresa sem ligação); as duas listas inteiras, que somem vazias.
+    if (t.daily.crew.works > 0) {
+      const crewList = rowsWith(row => row.daily?.crew);
+      items.push({
+        key: 'daily-crew',
+        newBand: true,
+        span: 2,
+        title: 'Diário de Obra · mão de obra no Sienge',
+        desc: `Lista de presença no envio × Sienge, em pessoas·dia, ${CREW_SCOPE}: ligação ou nome igual, coringa e de fora; embaixo, as empresas sem ligação hoje.`,
+        base: ROWX_TOTAL + LEGEND_LINE,
+        rows: crewList.map(() => rowxRow(70, 2)),
+        render: (from, to, last) => <DailyCrewRows rows={crewList.slice(from, to)} total={t.daily} withTotal={last} />,
+      });
+      items.push({
+        key: 'daily-crew-out',
+        span: 1,
+        title: 'De fora do Sienge, somando as obras',
+        desc: 'Todas as empresas da lista que não foram ao Sienge, por pessoas·dia.',
+        base: LIST_HEAD,
+        rows: paperRowHeights(dailyCrewColumns, data.dailyCrew.excluded, FLOW_INNER[1]),
+        render: (from, to) => <DailyCrewTable rows={data.dailyCrew.excluded.slice(from, to)} kind="excluded" paper />,
+      });
+      items.push({
+        key: 'daily-crew-wildcard',
+        span: 1,
+        title: 'No coringa, somando as obras',
+        desc: 'Todas as empresas que foram ao Sienge no tipo coringa, por pessoas·dia.',
+        base: LIST_HEAD,
+        rows: paperRowHeights(dailyCrewColumns, data.dailyCrew.wildcard, FLOW_INNER[1]),
+        render: (from, to) => <DailyCrewTable rows={data.dailyCrew.wildcard.slice(from, to)} kind="wildcard" paper />,
+      });
+    }
   }
 
   if (shown('checklist')) {

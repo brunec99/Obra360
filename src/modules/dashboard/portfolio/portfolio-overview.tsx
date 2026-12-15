@@ -28,6 +28,8 @@ import {
   CrewRankTable,
   CrewSeriesChart,
   DailyEquipmentStatusBar,
+  DailyCrewRows,
+  DailyCrewTable,
   DailyEquipmentTable,
   DailyEventsTable,
   DailyRows,
@@ -44,6 +46,7 @@ import {
   UnmeasuredTable,
   WeatherRows,
 } from './extras-charts';
+import { CREW_SCOPE } from '../extras/extras-summary';
 import { coverageText, LONG_LIST_SHOWN } from './extras';
 import { FvsNcsTable } from './fvs-ncs-table';
 import {
@@ -964,6 +967,31 @@ function Ready({
                       <DailyEquipmentStatusBar total={totals.daily} />
                       <DailyEquipmentTable rows={data.dailyEquipment.rows} limit={LONG_LIST_SHOWN} />
                     </div>
+                    {totals.daily.crew.works > 0 && (
+                      <>
+                        <div className="dsh-blk pf-span2">
+                          <h5>Mão de obra no Sienge, por obra</h5>
+                          <p className="dsh-d">
+                            Pessoas da lista de presença no envio × as que foram ao Sienge, em pessoas·dia, {CREW_SCOPE} (os enviados antes
+                            não guardam a mão de obra): por ligação ou nome igual, no coringa e de fora. Embaixo, as empresas da obra sem
+                            ligação com o Sienge hoje.
+                          </p>
+                          <DailyCrewRows rows={data.rows} total={totals.daily} />
+                        </div>
+                        <div className="dsh-blk">
+                          <h5>De fora do Sienge, somando as obras</h5>
+                          <p className="dsh-d">Empresas da lista que não foram ao Sienge (sem ligação, sem nome igual e sem coringa).</p>
+                          <DailyCrewTable rows={data.dailyCrew.excluded} kind="excluded" limit={LONG_LIST_SHOWN} />
+                        </div>
+                        <div className="dsh-blk">
+                          <h5>No coringa, somando as obras</h5>
+                          <p className="dsh-d">
+                            Empresas que foram ao Sienge no tipo coringa da conta, provisório até alguém fazer a ligação.
+                          </p>
+                          <DailyCrewTable rows={data.dailyCrew.wildcard} kind="wildcard" limit={LONG_LIST_SHOWN} />
+                        </div>
+                      </>
+                    )}
                   </div>
                 </Board>
               </div>

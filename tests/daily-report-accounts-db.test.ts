@@ -72,7 +72,9 @@ const mutation = (over: Partial<DailyReportMutation>): DailyReportMutation => ({
 });
 const link = (crewTypeId: number | null) =>
   mutation({ companyLink: { companyKey: 'mestre de obra', company: 'Mestre de obra', crewTypeId } });
-const writes = () => requests.filter(request => request.method !== 'GET');
+// Só as gravações nas ligações: desde 14/12/2026 ligar uma empresa também a tira do aviso do 2.4 (0077), à parte.
+const writes = () => requests.filter(request => request.method !== 'GET' && request.table !== 'sienge_unlinked_companies');
+const clears = () => requests.filter(request => request.method === 'DELETE' && request.table === 'sienge_unlinked_companies');
 
 test('ligações: a ATR lê e grava nos três estados do banco', async () => {
   for (const current of ['none', '0067', 'both'] as const) {
@@ -85,6 +87,10 @@ test('ligações: a ATR lê e grava nos três estados do banco', async () => {
     assert.equal(last.method, 'POST', current);
     if (current === 'both') {
       assert.equal(upserts.length, 1);
+      // A empresa ligada sai na hora do aviso do administrador, só na conta da obra.
+      assert.equal(clears().length, 1);
+      assert.equal(clears()[0].params.get('company_key'), 'eq.mestre de obra');
+      assert.equal(clears()[0].params.get('sienge_account'), 'eq.atr');
       assert.equal(last.params.get('on_conflict'), 'sienge_account,company_key');
       assert.equal((last.body as { sienge_account: string }).sienge_account, 'atr');
     } else {

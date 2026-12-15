@@ -3,6 +3,7 @@ import { SAFETY_RESOLVE_PERMISSION } from '../domain/safety';
 import { CHECKLIST_EMBARGO_PERMISSION } from '../domain/checklist-streak';
 import { PRESENCE_NOTICE_PERMISSION } from '../domain/presence';
 import { STOCK_ENTRY_NOTICE_PERMISSION } from '../domain/stock-entry';
+import { SIENGE_UNLINKED_NOTICE_PERMISSION } from '../domain/sienge-crew-match';
 
 /** Acesso aos módulos da obra. Abertos a todos que têm a obra: a lista de obras, o dashboard (aba 0) e as
  * configurações da obra. Os demais — inclusive o curto prazo e a terminalidade desde 08/11/2026 e, desde
@@ -142,6 +143,17 @@ export const MODULES: readonly ModuleInfo[] = [
   // 24/11/2026: aba 2.4, liberada por pessoa; quem tem o módulo preenche e envia ao Sienge, o papel consulta só
   // visualiza, e só o admin exclui do Sienge e reabre.
   { section: 'diario', label: 'Diário de Obra', hint: 'Diário do dia, com fotos e envio ao Sienge', group: 'Planejamento' },
+  // 14/12/2026: quem recebe, com a obra, o e-mail (no máximo um por dia) quando a lista de presença de uma obra que envia o
+  // diário ao Sienge traz uma empresa sem tipo de equipe no Sienge. Ligar é do administrador, no Diário de Obra. Não abre
+  // tela: só entra na lista do e-mail.
+  {
+    section: SIENGE_UNLINKED_NOTICE_PERMISSION,
+    label: 'Aviso de empresa sem ligação com o Sienge',
+    hint: 'Diário de Obra: recebe o e-mail quando a lista de presença traz uma empresa sem tipo de equipe no Sienge (quem liga é o administrador)',
+    group: 'Planejamento',
+    permission: true,
+    notice: true,
+  },
   // 30/11/2026: aba 2.5, liberada por pessoa; quem tem o módulo bipa a saída (lançada no Sienge) e define mínimo, o papel consulta só
   // visualiza, e só o admin altera o cadastro de insumos e importa do Sienge.
   { section: 'estoque', label: 'Estoque', hint: 'Almoxarifado: posição do Sienge, saída bipada e entrada de nota', group: 'Planejamento' },
@@ -184,8 +196,9 @@ export const MODULES: readonly ModuleInfo[] = [
 const RESTRICTED = new Set<string>(RESTRICTED_SECTIONS);
 const isRestrictedSection = (section: string) => RESTRICTED.has(section);
 /** Permissões dentro de módulo (não são telas): "Concluir apontamentos" da segurança do trabalho, "Aviso de embargo"
- * do checklist de equipamentos (01/12/2026), "Aviso da lista de presença" do histograma (03/12/2026) e "Aviso de
- * divergência de nota" do estoque (07/12/2026). */
+ * do checklist de equipamentos (01/12/2026), "Aviso da lista de presença" do histograma (03/12/2026), "Aviso de
+ * divergência de nota" do estoque (07/12/2026) e "Aviso de empresa sem ligação com o Sienge" do Diário de Obra
+ * (14/12/2026). */
 const PERMISSIONS = new Set<string>(MODULES.filter(m => m.permission).map(m => m.section));
 /** O que o admin libera por pessoa: as seções restritas e as permissões. */
 export const grantableSection = (section: string) => isRestrictedSection(section) || PERMISSIONS.has(section);

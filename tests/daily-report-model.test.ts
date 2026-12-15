@@ -426,8 +426,8 @@ test('conferência: pessoas por empresa, fotos com e sem local do Sienge, bloque
   const data = conference(base, localDay(base, [], 'novo'));
   assert.equal(data.people, 15);
   assert.deepEqual(data.companies, [
-    { company: 'ATR', quantity: 10, own: true, linked: true },
-    { company: 'Gesso Minas', quantity: 5, own: false, linked: false },
+    { company: 'ATR', quantity: 10, own: true, via: 'name' },
+    { company: 'Gesso Minas', quantity: 5, own: false, via: 'excluded' },
   ]);
   assert.deepEqual(data.photos, { toSend: 3, withLocal: 1, withoutLocal: 2, alreadySent: 1 });
   assert.equal(data.shifts.length, 2);

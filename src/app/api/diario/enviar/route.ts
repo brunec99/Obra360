@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { crewsOfDay, markDailyReportError, markDailyReportSent } from '@/application/use-cases/daily-report-commands';
 import { dailyCrewsBlocking, type DailyPhoto, type DailyReport, type DailySendResult } from '@/domain/daily-report';
 import { siengeEquipmentMode } from '@/domain/sienge-account';
-import { buildSiengeDailyReport, describeSiengeUser } from '@/domain/sienge-daily-report';
+import { buildSiengeDailyReport, describeSiengeUser, excludedConfirmMessage } from '@/domain/sienge-daily-report';
 import { DAILY_UUID, dailyBody, dailyError, dailyGate, dailyHeaders, dailyText } from '@/infrastructure/daily-report-support';
 import { siengeAccountConfigured, siengeNotConfiguredMessage, SiengeError } from '@/infrastructure/integrations/sienge/client';
 import {
@@ -24,6 +24,7 @@ import {
   loadSiengeUserCode,
   saveDailyReportAccount,
   saveDailyReportRow,
+  saveDailySentCrews,
 } from '@/infrastructure/repositories/supabase/daily-report-repository';
 import { HeadcountUnavailableError, loadHeadcountRange } from '@/infrastructure/repositories/supabase/headcount-repository';
 
@@ -51,7 +52,11 @@ const SENDING = 'Este diário está sendo enviado ou foi alterado por outra pess
  * antes da criação lá: as fotos e a reabertura usam a conta do diário. Na Dreamis a mão de obra e o equipamento
  * vão por insumo do orçamento (`dailyMode` 'resource'). Desde 08/12/2026 o modo da mão de obra é o da OBRA
  * (`loadSiengeLink().crewMode`, escolhido em Configurações: o Brizz, da ATR, vai por função e insumo) e o do
- * equipamento continua o da conta (`siengeEquipmentMode`). */
+ * equipamento continua o da conta (`siengeEquipmentMode`).
+ *
+ * Desde 14/12/2026 (modelo "empresa sem ligação", regras 10 e 11): a empresa sem ligação nem nome igual vai no coringa
+ * da conta, com os nomes nas observações; sem coringa, ela fica de fora e o envio só passa com `confirmExcluded: true`
+ * ("Enviar mesmo assim" na conferência). A mão de obra como foi fica em `sent_crews` (0077). */
 export async function POST(request: Request) {
   const gate = await dailyGate('write');
   if (gate instanceof NextResponse) return gate;
@@ -60,6 +65,7 @@ export async function POST(request: Request) {
   if (!body) return dailyError('Corpo da requisição inválido.', 400);
   const workId = dailyText(body.workId);
   const reportId = dailyText(body.reportId);
+  const confirmExcluded = body.confirmExcluded === true;
   if (!workId) return dailyError('Obra não informada.', 400);
   if (!DAILY_UUID.test(reportId)) return dailyError('Diário não informado.', 400);
   if (!profile.workIds.includes(workId)) return dailyError('Você não tem acesso a esta obra.', 403);
@@ -102,6 +108,11 @@ export async function POST(request: Request) {
     });
     if (built.blocking.length || !built.body || siengeBuildingId === null)
       return dailyError(built.blocking[0] ?? 'O diário não está pronto para o envio.', 400, { blocking: built.blocking });
+    // Quem fica de fora do Sienge só sai com o "Enviar mesmo assim" marcado (a lista pode ter mudado depois da conferência).
+    if (built.excluded.people > 0 && !confirmExcluded) {
+      const message = excludedConfirmMessage(built.excluded, dailyMode);
+      return dailyError(message, 400, { blocking: [message], excluded: built.excluded });
+    }
 
     // O login ligado precisa continuar ativo no Sienge: desativado depois da ligação, o diário sairia assinado
     // por quem não tem mais acesso. Se a lista do Sienge não responder, segue (o login foi conferido ao ligar).
@@ -161,6 +172,8 @@ export async function POST(request: Request) {
     // O Sienge criou: registrar aqui é a prioridade, antes de qualquer outra coisa.
     const sent = { siengeBuildingId, siengeId, actorId: profile.id, now: new Date().toISOString() };
     const done = markDailyReportSent(claimed, sent);
+    // A foto da mão de obra no envio vai à parte e nunca derruba: o diário já está no Sienge.
+    const snapshot = saveDailySentCrews(report.id, built.lines);
     try {
       await saveDailyReportRow(done, claimed.version);
     } catch (cause) {
@@ -175,12 +188,14 @@ export async function POST(request: Request) {
           { siengeId },
         );
       }
+      await snapshot;
       const reread = await loadDailyReportById(report.id);
       if (reread)
         return NextResponse.json({ report: reread.report, pendingPhotoIds: pendingIds(reread.photos) } satisfies DailySendResult, {
           headers: dailyHeaders,
         });
     }
+    await snapshot;
     return NextResponse.json({ report: done, pendingPhotoIds: pendingIds(photos) } satisfies DailySendResult, { headers: dailyHeaders });
   } catch (error) {
     if (error instanceof DailyReportUnavailableError || error instanceof HeadcountUnavailableError) return dailyError(error.message, 503);

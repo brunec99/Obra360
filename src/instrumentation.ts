@@ -1,5 +1,6 @@
 /** Chamado pelo Next uma vez, quando o servidor sobe. Inicia o agendador do resumo semanal por e-mail
- * (12/11/2026) e a conferência das listas de presença do grupo (03/12/2026): no runtime Node, em produção, fora do build (`weeklySchedulerEnabled`). O módulo é importado
+ * (12/11/2026), a conferência das listas de presença do grupo (03/12/2026) e o aviso de empresa sem ligação com o
+ * Sienge (14/12/2026): no runtime Node, em produção, fora do build (`weeklySchedulerEnabled`). O módulo é importado
  * aqui dentro, e não no topo, para o runtime Edge não carregar código de Node. Falhar aqui não pode impedir o
  * servidor de subir. */
 export async function register() {
@@ -16,6 +17,15 @@ export async function register() {
   try {
     const { startPresenceGroupScheduler } = await import('./infrastructure/presence-group-scheduler');
     startPresenceGroupScheduler();
+  } catch (cause) {
+    console.error(
+      JSON.stringify({ level: 'error', route: 'instrumentation', message: cause instanceof Error ? cause.message : String(cause) }),
+    );
+  }
+  // 14/12/2026: empresas da lista de presença sem ligação com o Sienge (número no item 2.4 e e-mail do dia ao admin).
+  try {
+    const { startSiengeUnlinkedScheduler } = await import('./infrastructure/sienge-unlinked-scheduler');
+    startSiengeUnlinkedScheduler();
   } catch (cause) {
     console.error(
       JSON.stringify({ level: 'error', route: 'instrumentation', message: cause instanceof Error ? cause.message : String(cause) }),

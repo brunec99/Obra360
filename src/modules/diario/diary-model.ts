@@ -12,21 +12,30 @@ import {
   type DailyCrew,
   type DailyDaySummary,
   type DailyPhotoView,
+  type DailyPresenceSummary,
   type DailyPrevious,
   type DailyReport,
   type DailyReportCommand,
   type DailyReportResponse,
   type DailySupport,
 } from '@/domain/daily-report';
-import { addDays, cleanHeadcountName, HEADCOUNT_LIMITS, headcountKey, weekdayName } from '@/domain/headcount';
+import { addDays, cleanHeadcountName, formatDay, HEADCOUNT_LIMITS, headcountKey, weekdayName } from '@/domain/headcount';
+import { brasiliaTime, PRESENCE_SHIFTS, SHIFT_LABEL } from '@/domain/presence';
 import type { SiengeDailyMode } from '@/domain/sienge-account';
+import type { UnlinkedCompany } from '@/domain/sienge-crew-match';
 import {
   buildSiengeDailyReport,
   crewLinkName,
   isDailyOwnCompany,
   isDailyShiftTimeValid,
+  resolveCrewLink,
+  resolveCrewRoute,
   resolveCrewTypeId,
+  WILDCARD_CREW_KEY,
   type SiengeBuildResult,
+  type SiengeCrewCount,
+  type SiengeCrewLine,
+  type SiengeCrewVia,
 } from '@/domain/sienge-daily-report';
 
 /** Regras puras da tela do Diário de Obra (2.4), sem IndexedDB nem rede, testadas em
@@ -53,6 +62,12 @@ export interface DiaryDay {
   /** O que o dia aproveita dos diários anteriores (14/12/2026). Falta no dia guardado no aparelho antes disso e
    * no dia aberto sem sinal pelo pacote: aí não há "Copiar anterior" e a jornada sugerida é a fixa. */
   previous?: DailyPrevious;
+  /** Empresa sem ligação com o Sienge (14/12/2026), como a rota manda (`DailyReportResponse`). Faltam no dia guardado
+   * no aparelho antes disso e no dia aberto pelo pacote: falta = não se sabe, e a tela esconde o que depende deles. */
+  presence?: DailyPresenceSummary[];
+  unlinked?: UnlinkedCompany[];
+  sentCrews?: SiengeCrewLine[] | null;
+  crewsChangedAt?: string | null;
   savedAt: string;
   /** Montado do pacote de apoio, sem leitura do servidor para esta data (aberto sem sinal). */
   fromPackage?: boolean;
@@ -72,7 +87,26 @@ type AvailableResponse = Extract<DailyReportResponse, { available: true }>;
 
 export function dayFromResponse(workId: string, response: AvailableResponse, now = new Date()): DiaryDay {
   const { canEdit, canAdmin, today, date, report, photos, crews, days, support, previous } = response;
-  return { workId, date, today, canEdit, canAdmin, report, photos, crews, days, support, previous, savedAt: now.toISOString() };
+  const { presence, unlinked, sentCrews, crewsChangedAt } = response;
+  return {
+    workId,
+    date,
+    today,
+    canEdit,
+    canAdmin,
+    report,
+    photos,
+    crews,
+    days,
+    support,
+    previous,
+    // Só o que a rota mandou (14/12/2026): servidor antigo não manda, e a falta continua sendo "não se sabe".
+    ...(presence !== undefined && { presence }),
+    ...(unlinked !== undefined && { unlinked }),
+    ...(sentCrews !== undefined && { sentCrews }),
+    ...(crewsChangedAt !== undefined && { crewsChangedAt }),
+    savedAt: now.toISOString(),
+  };
 }
 
 /** Junta os resumos de dias: a leitura nova vale para os 60 dias que ela cobre; fora deles fica o que já havia. */
@@ -551,6 +585,10 @@ const summarize = (day: DiaryDay): DailyDaySummary | null =>
 export function applyResult(day: DiaryDay, result: DailyCommandResult & { photos?: DailyPhotoView[] }): DiaryDay {
   const next: DiaryDay = { ...day, fromPackage: undefined };
   if (result.report !== undefined) next.report = result.report;
+  // Envio novo (ou reabertura): a mão de obra do envio guardada era a do envio anterior. Até a próxima leitura, não se
+  // sabe (14/12/2026, regra 13).
+  if (result.report !== undefined && (result.report?.sentAt ?? null) !== (day.report?.sentAt ?? null) && 'sentCrews' in next)
+    delete next.sentCrews;
   if (result.deletedReportId && day.report?.id === result.deletedReportId) {
     next.report = null;
     next.photos = [];
@@ -717,13 +755,19 @@ export interface Conference {
   equipments: number;
   events: number;
   people: number;
-  /** Uma linha por empresa (ou por função, nas obras da Dreamis), como vai ao Sienge. Sem tipo de equipe (ou
-   * insumo), a linha não segue. */
-  companies: { company: string; quantity: number; own: boolean; linked: boolean }[];
+  /** Uma linha por empresa (ou por função, nas obras da Dreamis), como vai ao Sienge: `via` diz se foi pela ligação,
+   * pelo nome igual, no coringa ou se não segue (14/12/2026, regra 10; antes era só "ligada ou não"). */
+  companies: { company: string; quantity: number; own: boolean; via: SiengeCrewVia }[];
   /** A obra é da Dreamis: a mão de obra vai por função e insumo, não por empresa e tipo de equipe. */
   resourceMode: boolean;
   /** O dia não tem mão de obra no histograma: o motivo (também o primeiro de `build.blocking`), ou nulo. */
   crewsMissing: string | null;
+  /** Quem não vai ao Sienge (sem ligação, sem nome igual e sem coringa), para a caixa e o "Enviar mesmo assim"
+   * (regra 11), ou nulo. `key` muda quando muda quem fica de fora: a marcação vale só para aquele grupo. */
+  excluded: ExcludedNotice | null;
+  /** A linha "Lista de presença" (regra 12): manhã e tarde, com pessoas e hora. Nulo quando o dia veio de leitura
+   * antiga ou do pacote (não se sabe). */
+  presence: string[] | null;
   photos: { toSend: number; withLocal: number; withoutLocal: number; alreadySent: number };
   /** Bloqueios e avisos do mesmo montador que o servidor usa no envio. */
   build: SiengeBuildResult;
@@ -755,7 +799,7 @@ export function conference(day: DiaryDay, view: DiaryView): Conference {
   const crewsMissing = dailyCrewsBlocking(day.date, crews);
   const build = crewsMissing ? { ...built, body: null, blocking: [crewsMissing, ...built.blocking] } : built;
   const mode = view.support.dailyMode ?? 'type';
-  const byCompany = new Map<string, { company: string; quantity: number; own: boolean; linked: boolean }>();
+  const byCompany = new Map<string, Conference['companies'][number]>();
   for (const crew of crews) {
     const name = crewLinkName(crew, mode);
     const key = headcountKey(name);
@@ -769,12 +813,14 @@ export function conference(day: DiaryDay, view: DiaryView): Conference {
         company: name,
         quantity: crew.quantity,
         own,
-        linked: resolveCrewTypeId(name, view.support.companyLinks, view.support.crewTypes, mode) !== null,
+        // A mesma ordem do envio: ligação feita à mão, nome igual, coringa (14/12/2026).
+        via: resolveCrewRoute(name, view.support.companyLinks, view.support.crewTypes, mode).via,
       });
   }
   const siteOf = new Map(view.support.locals.map(local => [local.id, local.siengeSiteId]));
   const toSend = view.photos.filter(photo => photo.siengeStatus !== 'sent');
   const withLocal = toSend.filter(photo => photo.localId !== null && (siteOf.get(photo.localId) ?? null) !== null).length;
+  const people = crews.reduce((sum, crew) => sum + crew.quantity, 0);
   return {
     resourceMode: mode === 'resource',
     shifts: content.shifts.map(shift => ({
@@ -787,27 +833,164 @@ export function conference(day: DiaryDay, view: DiaryView): Conference {
     tasks: content.tasks.length,
     equipments: content.equipments.length,
     events: content.events.length,
-    people: crews.reduce((sum, crew) => sum + crew.quantity, 0),
+    people,
     companies: [...byCompany.values()].sort(
       (a, b) => Number(b.own) - Number(a.own) || b.quantity - a.quantity || a.company.localeCompare(b.company, 'pt-BR'),
     ),
     photos: { toSend: toSend.length, withLocal, withoutLocal: toSend.length - withLocal, alreadySent: view.photos.length - toSend.length },
     crewsMissing,
+    excluded: excludedNotice(build.excluded, people, mode === 'resource'),
+    presence: presenceLines(day.presence),
     build,
   };
 }
 
 /** Empresas do dia cujo nome não bate com nenhum tipo de equipe do Sienge: são as que precisam de ligação
- * feita à mão (para o painel de ligações, que mostra a ligação atual de cada uma). */
+ * feita à mão (para o painel de ligações, que mostra a ligação atual de cada uma). Desde 14/12/2026 entram também
+ * as empresas sem ligação dos últimos 30 dias (`unlinked`, as do aviso do topo), para o "Ligar agora" achar a linha
+ * delas mesmo quando não estão na lista do dia. O coringa nunca é linha: ele tem a lista própria no fim (regra 5). */
 export function companiesToLink(
   crews: readonly DailyCrew[],
   crewTypes: DailySupport['crewTypes'],
   mode: SiengeDailyMode = 'type',
+  unlinked: readonly Pick<UnlinkedCompany, 'name'>[] = [],
 ): string[] {
   const names = new Map<string, string>();
   for (const crew of cleanCrews(crews)) {
     const name = crewLinkName(crew, mode);
     if (resolveCrewTypeId(name, [], crewTypes, mode) === null) names.set(headcountKey(name), name);
   }
+  for (const { name } of unlinked) {
+    const key = headcountKey(name);
+    if (key && !names.has(key) && resolveCrewTypeId(name, [], crewTypes, mode) === null) names.set(key, name);
+  }
+  names.delete(WILDCARD_CREW_KEY);
   return [...names.values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
+/* ---------- empresa sem ligação com o Sienge (14/12/2026) ---------- */
+
+/* Modelo aprovado pelo usuário em 14/12/2026 ("sugerir, avisar e confirmar"), depois que o Blentt mandou de 18 a 25
+ * pessoas a menos por dia ao Sienge (de 02 a 14/12) porque a lista de presença passou a trazer os nomes do portal. Aqui
+ * ficam os textos da tela, puros e testados em tests/diary-coringa-ui.test.ts: o aviso do topo (regras 6 a 8), a caixa
+ * de quem fica de fora (regra 11), a linha da lista de presença (regra 12) e o aviso de lista mexida depois do envio
+ * (regra 13). As regras do envio em si estão em src/domain/sienge-daily-report.ts. */
+
+const plural = (value: number, one: string, many: string) => `${value} ${value === 1 ? one : many}`;
+
+/** "A", "A e B", "A, B e C". */
+export function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? '';
+  return `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`;
+}
+
+/** "09h20" no fuso de Brasília. */
+export const brasiliaClock = (iso: string) => brasiliaTime(iso).replace(':', 'h');
+
+/** Regra 12: "Manhã: 52 pessoas, alterada às 09h20"; turno sem lista: "Tarde: ainda não enviada". Nulo quando não se
+ * sabe (dia lido antes de 14/12/2026 ou aberto pelo pacote). */
+export function presenceLines(presence: readonly DailyPresenceSummary[] | undefined): string[] | null {
+  if (!presence) return null;
+  return PRESENCE_SHIFTS.map(shift => {
+    const list = presence.find(item => item.shift === shift);
+    return list
+      ? `${SHIFT_LABEL[shift]}: ${plural(list.people, 'pessoa', 'pessoas')}, alterada às ${brasiliaClock(list.updatedAt)}`
+      : `${SHIFT_LABEL[shift]}: ainda não enviada`;
+  });
+}
+
+export interface ExcludedNotice {
+  /** "5 pessoas de 2 empresas não vão ao Sienge" (em negrito na tela). */
+  title: string;
+  /** "(IMPERMAD 2, LIMA 3). O diário sai com 47 de 52." */
+  detail: string;
+  /** "Enviar mesmo assim, sem estas 5 pessoas". */
+  confirmLabel: string;
+  key: string;
+}
+
+/** Regra 11: a caixa de quem não vai ao Sienge, com o total que sai. Nulo quando ninguém fica de fora. */
+export function excludedNotice(
+  excluded: Pick<SiengeBuildResult['excluded'], 'people' | 'names'>,
+  total: number,
+  resourceMode = false,
+): ExcludedNotice | null {
+  if (excluded.people <= 0) return null;
+  const who = plural(excluded.names.length, resourceMode ? 'função' : 'empresa', resourceMode ? 'funções' : 'empresas');
+  const list = excluded.names.map(item => `${item.name} ${item.quantity}`).join(', ');
+  return {
+    title: `${plural(excluded.people, 'pessoa', 'pessoas')} de ${who} não ${excluded.people === 1 ? 'vai' : 'vão'} ao Sienge`,
+    detail: `(${list}). O diário sai com ${Math.max(0, total - excluded.people)} de ${total}.`,
+    confirmLabel: `Enviar mesmo assim, sem ${excluded.people === 1 ? 'esta pessoa' : `estas ${excluded.people} pessoas`}`,
+    key: excluded.names.map(item => `${headcountKey(item.name)}:${item.quantity}`).join('|'),
+  };
+}
+
+/** As empresas do aviso do topo que continuam sem ligação: a ligação feita neste aparelho (ainda na fila) já tira a
+ * empresa do aviso, sem esperar a próxima leitura. O coringa não conta como ligação (regra 6). */
+export function pendingUnlinked(unlinked: readonly UnlinkedCompany[] | undefined, support: DailySupport): UnlinkedCompany[] {
+  return (unlinked ?? []).filter(
+    item =>
+      item.key !== WILDCARD_CREW_KEY &&
+      resolveCrewLink(item.name, support.companyLinks, support.crewTypes, support.dailyMode ?? 'type').id === null,
+  );
+}
+
+/** Regras 6 e 7, para o administrador: "Blentt · 2 empresas da lista de presença vão ao Sienge no coringa". */
+export function unlinkedAdminTitle(workName: string, count: number, wildcard: boolean, resourceMode = false): string {
+  const who = plural(count, resourceMode ? 'função' : 'empresa', resourceMode ? 'funções' : 'empresas');
+  const one = count === 1;
+  const where = wildcard ? `${one ? 'vai' : 'vão'} ao Sienge no coringa` : `não ${one ? 'vai' : 'vão'} ao Sienge`;
+  return `${workName} · ${who} da lista de presença ${where}`;
+}
+
+/** A linha de cada empresa no aviso do administrador, depois do nome em negrito: ": na lista desde 02/12, 48
+ * pessoas·dia." */
+export const unlinkedAdminLine = (item: Pick<UnlinkedCompany, 'since' | 'personDays'>) =>
+  `: na lista desde ${formatDay(item.since, false)}, ${plural(item.personDays, 'pessoa·dia', 'pessoas·dia')}.`;
+
+/** Regra 8, para quem preenche e não é administrador: o aviso curto, sem botão. `wildcardLabel` é o nome do coringa
+ * válido, ou nulo sem coringa. */
+export function unlinkedEditorText(names: readonly string[], wildcardLabel: string | null, resourceMode = false): string {
+  const one = names.length === 1;
+  if (wildcardLabel)
+    return `${joinNames(names)} ${one ? 'vai' : 'vão'} ao Sienge no coringa (${wildcardLabel}) até o administrador ligar. Ele já foi avisado.`;
+  return `${joinNames(names)} ainda não ${one ? 'tem' : 'têm'} ${resourceMode ? 'insumo de mão de obra' : 'tipo de equipe'} no Sienge: a mão de obra ${one ? 'dela' : 'delas'} não segue. O administrador já foi avisado.`;
+}
+
+/** Regra 13: no diário enviado, a lista de presença mexida depois do envio. Nada é reenviado sozinho: o texto diz como
+ * está no Sienge e como corrigir. Com a foto do envio (`sentCrews`, desde a 0077), diz quantas pessoas a mais ou a
+ * menos, ou que mudou de composição; com a mesma mão de obra do envio (a lista foi salva de novo sem mudar), não avisa.
+ * Sem a foto (diário enviado antes da 0077), avisa sem a conta. `current` são as linhas de hoje (`build.lines`). */
+export function crewsChangedNotice(
+  day: Pick<DiaryDay, 'report' | 'sentCrews' | 'crewsChangedAt'>,
+  current: readonly SiengeCrewCount[],
+): string | null {
+  const sentAt = day.report?.status === 'sent' ? day.report.sentAt : null;
+  if (!sentAt || !day.crewsChangedAt) return null;
+  const sentMs = Date.parse(sentAt);
+  const changedMs = Date.parse(day.crewsChangedAt);
+  if (!Number.isFinite(sentMs) || !Number.isFinite(changedMs) || changedMs <= sentMs) return null;
+  let count = '';
+  if (day.sentCrews) {
+    const sum = (lines: readonly SiengeCrewCount[]) => lines.reduce((total, line) => total + line.quantity, 0);
+    const diff = sum(current) - sum(day.sentCrews);
+    if (diff > 0) count = ` e tem ${plural(diff, 'pessoa', 'pessoas')} a mais`;
+    else if (diff < 0) count = ` e tem ${plural(-diff, 'pessoa', 'pessoas')} a menos`;
+    else {
+      const shape = (lines: readonly SiengeCrewCount[]) =>
+        lines
+          .filter(line => line.quantity > 0)
+          .map(line => `${headcountKey(line.name)}:${line.quantity}`)
+          .sort()
+          .join('|');
+      if (shape(current) === shape(day.sentCrews)) return null;
+      count = ' e mudou de composição';
+    }
+  }
+  // Em dias diferentes, a hora sozinha confunde: vai a data junto.
+  const sameDay = todayInSaoPaulo(new Date(sentMs)) === todayInSaoPaulo(new Date(changedMs));
+  const at = (ms: number) =>
+    `${sameDay ? '' : `em ${formatDay(todayInSaoPaulo(new Date(ms)), false)} `}às ${brasiliaClock(new Date(ms).toISOString())}`;
+  return `A lista de presença mudou depois do envio. Enviado ${at(sentMs)}; a lista foi mexida ${at(changedMs)}${count}. No Sienge está como no envio. Para corrigir, o administrador exclui o diário no Sienge e ele volta a rascunho para reenviar.`;
 }

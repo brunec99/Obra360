@@ -11,6 +11,7 @@ import {
   type DailyReport,
 } from '@/domain/daily-report';
 import { formatDay, weekdayName } from '@/domain/headcount';
+import { WILDCARD_CREW_COMPANY, wildcardOption } from '@/domain/sienge-daily-report';
 import { workPath } from '@/shared/format';
 import type { TerminalityPhoto } from '@/domain/terminality';
 import { useConfirm } from '@/modules/layout/confirm';
@@ -31,14 +32,19 @@ import {
   clampDate,
   companiesToLink,
   conference,
+  crewsChangedNotice,
   crewTotals,
   dayStrip,
   diarySituation,
   draftProblems,
   localDay,
+  pendingUnlinked,
   sendable,
   shiftDate,
   todayInSaoPaulo,
+  unlinkedAdminLine,
+  unlinkedAdminTitle,
+  unlinkedEditorText,
   type DiaryPhoto,
   type DiarySideCommand,
   type DiarySituation,
@@ -54,7 +60,7 @@ import {
   ShiftsSection,
   TasksSection,
 } from './diary-sections';
-import { ConferencePanel, LinksPanel, LOCK_TEXT, SendDialog, SiengeUserPrompt, type SendStep } from './diary-send';
+import { ConferencePanel, LinksPanel, LOCK_TEXT, openLinkRow, SendDialog, SiengeUserPrompt, type SendStep } from './diary-send';
 import {
   addPhoto,
   changePhoto,
@@ -107,7 +113,9 @@ const describeOperation = (queued: QueuedOperation): string => {
     case 'link_local':
       return 'Ligação de local com o Sienge';
     case 'link_company':
-      return `Ligação de ${operation.command.company} com o Sienge`;
+      return operation.command.company === WILDCARD_CREW_COMPANY
+        ? 'Coringa da mão de obra no Sienge'
+        : `Ligação de ${operation.command.company} com o Sienge`;
     case 'set_sienge_user':
       return 'Seu usuário no Sienge';
     default:
@@ -322,6 +330,12 @@ export function DiaryEditor({
   const showPending = !online || (pendingAll > 0 && (syncError !== '' || stuck > 0));
   const photosToSienge = sent ? view.photos.filter(photo => !photo.local && photo.siengeStatus !== 'sent') : [];
   const localPhotos = view.photos.filter(photo => photo.local).length;
+  // Empresa sem ligação com o Sienge (14/12/2026, regras 6 a 8 e 13). As ligações na fila deste aparelho já valem.
+  const resourceMode = (support.dailyMode ?? 'type') === 'resource';
+  const unlinked = pendingUnlinked(day.unlinked, support);
+  const wildcard = wildcardOption(support.companyLinks, support.crewTypes);
+  const wildcardLabel = wildcard?.valid ? wildcard.label : null;
+  const crewsChanged = sent ? crewsChangedNotice(day, summary.build.lines) : null;
 
   /* ----- alterações do formulário ----- */
 
@@ -416,10 +430,10 @@ export function DiaryEditor({
     return failed;
   };
 
-  const confirmSend = async () => {
+  const confirmSend = async (confirmExcluded: boolean) => {
     setSend({ step: 'sending' });
     try {
-      const result = await sendDiaryToSienge(workId, view.reportId);
+      const result = await sendDiaryToSienge(workId, view.reportId, { confirmExcluded });
       await patchDay(workId, date, { report: result.report });
       setSeed(current => current + 1);
       const failed = await sendPhotos(result.pendingPhotoIds, (current, total) => setSend({ step: 'photos', current, total }));
@@ -429,7 +443,10 @@ export function DiaryEditor({
       if (error instanceof DiaryApiError && error.body.report) await patchDay(workId, date, { report: error.body.report as DailyReport });
       else if (error instanceof DiaryApiError) await refreshDay(workId, date).catch(() => undefined);
       const blocking = error instanceof DiaryApiError && Array.isArray(error.body.blocking) ? (error.body.blocking as string[]) : [];
-      setSend({ step: 'error', message: errorMessage(error, 'O Sienge não respondeu. Tente de novo.'), blocking });
+      // Gente de fora do Sienge sem o "Enviar mesmo assim" (a lista de presença mudou depois da conferência): o dia já
+      // foi relido acima, e o diálogo oferece conferir de novo (regra 11).
+      const retry = error instanceof DiaryApiError && error.body.excluded !== undefined;
+      setSend({ step: 'error', message: errorMessage(error, 'O Sienge não respondeu. Tente de novo.'), blocking, retry });
     }
   };
 
@@ -628,6 +645,43 @@ export function DiaryEditor({
           sinal.
         </p>
       )}
+      {/* Empresa da lista de presença sem ligação com o Sienge (14/12/2026). Ao administrador, cada empresa com
+          "Ligar agora" (regras 6 e 7); a quem só preenche, o aviso curto (regra 8); a quem só consulta, nada. */}
+      {day.canEdit &&
+        unlinked.length > 0 &&
+        (day.canAdmin ? (
+          <section className="callout callout-warning grid gap-2" aria-labelledby="diario-sem-ligacao">
+            <h2 id="diario-sem-ligacao" className="text-sm font-bold">
+              {unlinkedAdminTitle(workName, unlinked.length, wildcardLabel !== null, resourceMode)}
+            </h2>
+            <ul className="grid gap-1.5">
+              {unlinked.map(item => (
+                <li key={item.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                  <span className="min-w-0 flex-1">
+                    <b>{item.name}</b>
+                    {unlinkedAdminLine(item)}
+                  </span>
+                  <button
+                    type="button"
+                    className="button-secondary min-h-11"
+                    aria-label={`Ligar agora: ${item.name}`}
+                    onClick={() => openLinkRow(item.name)}
+                  >
+                    Ligar agora
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : (
+          <p className="callout callout-info">
+            {unlinkedEditorText(
+              unlinked.map(item => item.name),
+              wildcardLabel,
+              resourceMode,
+            )}
+          </p>
+        ))}
       {!day.canEdit && <p className="callout callout-info">{DAILY_READ_ONLY_MESSAGE}</p>}
       {day.canEdit && !sent && !conflict && !support.siengeUserCode && (
         <SiengeUserPrompt workId={workId} support={support} onCommand={sideCommand} />
@@ -648,6 +702,8 @@ export function DiaryEditor({
           )}
         </div>
       )}
+      {/* Regra 13: a lista de presença mexida depois do envio. Nada é reenviado sozinho. */}
+      {crewsChanged && <p className="callout callout-warning">{crewsChanged}</p>}
       {day.fromPackage && (
         <p className="callout callout-info">
           Este dia ainda não foi lido do servidor neste aparelho. Pode preencher: ao voltar o sinal, a tela confere se já existe diário na
@@ -795,7 +851,7 @@ export function DiaryEditor({
             <LinksPanel
               workId={workId}
               support={support}
-              companies={companiesToLink(crews, support.crewTypes, support.dailyMode)}
+              companies={companiesToLink(crews, support.crewTypes, support.dailyMode, day.canAdmin ? day.unlinked : [])}
               canAdmin={day.canAdmin}
               settingsHref={settingsHref}
               onCommand={sideCommand}
@@ -865,7 +921,8 @@ export function DiaryEditor({
           data={summary}
           histogramHref={histogramHref}
           extraBlocking={[...(online ? [] : ['Sem sinal: o envio ao Sienge precisa de conexão.']), ...sendBlocking]}
-          onConfirm={() => void confirmSend()}
+          onConfirm={({ confirmExcluded }) => void confirmSend(confirmExcluded)}
+          onReview={() => setSend({ step: 'review' })}
           onClose={() => setSend(null)}
         />
       )}
