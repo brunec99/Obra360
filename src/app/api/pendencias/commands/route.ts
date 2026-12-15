@@ -19,7 +19,6 @@ import {
   PendingUnavailableError,
   resolveSourceForCreate,
 } from '@/infrastructure/repositories/supabase/pending-repository';
-import { loadBoardPackages } from '@/infrastructure/repositories/supabase/purchases-repository';
 import { enqueuePendingEmail, pendingEmail } from '@/infrastructure/email/takt-outbox';
 import { publicOrigin } from '@/infrastructure/public-origin';
 import { commandContext } from '@/infrastructure/clock';
@@ -90,11 +89,6 @@ export async function POST(request: NextRequest) {
     }
 
     const [current, people] = await Promise.all([loadPending(workId), listPeople(workId)]);
-    // Pacotes de compra (09/12/2026): o card só aceita pacote cadastrado com a etiqueta dele. `null` sem a 0071.
-    const purchases = await loadBoardPackages(
-      workId,
-      current.cards.flatMap(c => (c.packageId ? [c.packageId] : [])),
-    );
     // A entrega do card ligado a tarefa ou serviço não é digitada: sai do início atual da origem, que
     // precisa existir nesta obra (regras 4 e 5). Sem origem achada o planejador recusa.
     const source =
@@ -109,7 +103,6 @@ export async function POST(request: NextRequest) {
       admin,
       people,
       ...(source ? { source } : {}),
-      ...(purchases ? { packages: purchases.packages } : {}),
     };
     let mutation: PendingMutation;
     try {
@@ -129,10 +122,7 @@ export async function POST(request: NextRequest) {
       actorId: profile.id,
     });
     const fresh = await loadPending(workId);
-    return NextResponse.json(
-      { available: true, people, admin, actorId: profile.id, ...fresh, ...(purchases ?? {}) } satisfies PendingResponse,
-      { headers },
-    );
+    return NextResponse.json({ available: true, people, admin, actorId: profile.id, ...fresh } satisfies PendingResponse, { headers });
   } catch (error) {
     if (error instanceof PendingUnavailableError) return responseError(error.message, 503);
     if (error instanceof PendingConflictError) return responseError(error.message, 409);

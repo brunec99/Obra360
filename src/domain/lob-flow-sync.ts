@@ -23,7 +23,11 @@
  *    ou medido nunca é excluído.
  * 9. As sucessoras andam em cascata (só para frente); duração que diminuiu abre folga, e "Remover folgas"
  *    a fecha.
- * 10. Antes de gravar, a linha de base automática "Antes de atualizar pelo fluxo <nome> <data>". */
+ * 10. Antes de gravar, a linha de base automática "Antes de atualizar pelo fluxo <nome> <data>".
+ * 11. A atividade padrão do serviço (`standardActivityId`, cronograma de suprimentos, 15/12/2026) não é mudança do
+ *     fluxo para a obra: a conta não a lê, a mudança só dela dá plano vazio e a pergunta não aparece; o editor do
+ *     fluxo só oferece "Atualizar a Linha de Balanço" quando a gravação mudou outra coisa (`flowChangeTouchesLob`).
+ *     A foto do lançamento leva a atividade junto com o resto, sem efeito na conta. */
 import {
   cascade,
   LobError,
@@ -39,6 +43,7 @@ import {
   type LobService,
   type LocalDate,
   type ServiceFlow,
+  type ServiceFlowDocument,
 } from './lob';
 import { isStartedActivity } from './lob-package';
 
@@ -95,6 +100,28 @@ export const flowLaunches = (launches: LobLaunch[], flowId: LobId) =>
 export function flowChangedSince(flow: Pick<ServiceFlow, 'id' | 'revision' | 'updatedAt'>, launches: LobLaunch[]): boolean {
   return flowLaunches(launches, flow.id).some(l =>
     typeof l.params.flowRevision === 'number' ? l.params.flowRevision < flow.revision : flow.updatedAt > l.launchedAt,
+  );
+}
+
+/** Os serviços do fluxo sem a atividade padrão (regra 11): o que conta para a Linha de Balanço. */
+export function withoutStandardActivity(services: readonly FlowService[]): FlowService[] {
+  return services.map(service => {
+    const copy = { ...service };
+    delete copy.standardActivityId;
+    return copy;
+  });
+}
+
+/** A gravação do fluxo mudou algo que vai para a obra? Mudar só a atividade padrão de serviços não muda (regra 11).
+ * Nome e sentido do fluxo contam, como sempre contaram para o aviso do editor. */
+export function flowChangeTouchesLob(
+  before: Pick<ServiceFlowDocument, 'name' | 'direction' | 'services'>,
+  after: Pick<ServiceFlowDocument, 'name' | 'direction' | 'services'>,
+): boolean {
+  return (
+    before.name !== after.name ||
+    before.direction !== after.direction ||
+    JSON.stringify(withoutStandardActivity(before.services)) !== JSON.stringify(withoutStandardActivity(after.services))
   );
 }
 

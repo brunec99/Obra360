@@ -3,7 +3,6 @@ import {
   isClosed,
   isPendingStatus,
   isPendingTag,
-  isPurchaseCardTag,
   PENDING_LIMITS,
   PENDING_STATUS_LABELS,
   PENDING_TAG_LABELS,
@@ -14,7 +13,6 @@ import {
   type PendingCommand,
   type PendingData,
   type PendingMessage,
-  type PendingPackage,
   type PendingPerson,
   type PendingSourceOptions,
   type PendingStatus,
@@ -83,9 +81,6 @@ export interface PendingContext {
    * (início e nome atuais). Ausente = não existe ou é de outra obra, e o comando é recusado. `notes` são
    * as anotações da tarefa do médio prazo: viram a descrição do card criado sem descrição (16/11/2026). */
   source?: { start: string; label: string; notes?: string };
-  /** Pacotes de compra cadastrados (central de compras, 09/12/2026), ativos e inativos: o card só aceita pacote que
-   * existe e tem a etiqueta dele. Ausente = banco sem a migração 0071 (o quadro segue sem pacote). */
-  packages?: readonly PendingPackage[];
 }
 
 /** Onde o comando atua: direto numa obra ou num registro cuja obra a rota precisa descobrir. */
@@ -136,31 +131,10 @@ function validLeadTime(value: unknown) {
     return fail(`O tempo de execução vai de 0 a ${PENDING_LIMITS.leadTime} dias úteis.`);
   return value;
 }
-/** Etiqueta obrigatória (01/12/2026): uma das quatro, sem "nenhuma". */
+/** Etiqueta obrigatória (01/12/2026): uma das cinco, sem "nenhuma". O pacote de compra que a central de compras
+ * (09/12/2026) pedia no card MAT ou EQP saiu em 15/12/2026 (regra 14 do cronograma de suprimentos): um `packageId`
+ * que ainda chegue no comando é ignorado. */
 const validTag = (value: unknown) => (isPendingTag(value) ? value : fail('Escolha a etiqueta: MAT, EQP, MO, SST ou Método.'));
-/** Pacote de compra do card (09/12/2026, regra 12 da central de compras). Com pacote: precisa existir e ter a
- * etiqueta do card. Sem pacote: recusado no card MAT ou EQP ligado a serviço da Linha de Balanço quando há pacote
- * ativo dessa etiqueta cadastrado (sem cadastro ainda, ou sem a migração 0071, o quadro segue como antes). */
-function validPackage(
-  value: unknown,
-  tag: PendingCard['tag'],
-  origin: PendingCard['origin'],
-  packages: readonly PendingPackage[] | undefined,
-): string | undefined {
-  if (value !== undefined && value !== null && typeof value !== 'string') return fail('Pacote de compra inválido.');
-  const id = typeof value === 'string' && value ? value : undefined;
-  if (id) {
-    const pkg = packages?.find(p => p.id === id) ?? fail('Pacote de compra não encontrado. Recarregue a página.');
-    if (!tag) return fail('Escolha a etiqueta do card antes do pacote de compra.');
-    if (pkg.tag !== tag) return fail(`O pacote ${pkg.name} é ${PENDING_TAG_LABELS[pkg.tag]}: a etiqueta do card precisa ser a mesma.`);
-    return id;
-  }
-  if (origin === 'longo_prazo' && isPurchaseCardTag(tag) && packages?.some(p => p.active && p.tag === tag))
-    return fail('Escolha o pacote de compra: restrição de material ou equipamento ligada a um serviço da Linha de Balanço precisa de um.');
-  return undefined;
-}
-const packageName = (packages: readonly PendingPackage[] | undefined, id: string | undefined) =>
-  (id && packages?.find(p => p.id === id)?.name) || 'pacote excluído';
 function validResponsible(value: unknown, people: readonly PendingPerson[]) {
   const id = requiredId(value, 'Informe o responsável.');
   if (!people.some(p => p.id === id)) fail('O responsável precisa ter acesso a esta obra.');
@@ -260,7 +234,6 @@ export function planPendingCommand(current: PendingData, command: PendingCommand
       let description = block(command.description, 'A descrição', PENDING_LIMITS.description);
       const origin = command.origin;
       if (origin !== 'manual' && origin !== 'medio_prazo' && origin !== 'longo_prazo') return fail('Origem do card inválida.');
-      const packageId = validPackage(command.packageId, tag, origin, ctx.packages);
       const leadTimeDays = validLeadTime(command.leadTimeDays);
       const responsibleId = validResponsible(command.responsibleId, people);
       let dueDate: string;
@@ -287,7 +260,6 @@ export function planPendingCommand(current: PendingData, command: PendingCommand
         workId,
         title,
         tag,
-        ...(packageId ? { packageId } : {}),
         ...(description ? { description } : {}),
         status: 'todo',
         origin,
@@ -325,32 +297,6 @@ export function planPendingCommand(current: PendingData, command: PendingCommand
             ),
           );
       }
-      // Pacote de compra (09/12/2026): troca, liga ou tira (`null`), sempre com a etiqueta do card. Mudar a etiqueta
-      // de um card com pacote de outra etiqueta pede para trocar o pacote junto.
-      if (command.packageId !== undefined) {
-        const packageId = validPackage(command.packageId, next.tag, card.origin, ctx.packages);
-        if (packageId !== card.packageId) {
-          if (packageId) next.packageId = packageId;
-          else delete next.packageId;
-          const before = packageName(ctx.packages, card.packageId);
-          const after = packageName(ctx.packages, packageId);
-          messages.push(
-            system(
-              card,
-              !card.packageId
-                ? `ligou ao pacote de compra ${after}`
-                : !packageId
-                  ? `tirou o pacote de compra ${before}`
-                  : `trocou o pacote de compra de ${before} para ${after}`,
-            ),
-          );
-        }
-      } else if (next.tag !== card.tag) {
-        const pkg = card.packageId ? ctx.packages?.find(p => p.id === card.packageId) : undefined;
-        if (pkg && pkg.tag !== next.tag)
-          return fail(`Este card tem o pacote ${pkg.name} (${PENDING_TAG_LABELS[pkg.tag]}): troque ou tire o pacote junto com a etiqueta.`);
-        if (!card.packageId) validPackage(undefined, next.tag, card.origin, ctx.packages);
-      }
       if (command.description !== undefined) {
         const description = block(command.description, 'A descrição', PENDING_LIMITS.description);
         if (description) next.description = description;
@@ -374,9 +320,7 @@ export function planPendingCommand(current: PendingData, command: PendingCommand
         messages.push(system(card, `passou a responsabilidade de ${from} para ${nameOf(people, next.responsibleId, '')}`));
         if (next.responsibleId !== actorId) notifications.push(notify('atribuicao', next.responsibleId, next));
       }
-      const changed = (['title', 'tag', 'packageId', 'description', 'dueDate', 'leadTimeDays', 'responsibleId'] as const).some(
-        k => next[k] !== card[k],
-      );
+      const changed = (['title', 'tag', 'description', 'dueDate', 'leadTimeDays', 'responsibleId'] as const).some(k => next[k] !== card[k]);
       if (!changed) return mutation(card.workId);
       next.updatedAt = now;
       return mutation(card.workId, { update: rows({ cards: [next] }), insert: rows({ messages }), notifications });

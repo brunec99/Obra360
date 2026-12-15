@@ -160,7 +160,8 @@ function compose(report: WeeklyReport, options: WeeklyReportRenderOptions, fit: 
     [...report.routine.rows, ...report.sections.flatMap(s => s.rows)].some(row => clip(row.work, MAX.name).length > MAX.shortName);
 
   // Até seis tabelas: Prazo, Controles de obra, Entradas de nota (desde 07/12/2026, só com obra que registrou
-  // entrada na semana), Compras previstas (desde 09/12/2026, só com obra com compra prevista), SST e Uso do sistema.
+  // entrada na semana), Suprimentos (desde 15/12/2026, no lugar das Compras previstas de 09/12; só com
+  // contratação no cronograma), SST e Uso do sistema.
   const sections = report.sections.filter(section => fit.usage || section.key !== 'uso').slice(0, 6);
   const routineRows = report.routine.rows.slice(0, fit.maxRows);
   const routineMore = report.routine.rows.length - routineRows.length;

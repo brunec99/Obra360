@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildWeeklyReport, diaryCell, formatPp, purchasesByWork, weeklyPdfLink } from '../src/domain/weekly-report';
+import { buildWeeklyReport, diaryCell, formatPp, SUPPLY_REPORT_ROWS, supplyOverview, weeklyPdfLink } from '../src/domain/weekly-report';
 import { renderWeeklyReport } from '../src/domain/weekly-report-render';
-import type { PurchaseRow, PurchasesPortfolioResponse } from '../src/domain/purchases';
+import type { SupplyPortfolioResponse, SupplyRow, SupplyWorkSummary } from '../src/domain/supply';
 import { buildWeeklySummary, type WeeklyLine, type WeeklyWorkInput } from '../src/domain/weekly-summary';
 import type {
   DiaryWeek,
@@ -769,139 +769,219 @@ test('formatos e link do PDF (só https)', () => {
   assert.equal(weeklyPdfLink('não é endereço', WEEK), undefined);
 });
 
-// ─── Compras previstas (central de compras, 09/12/2026, regra 14 do modelo) ─────────────────────────
+// ─── Suprimentos (cronograma de suprimentos, 15/12/2026, regra 15 do modelo) ───────────────────────
 
-const purchaseRow = (over: Partial<PurchaseRow> & Pick<PurchaseRow, 'key' | 'workId' | 'status'>): PurchaseRow => ({
+/** Uma contratação já calculada (a conta é testada nos testes do domínio `supply`); só os campos que o e-mail lê. */
+const supplyRow = (over: Partial<SupplyRow> & Pick<SupplyRow, 'key' | 'workId' | 'situation'>): SupplyRow => ({
   workCode: 'TAU',
   workName: 'Tauá',
-  serviceId: 's1',
-  serviceName: 'Estrutura: torre',
-  packageId: 'aco',
-  packageName: 'Aço CA-50',
-  tag: 'mat',
-  leadTimeDays: 10,
-  leadTimeOverridden: false,
-  start: '2027-01-11',
-  dueDate: '2027-01-08',
-  startBy: '2026-12-23',
-  started: false,
+  itemId: 'aco',
+  itemName: 'Aço CA-50',
+  kind: 'mat',
+  front: '',
+  activities: [],
+  missingActivities: [],
+  hasDate: true,
+  need: '2027-01-11',
+  start: '2026-12-01',
+  leadDays: 28,
+  supplierConfirmed: true,
+  daysToStart: 3,
+  serviceStarted: false,
+  step: 'nao_iniciada',
+  together: [],
   ...over,
 });
-const purchaseCard = (status: 'todo' | 'doing' | 'done') => ({
-  id: `c-${status}`,
-  title: 'Comprar: Aço CA-50 · Estrutura: torre',
-  status,
-  responsibleId: 'u1',
-  responsibleName: 'Carla M.',
-  dueDate: '2027-01-08',
-  leadTimeDays: 10,
-  matchedBy: 'package' as const,
+const supplyWork = (workId: string, name: string, code: string, inSchedule = true): SupplyWorkSummary => ({
+  workId,
+  code,
+  name,
+  lobAvailable: true,
+  status: {
+    workId,
+    inSchedule,
+    totalServices: 10,
+    mappedServices: inSchedule ? 8 : 0,
+    outsideServices: 0,
+    unmappedServices: inSchedule ? 2 : 10,
+    calendarMissing: false,
+    missing: [],
+    excluded: [],
+  },
 });
-const PURCHASE_ROWS: PurchaseRow[] = [
-  // Tauá: duas atrasadas sem card, uma urgente com card em andamento, uma concluída e um serviço iniciado (fora da conta).
-  purchaseRow({ key: 'tau:s1:aco', workId: 'tau', status: 'atrasada', startBy: '2026-11-20', start: '2026-12-07', dueDate: '2026-12-04' }),
-  purchaseRow({
-    key: 'tau:s2:grua',
+const contract = (step: SupplyRow['step'], responsible = 'Suprimentos', nextAction = 'Cotar com 3 fornecedores') => ({
+  id: `k-${step}`,
+  workId: 'tau',
+  itemId: 'aco',
+  front: '',
+  step,
+  responsible,
+  nextAction,
+  createdBy: 'u1',
+  createdAt: '2026-12-01T10:00:00Z',
+  updatedBy: 'u1',
+  updatedAt: '2026-12-01T10:00:00Z',
+});
+const SUPPLY_ROWS: SupplyRow[] = [
+  // Tauá: duas atrasadas (uma com a etapa vencida), uma de até 30 dias com "cotar junto", uma contratada, um serviço
+  // iniciado (fora da conta), uma sem data e uma de mão de obra (fora: D8).
+  supplyRow({ key: 'tau|aco|', workId: 'tau', situation: 'atrasada', start: '2026-11-20', daysToStart: -8 }),
+  supplyRow({
+    key: 'tau|grua|',
     workId: 'tau',
-    status: 'atrasada',
-    packageId: 'grua',
-    packageName: 'Grua',
-    tag: 'eqp',
-    startBy: '2026-11-25',
+    itemId: 'grua',
+    itemName: 'Grua',
+    kind: 'eqp',
+    situation: 'atrasada',
+    step: 'cotacao',
+    stepDue: '2026-11-25',
+    start: '2026-11-02',
+    contract: contract('cotacao'),
   }),
-  purchaseRow({ key: 'tau:s3:aco', workId: 'tau', status: 'andamento', card: purchaseCard('doing') }),
-  purchaseRow({ key: 'tau:s4:aco', workId: 'tau', status: 'concluida', card: purchaseCard('done') }),
-  purchaseRow({ key: 'tau:s5:aco', workId: 'tau', status: 'iniciado', started: true }),
-  // Brizz: uma programada com card, dentro dos 12 meses.
-  purchaseRow({
-    key: 'brz:s1:aco',
+  supplyRow({
+    key: 'tau|esq|Fachada',
+    workId: 'tau',
+    itemId: 'esq',
+    itemName: 'Esquadrias',
+    front: 'Fachada',
+    situation: 'urgente',
+    start: '2026-12-15',
+    daysToStart: 17,
+    together: [{ workId: 'brz', workCode: 'BRZ', workName: 'Brizz', start: '2027-01-10', front: '' }],
+  }),
+  supplyRow({ key: 'tau|conc|', workId: 'tau', itemId: 'conc', itemName: 'Concreto', situation: 'contratada', step: 'contratada' }),
+  supplyRow({ key: 'tau|pis|', workId: 'tau', itemId: 'pis', itemName: 'Piso', situation: 'iniciado', serviceStarted: true }),
+  supplyRow({
+    key: 'tau|elev|',
+    workId: 'tau',
+    itemId: 'elev',
+    itemName: 'Elevador',
+    kind: 'eqp',
+    situation: 'sem_data',
+    hasDate: false,
+    need: undefined,
+    start: undefined,
+    leadDays: undefined,
+    daysToStart: undefined,
+    missingActivities: [{ activityId: 'a-elev', activityName: 'Montagem do elevador' }],
+  }),
+  supplyRow({ key: 'tau|mo|', workId: 'tau', itemId: 'mo', itemName: 'Empreiteira de alvenaria', kind: 'mo', situation: 'urgente' }),
+  // Brizz: uma programada com "cotar junto" de volta.
+  supplyRow({
+    key: 'brz|esq|',
     workId: 'brz',
     workCode: 'BRZ',
     workName: 'Brizz',
-    status: 'programada',
-    start: '2027-06-07',
-    startBy: '2027-05-20',
-    card: purchaseCard('todo'),
+    itemId: 'esq',
+    itemName: 'Esquadrias',
+    situation: 'programada',
+    start: '2027-01-10',
+    daysToStart: 43,
+    together: [{ workId: 'tau', workCode: 'TAU', workName: 'Tauá', start: '2026-12-15', front: 'Fachada' }],
   }),
 ];
-const purchasesResponse = (rows: PurchaseRow[] = PURCHASE_ROWS): PurchasesPortfolioResponse => ({
+const supplyResponse = (rows: SupplyRow[] = SUPPLY_ROWS): SupplyPortfolioResponse => ({
   available: true,
   today: '2026-11-28',
-  works: [
-    { workId: 'tau', code: 'TAU', name: 'Tauá', lobAvailable: true, servicesTotal: 5, servicesUnlinked: 1, canCreateCards: false },
-    { workId: 'brz', code: 'BRZ', name: 'Brizz', lobAvailable: true, servicesTotal: 3, servicesUnlinked: 0, canCreateCards: false },
-    { workId: 'bio', code: 'BIO', name: 'Bioma', lobAvailable: false, servicesTotal: 0, servicesUnlinked: 0, canCreateCards: false },
-  ],
-  packages: [],
+  catalog: { activities: [], items: [], recipe: [], overrides: [] },
+  works: [supplyWork('tau', 'Tauá', 'TAU'), supplyWork('brz', 'Brizz', 'BRZ'), supplyWork('bio', 'Bioma', 'BIO', false)],
   rows,
-  people: {},
-  canEdit: false,
+  orphans: [],
   failedWorks: [],
+  canEdit: false,
+  people: {},
 });
 
-test('compras previstas por obra: só as obras com compra na conta, em ordem de nome; sem leitura ou sem a migração, nada', () => {
-  const list = purchasesByWork(purchasesResponse());
+test('suprimentos: a aba sem filtro (material e equipamento, sem serviço iniciado); sem leitura ou sem a migração, nada', () => {
+  const overview = supplyOverview(supplyResponse())!;
+  assert.equal(overview.summary.total, 6, 'sem a mão de obra e sem o serviço iniciado');
+  assert.equal(overview.summary.bySituation.atrasada, 2);
+  assert.equal(overview.summary.bySituation.iniciado, 0);
+  assert.equal(overview.summary.together, 2);
   assert.deepEqual(
-    list.map(item => [item.name, item.summary.late, item.summary.withoutCard, item.summary.urgent, item.summary.planned]),
-    [
-      ['Brizz', 0, 0, 0, 1],
-      ['Tauá', 2, 2, 0, 3],
-    ],
+    overview.summary.next.map(row => row.key),
+    ['tau|grua|', 'tau|aco|', 'tau|esq|Fachada', 'brz|esq|'],
+    'atrasadas, até 30 dias e programadas, por "começar até"; sem contratada nem sem data',
   );
-  // Concluída e serviço iniciado não contam em nada (regra 8), mas saem no rodapé da aba.
-  assert.equal(list[1].summary.done, 1);
-  assert.equal(list[1].summary.started, 1);
-  assert.deepEqual(purchasesByWork(undefined), []);
-  assert.deepEqual(purchasesByWork({ available: false, message: 'sem migração' }), []);
+  assert.equal(overview.worksInSchedule, 2);
+  assert.deepEqual(overview.byWork('atrasada'), [{ name: 'Tauá', count: 2 }]);
+  assert.equal(supplyOverview(undefined), undefined);
+  assert.equal(supplyOverview({ available: false, message: 'sem migração' }), undefined);
 });
 
-test('seção "Compras previstas": uma linha por obra, tons nos números, total no rodapé e a legenda; fora sem compra', () => {
-  const report = buildWeeklyReport(sources({ purchases: purchasesResponse() }));
-  const compras = section(report.sections, 'compras')!;
-  assert.equal(compras.title, 'Compras previstas');
-  assert.equal(compras.note, 'retrato de hoje, pela Linha de Balanço');
-  assert.deepEqual(compras.columns, ['Atrasadas', 'Sem card', 'Urgentes', 'Previstas · 12 meses']);
+test('seção "Suprimentos": uma linha por contratação, tons na situação, etapa com responsável, cotar junto e as notas', () => {
+  const report = buildWeeklyReport(sources({ supply: supplyResponse() }));
+  const suprimentos = section(report.sections, 'suprimentos')!;
+  assert.equal(suprimentos.title, 'Suprimentos');
+  assert.equal(suprimentos.note, 'próximas contratações, retrato de hoje');
+  assert.deepEqual(suprimentos.columns, ['Começar até', 'Situação', 'Etapa', 'Cotar junto']);
   assert.deepEqual(
-    compras.rows.map(row => row.work),
-    ['Brizz', 'Tauá'],
+    suprimentos.rows.map(row => row.work),
+    ['TAU · Grua', 'TAU · Aço CA-50', 'TAU · Esquadrias (Fachada)', 'BRZ · Esquadrias'],
   );
-  assert.deepEqual(cells(compras, 'Tauá'), [{ main: '2', tone: 'bad' }, { main: '2', tone: 'warn' }, { main: '0' }, { main: '3' }]);
-  assert.deepEqual(cells(compras, 'Brizz'), [{ main: '0' }, { main: '0' }, { main: '0' }, { main: '1' }]);
-  assert.equal(compras.footnotes[0], 'Total: 2 atrasadas, 2 sem card, 0 urgentes e 4 previstas nos próximos 12 meses.');
-  assert.match(compras.footnotes[1], /^Atrasada: "começar até" passou/);
-  // Vem depois das entradas de nota e antes da SST (ordem do e-mail).
+  assert.deepEqual(cells(suprimentos, 'TAU · Grua'), [
+    { main: '02/11/2026', detail: 'necessidade 11/01/2027 · 28 d.u.' },
+    { main: 'Atrasada', tone: 'bad', detail: 'etapa até 25/11/2026' },
+    { main: 'Cotação', detail: 'Suprimentos · Cotar com 3 fornecedores' },
+    { main: '—' },
+  ]);
+  assert.deepEqual(cells(suprimentos, 'TAU · Aço CA-50')?.[1], { main: 'Atrasada', tone: 'bad', detail: 'há 8 dias' });
+  assert.deepEqual(cells(suprimentos, 'TAU · Esquadrias (Fachada)')?.slice(1), [
+    { main: 'Começar em até 30 dias', tone: 'warn', detail: 'em 17 dias' },
+    { main: 'Não iniciada' },
+    { main: 'BRZ' },
+  ]);
+  assert.equal(
+    suprimentos.footnotes[0],
+    'Total: 6 contratações de material e equipamento em 2 obras do cronograma: 2 atrasadas, 1 a começar em até 30 dias, 1 programada, 1 contratada e 1 sem data.',
+  );
+  assert.equal(suprimentos.footnotes[1], 'Cotar junto: 2 contratações têm o mesmo insumo em outra obra com "começar até" a até 60 dias.');
+  assert.equal(
+    suprimentos.footnotes[2],
+    'Sem data: 1 contratação (Tauá), por falta de atividade do macrofluxo padrão na Linha de Balanço.',
+  );
+  assert.match(suprimentos.footnotes.at(-1)!, /^"Começar até" = necessidade em obra/);
+  // Vem depois dos controles (e das entradas de nota) e antes da SST (ordem do e-mail).
   const keys = report.sections.map(item => item.key);
-  assert.ok(keys.indexOf('compras') > keys.indexOf('controles'));
-  assert.ok(keys.indexOf('compras') < keys.indexOf('sst'));
-  // Ponto de atenção: atrasadas e sem card, com a obra.
+  assert.ok(keys.indexOf('suprimentos') > keys.indexOf('controles'));
+  assert.ok(keys.indexOf('suprimentos') < keys.indexOf('sst'));
+  // Ponto de atenção: atrasadas e as de até 30 dias, com a obra.
   assert.ok(
-    report.attention.includes('Compras previstas: 2 atrasadas (Tauá); 2 sem card no Quadro de Restrições (Tauá).'),
+    report.attention.includes('Suprimentos: 2 contratações atrasadas (Tauá); 1 a começar em até 30 dias (Tauá).'),
     report.attention.join('\n'),
   );
-  // Sem leitura (ou sem a migração 0071) a parte some do e-mail, sem mexer no resto.
-  for (const purchases of [undefined, { available: false as const, message: 'Aplique a migração 0071.' }]) {
-    const without = buildWeeklyReport(sources({ purchases }));
-    assert.equal(section(without.sections, 'compras'), undefined);
-    assert.ok(!without.attention.some(item => item.startsWith('Compras previstas')));
+  // Sem leitura (ou sem a migração 0078) a parte some do e-mail, sem mexer no resto.
+  for (const supply of [undefined, { available: false as const, message: 'Aplique a migração 0078.' }]) {
+    const without = buildWeeklyReport(sources({ supply }));
+    assert.equal(section(without.sections, 'suprimentos'), undefined);
+    assert.ok(!without.attention.some(item => item.startsWith('Suprimentos')));
   }
-  // Uma obra só com compra: sem o total; nada atrasado nem sem card: sem ponto de atenção.
-  const one = buildWeeklyReport(sources({ purchases: purchasesResponse([PURCHASE_ROWS[5]]) }));
-  const only = section(one.sections, 'compras')!;
-  assert.deepEqual(
-    only.rows.map(row => row.work),
-    ['Brizz'],
-  );
-  assert.equal(only.footnotes.length, 1);
-  assert.ok(!one.attention.some(item => item.startsWith('Compras previstas')));
+  // Só contratada: a seção sai sem linhas, com as notas; nada atrasado nem de até 30 dias: sem ponto de atenção.
+  const one = buildWeeklyReport(sources({ supply: supplyResponse([SUPPLY_ROWS[3]]) }));
+  const only = section(one.sections, 'suprimentos')!;
+  assert.deepEqual(only.rows, []);
+  assert.match(only.footnotes[0], /^Total: 1 contratação de material e equipamento/);
+  assert.ok(!one.attention.some(item => item.startsWith('Suprimentos')));
+  // Nada no cronograma: a seção fica fora.
+  assert.equal(section(buildWeeklyReport(sources({ supply: supplyResponse([]) })).sections, 'suprimentos'), undefined);
 });
 
-test('e-mail: a seção de compras sai inteira junto com as outras cinco (seis tabelas)', () => {
-  const report = buildWeeklyReport(sources({ purchases: purchasesResponse() }));
+test('seção "Suprimentos": no máximo dez contratações, com "E mais N" nas notas', () => {
+  const many = Array.from({ length: SUPPLY_REPORT_ROWS + 3 }, (_, index) =>
+    supplyRow({ key: `tau|i${index}|`, workId: 'tau', itemId: `i${index}`, itemName: `Insumo ${index + 1}`, situation: 'programada' }),
+  );
+  const suprimentos = section(buildWeeklyReport(sources({ supply: supplyResponse(many) })).sections, 'suprimentos')!;
+  assert.equal(suprimentos.rows.length, SUPPLY_REPORT_ROWS);
+  assert.ok(suprimentos.footnotes.includes('E mais 3 contratações a fazer na aba Suprimentos do Dashboard geral.'));
+});
+
+test('e-mail: a seção de suprimentos sai inteira junto com as outras cinco (seis tabelas)', () => {
+  const report = buildWeeklyReport(sources({ supply: supplyResponse() }));
   const email = renderWeeklyReport(report);
-  assert.match(email.text, /COMPRAS PREVISTAS \(retrato de hoje, pela Linha de Balanço\)/);
-  assert.match(email.text, /- Tauá: Atrasadas: 2; Sem card: 2; Urgentes: 0; Previstas · 12 meses: 3/);
-  assert.match(email.html, /Compras previstas/);
-  // A última tabela (uso do sistema) continua no e-mail: o teto de tabelas subiu para seis.
+  assert.match(email.text, /SUPRIMENTOS \(próximas contratações, retrato de hoje\)/);
+  assert.match(email.text, /- TAU · Grua: Começar até: 02\/11\/2026 \(necessidade 11\/01\/2027 · 28 d\.u\.\); Situação: Atrasada/);
+  assert.match(email.html, /Suprimentos/);
+  // A última tabela (uso do sistema) continua no e-mail: o teto de tabelas é seis.
   const uso = section(report.sections, 'uso');
   if (uso) assert.ok(email.text.includes(uso.title.toUpperCase()));
 });

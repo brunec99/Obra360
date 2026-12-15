@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { LOB_TABLES, parseLobCommand, planLobCommand, type LobContext, type LobMutation } from '../src/application/use-cases/lob-commands';
 import { buildLobHistoryEntry, describeLobHistory } from '../src/application/use-cases/lob-history';
 import { emptyLobData, type FlowService, type LobActivity, type LobData, type ServiceFlow } from '../src/domain/lob';
-import { flowChangedSince, flowSyncLines, planFlowSync } from '../src/domain/lob-flow-sync';
+import { flowChangedSince, flowChangeTouchesLob, flowSyncLines, planFlowSync, withoutStandardActivity } from '../src/domain/lob-flow-sync';
 
 /** Atualizar a Linha de Balanço pelo fluxo (03/12/2026). Obra com três pavimentos (P1 a P3), fluxo
  * Estrutura (10 d) → Alvenaria (10 d, espera 5) → Contrapiso (5 d), lançado de baixo para cima a partir da
@@ -297,4 +297,79 @@ test('histórico: a atualização pelo fluxo aparece com os números', () => {
     describeLobHistory(record, names).text,
     /^Atualizou a Linha de Balanço pelo fluxo Residencial \(3 blocos novos.*linha de base automática/,
   );
+});
+
+// ─── Atividade padrão do serviço (cronograma de suprimentos, 15/12/2026, regra 11) ──────────────────
+
+const std = (service: FlowService, standardActivityId: string): FlowService => ({ ...service, standardActivityId });
+
+test('launch_flow guarda a atividade padrão de cada serviço na foto do lançamento', () => {
+  const data = launched([std(EST, 'ap-estrutura-de-concreto'), ALV, CON]);
+  assert.deepEqual(
+    data.launches[0].params.flowServices?.map(s => [s.id, s.standardActivityId]),
+    [
+      ['f-est', 'ap-estrutura-de-concreto'],
+      ['f-alv', undefined],
+      ['f-con', undefined],
+    ],
+  );
+  // A Linha de Balanço não leva a atividade: os pacotes nascem como sempre.
+  assert.deepEqual(
+    data.services.map(s => s.name),
+    ['Estrutura', 'Alvenaria', 'Contrapiso'],
+  );
+});
+
+test('sync_flow: mudar só a atividade padrão não é mudança do fluxo para a obra', () => {
+  const data = launched();
+  const f = flow([std(EST, 'ap-estrutura-de-concreto'), std(ALV, 'ap-alvenaria'), CON], 2);
+  // A revisão subiu, mas a conta não tem nada a fazer: a tela não pergunta e o servidor recusa.
+  assert.ok(flowChangedSince(f, data.launches));
+  const p = plan(data, f);
+  assert.equal(p.empty, true);
+  assert.deepEqual(flowSyncLines(p.report), []);
+  assert.throws(() => sync(data, f), { message: 'A Linha de Balanço já está igual ao fluxo Residencial.' });
+  // Trocar a atividade de um serviço que já tinha uma também não muda nada.
+  const ligado = launched([std(EST, 'ap-estrutura-de-concreto'), ALV, CON]);
+  assert.equal(plan(ligado, flow([std(EST, 'ap-contencao'), ALV, CON], 2)).empty, true);
+  assert.equal(plan(ligado, flow([EST, ALV, CON], 2)).empty, true);
+  // Lançamento antigo, sem a foto: a obra já igual ao fluxo segue sem nada a mudar.
+  const antigo = {
+    ...data,
+    launches: data.launches.map(l => ({ ...l, params: { ...l.params, flowRevision: undefined, flowServices: undefined } })),
+  };
+  assert.equal(plan(antigo, f).empty, true);
+});
+
+test('sync_flow com mudança de verdade leva a atividade padrão na foto nova, sem mexer no pacote por ela', () => {
+  const data = launched();
+  const f = flow([std(EST, 'ap-estrutura-de-concreto'), { ...ALV, durationDays: 12 }, CON], 2);
+  const m = sync(data, f);
+  assert.equal(m.update.services.length, 0);
+  assert.deepEqual(plan(data, f).report.restyled, []);
+  const snapshot = m.update.launches[0].params.flowServices!;
+  assert.equal(snapshot.find(s => s.id === 'f-est')?.standardActivityId, 'ap-estrutura-de-concreto');
+  assert.equal(m.update.launches[0].params.flowRevision, 2);
+});
+
+test('flowChangeTouchesLob: o editor do fluxo só oferece "Atualizar a Linha de Balanço" quando muda algo além da atividade', () => {
+  const doc = (services: FlowService[], over: Partial<ServiceFlow> = {}) => ({
+    name: 'Residencial',
+    direction: 'bottom_up' as const,
+    services,
+    ...over,
+  });
+  const before = doc([EST, ALV, CON]);
+  assert.equal(flowChangeTouchesLob(before, doc([std(EST, 'ap-estrutura-de-concreto'), ALV, CON])), false);
+  assert.equal(flowChangeTouchesLob(doc([std(EST, 'a')]), doc([std(EST, 'b')])), false);
+  // Campo ausente e indefinido são a mesma coisa.
+  assert.equal(flowChangeTouchesLob(before, doc([{ ...EST, standardActivityId: undefined }, ALV, CON])), false);
+  assert.equal(flowChangeTouchesLob(before, doc([EST, { ...ALV, durationDays: 12 }, CON])), true);
+  assert.equal(flowChangeTouchesLob(before, doc([std(EST, 'a'), { ...ALV, name: 'Alvenaria de vedação' }, CON])), true);
+  assert.equal(flowChangeTouchesLob(before, doc([EST, ALV, CON], { name: 'Residencial 2' })), true);
+  assert.equal(flowChangeTouchesLob(before, doc([EST, ALV, CON], { direction: 'top_down' })), true);
+  // A cópia sem a atividade não mexe no fluxo original.
+  const original = [std(EST, 'ap-estrutura-de-concreto')];
+  assert.deepEqual(withoutStandardActivity(original), [EST]);
+  assert.equal(original[0].standardActivityId, 'ap-estrutura-de-concreto');
 });

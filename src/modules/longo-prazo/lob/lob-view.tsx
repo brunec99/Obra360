@@ -86,7 +86,7 @@ import { CRITICAL_COLOR, ZOOM_SCALE_MAX, ZOOM_SCALE_MIN, ZOOM_SCALE_STEP, signed
 import { LobTable } from './lob-table';
 import { LobTaskDialog } from './lob-task-dialog';
 import { useServiceRestrictions } from './service-restrictions';
-import { useServicePackages } from './service-packages';
+import { SupplyStandardsWarning, useSupplyWork } from './supply-standards';
 import { LobLocalsPanel } from './lob-locals-panel';
 import { LobLaunchDialog } from './lob-launch-dialog';
 import { LobBaselinesPanel } from './lob-baselines-panel';
@@ -631,9 +631,6 @@ function LobViewInner({ workId }: { workId: string }) {
   const canPend = hasSectionAccess('restricoes', { developer, modules });
   // Restrições de cada serviço, para o painel do bloco (24/11/2026): cards do quadro ligados a serviços.
   const restrictions = useServiceRestrictions(workId, canPend);
-  // Pacotes de compra de cada serviço, para o painel do bloco (09/12/2026, central de compras). Quem abre a
-  // Linha de Balanço tem o módulo Longo prazo, que a rota aceita; sem a migração 0071 a seção não aparece.
-  const purchases = useServicePackages(workId, true);
   const [pending, setPending] = useState<PendingSource>();
 
   const ready = context.state === 'ready' ? context : undefined;
@@ -650,6 +647,10 @@ function LobViewInner({ workId }: { workId: string }) {
     setSeenSync(sync);
     if (sync === 'saved' || sync === 'error') setHistoryToken(t => t + 1);
   }
+  // Cronograma de suprimentos da obra (15/12/2026): o aviso do macrofluxo padrão e a aba Suprimentos do painel do
+  // bloco. Quem abre a Linha de Balanço tem o módulo Longo prazo, que a rota aceita; sem acesso, sem a migração 0078
+  // ou com falha, nada aparece. Relê depois de cada gravação da obra (as datas das compras saem dos blocos).
+  const supply = useSupplyWork(workId, true, historyToken);
 
   const percents = useMemo(() => (data ? measuredPercents(data.measurements, data.items) : {}), [data]);
   const measurementDates = useMemo(
@@ -1661,6 +1662,12 @@ function LobViewInner({ workId }: { workId: string }) {
             ligações) enquanto a tela estiver aberta. Duração, dependências, equipe e datas reais se editam no painel do bloco selecionado.
           </p>
           <p>
+            <strong>Macrofluxo padrão.</strong> Nas obras do cronograma de suprimentos, o aviso amarelo acima dos indicadores diz quais
+            atividades do macrofluxo padrão faltam nesta Linha de Balanço e quais compras ficam sem data por isso; o que não faz parte da
+            obra se marca como “não se aplica”. Na aba <strong>Suprimentos</strong> do painel do bloco ficam a atividade padrão do serviço,
+            os insumos que ela leva nesta obra, com a situação de cada compra, e as exceções só desta obra.
+          </p>
+          <p>
             <strong>Arrastar: Pacote ou Bloco.</strong> Em <strong>Pacote</strong> (o padrão), clicar num bloco destaca o serviço em todos
             os locais, e arrastar qualquer bloco dele (ou usar as setas ← →, com Shift para uma semana) move todos os blocos do serviço
             juntos, o mesmo número de dias úteis; as sucessoras são empurradas quando preciso. Para trás, o pacote para quando o primeiro
@@ -1711,6 +1718,8 @@ function LobViewInner({ workId }: { workId: string }) {
           </button>
         </Callout>
       )}
+      {/* O que falta do macrofluxo padrão nesta obra (15/12/2026, pedido do usuário para o Bioma). */}
+      <SupplyStandardsWarning supply={supply} workId={workId} readOnly={readOnly} onOpenCalendar={() => setPanel('calendar')} />
 
       {/* Indicadores */}
       <div data-tour="longo-lob-indicadores" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
@@ -2304,7 +2313,7 @@ function LobViewInner({ workId }: { workId: string }) {
           }
           onEditPackage={onEditPackage ? () => onEditPackage(selected.serviceId) : undefined}
           restrictions={canPend ? restrictions.state : undefined}
-          purchases={purchases}
+          supply={supply}
           workId={workId}
         />
       )}

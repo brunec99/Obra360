@@ -234,6 +234,25 @@ Claudia: `src/application/use-cases/agent-restriction-tools.ts`, `src/infrastruc
 
 ## Etiqueta EQP e pacote de compra no card (09/12/2026)
 
+> **15/12/2026: o pacote de compra saiu do card** (regra 14 do [Cronograma de suprimentos](cronograma-suprimentos.md#quadro-de-restrições-14-o-quadro-volta-a-ser-só-da-obra)).
+> O Quadro de Restrições voltou a ser só da obra. Saíram estas partes:
+>
+> - o campo "Pacote de compra" do formulário, do card aberto e do card;
+> - a obrigatoriedade no card MAT ou EQP ligado a serviço;
+> - o filtro "Pacote" (`?pacote=` de links antigos é ignorado);
+> - a lead time sugerida pelo pacote;
+> - os pacotes da resposta de `GET /api/pendencias`;
+> - o campo `pacote` das ferramentas de restrição da Claudia.
+>
+> `create_card` e `update_card` não aceitam mais `packageId`, e um valor que ainda chegue é ignorado. Trocar a
+> etiqueta no card aberto voltou a gravar na hora. A coluna `pending_cards.package_id` fica no banco sem uso: o
+> código não lê nem grava. Os 2 cards do Bioma que têm pacote continuam como estão, com o valor guardado e nada na
+> tela. A mensagem de banco sem migração passou a ser "Aplique as migrações 0064_pending_card_tag.sql e
+> 0071_purchase_packages.sql no Supabase para gravar a etiqueta das restrições (a EQP vem da 0071).".
+> **A etiqueta EQP continua.** A antecedência das contratações de material e equipamento de todas as obras fica
+> no cronograma de suprimentos (aba Suprimentos do Dashboard geral). O texto abaixo é o registro de 09/12: vale para
+> a etiqueta EQP, e não vale mais para o pacote.
+
 Regra 12 do modelo "Central de compras · fase 1", aprovado em 09/12/2026 ([Central de compras](central-compras.md)).
 Resolve a dúvida deixada em 01/12 ("equipamento dentro de MAT"): **equipamento comprado ou locado passa a ter
 etiqueta própria, EQP** (decisão 1 do modelo). **Contrato, regras, banco, rotas, formulário, card aberto, chip e

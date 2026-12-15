@@ -505,6 +505,7 @@ Um fluxo de serviços é o molde da empresa: a sequência padrão de serviços d
 - O nome do fluxo é editado direto no título. A pill ao lado alterna o sentido padrão do lançamento ("Base → topo" ou "Topo → base").
 - A rede acima da tabela é desenhada sozinha a partir da coluna "Depois de": cada cartão é um serviço (cor, duração por local e equipe), as setas são as dependências com a espera escrita no meio, e o serviço inicial tem contorno azul. Não há o que arrastar nela.
 - Na tabela, cada linha é um serviço: setas para reordenar, nome, cor (clique no quadrado para escolher uma das oito cores), duração por local em dias úteis (os do calendário da obra em que o fluxo for lançado), equipe (com sugestões das equipes cadastradas na obra), unidade e "Depois de": as predecessoras, cada uma com a espera em dias úteis ("+5 d"; pode ser negativa, para antecipar). O "+" na coluna adiciona uma predecessora; só aparecem os serviços que não fechariam um ciclo. Toda dependência é término → início no mesmo local.
+- Coluna **"Atividade padrão"** (desde 15/12/2026, cronograma de suprimentos; aparece para quem lê o macrofluxo padrão): liga cada serviço do fluxo a uma atividade do macrofluxo padrão. A obra lançada por esse fluxo já nasce com o de-para feito para o cronograma de suprimentos (seção "Cronograma de suprimentos na Linha de Balanço").
 - "Adicionar serviço" cria uma linha nova; as ações da linha duplicam ou excluem o serviço.
 - "Duplicar" copia o fluxo inteiro ("(cópia)" no nome); "Excluir" apaga o fluxo (as obras onde ele foi lançado não mudam).
 - Depois de salvar uma alteração de um fluxo já lançado, aparece o aviso "Este fluxo já foi lançado nesta obra" com o atalho "Atualizar a Linha de Balanço", e os nomes das outras obras em que ele foi lançado.
@@ -946,15 +947,13 @@ Com o custo de todos os pacotes com blocos apropriado, o avanço físico, o prev
   },
   {
     id: 'longo-prazo-bloco-linhas-restricoes-detalhes',
-    title:
-      'Linha de Balanço: datas da linha de base, linhas vermelhas do bloco, restrições e pacotes de compra do serviço e janela de detalhes',
+    title: 'Linha de Balanço: datas da linha de base, linhas vermelhas do bloco, restrições e suprimentos do serviço e janela de detalhes',
     summary:
       '"Informações da tarefa" (clique no bloco): datas, duração, predecessoras, medição, restrições e anotações; linha de base na Tabela; linhas do que prende o bloco.',
     keywords: [
+      'suprimentos no painel do bloco',
+      'aba suprimentos do bloco',
       'pacotes de compra no painel',
-      'pacote de compra do serviço',
-      'ligar outro pacote',
-      'criar card da compra no bloco',
       'linhas vermelhas',
       'linha vermelha fina',
       'o que prende o bloco',
@@ -986,11 +985,11 @@ Desde 24/11/2026, ao clicar num bloco da visão "Linha de Balanço", o gráfico 
 
 ## Restrições do serviço na janela da tarefa
 
-Na aba **"Restrições"** da janela "Informações da tarefa", a lista **"Restrições do serviço (N em aberto)"** mostra os cards do Quadro de Restrições (aba 1.4) ligados ao serviço do bloco: título, etiqueta (MAT, EQP, MO, SST, Método ou "Sem etiqueta", desde 01/12/2026; EQP desde 09/12/2026) e, no card de compra, o pacote, sinal de prazo ("Atrasada…", "Começa em…"), coluna, data de entrega, "começar até", responsável, motivo da pausa e o começo da descrição. Clicar no título abre o card no quadro. As concluídas e canceladas ficam em "Ver N já concluídas ou canceladas". As restrições são do **serviço inteiro**, em todos os locais, como o botão "Criar pendência" do rodapé da janela, e a lista atualiza quando um card é criado por ele ou pela Claudia. Restrições avulsas ou ligadas a tarefas do médio prazo não aparecem aqui: estão no quadro. A lista só existe para quem tem o Quadro de Restrições liberado.
+Na aba **"Restrições"** da janela "Informações da tarefa", a lista **"Restrições do serviço (N em aberto)"** mostra os cards do Quadro de Restrições (aba 1.4) ligados ao serviço do bloco: título, etiqueta (MAT, EQP, MO, SST, Método ou "Sem etiqueta", desde 01/12/2026; EQP desde 09/12/2026), sinal de prazo ("Atrasada…", "Começa em…"), coluna, data de entrega, "começar até", responsável, motivo da pausa e o começo da descrição. Clicar no título abre o card no quadro. As concluídas e canceladas ficam em "Ver N já concluídas ou canceladas". As restrições são do **serviço inteiro**, em todos os locais, como o botão "Criar pendência" do rodapé da janela, e a lista atualiza quando um card é criado por ele ou pela Claudia. Restrições avulsas ou ligadas a tarefas do médio prazo não aparecem aqui: estão no quadro. A lista só existe para quem tem o Quadro de Restrições liberado.
 
-## Pacotes de compra na janela da tarefa (desde 09/12/2026)
+## Suprimentos na janela da tarefa (desde 15/12/2026)
 
-Na mesma aba "Restrições", acima das restrições, a seção **"Pacotes de compra"** mostra, para quem tem o módulo Compras ou edita a Linha de Balanço, os pacotes de compra ligados ao **serviço** do bloco (a ligação é do serviço inteiro na obra, não do pavimento): o nome do pacote com a etiqueta (MAT ou EQP), o lead time em dias úteis, o **"começar até"** da compra (a véspera útil do início do primeiro bloco do serviço menos o lead time, no calendário da obra) e o card do Quadro de Restrições dessa compra, ou **"sem card"** com o botão **"Criar card"**, que abre o formulário do quadro já preenchido ("Comprar: pacote · serviço", etiqueta, pacote, serviço, lead time). O botão **"+ Ligar outro pacote"** liga mais um pacote ao serviço, com o lead time próprio, e o "x" de cada linha desliga; as duas ações entram no histórico da Linha de Balanço. Quem tem só o papel consulta vê a seção sem os botões. Serviço marcado "Não precisa de compra" (na tela "Ligar serviços" da aba Compras) mostra essa marca no lugar dos pacotes. O que se vê aqui é o mesmo da aba Compras do Dashboard geral, uma obra e um serviço por vez (seções da tela "Compras").
+A aba **"Suprimentos"** da janela "Informações da tarefa" substituiu a seção "Pacotes de compra" da central de compras (09/12 a 15/12/2026). Ela aparece nas obras com o cronograma de suprimentos disponível e mostra, para o **serviço** do bloco: a **atividade do macrofluxo padrão** a que ele está ligado (quem edita a obra troca a atividade ou marca "Fora do padrão"), os **insumos** dessa atividade nesta obra, cada um com a sua contratação ("começar até", situação e etapa registrada), e as **exceções da obra** ("Acrescentar insumo só nesta obra…", "Tirar desta obra", "Voltar a levar"). As gravações são na hora, fora do OK. O que se vê aqui é o mesmo da aba Suprimentos do Dashboard geral, uma obra e um serviço por vez (seções da tela "Suprimentos").
 
 ## Informações da tarefa (um clique no bloco, desde 10/12/2026)
 
@@ -998,7 +997,8 @@ Um clique num bloco do gráfico (sem arrastar), Enter com o bloco em foco, dois 
 - **Geral**: Início, Duração (dias úteis) e Término. Mudar o término refaz a duração pelos dias úteis do calendário da obra; mudar o início mantém a duração. Se as predecessoras não deixam começar tão cedo, um aviso diz a data mínima (o bloco vai para ela ao aplicar). Embaixo, a linha de base (início, término, desvio) e Equipe e Unidade, que valem para o serviço inteiro.
 - **Predecessoras (N)**: tabela com tarefa (serviço · local), tipo (Término-a-início ou "Equipe segue"), término da predecessora e espera em dias úteis (negativa antecipa), editável, e a lixeira para retirar. Para acrescentar, o campo "buscar predecessora…", a espera e "Adicionar" (a linha nova leva a marca "nova"). Embaixo, as sucessoras e quantos blocos acompanham. Clicar no nome de uma predecessora ou sucessora abre a janela dela (só sem alteração pendente).
 - **Medição**: situação (previsto até hoje × medido, atraso e motivo informado), Início real e Término real (corrigir ou limpar) e as fotos da última medição.
-- **Restrições** (para quem tem o Quadro ou Compras): pacotes de compra e restrições do serviço. Os pacotes gravam na hora, fora do OK.
+- **Restrições** (para quem tem o Quadro de Restrições): as restrições do serviço.
+- **Suprimentos** (desde 15/12/2026, nas obras com o cronograma de suprimentos): a atividade padrão do serviço, os insumos e as contratações. Grava na hora, fora do OK.
 - **Anotações**: a observação do bloco.
 
 **OK** aplica tudo de uma vez, nesta ordem: ligações retiradas, esperas mudadas, ligações novas, o bloco (início, duração, datas reais e observação) e o serviço (equipe e unidade). As sucessoras são empurradas só se o novo término chegar nelas. Vira **um passo só no Ctrl+Z**, que volta as datas de todos os blocos que andaram e as ligações. Um aviso "Tarefa atualizada" diz quantos blocos mudaram de data. **Cancelar**, Esc ou o "X" fecham; com algo mexido, perguntam "Descartar as alterações?". Clique fora não fecha. No rodapé: "Criar pendência" (quem tem o Quadro), "Editar o pacote" (datas liberadas no cadeado) e "Excluir bloco"; os dois primeiros esperam o OK ou o Cancelar se houver alteração. Em consulta, tudo aparece sem edição e o botão é "Fechar".

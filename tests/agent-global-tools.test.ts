@@ -322,8 +322,9 @@ test('GLOBAL_TOOL_SPECS: as sete ferramentas da obra com `obra`, as novas e as d
       'consultar_estoque',
       'consultar_fvs',
       'consultar_lista_presenca',
-      // 09/12/2026: a central de compras (aba Compras do Dashboard geral).
-      'listar_compras_previstas',
+      // 15/12/2026: o cronograma de suprimentos (aba Suprimentos do Dashboard geral), no lugar de
+      // listar_compras_previstas, da central de compras de 09/12/2026.
+      'consultar_suprimentos',
     ],
   );
   assert.ok(GLOBAL_TOOL_SPECS.includes(TERMINALITY_TOOL_SPEC));

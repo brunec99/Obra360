@@ -38,7 +38,7 @@ export class PendingUnavailableError extends Error {
   }
 }
 const TAG_MIGRATION =
-  'Aplique as migrações 0064_pending_card_tag.sql e 0071_purchase_packages.sql no Supabase para gravar a etiqueta e o pacote de compra das restrições.';
+  'Aplique as migrações 0064_pending_card_tag.sql e 0071_purchase_packages.sql no Supabase para gravar a etiqueta das restrições (a EQP vem da 0071).';
 /** Outra gravação chegou antes (id já usado, registro apagado no meio tempo). */
 export class PendingConflictError extends Error {
   constructor() {
@@ -79,8 +79,9 @@ type CardRow = {
   title: string;
   /** Migração 0064; nulo nos cards anteriores a ela. */
   tag: string | null;
-  /** Migração 0071 (09/12/2026); nulo nos cards sem pacote de compra. Ausente da linha sem a migração. */
-  package_id?: string | null;
+  // `package_id` (0071, pacote de compra da central de compras de 09/12/2026) segue na tabela sem uso desde
+  // 15/12/2026: o `select('*')` traz a coluna, a conversão a ignora, e a gravação não a manda (o `update` só mexe
+  // nas colunas enviadas, então os cards que tinham pacote ficam com ele no banco, intocado).
   description: string | null;
   status: PendingCard['status'];
   status_reason: string | null;
@@ -131,7 +132,6 @@ export const pendingFromRow = {
     title: r.title,
     // Valor fora da lista (ou coluna ausente, sem a 0064) vira "sem etiqueta", nunca erro de leitura.
     ...(isPendingTag(r.tag) ? { tag: r.tag } : {}),
-    ...optional('packageId', r.package_id),
     ...optional('description', r.description || null),
     status: r.status,
     ...optional('statusReason', r.status_reason || null),
@@ -187,7 +187,6 @@ export const pendingToRow = {
     work_id: c.workId,
     title: c.title,
     tag: c.tag ?? null,
-    package_id: c.packageId ?? null,
     description: c.description ?? null,
     status: c.status,
     status_reason: c.statusReason ?? null,

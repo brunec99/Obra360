@@ -754,3 +754,19 @@ test('fromLongTermPlan: a espera das predecessoras do Planejador é em dias corr
   const imported = fromLongTermPlan(doc, W, NOW, newId);
   assert.deepEqual(cascade(imported.activities, imported.dependencies), []);
 });
+
+test('validateFlowDocument guarda a atividade padrão do serviço (texto de 1 a 80 caracteres) e descarta o resto', () => {
+  const flow = validateFlowDocument(
+    rawFlow([
+      rawService('a', 'Estrutura', 10, { standardActivityId: ' ap-estrutura-de-concreto ' }),
+      rawService('b', 'Alvenaria', 8, { standardActivityId: '  ', predecessors: [{ serviceId: 'a', lagDays: 0 }] }),
+      rawService('c', 'Contrapiso', 5, { standardActivityId: 'x'.repeat(81), predecessors: [{ serviceId: 'b', lagDays: 0 }] }),
+      rawService('d', 'Pintura', 5, { standardActivityId: 42, predecessors: [{ serviceId: 'c', lagDays: 0 }] }),
+    ]),
+  );
+  assert.deepEqual(
+    flow.services.map(s => s.standardActivityId),
+    ['ap-estrutura-de-concreto', undefined, undefined, undefined],
+  );
+  assert.ok(!('standardActivityId' in flow.services[1]));
+});

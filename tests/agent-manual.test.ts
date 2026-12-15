@@ -13,7 +13,7 @@ import {
 import { MODULES } from '../src/application/module-access';
 import { NON_FULFILLMENT_CAUSES } from '../src/domain/entities';
 import { STOCK_ENTRY_NOTICE_PERMISSION, STOCK_ENTRY_STATUS_LABEL } from '../src/domain/stock-entry';
-import { PURCHASE_STATUS_LABELS } from '../src/domain/purchases';
+import { SUPPLY_SITUATION_LABELS } from '../src/domain/supply';
 import { AGENT_TOOL_SPECS, runAgentTool, type ToolContext } from '../src/application/use-cases/agent-tools';
 import { AGENT } from '../src/modules/agente/agent-identity';
 import { screenBlock } from '../src/infrastructure/agent/chat';
@@ -93,6 +93,8 @@ test('toda tela do sistema tem ao menos uma seção do manual, e o índice lista
   // 22000 para 22500 em 09/12/2026 (noite): a seção das NCs da FVS no curto prazo (1.3).
   // 22500 para 23000 em 11/12/2026: a seção do local das tarefas no médio prazo (1.2).
   // 23000 para 23500 em 12/12/2026: a seção do IDP sobre o previsto na Linha de Balanço.
+  // 15/12/2026: a central de compras virou o cronograma de suprimentos (quatro seções, tela "compras") e entrou a seção
+  // do quadro "Suprimentos da obra" da aba 0; coube nos 23500.
   assert.ok(index.length <= 23500, `índice grande demais: ${index.length} caracteres`);
 });
 
@@ -207,46 +209,58 @@ test('o manual do estoque explica a entrada de nota: situações, aviso ao Supri
   assert.equal(first('o que significa falha no lançamento na visão entradas?'), 'estoque-entradas');
 });
 
-test('central de compras (09/12/2026): tela "compras" com três seções, e as telas vizinhas sabem do pacote de compra e da etiqueta EQP', () => {
-  const compras = MANUAL_SECTIONS.filter(s => s.screen === 'compras');
+test('cronograma de suprimentos (15/12/2026): tela "compras" com quatro seções, no lugar da central de compras, e as telas vizinhas sabem dele', () => {
+  const supply = MANUAL_SECTIONS.filter(s => s.screen === 'compras');
   assert.deepEqual(
-    compras.map(s => s.id),
-    ['compras-visao-geral', 'compras-lista-cards-e-por-pacote', 'compras-pacotes-e-ligar-servicos'],
+    supply.map(s => s.id),
+    ['suprimentos-visao-geral', 'suprimentos-tela', 'suprimentos-cadastros', 'suprimentos-linha-de-balanco'],
   );
-  assert.ok(SCREEN_LABEL.compras.includes('Compras') && SCREEN_LABEL.compras.includes('Dashboard geral'));
-  const all = compras.map(s => s.body).join('\n');
+  assert.ok(SCREEN_LABEL.compras.includes('Suprimentos') && SCREEN_LABEL.compras.includes('Dashboard geral'));
+  const all = supply.map(s => s.body).join('\n');
   for (const piece of [
-    '"Ligar serviços"',
     'começar até',
-    'EQP',
-    'Pacotes de compra',
-    '"Não precisa de compra"',
-    'Por pacote',
-    '"Criar card"',
-    'módulo **"Compras"**',
     'dias úteis',
-    'Fora da fase 1',
+    'EQP',
+    'Cotar junto',
+    '60 dias',
+    '"Registro da contratação"',
+    'Faltam atividades do macrofluxo padrão',
+    '"Ver o que falta"',
+    '"Não se aplica nesta obra"',
+    '"Atividade padrão"',
+    'Configurações › Suprimentos',
+    'Configurações › Macrofluxo padrão',
+    'módulo **"Suprimentos"**',
+    'Pacote de compra',
   ])
-    assert.ok(all.includes(piece), `tela compras sem "${piece}"`);
-  // Todo status da compra está explicado com o rótulo da tela.
-  for (const label of Object.values(PURCHASE_STATUS_LABELS)) assert.ok(all.includes(`**${label}**`), `status fora do manual: ${label}`);
-  // As telas que mudaram com a central de compras.
+    assert.ok(all.includes(piece), `tela Suprimentos sem "${piece}"`);
+  // Toda situação da contratação está explicada com o rótulo da tela.
+  for (const label of Object.values(SUPPLY_SITUATION_LABELS)) assert.ok(all.includes(`**${label}**`), `situação fora do manual: ${label}`);
+  // O que saiu com a central de 09/12 está dito como saído.
+  assert.ok(all.includes('**não existem mais**'));
+  // As telas vizinhas.
   const etiqueta = manualSectionById('restricoes-etiqueta-filtro')!.body;
-  assert.ok(etiqueta.includes('**EQP**') && etiqueta.includes('"Pacote de compra"') && etiqueta.includes('filtro **"Pacote"**'));
-  assert.ok(manualSectionById('vagoes-lista-de-pendencia')!.body.includes('"Pacote de compra"'));
-  assert.ok(manualSectionById('longo-prazo-bloco-linhas-restricoes-detalhes')!.body.includes('## Pacotes de compra na janela da tarefa'));
-  assert.ok(manualSectionById('dashboard-geral-visao-geral')!.body.includes('**"Compras"**'));
-  assert.ok(manualSectionById('dashboard-geral-controles-e-sst')!.body.includes('começo atrasado'));
-  assert.ok(manualSectionById('dashboard-geral-pdf')!.body.includes('**Compras previstas**'));
-  assert.ok(manualSectionById('resumo-semanal-email')!.body.includes('**compras previstas**'));
-  assert.ok(manualSectionById('agente-claudia-geral')!.body.includes('**compras previstas**'));
-  assert.ok(manualSectionById('acesso-perfis-modulos')!.body.includes('módulo **"Compras"**'));
-  assert.ok(manualSectionById('configuracoes-usuarios-acessos')!.body.includes('Compras (desde 09/12/2026'));
-  // A busca pelo tema cai na tela Compras.
+  assert.ok(etiqueta.includes('**EQP**') && !etiqueta.includes('filtro **"Pacote"**'));
+  assert.ok(manualSectionById('longo-prazo-bloco-linhas-restricoes-detalhes')!.body.includes('## Suprimentos na janela da tarefa'));
+  assert.ok(manualSectionById('dashboard-geral-visao-geral')!.body.includes('**"Suprimentos"**'));
+  assert.ok(manualSectionById('dashboard-geral-pdf')!.body.includes('**Suprimentos**'));
+  assert.ok(manualSectionById('resumo-semanal-email')!.body.includes('**Suprimentos**'));
+  assert.ok(manualSectionById('agente-claudia-geral')!.body.includes('**cronograma de suprimentos**'));
+  assert.ok(manualSectionById('acesso-perfis-modulos')!.body.includes('**"Suprimentos"**'));
+  assert.ok(
+    manualSectionById('configuracoes-usuarios-acessos')!.body.includes('Suprimentos (desde 09/12/2026, com o nome Compras até 15/12)'),
+  );
+  // O quadro da aba 0 e a folha dele no PDF.
+  assert.ok(manualSectionById('dashboard-suprimentos-da-obra')!.body.includes('**"Suprimentos da obra"**'));
+  assert.ok(manualSectionById('dashboard-pdf')!.body.includes('"Suprimentos da obra"'));
+  // A busca pelo tema cai na tela Suprimentos (e o quadro da aba 0, na aba 0).
   const first = (query: string) => findManualSections(query)[0];
-  assert.equal(first('o que o suprimentos precisa comprar e até quando começar a compra?')?.screen, 'compras');
-  assert.equal(first('como cadastro um pacote de compra e ligo os serviços?')?.id, 'compras-pacotes-e-ligar-servicos');
-  assert.equal(first('como crio o card da compra pela aba compras?')?.id, 'compras-lista-cards-e-por-pacote');
+  assert.equal(first('o que o suprimentos precisa contratar e até quando começar?')?.screen, 'compras');
+  assert.equal(first('onde foi parar a central de compras?')?.screen, 'compras');
+  assert.equal(first('como cadastro o macrofluxo padrão e os insumos?')?.id, 'suprimentos-cadastros');
+  assert.equal(first('como registro a contratação de um insumo?')?.id, 'suprimentos-tela');
+  assert.equal(first('por que a linha de balanço diz que faltam atividades do macrofluxo padrão?')?.id, 'suprimentos-linha-de-balanco');
+  assert.equal(first('o quadro suprimentos da obra no dashboard da obra')?.id, 'dashboard-suprimentos-da-obra');
 });
 
 test('screenBlock descreve a tela conhecida e ignora a desconhecida', () => {

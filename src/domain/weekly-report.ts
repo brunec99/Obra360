@@ -4,13 +4,16 @@ import { formatIdp, IDP_CURRENT_LABEL } from './lob-performance';
 import { fvsNcTallyText } from './fvs-ncs-week';
 import { NO_TAG_LABEL, PENDING_TAG_LABELS, PENDING_TAGS, type PendingTag } from './pending-board';
 import {
-  PURCHASE_HORIZON_MONTHS,
-  PURCHASE_URGENT_DAYS,
-  summarizePurchases,
-  type PurchaseRow,
-  type PurchasesPortfolioResponse,
-  type PurchaseSummary,
-} from './purchases';
+  CONTRACT_STEP_LABELS,
+  filterSupplyRows,
+  SUPPLY_SITUATION_LABELS,
+  SUPPLY_SITUATIONS,
+  SUPPLY_TOGETHER_DAYS,
+  summarizeSupply,
+  type SupplyPortfolioResponse,
+  type SupplyRow,
+  type SupplySituation,
+} from './supply';
 import { formatStockMoney } from './stock';
 import { addDays, startOfWeek } from './validation';
 import { joinList, PLAN_OK_PERCENT, PLAN_PARTIAL_PERCENT, type WeeklyCell, type WeeklyRow, type WeeklyVerdict } from './weekly-summary';
@@ -72,7 +75,14 @@ import type { PortfolioRow, PortfolioShort } from '../modules/dashboard/portfoli
  *   exclusão conferida; não contam como lançadas nem somam valor), e a nota do total também.
  * - NCs da FVS (10/12/2026, pendência C2 da etapa 1): o detalhe da célula "Curto prazo" ganha "NCs da FVS: 3
  *   programadas · 2 Sim · 1 Não" quando a obra programou alguma NC na semana (linhas levadas pelo painel "NCs da
- *   FVS"); sem NC programada, nada muda. */
+ *   FVS"); sem NC programada, nada muda.
+ * - Suprimentos (15/12/2026, regra 15 do modelo "Cronograma de suprimentos"; substitui a seção "Compras previstas" da
+ *   central de compras de 09/12): seção logo depois das Entradas de nota com as próximas contratações a começar (até
+ *   `SUPPLY_REPORT_ROWS`), uma por linha, com a obra, o insumo e a frente na coluna da obra; colunas "começar até"
+ *   (com a necessidade e a antecedência), situação (com o prazo da etapa ou os dias até o "começar até"), etapa
+ *   registrada (com o responsável e a próxima ação) e "cotar junto". As notas trazem as contratações por situação, o
+ *   "cotar junto", o que passou das dez, as sem data por obra e a legenda. É a aba Suprimentos aberta sem filtro:
+ *   material e equipamento, sem "serviço iniciado". Atrasadas e as de até 30 dias viram o ponto de atenção 4b. */
 
 /** Mais de 10 p.p. atrás do planejado fica vermelho (faixas do Dashboard geral, regra 7). */
 export const PHYSICAL_BAD_PP = 10;
@@ -836,79 +846,114 @@ function usageSection(usage: UsageWeek, names: ReadonlyMap<string, string>): Rep
   };
 }
 
-// ─── Compras previstas (central de compras, 09/12/2026, regra 14) ────────────────────────────────────
+// ─── Suprimentos (cronograma de suprimentos, 15/12/2026, regra 15) ──────────────────────────────────
 
-/** Uma obra com compra prevista: os quatro números dos cartões da aba Compras (`summarizePurchases`) sobre as linhas
- * dela. */
-export interface PurchasesWorkSummary {
-  workId: string;
-  name: string;
-  summary: PurchaseSummary;
-}
+/** Quantas contratações a seção lista, das próximas a começar. */
+export const SUPPLY_REPORT_ROWS = 10;
 
-/** As compras previstas por obra, só das obras com alguma compra que entra na conta (prevista nos próximos 12 meses,
- * atrasada, urgente ou sem card), em ordem de nome. Retrato de hoje: a compra nasce da Linha de Balanço na hora, não há
- * semana. Sem a leitura ou sem a migração (`available: false`), vazio. Puro. */
-export function purchasesByWork(purchases: PurchasesPortfolioResponse | undefined): PurchasesWorkSummary[] {
-  if (!purchases?.available) return [];
-  const rowsByWork = new Map<string, PurchaseRow[]>();
-  for (const row of purchases.rows) {
-    const own = rowsByWork.get(row.workId);
-    if (own) own.push(row);
-    else rowsByWork.set(row.workId, [row]);
-  }
-  return purchases.works
-    .map(work => ({
-      workId: work.workId,
-      name: work.name,
-      summary: summarizePurchases(rowsByWork.get(work.workId) ?? [], purchases.today),
-    }))
-    .filter(item => item.summary.planned || item.summary.late || item.summary.urgent || item.summary.withoutCard)
-    .sort((a, b) => byName(a.name, b.name));
-}
-
-/** A seção "Compras previstas": uma linha por obra com compra prevista (atrasadas, sem card, urgentes e previstas nos
- * próximos 12 meses) e, com duas ou mais, o total. Sem nenhuma obra com compra (ou sem a leitura), a seção fica fora. */
-function purchasesSection(purchases: PurchasesPortfolioResponse | undefined): ReportSection | undefined {
-  const list = purchasesByWork(purchases);
-  if (!list.length) return undefined;
-  const cell = (value: number, tone?: ReportTone): ReportCell => ({ main: formatInt(value), ...(value && tone ? { tone } : {}) });
-  const footnotes: string[] = [];
-  if (list.length > 1) {
-    const total = (pick: (summary: PurchaseSummary) => number) => sum(list, item => pick(item.summary));
-    footnotes.push(
-      `Total: ${count(
-        total(s => s.late),
-        'atrasada',
-        'atrasadas',
-      )}, ${formatInt(total(s => s.withoutCard))} sem card, ${count(
-        total(s => s.urgent),
-        'urgente',
-        'urgentes',
-      )} e ${count(
-        total(s => s.planned),
-        'prevista',
-        'previstas',
-      )} nos próximos ${PURCHASE_HORIZON_MONTHS} meses.`,
+/** As contratações da seção Suprimentos: as mesmas da aba Suprimentos do Dashboard geral aberta sem filtro (material e
+ * equipamento, sem "serviço iniciado"; `filterSupplyRows`), contadas por `summarizeSupply`, com as obras do cronograma
+ * (pelo menos um serviço ligado ao macrofluxo padrão). Retrato de hoje: a conta lê a Linha de Balanço na hora, não há
+ * semana. Sem a leitura ou sem a migração (`available: false`), `undefined`. Puro. */
+export function supplyOverview(supply: SupplyPortfolioResponse | undefined) {
+  if (!supply?.available) return undefined;
+  const rows = filterSupplyRows(supply.rows);
+  const summary = summarizeSupply(rows, Number.POSITIVE_INFINITY);
+  const names = new Map(supply.works.map(work => [work.workId, work.name]));
+  /** Por obra, em ordem de nome, as contratações de uma situação. */
+  const byWork = (situation: SupplySituation) =>
+    ranked(
+      [...new Set(rows.map(row => row.workId))].map(workId => ({
+        name: names.get(workId) ?? workId,
+        count: rows.filter(row => row.workId === workId && row.situation === situation).length,
+      })),
     );
-  }
+  return { rows, summary, byWork, worksInSchedule: supply.works.filter(work => work.status.inSchedule).length };
+}
+
+const SUPPLY_TONE: Partial<Record<SupplySituation, ReportTone>> = { atrasada: 'bad', urgente: 'warn', contratada: 'ok' };
+/** A situação no meio da frase, no singular e no plural ("2 atrasadas, 1 a começar em até 30 dias"). */
+const SUPPLY_SITUATION_TEXT: Record<SupplySituation, [string, string]> = {
+  atrasada: ['atrasada', 'atrasadas'],
+  urgente: ['a começar em até 30 dias', 'a começar em até 30 dias'],
+  proximos_90: ['nos próximos 90 dias', 'nos próximos 90 dias'],
+  programada: ['programada', 'programadas'],
+  andamento: ['em andamento', 'em andamento'],
+  contratada: ['contratada', 'contratadas'],
+  iniciado: ['com o serviço iniciado', 'com o serviço iniciado'],
+  sem_data: ['sem data', 'sem data'],
+};
+const supplyDate = (date: LocalDate | undefined) => (date ? `${dayMonth(date)}/${date.slice(0, 4)}` : '—');
+/** "TAU · Aço CA-50 (Estrutura)": a obra, o insumo e a frente, na coluna da obra. */
+const supplyLabel = (row: SupplyRow) => `${row.workCode || row.workName} · ${row.itemName}${row.front ? ` (${row.front})` : ''}`;
+/** "há 3 dias", "hoje", "em 12 dias": de hoje ao "começar até". */
+const supplyWhen = (days: number | undefined) =>
+  days === undefined ? '' : days < 0 ? `há ${count(-days, 'dia', 'dias')}` : days === 0 ? 'hoje' : `em ${count(days, 'dia', 'dias')}`;
+
+/** A seção "Suprimentos": as próximas contratações a começar (até `SUPPLY_REPORT_ROWS`, das atrasadas e das de até
+ * 30 dias para as programadas), com "começar até", situação, etapa registrada e "cotar junto"; e, nas notas, as
+ * contratações por situação, o "cotar junto", o que ficou de fora e a legenda. Sem contratação nenhuma (ou sem a
+ * leitura), a seção fica fora. */
+function supplySection(supply: SupplyPortfolioResponse | undefined): ReportSection | undefined {
+  const overview = supplyOverview(supply);
+  if (!overview || !overview.summary.total) return undefined;
+  const { summary } = overview;
+  const shown = summary.next.slice(0, SUPPLY_REPORT_ROWS);
+  const situations = SUPPLY_SITUATIONS.filter(situation => summary.bySituation[situation] > 0).map(situation =>
+    count(summary.bySituation[situation], ...SUPPLY_SITUATION_TEXT[situation]),
+  );
+  const footnotes = [
+    `Total: ${count(summary.total, 'contratação', 'contratações')} de material e equipamento em ${count(
+      overview.worksInSchedule,
+      'obra',
+      'obras',
+    )} do cronograma: ${joinList(situations)}.`,
+  ];
+  if (summary.together)
+    footnotes.push(
+      `Cotar junto: ${count(summary.together, 'contratação tem', 'contratações têm')} o mesmo insumo em outra obra com "começar até" a até ${SUPPLY_TOGETHER_DAYS} dias.`,
+    );
+  if (summary.next.length > shown.length)
+    footnotes.push(
+      `E mais ${count(summary.next.length - shown.length, 'contratação a fazer', 'contratações a fazer')} na aba Suprimentos do Dashboard geral.`,
+    );
+  const undated = overview.byWork('sem_data');
+  if (undated.length)
+    footnotes.push(
+      `Sem data: ${count(summary.bySituation.sem_data, 'contratação', 'contratações')} ${byWorkList(undated)}, por falta de atividade do macrofluxo padrão na Linha de Balanço.`,
+    );
   footnotes.push(
-    `Atrasada: "começar até" passou sem card ou com card em A fazer, ou entrega vencida com card aberto; urgente: começar até em ${PURCHASE_URGENT_DAYS} dias; sem card: sem card no Quadro de Restrições. Concluídas e serviços já iniciados ficam fora.`,
+    '"Começar até" = necessidade em obra (início do primeiro bloco na Linha de Balanço) menos a antecedência (fluxo interno + fornecedor), em dias úteis do calendário da obra. Serviço já iniciado e mão de obra ficam fora.',
   );
   return {
-    key: 'compras',
-    title: 'Compras previstas',
-    note: 'retrato de hoje, pela Linha de Balanço',
-    columns: ['Atrasadas', 'Sem card', 'Urgentes', `Previstas · ${PURCHASE_HORIZON_MONTHS} meses`],
-    rows: list.map(item => ({
-      work: item.name,
-      cells: [
-        cell(item.summary.late, 'bad'),
-        cell(item.summary.withoutCard, 'warn'),
-        cell(item.summary.urgent, 'warn'),
-        cell(item.summary.planned),
-      ],
-    })),
+    key: 'suprimentos',
+    title: 'Suprimentos',
+    note: 'próximas contratações, retrato de hoje',
+    columns: ['Começar até', 'Situação', 'Etapa', 'Cotar junto'],
+    rows: shown.map(row => {
+      const tone = SUPPLY_TONE[row.situation];
+      const who = [row.contract?.responsible, row.contract?.nextAction].filter(Boolean).join(' · ');
+      return {
+        work: supplyLabel(row),
+        cells: [
+          {
+            main: supplyDate(row.start),
+            detail: `necessidade ${supplyDate(row.need)}${row.leadDays !== undefined ? ` · ${formatInt(row.leadDays)} d.u.` : ''}`,
+          },
+          {
+            main: SUPPLY_SITUATION_LABELS[row.situation],
+            ...(tone ? { tone } : {}),
+            ...(row.stepDue
+              ? { detail: `etapa até ${supplyDate(row.stepDue)}` }
+              : supplyWhen(row.daysToStart)
+                ? { detail: supplyWhen(row.daysToStart) }
+                : {}),
+          },
+          { main: CONTRACT_STEP_LABELS[row.step], ...(who ? { detail: who } : {}) },
+          { main: row.together.length ? row.together.map(other => other.workCode || other.workName).join(', ') : '—' },
+        ],
+      };
+    }),
     footnotes,
   };
 }
@@ -916,7 +961,7 @@ function purchasesSection(purchases: PurchasesPortfolioResponse | undefined): Re
 function sectionsOf(
   list: readonly WorkContext[],
   usage: UsageWeek | undefined,
-  purchases: PurchasesPortfolioResponse | undefined,
+  supply: SupplyPortfolioResponse | undefined,
 ): ReportSection[] {
   const legalization = legalizationNote(list);
   const sections = [
@@ -934,7 +979,7 @@ function sectionsOf(
       'Sem dado de controles',
     ),
     entriesSection(list),
-    purchasesSection(purchases),
+    supplySection(supply),
     sectionOf(
       { key: 'sst', title: '3 · SST' },
       [safetyOpenColumn, safetyFlowColumn, deathColumn, checklistColumn],
@@ -1023,24 +1068,18 @@ function attentionOf(list: readonly WorkContext[], sources: WeeklyReportSources,
     );
   }
 
-  // 4b. Compras previstas atrasadas e sem card, somando as obras (central de compras, 09/12/2026, regra 14).
-  const purchases = purchasesByWork(sources.purchases);
-  const latePurchases = ranked(purchases.map(item => ({ name: item.name, count: item.summary.late })));
-  const withoutCard = ranked(purchases.map(item => ({ name: item.name, count: item.summary.withoutCard })));
-  if (latePurchases.length || withoutCard.length) {
+  // 4b. Suprimentos (cronograma de suprimentos, 15/12/2026): contratações atrasadas e as de até 30 dias, somando as obras.
+  const supply = supplyOverview(sources.supply);
+  if (supply) {
+    const late = supply.byWork('atrasada');
+    const urgent = supply.byWork('urgente');
     const parts = [
-      latePurchases.length
-        ? `${count(
-            sum(latePurchases, item => item.count),
-            'atrasada',
-            'atrasadas',
-          )} ${byWorkList(latePurchases)}`
+      late.length
+        ? `${count(supply.summary.bySituation.atrasada, 'contratação atrasada', 'contratações atrasadas')} ${byWorkList(late)}`
         : '',
-      withoutCard.length
-        ? `${formatInt(sum(withoutCard, item => item.count))} sem card no Quadro de Restrições ${byWorkList(withoutCard)}`
-        : '',
+      urgent.length ? `${formatInt(supply.summary.bySituation.urgente)} a começar em até 30 dias ${byWorkList(urgent)}` : '',
     ].filter(Boolean);
-    out.push(`Compras previstas: ${parts.join('; ')}.`);
+    if (parts.length) out.push(`Suprimentos: ${parts.join('; ')}.`);
   }
 
   // 5. Segurança aberta há mais de 7 dias e risco de morte em aberto.
@@ -1228,7 +1267,7 @@ export function buildWeeklyReport(sources: WeeklyReportSources): WeeklyReport {
     sentence: sentenceOf(range, list, now, before),
     cards: cardsOf(now, before),
     routine,
-    sections: sectionsOf(list, sources.usage, sources.purchases),
+    sections: sectionsOf(list, sources.usage, sources.supply),
     attention: attentionOf(list, sources, now),
   };
 }

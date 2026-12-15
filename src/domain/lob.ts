@@ -220,6 +220,10 @@ export interface FlowService {
   team?: string;
   unit?: string;
   predecessors: { serviceId: string; lagDays: number }[];
+  /** Atividade do macrofluxo padrão (cronograma de suprimentos, 15/12/2026, regra 4): a obra lançada por este fluxo
+   * nasce com o serviço ligado a ela. Ausente = sem ligação. Não muda a Linha de Balanço nem conta como mudança do
+   * fluxo para "Atualizar pelo fluxo". */
+  standardActivityId?: string;
 }
 /** Molde da empresa (regra 3): criado uma vez, lançado em qualquer obra. Editado como um todo, com
  * trava de revisão como o plano de longo prazo. */
@@ -824,6 +828,10 @@ export function validateFlowDocument(input: unknown): ServiceFlowDocument {
       typeof s.color === 'string' && /^#[0-9a-f]{6}$/i.test(s.color) ? s.color.toLowerCase() : LOB_COLORS[index % LOB_COLORS.length];
     const team = typeof s.team === 'string' && s.team.trim() ? s.team.trim().slice(0, LOB_LIMITS.name) : undefined;
     const unit = typeof s.unit === 'string' && s.unit.trim() ? s.unit.trim().slice(0, 40) : undefined;
+    // Cronograma de suprimentos (15/12/2026, regra 4): a atividade padrão do serviço, texto de 1 a 80 caracteres;
+    // qualquer outra coisa sai, sem recusar o fluxo.
+    const standard = typeof s.standardActivityId === 'string' ? s.standardActivityId.trim() : '';
+    const standardActivityId = standard && standard.length <= 80 ? standard : undefined;
     const predecessors = Array.isArray(s.predecessors)
       ? s.predecessors.map(p => {
           const link = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>;
@@ -834,7 +842,7 @@ export function validateFlowDocument(input: unknown): ServiceFlowDocument {
           return { serviceId, lagDays };
         })
       : [];
-    return { id, name: sName, color, durationDays, team, unit, predecessors };
+    return { id, name: sName, color, durationDays, team, unit, predecessors, ...(standardActivityId ? { standardActivityId } : {}) };
   });
   for (const s of services) {
     const seen = new Set<string>();

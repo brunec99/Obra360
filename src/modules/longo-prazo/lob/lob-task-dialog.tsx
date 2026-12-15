@@ -34,17 +34,20 @@ import {
   type LobTaskValues,
 } from './lob-task-edits';
 import { PredecessorPicker } from './predecessor-picker';
-import { ServicePackages, type ServicePackagesHook } from './service-packages';
 import { ServiceRestrictions, type ServiceRestrictionsState } from './service-restrictions';
+import { ServiceSupplySection, type SupplyWorkHook } from './supply-standards';
 
 /* "Informações da tarefa" da Linha de Balanço (10/12/2026, pedido do usuário): clicar num bloco, no
  * gráfico ou na Tabela, abre esta janela, no molde da do médio prazo (abas Geral, Predecessoras,
- * Medição, Restrições e Anotações; OK aplica tudo de uma vez, Cancelar descarta). Substitui o painel
+ * Medição, Restrições, Suprimentos e Anotações; OK aplica tudo de uma vez, Cancelar descarta). A aba
+ * Suprimentos (15/12/2026, cronograma de suprimentos) substitui os "Pacotes de compra" da central de
+ * 09/12, que ficavam na aba Restrições: ela grava na hora, fora do OK, e o cadeado não a trava (ele
+ * trava só datas e predecessoras). Substitui o painel
  * "Atividade selecionada" que ficava acima do gráfico (e a janela do duplo clique, que era o mesmo
  * painel): campo a campo, ele gravava a cada saída de campo e, rolado o gráfico, ficava fora da vista.
  * As regras dos comandos estão em `lob-task-edits.ts`. */
 
-export type LobTaskTab = 'geral' | 'predecessoras' | 'medicao' | 'restricoes' | 'anotacoes';
+export type LobTaskTab = 'geral' | 'predecessoras' | 'medicao' | 'restricoes' | 'suprimentos' | 'anotacoes';
 
 const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 const dateLabel = (date: LocalDate) => `${WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]} ${formatDate(date)}`;
@@ -81,7 +84,8 @@ export interface LobTaskDialogProps {
   /** "Editar o pacote" (25/11/2026). Ausente em consulta ou sem o serviço. */
   onEditPackage?: () => void;
   restrictions?: ServiceRestrictionsState;
-  purchases?: ServicePackagesHook;
+  /** O cronograma de suprimentos da obra (aba Suprimentos); a aba só aparece com a leitura pronta. */
+  supply?: SupplyWorkHook;
   workId: string;
 }
 
@@ -102,7 +106,7 @@ export function LobTaskDialog({
   onCreatePending,
   onEditPackage,
   restrictions,
-  purchases,
+  supply,
   workId,
 }: LobTaskDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -228,7 +232,8 @@ export function LobTaskDialog({
     { id: 'geral', label: 'Geral' },
     { id: 'predecessoras', label: `Predecessoras (${values.predecessors.length})` },
     { id: 'medicao', label: 'Medição' },
-    ...(restrictions || purchases ? [{ id: 'restricoes' as const, label: 'Restrições' }] : []),
+    ...(restrictions ? [{ id: 'restricoes' as const, label: 'Restrições' }] : []),
+    ...(supply?.state.status === 'ready' && service ? [{ id: 'suprimentos' as const, label: 'Suprimentos' }] : []),
     { id: 'anotacoes', label: 'Anotações' },
   ];
 
@@ -728,31 +733,22 @@ export function LobTaskDialog({
             </div>
           )}
 
-          {tab === 'restricoes' && service && (
+          {tab === 'restricoes' && service && restrictions && (
             <div>
-              <p className="text-xs text-slate-500">
-                Do serviço {service.name}, em todos os locais. Os pacotes de compra gravam na hora, fora do OK.
-              </p>
-              {purchases && (
-                <ServicePackages
-                  purchases={purchases}
-                  serviceId={service.id}
-                  readOnly={readOnly}
-                  today={today}
-                  titleClassName="mt-3 text-xs font-bold text-slate-700"
-                />
-              )}
-              {restrictions && (
-                <ServiceRestrictions
-                  state={restrictions}
-                  serviceId={service.id}
-                  serviceName={service.name}
-                  workId={workId}
-                  today={today}
-                  titleClassName="mt-4 text-xs font-bold text-slate-700"
-                />
-              )}
+              <p className="text-xs text-slate-500">Do serviço {service.name}, em todos os locais.</p>
+              <ServiceRestrictions
+                state={restrictions}
+                serviceId={service.id}
+                serviceName={service.name}
+                workId={workId}
+                today={today}
+                titleClassName="mt-3 text-xs font-bold text-slate-700"
+              />
             </div>
+          )}
+
+          {tab === 'suprimentos' && service && supply && (
+            <ServiceSupplySection supply={supply} workId={workId} service={service} readOnly={readOnly} />
           )}
 
           {tab === 'anotacoes' && (

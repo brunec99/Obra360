@@ -1,14 +1,16 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { Database, Inbox, Mail, RefreshCw, Timer, UserPlus, Users } from 'lucide-react';
-import { useDeveloper, usePlanning } from '@/modules/planejamento/planning-provider';
+import { useDeveloper, useModules, usePlanning } from '@/modules/planejamento/planning-provider';
 import { Callout, Empty, LoadState } from '@/modules/planejamento/ui';
 import { useToast } from '@/modules/layout/toast';
 import { formatTimestamp } from '@/shared/format';
 import type { Command } from '@/application/use-cases/commands';
 import { ACCESS_DOMAINS_LABEL, isExternalEmail } from '@/application/access-request';
+import { hasSectionAccess } from '@/application/module-access';
 import type { User } from '@/domain/entities';
-import { PurchasePackages } from './purchase-packages';
+import { StandardActivitySettings } from './standard-activities';
+import { SupplySettings } from './supply-settings';
 import { UsersTable } from './users-table';
 import { VersionHistory } from './version-history';
 import { USER_TYPE_LABELS, USER_TYPE_ORDER, typeToProfile, type UserType } from './user-list';
@@ -407,22 +409,27 @@ export function SettingsManager() {
   const c = usePlanning();
   // Takt e início da sequência são dos vagões, ainda em desenvolvimento; usuários e acessos ficam abertos.
   const developer = useDeveloper();
+  const modules = useModules();
   if (c.state !== 'ready') return <LoadState error={c.state === 'error'} />;
   const { data } = c.planning;
   const actor = data.users.find(u => u.id === c.actorId);
-  // 09/12/2026 (central de compras, regra 2 do modelo): quem tem o módulo Compras sem ser admin cadastra os pacotes
-  // de compra aqui. A seção decide sozinha pela rota (`/api/compras/pacotes`): se ela nega, fica o aviso de sempre.
-  if (actor?.role !== 'admin')
-    return (
-      <PurchasePackages
-        quiet
-        fallback={
-          <div data-tour="config-restrito" className="panel p-6">
-            <Empty>Acesso restrito a administradores.</Empty>
-          </div>
-        }
-      />
+  // 15/12/2026 (cronograma de suprimentos, regras 2 e 5 do modelo; antes, 09/12, os pacotes de compra): quem tem o
+  // módulo Suprimentos (chave `compras`) sem ser admin cuida aqui dos insumos, lead times, insumos por atividade e do
+  // macrofluxo padrão. As seções decidem também pela rota (`/api/suprimentos/catalogo`): se ela nega, fica o aviso.
+  if (actor?.role !== 'admin') {
+    const restricted = (
+      <div data-tour="config-restrito" className="panel p-6">
+        <Empty>Acesso restrito a administradores.</Empty>
+      </div>
     );
+    if (!hasSectionAccess('compras', { developer, modules })) return restricted;
+    return (
+      <div className="space-y-8">
+        <SupplySettings quiet fallback={restricted} />
+        <StandardActivitySettings quiet />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-8">
@@ -495,8 +502,11 @@ export function SettingsManager() {
         />
       </section>
 
-      {/* Cadastro único dos pacotes de compra (central de compras, 09/12/2026): a seção só aparece para quem a rota aceita. */}
-      <PurchasePackages />
+      {/* Cronograma de suprimentos (15/12/2026): insumos e lead times, insumos por atividade e macrofluxo padrão com o
+          de-para de cada obra. As seções só aparecem para quem a rota aceita. */}
+      <SupplySettings />
+
+      <StandardActivitySettings />
 
       <DatabaseHealth />
 

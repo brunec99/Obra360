@@ -19,7 +19,8 @@ import { TODAY, WORK, fixture } from './fixtures/agent-planning';
 
 /** Restrições pelo chat da Claudia (24/11/2026): listar o quadro, propor cards e não duplicar. Desde
  * 01/12/2026, com a etiqueta (MAT, MO, SST ou Método) obrigatória na proposta e mostrada e filtrada na lista. Desde
- * 09/12/2026 (central de compras), com a etiqueta EQP e o pacote de compra na restrição MAT/EQP ligada à Linha de Balanço. */
+ * 09/12/2026 (central de compras), com a etiqueta EQP; o pacote de compra que veio junto saiu em 15/12/2026 (regra 14
+ * do cronograma de suprimentos: o quadro voltou a ser só da obra). */
 
 const card = (id: string, title: string, over: Partial<PendingCard> = {}): PendingCard => ({
   id,
@@ -338,30 +339,15 @@ test('propor_restricoes: etiqueta obrigatória; sem ela ou inválida fica de for
   }
 });
 
-test('propor_restricoes com pacote de compra (09/12/2026): o único ligado vale sozinho e sugere o lead time; vários ou nenhum pedem "pacote"; a lista mostra o pacote', async () => {
-  const packages = [
-    { id: 'pk-conc', name: 'Concreto usinado', tag: 'mat' as const, leadTimeDays: 20, active: true },
-    { id: 'pk-aco', name: 'Aço CA-50', tag: 'mat' as const, leadTimeDays: 15, active: true },
-    { id: 'pk-grua', name: 'Grua / cremalheira', tag: 'eqp' as const, leadTimeDays: 60, active: true },
-    { id: 'pk-old', name: 'Pacote inativo', tag: 'mat' as const, leadTimeDays: 5, active: false },
-  ];
-  const servicePackages = [
-    { serviceId: 's-fach', packageId: 'pk-aco', leadTimeDays: 12 },
-    { serviceId: 's-alv', packageId: 'pk-conc' },
-    { serviceId: 's-alv', packageId: 'pk-aco' },
-  ];
+test('propor_restricoes sem pacote de compra (15/12/2026, regra 14): MAT e EQP ligadas à Linha de Balanço entram sem pacote; "pacote" é ignorado; a lista mostra só a etiqueta', async () => {
+  const spec = RESTRICTION_TOOL_SPECS.find(s => s.name === 'propor_restricoes')!;
+  const itemProps = (spec.input_schema.properties as { itens: { items: { properties: Record<string, unknown> } } }).itens.items.properties;
+  assert.equal('pacote' in itemProps, false);
+  assert.ok(!JSON.stringify(RESTRICTION_TOOL_SPECS).includes('Pacotes de compra'));
   const data = snapshot({
-    packages,
-    servicePackages,
     cards: [
       ...snapshot().cards,
-      card('eeee5555-0000', 'Pedido do aço CA-50 da fachada', {
-        origin: 'longo_prazo',
-        sourceId: 's-fach',
-        sourceLabel: 'Fachada',
-        tag: 'mat',
-        packageId: 'pk-aco',
-      }),
+      card('eeee5555-0000', 'Locar grua da torre', { origin: 'longo_prazo', sourceId: 's-fach', sourceLabel: 'Fachada', tag: 'eqp' }),
     ],
   });
   const load: RestrictionLoad = { ok: true, value: data };
@@ -369,68 +355,43 @@ test('propor_restricoes com pacote de compra (09/12/2026): o único ligado vale 
     'propor_restricoes',
     {
       itens: [
-        // Um pacote ligado ao serviço: entra sem perguntar, com o lead time da ligação (12, e não os 15 do pacote).
         { titulo: 'Fechar contrato de ACM', etiqueta: 'mat', servico: 'fachada' },
-        // Pacote pelo nome, sem acento nem caixa; a ligação não ajustou o lead time, então vale o padrão do pacote.
-        { titulo: 'Comprar concreto da alvenaria', etiqueta: 'mat', servico: 'alvenaria', pacote: 'CONCRETO usinado' },
-        // Dois pacotes ligados e nenhum informado: fica de fora com as opções.
-        { titulo: 'Comprar vergalhões da alvenaria', etiqueta: 'mat', servico: 'alvenaria', tempo_execucao: 7 },
-        // Nenhum pacote ligado, mas há pacote EQP cadastrado: fica de fora pedindo o pacote.
-        { titulo: 'Locar grua para instalações', etiqueta: 'eqp', servico: 'instalações elétricas' },
-        // Pacote de outra etiqueta.
-        { titulo: 'Comprar fios', etiqueta: 'mat', servico: 'instalações hidráulicas', pacote: 'grua' },
-        // Pacote numa restrição que não é de compra.
-        { titulo: 'Contratar eletricista', etiqueta: 'mo', servico: 'instalações elétricas', pacote: 'aço' },
-        // Avulsa MAT: sem pacote, como antes.
-        { titulo: 'Comprar areia avulsa', etiqueta: 'mat', entrega: '2026-12-15' },
+        // Um "pacote" que o modelo ainda mande não trava nem entra no comando.
+        { titulo: 'Locar cremalheira da alvenaria', etiqueta: 'eqp', servico: 'alvenaria', pacote: 'grua' },
+        { titulo: 'Comprar areia avulsa', etiqueta: 'mat', entrega: '2026-12-15', tempo_execucao: 3 },
       ],
     },
     ctx(load),
   );
   const p = out.proposal!;
+  assert.deepEqual(p.skipped, []);
+  const commands = created(p.pendingCommands);
   assert.deepEqual(
-    created(p.pendingCommands).map(c => [c.title, c.packageId, c.leadTimeDays]),
+    commands.map(c => [c.title, c.tag, c.origin, c.leadTimeDays, 'packageId' in c]),
     [
-      ['Fechar contrato de ACM', 'pk-aco', 12],
-      ['Comprar concreto da alvenaria', 'pk-conc', 20],
-      ['Comprar areia avulsa', undefined, 0],
+      ['Fechar contrato de ACM', 'mat', 'longo_prazo', 0, false],
+      ['Locar cremalheira da alvenaria', 'eqp', 'longo_prazo', 0, false],
+      ['Comprar areia avulsa', 'mat', 'manual', 3, false],
     ],
   );
-  assert.ok(p.lines[0].includes(' · pacote de compra "Aço CA-50"') && p.lines[0].includes('12 dias úteis'));
-  assert.ok(p.lines[1].includes(' · pacote de compra "Concreto usinado"'));
-  assert.ok(!p.lines[2].includes('pacote de compra'));
-  assert.equal(p.skipped.length, 4);
-  const skipped = (title: string) => p.skipped.find(s => s.startsWith(`"${title}": `)) ?? '';
-  assert.ok(
-    skipped('Comprar vergalhões da alvenaria').includes('Concreto usinado') &&
-      skipped('Comprar vergalhões da alvenaria').includes('Aço CA-50'),
-  );
-  assert.ok(skipped('Comprar vergalhões da alvenaria').includes('informe em "pacote"'));
-  assert.ok(
-    skipped('Locar grua para instalações').includes('precisa do pacote de compra') &&
-      skipped('Locar grua para instalações').includes('Grua / cremalheira'),
-  );
-  assert.ok(skipped('Comprar fios').includes('o pacote "Grua / cremalheira" é EQP, e a restrição é MAT'));
-  assert.equal(skipped('Contratar eletricista'), '"Contratar eletricista": pacote de compra só vale na restrição MAT ou EQP (esta é MO)');
-  // O comando com pacote passa pelo planejador do quadro, que exige o pacote na MAT ligada à Linha de Balanço.
-  const command = created(p.pendingCommands)[0];
-  const mutation = planPendingCommand({ cards: data.cards, checklists: [], items: [], messages: [] }, command, {
+  assert.ok(p.lines.every(line => !line.includes('pacote')));
+  // O comando passa pelo planejador do quadro sem pedir pacote.
+  const mutation = planPendingCommand({ cards: data.cards, checklists: [], items: [], messages: [] }, commands[1], {
     actorId: 'u-planner',
     now: '2026-11-24T12:00:00.000Z',
     today: '2026-11-24',
     newId: () => `id-${++seq}`,
     admin: false,
     people: data.people,
-    source: { label: 'Fachada', start: '2027-01-11' },
-    packages,
+    source: { label: 'Alvenaria', start: '2026-09-01' },
   });
-  assert.equal(mutation.insert.cards[0].packageId, 'pk-aco');
-  // A lista mostra o pacote depois da etiqueta e aceita o filtro eqp.
+  assert.equal(mutation.insert.cards[0].tag, 'eqp');
+  // A lista mostra a etiqueta sozinha e aceita o filtro eqp.
   const list = await runRestrictionTool('listar_restricoes', {}, ctx(load));
-  assert.ok(list.result.includes('r:eeee5555 | Pedido do aço CA-50 da fachada | MAT · Aço CA-50 |'));
+  assert.ok(list.result.includes('r:eeee5555 | Locar grua da torre | EQP |'));
   assert.ok(list.result.includes('r:bbbb2222 | Comprar esquadrias de alumínio da torre 2 | MAT |'));
   const onlyEqp = await runRestrictionTool('listar_restricoes', { etiqueta: 'eqp' }, ctx(load));
-  assert.ok(!onlyEqp.error);
+  assert.ok(!onlyEqp.error && onlyEqp.result.includes('r:eeee5555') && !onlyEqp.result.includes('r:bbbb2222'));
 });
 
 test('propor_restricoes: título igual a card em aberto nunca entra; parecido só com confirmação', async () => {

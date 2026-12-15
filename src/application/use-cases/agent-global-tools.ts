@@ -53,8 +53,8 @@ import {
 } from './agent-module-reports';
 import { FVS_TOOL_SPEC, fvsReport, parseFvsInput, type FvsNcPlanning } from './agent-fvs-report';
 import { parsePresenceInput, PRESENCE_TOOL_SPEC, presenceReport, type PresenceInput, type PresenceRead } from './agent-presence-report';
-import { parsePurchasesInput, PURCHASES_TOOL_SPEC, purchasesReport } from './agent-purchases-report';
-import type { PurchasesPortfolioResponse } from '../../domain/purchases';
+import { parseSupplyInput, SUPPLY_TOOL_SPEC, supplyReport } from './agent-supply-report';
+import type { SupplyPortfolioResponse } from '../../domain/supply';
 import type { LobHistoryItem } from './lob-history';
 import { selectWorkPlanning, type Planning } from './get-planning';
 
@@ -119,11 +119,11 @@ export interface AgentDataLoader {
   /** As `limit` alterações mais recentes da Linha de Balanço (25/11/2026), da mais nova para a mais antiga; null =
    * histórico indisponível. Opcional: sem ele (carregadores de teste e do smoke), `consultar_lob` não traz o histórico. */
   lobHistory?: (workId: string, limit: number) => Promise<LobHistoryItem[] | null>;
-  /** Compras previstas de todas as obras liberadas à pessoa (central de compras, 09/12/2026), a mesma leitura da aba
-   * Compras do Dashboard geral; null = módulo Compras não liberado à pessoa; `available: false` = migração 0071 não
-   * aplicada. Opcional: sem ele (carregadores de teste e do smoke), `listar_compras_previstas` responde que não está
-   * disponível. */
-  purchases?: () => Promise<PurchasesPortfolioResponse | null>;
+  /** Cronograma de suprimentos de todas as obras liberadas à pessoa (15/12/2026, substitui a central de compras de
+   * 09/12), a mesma leitura da aba Suprimentos do Dashboard geral (`readSupplyPortfolio`); null = módulo Suprimentos
+   * (chave `compras`) não liberado à pessoa; `available: false` = migração 0078 não aplicada. Opcional: sem ele
+   * (carregadores de teste e do smoke), `consultar_suprimentos` responde que não está disponível. */
+  supply?: () => Promise<SupplyPortfolioResponse | null>;
   workSettings(workId: string): Promise<WorkSettingsInfo>;
   /** Comparação entre obras (os mesmos números do Dashboard geral) já em texto compacto, uma linha por obra. */
   portfolio(selection: PeriodSelection, workIds: string[]): Promise<string>;
@@ -383,8 +383,9 @@ export const GLOBAL_TOOL_SPECS: AgentToolSpec[] = [
   STOCK_TOOL_SPEC,
   FVS_TOOL_SPEC,
   PRESENCE_TOOL_SPEC,
-  // Central de compras (09/12/2026): as compras previstas de todas as obras, o dado da aba Compras do Dashboard geral.
-  PURCHASES_TOOL_SPEC,
+  // Cronograma de suprimentos (15/12/2026, no lugar da central de compras de 09/12): o dado da aba Suprimentos do
+  // Dashboard geral.
+  SUPPLY_TOOL_SPEC,
 ];
 
 // ─── Ferramentas antigas, por obra ──────────────────────────────────────────────
@@ -986,15 +987,16 @@ async function runModuleTool<T>(m: ModuleTool<T>, args: Record<string, unknown>,
   };
 }
 
-// ─── Compras previstas ──────────────────────────────────────────────────────────
+// ─── Cronograma de suprimentos ──────────────────────────────────────────────────
 
-/** `listar_compras_previstas` (central de compras, 09/12/2026): a leitura é uma só, de todas as obras liberadas à
- * pessoa (como a aba Compras), e a obra pedida recorta o texto. Sem o carregador (testes antigos e o smoke) responde
- * que a central não está disponível; `null` do carregador = módulo Compras não liberado; `available: false` = a
- * mensagem da migração. A entrada (pacote, status, dias) é conferida antes de ler. */
-async function purchasesTool(args: Record<string, unknown>, ctx: GlobalToolContext): Promise<GlobalToolOutcome> {
-  const tool = PURCHASES_TOOL_SPEC.name;
-  const parsed = parsePurchasesInput(withoutObra(args));
+/** `consultar_suprimentos` (cronograma de suprimentos, 15/12/2026): a leitura é uma só, de todas as obras liberadas à
+ * pessoa (como a aba Suprimentos), e a obra pedida recorta o texto. Sem o carregador (testes antigos e o smoke)
+ * responde que o cronograma não está disponível; `null` do carregador = módulo Suprimentos não liberado;
+ * `available: false` = a mensagem da migração 0078. A entrada (foco, insumo, situação, tipo, dias) é conferida antes
+ * de ler. */
+async function supplyTool(args: Record<string, unknown>, ctx: GlobalToolContext): Promise<GlobalToolOutcome> {
+  const tool = SUPPLY_TOOL_SPEC.name;
+  const parsed = parseSupplyInput(withoutObra(args));
   if (!parsed.ok) return failure(parsed.error);
   let work: AgentWorkRef | undefined;
   if (text(args.obra) && !isAllWorks(args.obra)) {
@@ -1002,17 +1004,26 @@ async function purchasesTool(args: Record<string, unknown>, ctx: GlobalToolConte
     if ('error' in resolved) return failure(resolved.error);
     work = resolved.work;
   }
-  const read = ctx.loader.purchases;
-  if (!read) return { result: 'A central de compras (aba Compras do Dashboard geral) ainda não está disponível no sistema.', workIds: [] };
+  const read = ctx.loader.supply;
+  if (!read)
+    return {
+      result: 'O cronograma de suprimentos (aba Suprimentos do Dashboard geral) ainda não está disponível no sistema.',
+      workIds: [],
+    };
   const loaded = await attempt(() => read(), ctx, tool, work?.id);
-  if (!loaded.ok) return failure('Não foi possível ler as compras previstas agora. Tente de novo em instantes.');
+  if (!loaded.ok) return failure('Não foi possível ler o cronograma de suprimentos agora. Tente de novo em instantes.');
   if (!loaded.value)
     return failure(
-      'A aba Compras (central de compras) não está liberada para esta pessoa: um administrador libera o módulo Compras em Configurações, na grade de usuários.',
+      'A aba Suprimentos (cronograma de suprimentos) não está liberada para esta pessoa: um administrador libera o módulo Suprimentos em Configurações, na grade de usuários.',
     );
   if (!loaded.value.available) return failure(loaded.value.message);
-  const report = purchasesReport(loaded.value, work ? { work: { id: work.id, name: work.name, code: work.code } } : {}, parsed.value);
-  return { result: report.text, consulted: work ? `Compras previstas · ${work.name}` : 'Compras previstas', workIds: report.workIds };
+  const names = Object.fromEntries(ctx.works.map(w => [w.id, w.name]));
+  const report = supplyReport(
+    loaded.value,
+    { ...(work ? { work: { id: work.id, name: work.name, code: work.code } } : {}), names },
+    parsed.value,
+  );
+  return { result: report.text, consulted: work ? `Suprimentos · ${work.name}` : 'Suprimentos', workIds: report.workIds };
 }
 
 // ─── Despachante ────────────────────────────────────────────────────────────────
@@ -1106,8 +1117,8 @@ async function dispatch(name: string, args: Record<string, unknown>, ctx: Global
         ctx,
       );
     }
-    case PURCHASES_TOOL_SPEC.name:
-      return purchasesTool(args, ctx);
+    case SUPPLY_TOOL_SPEC.name:
+      return supplyTool(args, ctx);
     default:
       return failure(`Ferramenta "${name}" não existe.`);
   }

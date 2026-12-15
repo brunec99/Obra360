@@ -403,6 +403,48 @@ Desde 09/12/2026, embaixo da barra "Por consequência", dois cartões do **risco
 Equipamentos ativos, checklists em dia sobre os devidos **hoje** (o diário de hoje, o semanal desta semana e o mensal deste mês) e a lista dos vencidos. Os vencidos são sempre os de hoje, mesmo olhando um período antigo; inspeções e não conformidades são as do período. Desde 09/12/2026 (pedido da equipe de SST), na tela "N vencidos hoje" abre a aba 3.2 em Checklists de hoje e cada item de "Vencidos hoje" abre o preenchimento daquele checklist; no PDF é só texto.`,
   },
   {
+    id: 'dashboard-suprimentos-da-obra',
+    title: 'Quadro Suprimentos da obra: o cronograma de suprimentos desta obra na aba 0',
+    summary:
+      'Contratações da obra por situação, as próximas com o começar até e as atividades do macrofluxo padrão que faltam; retrato de hoje.',
+    keywords: [
+      'suprimentos da obra',
+      'suprimentos no dashboard da obra',
+      'contratações da obra',
+      'contratações atrasadas da obra',
+      'próximas contratações',
+      'começar até no dashboard',
+      'macrofluxo padrão no dashboard',
+      'atividades faltando na linha de balanço',
+      'cronograma de suprimentos da obra',
+      'folha suprimentos da obra',
+    ],
+    screen: 'dashboard',
+    body: `## O que é (desde 15/12/2026)
+
+O quadro **"Suprimentos da obra"** fica no grupo Prazo, depois do Quadro de Restrições, e mostra o cronograma de suprimentos só desta obra. Os números são os da aba **Suprimentos** do Dashboard geral filtrada nesta obra, com a mesma conta e o mesmo recorte: material e equipamento, sem as contratações cujo serviço já começou. O que ficou fora (serviço já iniciado, mão de obra) é dito na descrição do quadro. O "cotar junto" compara várias obras e por isso fica só na aba do geral.
+
+## O que ele mostra
+
+- **Contratações por situação**: **Atrasadas** (o "começar até" já passou), **Começar em até 30 dias**, **Próximos 90 dias** (de 31 a 90), **Programadas** (mais adiante), **Em andamento** (com a etapa dentro do prazo), **Contratadas** (contratada ou entregue) e **Sem data** (falta a atividade na Linha de Balanço). Atrasada sai em vermelho e a de até 30 dias em amarelo.
+- **Próximas contratações**: as atrasadas e as de até 30 dias primeiro, depois as mais adiante, com o "começar até", o insumo (etiqueta MAT ou EQP e a frente), a situação (há ou em quantos dias), a data de necessidade e a etapa registrada pelo Suprimentos, com o responsável e a próxima ação. Na tela, as 5 primeiras e "Ver todas".
+- **Macrofluxo padrão na Linha de Balanço**: quantas atividades do macrofluxo padrão faltam na Linha de Balanço da obra (sem serviço ligado ou sem bloco lançado), pelo nome, e quantas contratações ficam sem data por isso. É o mesmo aviso "Faltam atividades do macrofluxo padrão" da aba 1.1. Se a Linha de Balanço não tem calendário gravado, o quadro avisa que a conta usa segunda a sexta, sem feriados.
+
+O cabeçalho do quadro resume: atrasadas, em até 30 dias e atividades faltando. O link "Abrir Suprimentos →" leva à aba Suprimentos do Dashboard geral já filtrada nesta obra; quem não tem o módulo Suprimentos vê "Abrir aba 1.1 →", para a Linha de Balanço. Também há o link "Abrir a Linha de Balanço (aba 1.1) →".
+
+## Retrato de hoje
+
+O começar até sai da Linha de Balanço lida na hora, então o quadro é o **retrato de hoje**: não segue o período, a escala, nem os filtros "Empreiteiro" e "Pavimento", e não entra em "Quadros" nem em "Módulos sem dados nesta obra". Para ver a data de um período antigo, não há histórico: o cronograma é sempre o de agora.
+
+## Quem vê
+
+Aparece para quem tem o módulo **Suprimentos** ou o **Longo prazo** liberado, na obra que está no cronograma de suprimentos (com ao menos um serviço ligado ao macrofluxo padrão). Obra sem nenhum serviço ligado não mostra o quadro. Se a leitura falhar, só ele fica "indisponível". Aqui nada se edita: o registro da contratação é feito na aba Suprimentos do geral, e a ligação dos serviços, na Linha de Balanço ou em Configurações › Macrofluxo padrão.
+
+## No PDF
+
+O quadro tem folha própria, **"Suprimentos da obra"**, logo depois da folha da Linha de Balanço e do Quadro de Restrições, com as 10 primeiras linhas de cada lista. Passando disso, as listas inteiras saem nas folhas **"Suprimentos da obra · listas completas"**.`,
+  },
+  {
     id: 'dashboard-pdf',
     title: 'Gerar o PDF do dashboard: aba nova, Salvar como PDF e as folhas',
     summary:
@@ -437,7 +479,7 @@ Equipamentos ativos, checklists em dia sobre os devidos **hoje** (o diário de h
 - **Papel**: A4 paisagem, cores fixas (é papel), cada seção numa folha.
 - **Cabeçalho**, igual ao do PDF do fechamento: os logos da ATR e da Takt, o título "DASHBOARD DA OBRA <NOME DA OBRA>", a escala e o período (no Semanal, a semana analisada) e a semana atual.
 - **Folha 1**: a frase de resumo, os cartões e o quadro do curto prazo (a série ou o PPC do período com as barras, a nota do ranking, o Pareto da obra e o histórico desde a semana 1). As causas da semana ou do período ficam só na tela.
-- **Depois, uma folha por módulo presente**: longo prazo e vagões juntos numa folha; "Linha de Balanço, legalização e Quadro de Restrições" (com o Custo, desde 01/12/2026); médio prazo; terminalidade; "Controles de obra e SST", com o histograma, a produtividade, a segurança e o checklist de equipamentos; e, desde 01/12/2026, a folha "Diário de Obra" e as folhas "Listas completas" (todas as empresas, funções, serviços, empreiteiros e serviços a medir, em duas colunas, com "(continuação)" quando não cabem numa folha). Desde 03/12/2026, para quem tem o histograma, a folha "Lista de presença" (o resumo, os últimos dias com lista e as maiores empresas) e as folhas "Lista de presença · listas completas", com todas as tabelas do quadro numa coluna larga; motivo ou nome longo continua na linha de baixo, sem corte. Módulo sem dado, sem permissão ou desmarcado em "Quadros" não gera folha.
+- **Depois, uma folha por módulo presente**: longo prazo e vagões juntos numa folha; "Linha de Balanço, legalização e Quadro de Restrições" (com o Custo, desde 01/12/2026); médio prazo; terminalidade; "Controles de obra e SST", com o histograma, a produtividade, a segurança e o checklist de equipamentos; desde 15/12/2026, a folha "Suprimentos da obra" (com as folhas "Suprimentos da obra · listas completas" quando as listas passam de 10 linhas); e, desde 01/12/2026, a folha "Diário de Obra" e as folhas "Listas completas" (todas as empresas, funções, serviços, empreiteiros e serviços a medir, em duas colunas, com "(continuação)" quando não cabem numa folha). Desde 03/12/2026, para quem tem o histograma, a folha "Lista de presença" (o resumo, os últimos dias com lista e as maiores empresas) e as folhas "Lista de presença · listas completas", com todas as tabelas do quadro numa coluna larga; motivo ou nome longo continua na linha de baixo, sem corte. Módulo sem dado, sem permissão ou desmarcado em "Quadros" não gera folha.
 - **Rodapé** de cada folha: a data de referência ("Dados até sáb dd/mm"), os filtros ativos, quem gerou e quando, e "Folha N de M".
 
 Um quadro cujo dado não chegou a tempo sai como "indisponível" naquela folha, e o resto do PDF sai normalmente; gere de novo em instantes.

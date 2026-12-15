@@ -41,7 +41,22 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.37.1',
+    date: '2026-12-15',
+    level: 'feature',
+    title: 'Cronograma de suprimentos: as compras saem da Linha de Balanço',
+    changes: [
+      'Dashboard geral: a aba Compras virou Suprimentos. Cada insumo aparece num cronograma com as obras, as etapas da contratação (EAP, alçadas, cotação, contrato), o prazo do fornecedor e a data em que a obra precisa dele. Há também a visão em lista.',
+      'A data vem sozinha: cada atividade do macrofluxo padrão leva os seus insumos (estrutura: aço, concreto, madeirite…), cada insumo tem o seu lead time, e a Linha de Balanço de cada obra dá a necessidade. Se o cronograma da obra muda, as datas mudam.',
+      'Em cada contratação dá para registrar a etapa, o responsável e a próxima ação. O selo “cotar junto” mostra o mesmo insumo em obras que começam a contratar com até 60 dias de diferença.',
+      'Configurações: novas seções Suprimentos (insumos, lead times e insumos por atividade) e Macrofluxo padrão (as atividades padrão e o de-para dos serviços de cada obra).',
+      'Linha de Balanço: aviso com as atividades do macrofluxo padrão que faltam na obra (no Bioma: equipamentos, prumadas, pintura final, acabamentos elétricos, limpeza grossa, retoques, paisagismo…) e, no painel do bloco, os insumos do serviço.',
+      'Quadro de Restrições: o card não tem mais o campo “Pacote de compra”; o quadro volta a ser só da obra. A etiqueta EQP continua.',
+    ],
+  },
+  {
     version: '1.36.2',
+    commit: '913435ecdac6',
     date: '2026-12-15',
     level: 'fix',
     title: 'Diário de Obra: o aviso de empresa sem ligação com o Sienge não some mais sozinho',

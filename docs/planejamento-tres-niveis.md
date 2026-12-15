@@ -3031,6 +3031,18 @@ Gravar nessas obras depende do usuário (uma linha de base manual nova vira a re
 
 ## Linha de Balanço: clicar no bloco abre "Informações da tarefa" (10/12/2026)
 
+> **15/12/2026: os "Pacotes de compra" saíram da janela.** A seção da central de compras, na aba Restrições, deu
+> lugar à aba **"Suprimentos"** da janela, do [Cronograma de suprimentos](cronograma-suprimentos.md#linha-de-balanço-aba-11)
+> (`ServiceSupplySection` em `supply-standards.tsx`). Ela mostra:
+>
+> - a atividade padrão do serviço (o de-para);
+> - os insumos dessa atividade nesta obra, com a contratação de cada um;
+> - as exceções da obra.
+>
+> A aba só aparece com a leitura de `/api/suprimentos/obra` pronta. As gravações dela também são na hora, fora do
+> OK. A Linha de Balanço ganhou também o aviso "Faltam atividades do macrofluxo padrão" acima dos indicadores e o
+> campo "Atividade padrão" no editor de fluxo. Onde o texto abaixo diz "pacotes de compra", leia "aba Suprimentos".
+
 Pedido do usuário: "no longo prazo, ao clicar em uma tarefa, ele deve abrir uma tela de menu da tarefa mostrando as predecessoras, duração e permitindo alterar essas datas. A ideia é ser parecido com o médio prazo." **Publicado em 10/12/2026 como V1.28.1, commit `6a9dc78d120c`** (anterior no ar `579ead5e7670`, V1.27.3), sem migração e sem variável nova; CI e Imagem verdes. Falta uso real logado.
 
 ### Comportamento entregue

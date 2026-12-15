@@ -411,6 +411,15 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
     critical: false,
   },
   {
+    migration: '0078_supply_schedule',
+    label:
+      'Cronograma de suprimentos: macrofluxo padrão, de-para dos serviços da Linha de Balanço, insumos e lead times, insumos por atividade e contratações',
+    probe: { kind: 'table', table: 'supply_contracts' },
+    effect:
+      'A aba Suprimentos do Dashboard geral, Configurações › Suprimentos e › Macrofluxo padrão, o aviso de atividades que faltam na Linha de Balanço e o quadro de suprimentos da aba 0 ficam indisponíveis. O resto segue normal.',
+    critical: false,
+  },
+  {
     migration: '0075_stock_entry_exclusion',
     label:
       'Estoque: excluir o lançamento de uma entrada de nota (depois de excluída no Sienge) e insumos que o Sienge lançou sem entrada no estoque',
@@ -444,10 +453,10 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
   },
   {
     migration: '0071_purchase_packages',
-    label: 'Central de compras: pacotes de compra, ligação serviço × pacote e pacote no card do quadro (etiqueta EQP)',
+    label:
+      'Central de compras (sem uso desde 15/12/2026, substituída pelo cronograma de suprimentos da 0078): fica a etiqueta EQP do card do quadro',
     probe: { kind: 'table', table: 'purchase_packages' },
-    effect:
-      'A aba Compras do Dashboard geral e o cadastro de pacotes ficam indisponíveis; o Quadro de Restrições abre, mas não cria nem edita card. O resto segue normal.',
+    effect: 'O Quadro de Restrições não grava a etiqueta EQP (as outras etiquetas seguem normais). O resto segue normal.',
     critical: false,
   },
   {

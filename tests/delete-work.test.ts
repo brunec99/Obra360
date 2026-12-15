@@ -296,6 +296,32 @@ async function seedWork(db: PGlite, required: Map<string, Columns>, p: string, c
   });
   // 0074: a ligação das empresas da obra ao Hub também sai pela cascata de work_id.
   await insert('work_contractors', { work_id: w, company_key: 'alfa', company: 'Alfa', hub_id: `${p}-hub`, hub_name: 'ALFA LTDA' });
+  // 0078: o de-para, o "não se aplica", o lead time da obra, as exceções e as contratações do cronograma de suprimentos
+  // saem pela cascata de work_id; as atividades padrão e os insumos são do cadastro da empresa e ficam.
+  await insert('lob_service_standards', {
+    work_id: w,
+    service_key: 'alvenaria',
+    service_name: 'Alvenaria',
+    standard_activity_id: 'ap-alvenaria',
+    updated_by: 'u1',
+  });
+  await insert('standard_activity_exclusions', { work_id: w, standard_activity_id: 'ap-grua', created_by: 'u1' });
+  await insert('supply_item_overrides', { item_id: 'in-esq', work_id: w, supplier_days: 107, updated_by: 'u1' });
+  await insert('work_activity_item_exceptions', {
+    work_id: w,
+    standard_activity_id: 'ap-alvenaria',
+    item_id: 'in-aco',
+    mode: 'add',
+    updated_by: 'u1',
+  });
+  await insert('supply_contracts', {
+    id: `${p}-contr`,
+    work_id: w,
+    item_id: 'in-aco',
+    step: 'cotacao',
+    created_by: 'u1',
+    updated_by: 'u1',
+  });
   await insert('safety_photos', {
     id: `${p}-sstphoto`,
     item_id: `${p}-sst`,
@@ -410,6 +436,16 @@ test('delete_work apaga a obra e tudo o que é dela, sem tocar a outra obra', as
     assert.deepEqual([before.stock_exits, after.stock_exits], [1, 0], 'os registros de envio da saída (0063) saem com a obra');
     assert.deepEqual([before.stock_entries, after.stock_entries], [1, 0], 'as entradas de nota (0069) saem com a obra');
     assert.deepEqual([before.work_contractors, after.work_contractors], [1, 0], 'as ligações ao Hub (0074) saem com a obra');
+    assert.deepEqual(
+      [before.supply_contracts, after.supply_contracts],
+      [1, 0],
+      'as contratações do cronograma de suprimentos (0078) saem com a obra',
+    );
+    assert.equal(
+      (await db.query<{ n: number }>("select count(*)::int n from supply_items where id = 'in-aco'")).rows[0].n,
+      1,
+      'o insumo do cronograma de suprimentos é do cadastro da empresa e fica',
+    );
     const catalog = (
       await db.query<{ items: number; codes: number }>(
         "select (select count(*)::int from stock_items where id = 'insumo-del') items, (select count(*)::int from stock_item_codes where item_id = 'insumo-del') codes",

@@ -26,7 +26,7 @@
 | aba 8, produtividade | 2.3 | `produtividade` |
 | (não existia; criado em 24/11/2026) Diário de Obra | 2.4 | `diario` |
 | (não existia; criado em 30/11/2026) Estoque | 2.5 | `estoque` |
-| (não existia; criado em 09/12/2026) Compras, central de compras | sem número: aba "Compras" do Dashboard geral, não é tela da obra | `compras` |
+| (não existia; criado em 09/12/2026) Compras, central de compras; **Suprimentos desde 15/12/2026** (cronograma de suprimentos) | sem número: aba "Suprimentos" do Dashboard geral (antes "Compras"), não é tela da obra | `compras` |
 | aba 6, segurança do trabalho | 3.1 | `seguranca` |
 | aba 9, checklist de equipamentos | 3.2 | `checklist` |
 
@@ -71,3 +71,26 @@ consulta só lê). Criar card pela aba exige o módulo Quadro de Restrições. N
 nasce sem ninguém marcado, fora os administradores. **Código na branch `central-compras`, sem commit nem
 publicação; a migração do módulo (`0071_purchase_packages.sql`) foi criada em 09/12/2026 e ainda não aplicada.**
 Ver [Central de compras](central-compras.md).
+
+## Atualização de 15/12/2026: o módulo Compras passa a se chamar Suprimentos
+
+A central de compras foi substituída pelo [Cronograma de suprimentos](cronograma-suprimentos.md). A **chave do
+módulo continua `compras`**: quem já tinha o módulo continua com ele, e nenhuma migração de liberação foi feita. O
+que mudou é isto:
+
+- **Rótulo.** A coluna da grade de Configurações → Usuários → Módulos agora se chama **"Suprimentos"**, com a dica
+  "Cronograma de suprimentos no Dashboard geral: contratações pela Linha de Balanço, insumos, lead times e
+  macrofluxo padrão".
+- **Aba.** A aba do Dashboard geral é **"Suprimentos"** (`/dashboard/suprimentos`). O endereço antigo
+  `/dashboard/compras` redireciona para ela.
+- **APIs.** O prefixo restrito passou de `/api/compras` para **`/api/suprimentos`**, e as rotas `/api/compras/*` não
+  existem mais. O módulo `longo-prazo` deixou de dar `/api/compras/servicos` e passou a dar
+  **`/api/suprimentos/obra`** (com `/obra/de-para`, `/obra/excecao` e `/obra/nao-se-aplica`). É o que alimenta o
+  aviso e a aba "Suprimentos" do painel do bloco da Linha de Balanço.
+- **Acessos ao Obra 360.** `/dashboard/suprimentos` e o antigo `/dashboard/compras` contam como a tela
+  "Suprimentos (Dashboard geral)".
+- **Quadro de Restrições.** Criar card não tem mais relação com o módulo, porque o card não tem mais pacote de
+  compra.
+
+**Pendente:** `/api/suprimentos/catalogo` aceita Longo prazo na rota, mas o proxy ainda não a libera para quem tem
+só Longo prazo. Ver [Rotas e acessos](cronograma-suprimentos.md#rotas-e-acessos).

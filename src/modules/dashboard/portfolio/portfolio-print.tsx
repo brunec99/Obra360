@@ -7,11 +7,11 @@ import { KpiCards, Text } from '../dashboard-overview';
 import { dayMonth, pct, plural, PORTFOLIO_MODULES, type PortfolioModule } from '../model';
 import { GROUPING_NOUN, scaleLabel } from '../period';
 import type { PortfolioParams } from './params';
-import type { PurchasesPortfolioResponse } from '@/domain/purchases';
+import type { SupplyPortfolioResponse } from '@/domain/supply';
 import type { PortfolioData, PortfolioReady, PortfolioRow } from './types';
-import { usePortfolio, usePurchasesForPrint } from './use-portfolio-data';
+import { usePortfolio, useSupplyForPrint } from './use-portfolio-data';
 import { PORTFOLIO_STYLE } from './portfolio-styles';
-import { PurchasesSheet, purchasesAside, purchasesPrintView } from './purchases-print';
+import { supplyAside, supplyFlowItems, supplyPrintView } from './supply-print';
 import {
   CausesPareto,
   ComparisonTable,
@@ -109,8 +109,9 @@ import {
  * empresas, funções, serviços medidos, empreiteiros, serviços a medir, ocorrências e equipamentos) e continua em
  * quantas folhas precisar, sem cortar nada (`flowSheets`, no fim do arquivo). Desde 01/12/2026 (etiqueta da
  * restrição) cada obra do Quadro de Restrições tem a linha "Por etiqueta", e com mais de `RESTRICTIONS_SIDE_MAX` obras
- * o quadro sai em folha própria, com as obras em duas colunas. Desde 09/12/2026 (central de compras, regra 14) a folha
- * "COMPRAS PREVISTAS" sai depois da do Quadro de Restrições para quem tem o módulo Compras (`purchases-print.tsx`). Saem
+ * o quadro sai em folha própria, com as obras em duas colunas. De 09/12/2026 a 14/12/2026 a folha "COMPRAS PREVISTAS"
+ * (central de compras) saía depois da do Quadro de Restrições; desde 15/12/2026 (cronograma de suprimentos, regra 15) sai
+ * ali a folha "SUPRIMENTOS", para quem tem o módulo Suprimentos (`supply-print.tsx`), em quantas folhas precisar. Saem
  * só as folhas dos quadros presentes. Abre numa aba própria com escala,
  * período, obras e quadros na URL (os mesmos parâmetros da tela) e chama a impressão do navegador quando os dados
  * chegam, ou passado o limite de espera. */
@@ -221,15 +222,15 @@ export function PortfolioPrint({ params }: { params: PortfolioParams }) {
     modules: params.modules,
     companies: params.companies,
   });
-  // Compras previstas (09/12/2026): lidas junto com o resto; quem não tem o módulo recebe "ausente" e fica sem a folha.
-  const purchases = usePurchasesForPrint();
+  // Suprimentos (15/12/2026): lidos junto com o resto; quem não tem o módulo recebe "ausente" e fica sem a folha.
+  const supply = useSupplyForPrint();
   const printed = useRef(false);
   const [expired, setExpired] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setExpired(true), SOURCES_TIMEOUT_MS);
     return () => clearTimeout(timer);
   }, []);
-  const ready = state.status === 'ready' && (expired || (state.loading.length === 0 && purchases.status !== 'loading'));
+  const ready = state.status === 'ready' && (expired || (state.loading.length === 0 && supply.status !== 'loading'));
   const title = state.status === 'ready' ? `Dashboard geral - ${state.data.period.label}` : 'Dashboard geral';
   useEffect(() => {
     if (!ready || printed.current) return;
@@ -250,20 +251,20 @@ export function PortfolioPrint({ params }: { params: PortfolioParams }) {
       </div>
     );
   if (state.status !== 'ready' || !ready) return <p className="p-6 text-sm text-slate-500">Preparando o PDF…</p>;
-  return <PortfolioSheets ready={state} params={params} purchases={purchases.status === 'ready' ? purchases.data : undefined} />;
+  return <PortfolioSheets ready={state} params={params} supply={supply.status === 'ready' ? supply.data : undefined} />;
 }
 
-/** As folhas do PDF, já com os dados prontos (exportada para os testes conferirem o que sai no papel). `purchases` é a
- * resposta de `GET /api/compras/geral` para a folha "Compras previstas" (09/12/2026); ausente = sem o módulo Compras
+/** As folhas do PDF, já com os dados prontos (exportada para os testes conferirem o que sai no papel). `supply` é a
+ * resposta de `GET /api/suprimentos/geral` para a folha "Suprimentos" (15/12/2026); ausente = sem o módulo Suprimentos
  * ou leitura falhou, e a folha não sai. */
 export function PortfolioSheets({
   ready,
   params,
-  purchases,
+  supply,
 }: {
   ready: PortfolioReady;
   params: PortfolioParams;
-  purchases?: PurchasesPortfolioResponse;
+  supply?: SupplyPortfolioResponse;
 }) {
   const { data, works, access } = ready;
   const period = data.period;
@@ -312,7 +313,7 @@ export function PortfolioSheets({
     shown('curto-prazo') && data.totals.short.percent !== undefined ? `consolidado ${pct(data.totals.short.percent)}` : undefined;
 
   // As folhas presentes, na ordem: resumo; prazo · custo · qualidade · SST (01/12/2026, com o quadro do custo);
-  // curto prazo; longo prazo e vagões; restrições e balanço; compras previstas (09/12/2026, só com o módulo Compras);
+  // curto prazo; longo prazo e vagões; restrições e balanço; suprimentos (15/12/2026, só com o módulo Suprimentos);
   // médio prazo e terminalidade; controles de obra e SST; segurança.
   const sheets: { title: string; aside?: string; body: ReactNode }[] = [];
   sheets.push({
@@ -526,12 +527,19 @@ export function PortfolioSheets({
         ),
       });
   }
-  // Compras previstas (central de compras, 09/12/2026, regra 14 do modelo): logo depois do Quadro de Restrições e da
-  // Linha de Balanço, de onde a compra nasce. Só para quem tem o módulo Compras (a rota responde 403 aos demais e
-  // `purchases` não vem), com a migração 0071 (`available`) e com alguma compra visível; senão a folha não sai.
-  const purchasesView = purchases ? purchasesPrintView(purchases) : undefined;
-  if (purchasesView && purchasesView.visibleTotal > 0)
-    sheets.push({ title: 'COMPRAS PREVISTAS', aside: purchasesAside(purchasesView), body: <PurchasesSheet view={purchasesView} /> });
+  // Suprimentos (cronograma de suprimentos, 15/12/2026, regra 15 do modelo): logo depois do Quadro de Restrições e da
+  // Linha de Balanço, de onde a contratação nasce, no lugar das "Compras previstas" de 09/12. Só para quem tem o módulo
+  // Suprimentos (a rota responde 403 aos demais e `supply` não vem), com a migração 0078 (`available`) e com alguma
+  // contratação nas obras do PDF; senão a folha não sai. As listas continuam em quantas folhas precisar.
+  const supplyView = supply
+    ? supplyPrintView(supply, params.workIds, Object.fromEntries(works.map(work => [work.id, work.name])))
+    : undefined;
+  if (supplyView) {
+    const aside = supplyAside(supplyView);
+    flowSheets(supplyFlowItems(supplyView)).forEach((bands, index) =>
+      sheets.push({ title: index === 0 ? 'SUPRIMENTOS' : 'SUPRIMENTOS (CONTINUAÇÃO)', aside, body: <FlowBody bands={bands} /> }),
+    );
+  }
   if (shown('medio-prazo') || shown('terminalidade')) {
     const both = shown('medio-prazo') && shown('terminalidade');
     sheets.push({

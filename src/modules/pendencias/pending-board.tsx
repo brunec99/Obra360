@@ -27,7 +27,6 @@ import {
   NO_FILTERS,
   applyMove,
   boardQuery,
-  cardPackageName,
   cardsByStatus,
   filterCards,
   filterOrigins,
@@ -35,9 +34,7 @@ import {
   hasFilters,
   isSamePlace,
   messageCount,
-  needsPackageChoice,
   openItemCount,
-  packageOptions,
   personName,
   plural,
   sortPeople,
@@ -125,7 +122,7 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
   const { state, reload, refresh, execute } = usePending(workId);
   const { toast } = useToast();
   const confirm = useConfirm();
-  // Os filtros vivem na barra de endereço (09/12/2026, como a aba Compras do Dashboard geral): ao abrir, a
+  // Os filtros vivem na barra de endereço (09/12/2026): ao abrir, a
   // tela lê o que o link trouxe; o `?card=` dos e-mails continua valendo. No servidor não há endereço: começa
   // sem filtro, e a tela de carregamento não depende deles (sem diferença na hidratação).
   const [filters, setFilters] = useState<PendingFilters>(() =>
@@ -181,13 +178,12 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
           <p>
             Toda restrição tem uma etiqueta, escolhida ao criar: MAT (material), EQP (equipamento comprado ou locado), MO (mão de obra), SST
             (segurança do trabalho) ou Método. Ela aparece no card e se troca no card aberto. O filtro “Etiqueta” mostra só as marcadas (dá
-            para marcar várias); os cards criados antes da etiqueta aparecem como “Sem etiqueta” até alguém escolher uma.
+            para marcar várias); os cards criados antes da etiqueta aparecem como “Sem etiqueta” até alguém escolher uma. Os filtros ficam
+            no endereço da página: o link copiado abre o quadro já filtrado.
           </p>
           <p>
-            Restrição de material ou equipamento pode levar um pacote de compra (cadastro de Configurações → Pacotes de compra). Ligada a um
-            serviço da Linha de Balanço, o pacote é obrigatório quando há pacote cadastrado da etiqueta: é ele que casa o card com a compra
-            prevista na aba Compras do Dashboard geral. O filtro “Pacote” mostra os cards de um pacote, ou os sem pacote. Os filtros ficam
-            no endereço da página: o link copiado abre o quadro já filtrado.
+            O quadro é da obra: cada obra cuida das próprias restrições. A antecedência das contratações de material e equipamento de todas
+            as obras fica no cronograma de suprimentos (aba Suprimentos do Dashboard geral), calculado pela Linha de Balanço.
           </p>
           <p>
             Trocar o responsável pede confirmação antes de gravar. Cada coluna rola os próprios cards; o cabeçalho e os filtros ficam
@@ -389,25 +385,6 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
                 );
               })}
             </div>
-            {/* Pacote de compra (09/12/2026, central de compras): só com a migração 0071 (`packages` na resposta).
-                As opções são os pacotes presentes nos cards da obra e "Sem pacote". */}
-            {data.packages && (
-              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-                Pacote
-                <select
-                  className="field w-auto py-1.5"
-                  value={filters.packageId}
-                  onChange={event => changeFilters({ ...filters, packageId: event.target.value })}
-                >
-                  <option value="">Todos</option>
-                  {packageOptions(data.cards, data.packages, filters).map(option => (
-                    <option key={option.id} value={option.id}>
-                      {option.name} ({option.count})
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
             {hasFilters(filters) && (
               <button type="button" className="text-link text-xs" onClick={() => changeFilters(NO_FILTERS)}>
                 Limpar filtros
@@ -495,8 +472,6 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
                         card={card}
                         today={today}
                         responsible={nameOf(card.responsibleId)}
-                        packageName={cardPackageName(card, data.packages)}
-                        needsPackage={needsPackageChoice(card, data.packages)}
                         progress={checklistProgress(data.items, card.id)}
                         messages={messageCount(data.messages, card.id)}
                         selected={card.id === openId}

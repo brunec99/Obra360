@@ -30,7 +30,7 @@ import { loadPresenceRange, PresenceDashboardUnavailableError } from '../reposit
 import { buildPresenceBlock } from '../../modules/dashboard/presence-panel';
 import type { PresenceInput } from '../../application/use-cases/agent-presence-report';
 import { createRestrictionLoader } from './restrictions';
-import { readPurchasesPortfolio } from '../repositories/supabase/purchases-portfolio';
+import { readSupplyPortfolio } from '../repositories/supabase/supply-portfolio';
 import { composePortfolio, portfolioRange, portfolioText } from '../../modules/dashboard/portfolio/compose';
 
 /** Dados da Claudia geral (08/11/2026). Cada ferramenta pede só a obra e o módulo de que precisa, e o
@@ -167,19 +167,14 @@ export function createAgentDataLoader(access: LoaderAccess): AgentDataLoader {
 
   const planningOf = memo(async (key: string): Promise<Planning> => getPlanning(readOnly(await snapshot(key)), today));
 
-  // Central de compras (09/12/2026): a mesma leitura da aba Compras do Dashboard geral (`GET /api/compras/geral`), de
-  // todas as obras liberadas à pessoa numa vez só, memorizada por pergunta. Só para quem tem o módulo Compras
-  // (`null` sem ele, como as outras leituras opcionais); `canCreateCards` e `canEdit` seguem as mesmas portas da rota.
-  // Sem a migração 0071 a resposta vem com `available: false`, e a ferramenta repassa a mensagem.
-  const purchasesOf = memo(async () => {
+  // Cronograma de suprimentos (15/12/2026, no lugar da central de compras de 09/12): a mesma leitura da aba
+  // Suprimentos do Dashboard geral (`GET /api/suprimentos/geral` → `readSupplyPortfolio`), de todas as obras
+  // liberadas à pessoa numa vez só, memorizada por pergunta. Só para quem tem o módulo Suprimentos (chave `compras`;
+  // `null` sem ele, como as outras leituras opcionais). `canEdit: false`: a Claudia só lê. Sem a migração 0078 a
+  // resposta vem com `available: false`, e a ferramenta repassa a mensagem.
+  const supplyOf = memo(async () => {
     if (!hasSectionAccess('compras', { developer, modules })) return null;
-    return readPurchasesPortfolio({
-      workIds: profile.workIds,
-      actorId: profile.id,
-      canCreateCards: hasSectionAccess('restricoes', { developer, modules }),
-      canEdit: hasSectionAccess('compras', { developer, modules }),
-      label: 'agente compras',
-    });
+    return readSupplyPortfolio({ workIds: profile.workIds, actorId: profile.id, canEdit: false, label: 'agente suprimentos' });
   });
 
   return {
@@ -262,7 +257,7 @@ export function createAgentDataLoader(access: LoaderAccess): AgentDataLoader {
       const block = buildPresenceBlock(source, { start: period.start, end: period.end, today });
       return { ...period, ...(block ? { block } : {}) };
     },
-    purchases: () => purchasesOf(''),
+    supply: () => supplyOf(''),
     workSettings: async (workId: string) => {
       guard(workId);
       return settings(workId);

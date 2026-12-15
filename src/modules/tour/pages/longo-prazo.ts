@@ -6,7 +6,10 @@ import type { TourStep } from '../tours';
  * (04/11/2026), a Curva S (23/11/2026), o Gantt de legalização (04/11/2026), o Planejador e, por fim, "Vagões" (o quadro de
  * restrições saiu daqui em 10/11/2026: virou a "Lista de pendência" da aba 2). Em 25/11/2026 entraram a chave
  * "Arrastar: Pacote | Bloco", o botão "Editar o pacote" (só aparece com um bloco selecionado e as datas liberadas;
- * sem ele na tela o passo é pulado, e o passo do painel cita o botão) e o "Histórico". */
+ * sem ele na tela o passo é pulado, e o passo do painel cita o botão) e o "Histórico". Em 15/12/2026, com o cronograma
+ * de suprimentos, entraram o aviso "Faltam atividades do macrofluxo padrão" (só aparece quando falta algo), a aba
+ * "Suprimentos" do painel do bloco (no lugar dos pacotes de compra da central de 09/12) e a coluna "Atividade padrão"
+ * do editor de fluxo. */
 export const steps: TourStep[] = [
   {
     title: 'Aba 1.1 · Cronograma de longo prazo',
@@ -39,6 +42,11 @@ export const steps: TourStep[] = [
   },
 
   // ─── Linha de Balanço ─────────────────────────────────────────────────────────
+  {
+    target: 'lob-aviso-macrofluxo',
+    title: 'Faltam atividades do macrofluxo padrão',
+    body: 'Só aparece quando falta algo para o cronograma de suprimentos desta obra: atividades do macrofluxo padrão sem serviço ou sem blocos lançados, compras que por isso ficam sem data, serviços sem ligação ao macrofluxo e obra sem calendário. "Ver o que falta" abre a lista por etapa, com os insumos que cada atividade daria data. O que não faz parte da obra, marque "Não se aplica nesta obra" ("Voltar a valer" desfaz).',
+  },
   {
     target: 'longo-lob-indicadores',
     title: 'Indicadores da obra',
@@ -87,7 +95,12 @@ export const steps: TourStep[] = [
   {
     target: 'longo-lob-painel',
     title: 'Informações da tarefa',
-    body: 'Clique num bloco (no gráfico ou na Tabela) para abrir a janela "Informações da tarefa", como no médio prazo. Geral: início, duração e término (mudar o término refaz a duração em dias úteis), linha de base, equipe e unidade. Predecessoras: a tabela com a espera de cada uma, para mudar ou retirar, e o campo de busca para acrescentar outra; embaixo, as sucessoras. Medição: situação, datas reais e fotos. Restrições: pacotes de compra e cards do serviço. Anotações: a observação. O OK grava tudo de uma vez e um Ctrl+Z desfaz. No rodapé, "Criar pendência" (card no Quadro de Restrições ligado ao serviço), "Editar o pacote" (com as datas liberadas, muda todos os locais do serviço) e "Excluir bloco". Fechada a janela, este quadro resume o bloco selecionado e reabre a janela.',
+    body: 'Clique num bloco (no gráfico ou na Tabela) para abrir a janela "Informações da tarefa", como no médio prazo. Geral: início, duração e término (mudar o término refaz a duração em dias úteis), linha de base, equipe e unidade. Predecessoras: a tabela com a espera de cada uma, para mudar ou retirar, e o campo de busca para acrescentar outra; embaixo, as sucessoras. Medição: situação, datas reais e fotos. Restrições: os cards do serviço no Quadro de Restrições. Suprimentos: a atividade do macrofluxo padrão e as compras do serviço. Anotações: a observação. O OK grava tudo de uma vez e um Ctrl+Z desfaz. No rodapé, "Criar pendência" (card no Quadro de Restrições ligado ao serviço), "Editar o pacote" (com as datas liberadas, muda todos os locais do serviço) e "Excluir bloco". Fechada a janela, este quadro resume o bloco selecionado e reabre a janela.',
+  },
+  {
+    target: 'lob-bloco-suprimentos',
+    title: 'Suprimentos do serviço',
+    body: 'Na aba "Suprimentos" da janela: a atividade do macrofluxo padrão a que o serviço está ligado (pelo fluxo lançado, por esta obra ou só uma sugestão pelo nome, que vale depois de "Confirmar"), "Fora do padrão" quando o serviço não leva compra, e os insumos da atividade nesta obra com a situação, o "começar até" e a etapa da contratação de cada um. "Tirar desta obra" e "Acrescentar insumo só nesta obra…" mudam só esta obra. Grava na hora, fora do OK. Quem acompanha as contratações é a aba Suprimentos do Dashboard geral.',
   },
   {
     target: 'longo-lob-desfazer',
@@ -191,7 +204,7 @@ export const steps: TourStep[] = [
   {
     target: 'longo-fluxos-tabela',
     title: 'Serviços do fluxo',
-    body: 'Nome, cor, duração por local em dias úteis, equipe, unidade e as predecessoras com espera (negativa antecipa). Tudo é salvo sozinho um segundo depois.',
+    body: 'Nome, cor, duração por local em dias úteis, equipe, unidade e as predecessoras com espera (negativa antecipa). A coluna "Atividade padrão" liga cada serviço a uma atividade do macrofluxo padrão: a obra lançada por este fluxo já nasce com essa ligação, que dá data às compras no cronograma de suprimentos (mudar só a atividade não pede para atualizar a Linha de Balanço). Tudo é salvo sozinho um segundo depois.',
   },
   {
     target: 'longo-fluxos-lancar',

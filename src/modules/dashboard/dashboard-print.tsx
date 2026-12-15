@@ -39,6 +39,7 @@ import {
 import { flowSheets } from './extras/extras-summary';
 import { PRESENCE_DETAIL_FLOW, presenceDetailItems, PresencePanel } from './extras/presence-panels';
 import { stockEntryDetailItems, StockEntryPanel } from './extras/stock-entry-panel';
+import { supplyDetailItems, SupplyPanel, useSupplyPanel } from './panels/supply-panel';
 
 /** O PDF da aba 0 (regra 11 do modelo aprovado): A4 paisagem, cabeçalho igual ao do painel do fechamento
  * (logos, nome da obra, semana analisada e atual; fora da escala semanal, a escala e o período — escalas de
@@ -66,7 +67,13 @@ import { stockEntryDetailItems, StockEntryPanel } from './extras/stock-entry-pan
  * 07/12/2026 (regra 15 da entrada de nota): por último, a folha "Entradas de nota" (quadro 2.5, para quem tem o
  * Estoque e só com entrada no período) e, quando as listas passam do que a folha mostra, as folhas "Entradas de nota ·
  * listas completas", com TODOS os fornecedores com divergência e TODAS as entradas do período, em duas colunas
- * (`stockEntryDetailItems` + `flowSheets`). A impressão espera também por esse quadro. */
+ * (`stockEntryDetailItems` + `flowSheets`). A impressão espera também por esse quadro.
+ *
+ * 15/12/2026 (cronograma de suprimentos, regra 15): logo depois da folha da Linha de Balanço e do Quadro de
+ * Restrições, a folha "Suprimentos da obra" (o retrato de hoje do cronograma de suprimentos da obra, para quem tem o
+ * módulo Suprimentos ou o Longo prazo e só na obra que está no cronograma) e, quando as listas passam do que a folha
+ * mostra, as folhas "Suprimentos da obra · listas completas" (`supplyDetailItems` + `flowSheets`). A impressão espera
+ * também por esse quadro. */
 
 /** Espera máxima pelos quadros (plano de longo prazo, terminalidade, ranking) antes de imprimir assim mesmo. */
 const PANELS_TIMEOUT_MS = 10000;
@@ -153,15 +160,19 @@ export function DashboardPrint({ workId, filters }: { workId: string; filters: P
     floors: filters.floors,
     modules: filters.modules,
   });
+  const supply = useSupplyPanel(workId);
   const printed = useRef(false);
   const [expired, setExpired] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setExpired(true), PANELS_TIMEOUT_MS);
     return () => clearTimeout(timer);
   }, []);
-  // As entradas de nota (07/12/2026) ficam fora de `loading` (não são um `DashboardModule`): a espera conta com elas.
+  // As entradas de nota (07/12/2026) e os suprimentos da obra (15/12/2026) ficam fora de `loading` (não são um
+  // `DashboardModule`): a espera conta com eles.
   const ready =
-    dash.status === 'ready' && dash.settingsReady && (expired || (dash.loading.length === 0 && dash.stockEntries.status !== 'loading'));
+    dash.status === 'ready' &&
+    dash.settingsReady &&
+    (expired || (dash.loading.length === 0 && dash.stockEntries.status !== 'loading' && supply.status !== 'loading'));
   const title =
     dash.status === 'ready'
       ? `Dashboard ${dash.work.code || dash.work.name} - ${isWeekly(dash.ref) ? `Semana ${dash.ref.weekNumber}` : dash.ref.period.label}`
@@ -206,7 +217,11 @@ export function DashboardPrint({ workId, filters }: { workId: string; filters: P
   const checklist = panels.checklist.status === 'ready' ? panels.checklist.data : undefined;
   const stockEntries = dash.stockEntries.status === 'ready' ? dash.stockEntries.data : undefined;
   const ctx = extrasContext(dash);
-  const unavailableEntries = dash.stockEntries.status === 'error' ? ['entradas de nota'] : [];
+  const unavailableEntries = [
+    ...(dash.stockEntries.status === 'error' ? ['entradas de nota'] : []),
+    ...(supply.status === 'error' ? ['suprimentos da obra'] : []),
+  ];
+  const supplyData = supply.status === 'ready' ? supply.data : undefined;
   const filtersLine = filtersText(dash.filters);
   const unavailable = [...dash.unavailable.map(m => moduleInfo(m).label.toLowerCase()), ...unavailableEntries];
 
@@ -327,6 +342,36 @@ export function DashboardPrint({ workId, filters }: { workId: string; filters: P
         <Foot dash={dash} page={page} total={total} generated={generated} />
       </Sheet>
     ));
+  }
+  if (supplyData) {
+    sheets.push((page, total) => (
+      <Sheet key="suprimentos">
+        <Head dash={dash} title="SUPRIMENTOS DA OBRA" filters={filtersLine} />
+        <div className="dsh-row" style={{ gridTemplateColumns: '1fr' }}>
+          <SupplyPanel data={supplyData} variant="paper" ctx={ctx} />
+        </div>
+        <Foot dash={dash} page={page} total={total} generated={generated} />
+      </Sheet>
+    ));
+    const supplyDetails = supplyDetailItems(supplyData);
+    const supplySheets = flowSheets(supplyDetails.map(detailFlowItem));
+    supplySheets.forEach((columns, index) => {
+      sheets.push((page, total) => (
+        <Sheet key={`suprimentos-listas-${index}`}>
+          <Head
+            dash={dash}
+            title={`SUPRIMENTOS DA OBRA · LISTAS COMPLETAS${supplySheets.length > 1 ? ` (${index + 1} DE ${supplySheets.length})` : ''}`}
+            filters={filtersLine}
+          />
+          <div className="dsh-row" style={{ gridTemplateColumns: '1fr 1fr' }}>
+            {columns.map((pieces, column) => (
+              <DetailColumn key={column} items={supplyDetails} pieces={pieces} />
+            ))}
+          </div>
+          <Foot dash={dash} page={page} total={total} generated={generated} />
+        </Sheet>
+      ));
+    });
   }
   if (medium) {
     const kpis: KpiCard[] = [

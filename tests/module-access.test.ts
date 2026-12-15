@@ -482,3 +482,34 @@ test('Estoque (30/11/2026): liberado por pessoa, com tela, APIs e folha de etiqu
   // Na grade de usuários, a coluna fica entre Diário de Obra e Checklist de equipamentos.
   assert.deepEqual(normalizeModules(['checklist', 'estoque', 'diario']), ['diario', 'estoque', 'checklist']);
 });
+
+test('Suprimentos (15/12/2026, antes Compras): a chave segue `compras`; as APIs são /api/suprimentos, e o longo prazo abre só a da obra', () => {
+  const nobody = { developer: false, modules: [] };
+  const compras = { developer: false, modules: ['compras'] };
+  const longo = { developer: false, modules: ['longo-prazo'] };
+  assert.ok((RESTRICTED_SECTIONS as readonly string[]).includes('compras'));
+  assert.equal(grantableSection('compras'), true);
+  assert.equal(MODULES.find(m => m.section === 'compras')?.label, 'Suprimentos');
+  assert.equal(hasSectionAccess('compras', nobody), false);
+  assert.equal(hasSectionAccess('compras', compras), true);
+  for (const path of ['/api/suprimentos/geral', '/api/suprimentos/contratacao', '/api/suprimentos/insumos', '/api/suprimentos/receita']) {
+    assert.equal(isRestrictedApi(path), true, path);
+    assert.deepEqual(sectionsForApi(path), ['compras'], path);
+    assert.equal(hasApiAccess(path, compras), true, path);
+    assert.equal(hasApiAccess(path, longo), false, path);
+    assert.equal(hasApiAccess(path, nobody), false, path);
+  }
+  // O aviso da Linha de Balanço, o de-para da obra e o painel do bloco: Suprimentos ou Longo prazo.
+  for (const path of ['/api/suprimentos/obra', '/api/suprimentos/obra/de-para', '/api/suprimentos/obra/nao-se-aplica']) {
+    assert.deepEqual(sectionsForApi(path).sort(), ['compras', 'longo-prazo'], path);
+    assert.equal(hasApiAccess(path, longo), true, path);
+    assert.equal(hasApiAccess(path, compras), true, path);
+    assert.equal(hasApiAccess(path, nobody), false, path);
+  }
+  // As rotas da central de compras de 09/12/2026 saíram: o prefixo não é mais de módulo nenhum.
+  for (const path of ['/api/compras', '/api/compras/geral', '/api/compras/servicos']) {
+    assert.equal(isRestrictedApi(path), false, path);
+    assert.deepEqual(sectionsForApi(path), [], path);
+  }
+  assert.equal(isRestrictedApi('/api/suprimentosx'), false);
+});

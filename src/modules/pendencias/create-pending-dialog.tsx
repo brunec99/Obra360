@@ -5,12 +5,8 @@ import { CircleCheckBig, LoaderCircle, Lock } from 'lucide-react';
 import {
   PENDING_LIMITS,
   dueDateFromStart,
-  isPurchaseCardTag,
   startBy,
-  type PendingOrigin,
-  type PendingPackage,
   type PendingPerson,
-  type PendingServicePackage,
   type PendingSourceOption,
   type PendingSourceOptions,
   type PendingTag,
@@ -23,22 +19,14 @@ import { formatDate } from '@/shared/format';
 import { openNativePicker } from '@/shared/native-picker';
 import { errorText, fetchPending, fetchPendingSources, sendPendingCommand } from './api';
 import { Modal, TAG_LIST_TEXT, TagPicker, pendingPath } from './parts';
-import {
-  PACKAGE_REQUIRED_MESSAGE,
-  packageChoices,
-  packageRequired,
-  sortPeople,
-  suggestedLeadTime,
-  suggestedPackageIds,
-} from './pending-view';
+import { sortPeople } from './pending-view';
 
-/** Valores iniciais do formulário (09/12/2026, regra 11 da central de compras): a aba Compras abre "Nova
- * pendência" já preenchida com o título, a etiqueta do pacote, o pacote e o lead time da ligação. Tudo
- * continua editável. */
+/** Valores iniciais do formulário, para quem abre "Nova pendência" de outra tela já preenchida. Tudo continua
+ * editável. (A central de compras de 09/12/2026 mandava também o pacote de compra; desde 15/12/2026 o Quadro de
+ * Restrições é só da obra e o card não tem mais pacote: regra 14 do cronograma de suprimentos.) */
 export interface PendingPreset {
   title?: string;
   tag?: PendingTag;
-  packageId?: string;
   leadTimeDays?: number;
   description?: string;
 }
@@ -89,10 +77,6 @@ type Load =
       people: PendingPerson[];
       actorId: string;
       knownIds: Set<string>;
-      /** Pacotes de compra e ligações com os serviços (09/12/2026). Ausentes sem a migração 0071: o formulário
-       * fica como antes, sem o campo. */
-      packages?: PendingPackage[];
-      servicePackages?: PendingServicePackage[];
     };
 
 /** Criação de um card da lista de pendência (10/11/2026). Serve às três entradas do modelo aprovado: o
@@ -102,8 +86,8 @@ type Load =
  * card nasce igual ao criado pelo botão daquelas telas. Desde 16/11/2026 o formulário abre em "Tarefa do
  * médio prazo" (sem tarefas, "Serviço do longo prazo"; sem nenhum dos dois, "Sem ligação", com a data
  * digitada). É autossuficiente — busca as pessoas e grava sozinho —, para abrir em qualquer tela sem o
- * quadro montado. Desde 09/12/2026 (central de compras, regra 12) a restrição MAT ou EQP leva o campo
- * "Pacote de compra", obrigatório quando ligada a um serviço da Linha de Balanço e há pacote cadastrado. */
+ * quadro montado. O campo "Pacote de compra" (central de compras, 09/12/2026) saiu em 15/12/2026: o Quadro de
+ * Restrições voltou a ser só da obra (regra 14 do cronograma de suprimentos); a etiqueta EQP ficou. */
 export function CreatePendingDialog(props: {
   workId: string;
   source?: PendingSource;
@@ -141,12 +125,6 @@ function CreateForm({
   const [leadTime, setLeadTime] = useState(preset?.leadTimeDays === undefined ? '' : String(preset.leadTimeDays));
   const [responsibleId, setResponsibleId] = useState('');
   const [description, setDescription] = useState(preset?.description ?? '');
-  // Pacote de compra (09/12/2026). `packageAuto`: veio da sugestão do serviço, não da pessoa, e dá lugar a
-  // outra sugestão quando o serviço ou a etiqueta mudam. `leadAuto`: o lead time veio do pacote, e por isso
-  // acompanha a troca de pacote; o que a pessoa digitou fica.
-  const [packageId, setPackageId] = useState(preset?.packageId ?? '');
-  const [packageAuto, setPackageAuto] = useState(false);
-  const [leadAuto, setLeadAuto] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [created, setCreated] = useState<{ title: string; cardId?: string }>();
@@ -187,8 +165,6 @@ function CreateForm({
           people: sortPeople(response.people),
           actorId: response.actorId,
           knownIds: new Set(response.cards.map(c => c.id)),
-          ...(response.packages ? { packages: response.packages } : {}),
-          ...(response.servicePackages ? { servicePackages: response.servicePackages } : {}),
         });
         // Quem cria costuma ser o responsável: já vem escolhido, se tiver a obra liberada.
         setResponsibleId(current => current || (response.people.some(p => p.id === response.actorId) ? response.actorId : ''));
@@ -215,48 +191,6 @@ function CreateForm({
   const daysValid = Number.isInteger(days) && days >= 0 && days <= PENDING_LIMITS.leadTime;
   const begin = ISO_DATE.test(due) && daysValid ? startBy({ dueDate: due, leadTimeDays: days }) : undefined;
 
-  // ── Pacote de compra (09/12/2026, regra 12) ──
-  const packages = load.status === 'ready' ? load.packages : undefined;
-  const servicePackages = load.status === 'ready' ? load.servicePackages : undefined;
-  // A origem que o card vai ter: com a ligação em escolha, a do tipo escolhido (o card nasce dela).
-  const origin: PendingOrigin = source?.origin ?? (picking ? linkKind : 'manual');
-  const serviceId = origin === 'longo_prazo' ? source?.sourceId : undefined;
-  const choices = packageChoices(packages, tag);
-  const suggested = suggestedPackageIds(servicePackages, serviceId, tag, packages);
-  const packageNeeded = packageRequired(origin, tag, packages);
-  // Sem pacote ativo da etiqueta não há o que escolher: o campo nem aparece (e a regra não exige).
-  const showPackage = isPurchaseCardTag(tag) && choices.length > 0;
-  // Sugeridos primeiro, depois pelo nome (a ordem de `packageChoices`; o sort é estável).
-  const packageList = [...choices].sort((a, b) => Number(suggested.includes(b.id)) - Number(suggested.includes(a.id)));
-  const chosenPackage = packages?.find(p => p.id === packageId);
-
-  /** Lead time do pacote (da ligação com o serviço, senão o padrão), só se a pessoa ainda não digitou um. */
-  const fillLead = (pkgId: string, sid: string | undefined) => {
-    if (leadTime.trim() !== '' && !leadAuto) return;
-    const suggestion = suggestedLeadTime(pkgId, sid, packages, servicePackages);
-    if (suggestion === undefined) return;
-    setLeadTime(String(suggestion));
-    setLeadAuto(true);
-  };
-  const choosePackage = (pkgId: string) => {
-    setPackageId(pkgId);
-    setPackageAuto(false);
-    setError('');
-    if (pkgId) fillLead(pkgId, serviceId);
-  };
-  /** Ao mudar a etiqueta ou o serviço: o pacote que a pessoa escolheu fica enquanto casa com a etiqueta; o
-   * sugerido (ou nenhum) dá lugar à sugestão nova — o único pacote ligado ao serviço com essa etiqueta. */
-  const refreshPackage = (nextTag: PendingTag | undefined, sid: string | undefined) => {
-    if (!packages) return;
-    const current = packages.find(p => p.id === packageId);
-    if (current && !packageAuto && current.tag === nextTag) return;
-    const ids = suggestedPackageIds(servicePackages, sid, nextTag, packages);
-    const next = ids.length === 1 ? ids[0] : '';
-    setPackageId(next);
-    setPackageAuto(!!next);
-    if (next) fillLead(next, sid);
-  };
-
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy || load.status !== 'ready') return;
@@ -265,7 +199,6 @@ function CreateForm({
     if (!tag) return setError(`Escolha a etiqueta: ${TAG_LIST_TEXT}.`);
     if (picking && !source)
       return setError(linkKind === 'medio_prazo' ? 'Escolha a tarefa do médio prazo.' : 'Escolha o serviço do longo prazo.');
-    if (packageNeeded && !packageId) return setError(PACKAGE_REQUIRED_MESSAGE);
     if (!ISO_DATE.test(due)) return setError(source ? 'A origem está sem data de início.' : 'Informe a data de término.');
     if (!daysValid) return setError(`O tempo de execução é um número inteiro de dias úteis, de 0 a ${PENDING_LIMITS.leadTime}.`);
     if (!responsibleId) return setError('Escolha o responsável.');
@@ -278,7 +211,6 @@ function CreateForm({
           workId,
           title: name,
           tag,
-          ...(packageId ? { packageId } : {}),
           description: fixed ? undefined : description.trim() || undefined,
           origin: source?.origin ?? 'manual',
           sourceId: source?.sourceId,
@@ -304,9 +236,6 @@ function CreateForm({
       setTitle('');
       setTag(undefined);
       setLeadTime('');
-      setLeadAuto(false);
-      setPackageId('');
-      setPackageAuto(false);
     } catch (cause) {
       setError(errorText(cause, 'Não foi possível criar a pendência.'));
     } finally {
@@ -413,36 +342,9 @@ function CreateForm({
                   onChange={next => {
                     setTag(next);
                     setError('');
-                    refreshPackage(next, serviceId);
                   }}
                 />
               </div>
-              {showPackage && (
-                <Field
-                  label={packageNeeded ? 'Pacote de compra *' : 'Pacote de compra (opcional)'}
-                  hint={
-                    packageNeeded
-                      ? 'Obrigatório na restrição de material ou equipamento ligada a um serviço da Linha de Balanço: é o pacote que casa o card com a compra prevista.'
-                      : 'Liga a restrição à compra prevista da aba Compras do Dashboard geral.'
-                  }
-                >
-                  <select
-                    className="field"
-                    value={packageId}
-                    onChange={event => choosePackage(event.target.value)}
-                    required={packageNeeded}
-                    aria-required={packageNeeded}
-                  >
-                    <option value="">{packageNeeded ? 'Escolha…' : 'Sem pacote'}</option>
-                    {packageList.map(pkg => (
-                      <option key={pkg.id} value={pkg.id}>
-                        {pkg.name}
-                        {suggested.includes(pkg.id) ? ' · sugerido pelo serviço' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-              )}
               {!fixed && (
                 <div className="space-y-2">
                   <div role="radiogroup" aria-label="Ligar a pendência a" className="text-xs font-semibold text-slate-600">
@@ -465,7 +367,6 @@ function CreateForm({
                             setLinkId('');
                             setSearch('');
                             setError('');
-                            refreshPackage(tag, undefined);
                           }}
                         >
                           {label}
@@ -516,7 +417,6 @@ function CreateForm({
                           onChange={event => {
                             setLinkId(event.target.value);
                             setError('');
-                            refreshPackage(tag, linkKind === 'longo_prazo' && event.target.value ? event.target.value : undefined);
                           }}
                           required
                         >
@@ -554,10 +454,7 @@ function CreateForm({
                     />
                   </Field>
                 )}
-                <Field
-                  label={picking || source ? 'Lead time (dias úteis)' : 'Tempo de execução (dias úteis)'}
-                  hint={leadAuto && chosenPackage ? `Sugerido pelo pacote ${chosenPackage.name}; pode ajustar.` : undefined}
-                >
+                <Field label={picking || source ? 'Lead time (dias úteis)' : 'Tempo de execução (dias úteis)'}>
                   <input
                     className="field"
                     type="number"
@@ -566,10 +463,7 @@ function CreateForm({
                     max={PENDING_LIMITS.leadTime}
                     step={1}
                     value={leadTime}
-                    onChange={event => {
-                      setLeadTime(event.target.value);
-                      setLeadAuto(false);
-                    }}
+                    onChange={event => setLeadTime(event.target.value)}
                     required
                   />
                 </Field>

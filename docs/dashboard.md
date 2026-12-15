@@ -833,6 +833,22 @@ Decisões: o link do "N vencidos" vai à aba, e não a um checklist, porque a ob
 
 # Aba "Compras" no Dashboard geral (09/12/2026)
 
+> **15/12/2026: a aba Compras virou "Suprimentos"** (`/dashboard/suprimentos`; `/dashboard/compras` redireciona),
+> com o cronograma de suprimentos. Regras, conta, rotas, telas e pendências estão em
+> [Cronograma de suprimentos](cronograma-suprimentos.md). O que mudou:
+>
+> - **A aba.** As contratações de todas as obras vêm de `GET /api/suprimentos/geral`. Há quatro cartões (atrasadas,
+>   começar em até 30 dias, próximos 90 dias, sem data) e os filtros de obra, tipo, janela e serviços já iniciados.
+>   A visão é Cronograma (por insumo, com as etapas da contratação) ou Lista, e cada contratação tem a janela de
+>   etapa, responsável e próxima ação.
+> - **O que saiu.** A lista "Compras previstas", a tela "Ligar serviços", o bloco "Por pacote" e o "Criar card".
+> - **PDF.** A folha "Compras previstas" (`purchases-print.tsx`) deu lugar à folha "SUPRIMENTOS"
+>   (`supply-print.tsx`).
+> - **Aba Acessos.** A tela conta como "Suprimentos (Dashboard geral)".
+>
+> A dica de "Cards vencidos" (começo atrasado) e a etiqueta EQP nos quadros por etiqueta, descritas abaixo,
+> continuam valendo. O resto desta seção é o registro de 09/12.
+
 Central de compras, fase 1, pedida pelo Suprimentos (proposta da Giovanna de Brida Santi, 08/12/2026) e aprovada
 pelo usuário em 09/12/2026 no modelo "Central de compras · fase 1". **Barra de abas, leitura, tela, folha do PDF e dica
 implementadas nesta versão (V1.24.1), conferidas por tipos, lint e testes, sem uso real logado; a migração

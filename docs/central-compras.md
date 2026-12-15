@@ -1,5 +1,26 @@
 # Central de compras (fase 1): aba "Compras" do Dashboard geral
 
+> **Substituída em 15/12/2026 pelo [Cronograma de suprimentos](cronograma-suprimentos.md)** (modelo aprovado em
+> 15/12/2026, decisões D1 a D9 como recomendadas, migração 0078). A aba Compras virou **Suprimentos**
+> (`/dashboard/suprimentos`; `/dashboard/compras` redireciona). A compra deixa de vir de "serviço ligado a pacote" e
+> passa a sair do macrofluxo padrão: cada atividade leva os seus insumos, e cada insumo tem o seu lead time. O código
+> desta central foi retirado:
+>
+> - as rotas `/api/compras/*`;
+> - `src/domain/purchases.ts` e os repositórios;
+> - a aba Compras e a tela "Ligar serviços";
+> - o cadastro "Pacotes de compra" de Configurações;
+> - a seção "Pacotes de compra" do painel do bloco;
+> - a folha do PDF, a seção do resumo semanal e a ferramenta da Claudia, todas refeitas sobre a conta nova.
+>
+> O Quadro de Restrições voltou a ser só da obra: saiu o campo "Pacote de compra" do card e a obrigatoriedade dele,
+> e a etiqueta EQP ficou. **As tabelas e colunas da 0071 ficam no banco, sem uso.** São elas: `purchase_packages`,
+> com os 8 pacotes de 10/12; `lob_service_packages`, com as 6 ligações do Bioma; `lob_services.no_purchase`; e
+> `pending_cards.package_id`, com os 2 cards do Bioma que têm pacote. O código não lê nem grava nenhuma delas, e nada
+> foi apagado. O `eqp` no check da etiqueta do card, também da 0071, continua em uso. Os 8 pacotes viraram insumos
+> com as mesmas antecedências, e as 6 ligações viraram insumos por atividade, no catálogo inicial da 0078. O texto
+> abaixo é o registro histórico da fase 1 e não descreve mais o sistema.
+
 Em uma frase: **a compra prevista nasce da Linha de Balanço** (serviço ligado a um pacote de compra), a data
 "começar até" sai da mesma conta do Quadro de Restrições, e a aba mostra todas as obras numa lista só, dizendo se
 já existe card e em que coluna ele está.

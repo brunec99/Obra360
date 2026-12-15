@@ -33,7 +33,8 @@ export const RESTRICTED_SECTIONS = [
   'produtividade',
   'diario',
   'estoque',
-  // 09/12/2026: a central de compras (aba "Compras" do Dashboard geral); não é tela da obra, mas a liberação é a mesma.
+  // 09/12/2026: a central de compras; desde 15/12/2026 o cronograma de suprimentos (aba "Suprimentos" do Dashboard
+  // geral). Não é tela da obra, mas a liberação é a mesma. A chave continua `compras` para não mexer nas liberações.
   'compras',
   'seguranca',
   'checklist',
@@ -60,8 +61,9 @@ export const RESTRICTED_API_PREFIXES = [
   '/api/diario',
   // 30/11/2026. A folha de etiquetas (`/imprimir/estoque/<obra>`) segue a mesma liberação, pela regra das folhas.
   '/api/estoque',
-  // 09/12/2026. A aba Compras do Dashboard geral; `/api/compras/servicos` também é de quem tem o longo prazo (painel do bloco).
-  '/api/compras',
+  // 15/12/2026. O cronograma de suprimentos (aba Suprimentos do Dashboard geral, Configurações › Suprimentos e Macrofluxo
+  // padrão); `/api/suprimentos/obra` também é de quem tem o longo prazo (aviso e painel do bloco da Linha de Balanço).
+  '/api/suprimentos',
   // 12/11/2026. `/api/seguranca/campo` (modo de campo, fora do proxy) e `/api/checklist/arquivos` vão junto.
   // O link do operador do checklist fica em `/api/publico/`, fora do proxy, e não depende de módulo.
   '/api/seguranca',
@@ -167,12 +169,13 @@ export const MODULES: readonly ModuleInfo[] = [
     permission: true,
     notice: true,
   },
-  // 09/12/2026: a central de compras (aba "Compras" do Dashboard geral, proposta do Suprimentos): compras previstas de todas
-  // as obras liberadas à pessoa, cadastro dos pacotes de compra e ligação serviço × pacote. Não é tela da obra.
+  // 15/12/2026: o cronograma de suprimentos (aba "Suprimentos" do Dashboard geral), que substituiu a central de compras de
+  // 09/12: contratações de todas as obras liberadas à pessoa pela Linha de Balanço, insumos e lead times, insumos por
+  // atividade e macrofluxo padrão. Não é tela da obra. A chave `compras` ficou para não mexer nas liberações.
   {
     section: 'compras',
-    label: 'Compras',
-    hint: 'Central de compras no Dashboard geral: compras previstas pela Linha de Balanço, pacotes e ligações',
+    label: 'Suprimentos',
+    hint: 'Cronograma de suprimentos no Dashboard geral: contratações pela Linha de Balanço, insumos, lead times e macrofluxo padrão',
     group: 'Planejamento',
   },
   // Liberado por pessoa desde 12/11/2026; TST e admins registram, o cadastro é do admin. O QR do operador não passa por aqui.
@@ -205,8 +208,16 @@ export const grantableSection = (section: string) => isRestrictedSection(section
 
 /** APIs de cada módulo: quem tem o módulo liberado usa a API dele. */
 const SECTION_APIS: Record<string, readonly string[]> = {
-  // 09/12/2026: a ligação serviço × pacote de compra também se faz no painel do bloco da Linha de Balanço.
-  'longo-prazo': ['/api/long-term-plan', '/api/lob', '/api/prevision', '/api/compras/servicos'],
+  // 15/12/2026: o aviso "Faltam atividades do macrofluxo padrão", o de-para da obra e o painel do bloco da Linha de Balanço.
+  // `catalogo` serve à coluna "Atividade padrão" do editor de fluxo; `historico` com obra, ao painel do bloco.
+  'longo-prazo': [
+    '/api/long-term-plan',
+    '/api/lob',
+    '/api/prevision',
+    '/api/suprimentos/obra',
+    '/api/suprimentos/catalogo',
+    '/api/suprimentos/historico',
+  ],
   vagoes: ['/api/history'],
   // 12/11/2026: o Kanban tem módulo próprio; até então ia com `vagoes`.
   restricoes: ['/api/pendencias'],
@@ -218,7 +229,7 @@ const SECTION_APIS: Record<string, readonly string[]> = {
   produtividade: ['/api/produtividade'],
   diario: ['/api/diario'],
   estoque: ['/api/estoque'],
-  compras: ['/api/compras'],
+  compras: ['/api/suprimentos'],
   seguranca: ['/api/seguranca'],
   checklist: ['/api/checklist'],
   federacao: ['/api/ifc'],

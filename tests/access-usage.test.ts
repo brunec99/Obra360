@@ -41,9 +41,13 @@ test('o endereço diz a tela e a obra; impressão e rotas desconhecidas não con
   assert.deepEqual(screenOfPath('/obras/w-1/estoque'), { screen: 'estoque', workId: 'w-1', field: false });
   assert.equal(screenOfPath('/campo/estoque', 'w-2'), null);
   assert.deepEqual(screenOfPath('/dashboard/estoque'), { screen: 'dashboard-geral', workId: null, field: false });
-  // 09/12/2026: a aba Compras conta no módulo `compras`, para a aba Acessos medir quem usa a central de compras.
+  // 09/12/2026: a aba Compras conta no módulo `compras`, para a aba Acessos medir quem usa o módulo. Desde 15/12/2026
+  // a aba é Suprimentos (cronograma de suprimentos); o endereço antigo, que redireciona, conta na mesma tela.
+  assert.deepEqual(screenOfPath('/dashboard/suprimentos'), { screen: 'compras', workId: null, field: false });
+  assert.deepEqual(screenOfPath('/dashboard/suprimentos/?obra=x'), { screen: 'compras', workId: null, field: false });
   assert.deepEqual(screenOfPath('/dashboard/compras'), { screen: 'compras', workId: null, field: false });
   assert.deepEqual(screenOfPath('/dashboard/compras/?obra=x'), { screen: 'compras', workId: null, field: false });
+  assert.equal(ACCESS_SCREENS.find(s => s.key === 'compras')?.label, 'Suprimentos (Dashboard geral)');
   assert.deepEqual(screenOfPath('/campo/seguranca', 'x y'), { screen: 'seguranca', workId: null, field: true });
   for (const path of [
     '/',

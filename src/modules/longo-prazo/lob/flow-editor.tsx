@@ -13,6 +13,7 @@ import {
   type ServiceFlow,
   type ServiceFlowDocument,
 } from '@/domain/lob';
+import { flowChangeTouchesLob } from '@/domain/lob-flow-sync';
 import { usePlanning } from '@/modules/planejamento/planning-provider';
 import { Callout } from '@/modules/planejamento/ui';
 import { useConfirm } from '@/modules/layout/confirm';
@@ -20,12 +21,20 @@ import { useToast } from '@/modules/layout/toast';
 import { formatTimestamp, workPath } from '@/shared/format';
 import { createFlow, deleteFlow, isLobConflict, updateFlow } from './lob-api';
 import { FlowNetwork, lagLabel } from './flow-network';
+import { ActivityOptions, useSupplyCatalog } from './supply-standards';
+import { activityGroups } from './supply-standards-model';
 
 /** Editor de um fluxo de serviços (tela 2 do modelo aprovado de 04/11/2026): nome, sentido, rede
  * desenhada sozinha e a tabela editável de serviços. Salva sozinho 1 s depois da última alteração,
  * com trava de revisão como o Planejador: se outra pessoa salvou antes, a tela fica somente leitura
  * até recarregar. Um documento inválido (nome vazio, ciclo, duração fora da faixa) fica na tela com
- * o motivo em vermelho e não vai ao servidor até ser corrigido. */
+ * o motivo em vermelho e não vai ao servidor até ser corrigido.
+ *
+ * Coluna "Atividade padrão" (15/12/2026, cronograma de suprimentos, regra 4): cada serviço fica ligado a
+ * uma atividade do macrofluxo padrão (`standardActivityId` no documento do fluxo), e a obra lançada por
+ * ele nasce com o de-para feito. A coluna só aparece com o catálogo lido (sem acesso ou sem a migração
+ * 0078, some). Mudar só a atividade não muda a Linha de Balanço: o aviso "Atualizar a Linha de Balanço"
+ * não aparece por ela (`flowChangeTouchesLob`). */
 
 type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'conflict';
 type Popover = { kind: 'color'; serviceId: string } | { kind: 'dep'; serviceId: string; predecessorId?: string };
@@ -174,6 +183,11 @@ export function FlowEditor({
   const [predDraft, setPredDraft] = useState('');
   /** Alguma alteração foi salva nesta visita (03/12/2026): aparece o aviso de atualizar a Linha de Balanço. */
   const [changedHere, setChangedHere] = useState(false);
+  /** O último documento gravado (ou o que abriu): diz se a gravação seguinte muda algo para a obra. */
+  const [opened] = useState(() => toDocument(flow));
+  const lastSaved = useRef<ServiceFlowDocument>(opened);
+  /** Catálogo do macrofluxo padrão para a coluna "Atividade padrão"; ausente, a coluna não aparece. */
+  const catalog = useSupplyCatalog();
   const revision = useRef(flow.revision);
   const pending = useRef<ServiceFlowDocument | undefined>(undefined);
   /** Gravação em andamento, como promessa: a gravação na saída da tela encadeia depois dela. */
@@ -216,7 +230,9 @@ export function FlowEditor({
         // A resposta do PUT não traz `usedIn`; a lista continua com o que tinha.
         latest.current.onSaved({ ...saved, usedIn: latest.current.flow.usedIn, usedInWorkIds: latest.current.flow.usedInWorkIds });
         setSaveState(pending.current ? 'pending' : 'saved');
-        setChangedHere(true);
+        // Só a atividade padrão mudou: nada a levar para a Linha de Balanço (regra 11 de `lob-flow-sync.ts`).
+        if (flowChangeTouchesLob(lastSaved.current, document)) setChangedHere(true);
+        lastSaved.current = document;
         retry = true;
       })
       .catch(error => {
@@ -282,6 +298,7 @@ export function FlowEditor({
     revision.current = flow.revision;
     pending.current = undefined;
     clearTimeout(timer.current);
+    lastSaved.current = toDocument(flow);
     setDraft(toDocument(flow));
     setSaveState('idle');
     setSaveError('');
@@ -652,6 +669,7 @@ export function FlowEditor({
               <th scope="col">Duração por local</th>
               <th scope="col">Equipe</th>
               <th scope="col">Unidade</th>
+              {catalog && <th scope="col">Atividade padrão</th>}
               <th scope="col">Depois de</th>
               <th scope="col" className="w-20">
                 <span className="sr-only">Ações</span>
@@ -662,6 +680,7 @@ export function FlowEditor({
             {draft.services.map((service, index) => {
               const nameId = `${uid}-nome-${service.id}`;
               const selected = service.id === selectedId;
+              const standard = catalog ? activityGroups(catalog.activities, service.standardActivityId) : undefined;
               return (
                 <tr
                   key={service.id}
@@ -767,6 +786,20 @@ export function FlowEditor({
                       {service.unit && !LOB_UNITS.includes(service.unit) && <option value="__outra">{service.unit}</option>}
                     </select>
                   </td>
+                  {standard && (
+                    <td>
+                      <select
+                        aria-label={`Atividade padrão de ${service.name}`}
+                        className="field min-w-[12rem] py-1.5"
+                        disabled={locked}
+                        value={service.standardActivityId ?? ''}
+                        onChange={e => patchService(service.id, { standardActivityId: e.target.value || undefined })}
+                      >
+                        <option value="">— sem ligação</option>
+                        <ActivityOptions groups={standard.groups} orphan={standard.orphan} />
+                      </select>
+                    </td>
+                  )}
                   <td>
                     <div className="flex flex-wrap items-center gap-1">
                       {service.predecessors.map(link => {
@@ -844,7 +877,7 @@ export function FlowEditor({
             })}
             {!draft.services.length && (
               <tr>
-                <td colSpan={8} className="text-center text-sm text-slate-500">
+                <td colSpan={catalog ? 9 : 8} className="text-center text-sm text-slate-500">
                   Nenhum serviço neste fluxo.
                 </td>
               </tr>
@@ -870,6 +903,8 @@ export function FlowEditor({
         <p className="text-xs text-slate-500">
           Duração em dias úteis (segunda a sexta). A rede acima é desenhada a partir da coluna "Depois de"; a espera pode ser negativa
           (antecipação).
+          {catalog &&
+            ' A atividade padrão liga o serviço ao macrofluxo padrão do cronograma de suprimentos: a obra lançada por este fluxo já nasce com o de-para feito. Mudar só ela não muda a Linha de Balanço.'}
         </p>
         <p role="status" className={`ml-auto text-xs font-semibold ${statusTone}`}>
           {readOnly ? 'Somente leitura' : status}

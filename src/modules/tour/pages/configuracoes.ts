@@ -1,9 +1,13 @@
 import type { TourStep } from '../tours';
 
+/** Tour das Configurações do sistema. 15/12/2026 (cronograma de suprimentos): os passos dos cadastros novos, na ordem
+ * da tela (insumos e lead times `config-suprimentos-insumos`, insumos por atividade `config-suprimentos-receita`,
+ * macrofluxo padrão `config-macrofluxo` e o de-para por obra `config-de-para`), que aparecem para o admin e para quem
+ * tem o módulo Suprimentos; sem eles na tela, os passos são pulados. */
 export const steps: TourStep[] = [
   {
     title: 'Configurações',
-    body: 'Tela restrita a administradores: cadastro de usuários, quem aguarda liberação, papéis, acesso às obras e aos módulos, o estado do banco de dados e o histórico de versões. Quem desenvolve o sistema vê também o takt de cada sequência.',
+    body: 'Tela restrita a administradores: cadastro de usuários, quem aguarda liberação, papéis, acesso às obras e aos módulos, os cadastros do cronograma de suprimentos, o estado do banco de dados e o histórico de versões. Quem desenvolve o sistema vê também o takt de cada sequência. Quem tem o módulo Suprimentos, sem ser administrador, vê só os cadastros do cronograma de suprimentos.',
   },
   {
     target: 'config-ajuda',
@@ -84,6 +88,26 @@ export const steps: TourStep[] = [
     target: 'config-user-delete',
     title: 'Excluir usuário',
     body: 'A lixeira no fim da linha. Depois de confirmar, a pessoa perde o acesso ao Obra 360 e precisa ser cadastrada de novo; a conta de login continua valendo nos outros sistemas da ATR. Não aparece na sua própria linha.',
+  },
+  {
+    target: 'config-suprimentos-insumos',
+    title: 'Suprimentos: insumos e lead times',
+    body: 'O cadastro único dos insumos do cronograma de suprimentos, por tipo (EQP, MAT, MO). Em cada um, o fluxo interno em dias úteis (perfil Padrão, Crítico ou os dias de cada etapa: EAP, 1ª alçada, Cotação, 2ª alçada e Contrato), os dias do fornecedor depois da assinatura (marque quando o fornecedor confirmou; sem a marca o prazo aparece riscado, a confirmar), a fonte do número e o lead time próprio de uma obra. Grava linha a linha e cada mudança fica no histórico. Edita quem tem o módulo Suprimentos.',
+  },
+  {
+    target: 'config-suprimentos-receita',
+    title: 'Insumos por atividade',
+    body: 'Os insumos que cada atividade do macrofluxo padrão leva, para todas as obras: é daqui que nasce cada contratação. A exceção de uma obra só (acrescentar ou tirar um insumo ali) se faz na aba Suprimentos do painel do bloco da Linha de Balanço.',
+  },
+  {
+    target: 'config-macrofluxo',
+    title: 'Macrofluxo padrão',
+    body: 'As atividades padrão da ATR, por etapa da obra, com sigla, nome, ordem e ativa. Cada serviço da Linha de Balanço de cada obra aponta para uma delas; é a ponte entre o cronograma da obra e os insumos.',
+  },
+  {
+    target: 'config-de-para',
+    title: 'De-para por obra',
+    body: 'Escolha a obra e ligue cada serviço da Linha de Balanço a uma atividade padrão, ou marque "fora do padrão". O sistema sugere pelo nome, mas a sugestão só vale depois de confirmada (uma a uma ou todas de uma vez). A ligação fica no nome do serviço e sobrevive à reimportação do Prevision. A obra entra no cronograma de suprimentos com o primeiro serviço ligado.',
   },
   {
     target: 'config-db',

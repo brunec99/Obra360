@@ -215,6 +215,65 @@ try {
     "update stock_entries set stock_unmoved = '{995}', excluded_by_name = 'Fabiana', exclusion_reason = 'teste' where id = 'entrada-excluida'",
   );
   assert.deepEqual((await db.query("select stock_unmoved from stock_entries where id = 'entrada-excluida'")).rows[0].stock_unmoved, [995]);
+  // Cronograma de suprimentos (0078): catálogo inicial (67 atividades, 25 insumos, grua 64 + 203 = 267 dias úteis),
+  // de-para pela chave do serviço (fora do padrão = atividade nula), uma contratação por obra × insumo × frente,
+  // etapa inventada recusada, e a obra excluída leva o que é dela.
+  assert.equal((await db.query('select count(*)::int n from standard_activities')).rows[0].n, 67);
+  assert.equal((await db.query('select count(*)::int n from supply_items')).rows[0].n, 25);
+  assert.equal(
+    (
+      await db.query(
+        "select eap_days + approval1_days + quote_days + approval2_days + contract_days + supplier_days n from supply_items where id = 'in-grua'",
+      )
+    ).rows[0].n,
+    267,
+  );
+  assert.equal(
+    (await db.query("select count(*)::int n from standard_activity_items where standard_activity_id = 'ap-estrutura-de-concreto'")).rows[0]
+      .n,
+    7,
+  );
+  await db.exec(
+    "insert into works (id, created_at, updated_at, name, code, description, active) values ('ws', now(), now(), 'Suprimentos', 'SUP', '', true)",
+  );
+  await db.exec(
+    "insert into lob_service_standards (work_id, service_key, service_name, standard_activity_id, updated_by) values ('ws', 'est - estrutura', 'EST - Estrutura', 'ap-estrutura-de-concreto', 'u'), ('ws', 'canteiro', 'Canteiro', null, 'u')",
+  );
+  await assert.rejects(
+    db.exec(
+      "insert into lob_service_standards (work_id, service_key, service_name, updated_by) values ('ws', 'canteiro', 'Canteiro', 'u')",
+    ),
+  );
+  await db.exec(
+    "insert into supply_contracts (id, work_id, item_id, front, step, created_by, updated_by) values ('sc1', 'ws', 'in-aco', 'Infraestrutura', 'cotacao', 'u', 'u')",
+  );
+  await db.exec(
+    "insert into supply_contracts (id, work_id, item_id, front, created_by, updated_by) values ('sc2', 'ws', 'in-aco', 'Superestrutura', 'u', 'u')",
+  );
+  await assert.rejects(
+    db.exec(
+      "insert into supply_contracts (id, work_id, item_id, front, created_by, updated_by) values ('sc3', 'ws', 'in-aco', 'Infraestrutura', 'u', 'u')",
+    ),
+  );
+  await assert.rejects(
+    db.exec(
+      "insert into supply_contracts (id, work_id, item_id, step, created_by, updated_by) values ('sc4', 'ws', 'in-grua', 'comprada', 'u', 'u')",
+    ),
+  );
+  await db.exec("insert into supply_item_overrides (item_id, work_id, supplier_days, updated_by) values ('in-esq', 'ws', 107, 'u')");
+  await db.exec(
+    "insert into work_activity_item_exceptions (work_id, standard_activity_id, item_id, mode, updated_by) values ('ws', 'ap-alvenaria', 'in-aco', 'add', 'u')",
+  );
+  await db.exec("insert into standard_activity_exclusions (work_id, standard_activity_id, created_by) values ('ws', 'ap-grua', 'u')");
+  await db.exec("delete from works where id = 'ws'");
+  for (const table of [
+    'lob_service_standards',
+    'supply_contracts',
+    'supply_item_overrides',
+    'work_activity_item_exceptions',
+    'standard_activity_exclusions',
+  ])
+    assert.equal((await db.query(`select count(*)::int n from ${table}`)).rows[0].n, 0, table);
   // Acessos (0051): sessão nova depois de 30 min sem uso, nunca mais que o relógio (duas abas), leitura numa ida só,
   // guarda de 13 meses e funções só para a chave de serviço.
   const person = '00000000-0000-4000-8000-000000000051';
@@ -267,7 +326,7 @@ try {
   assert.equal((await db.query("select access_report('2027-12-20', '2027-12-20') r")).rows[0].r.usage.length, 1);
   await db.exec('reset role');
   console.log(
-    'PostgreSQL isolado: migrações, metadados, conflito de versão, rollback, base imutável, histórico append-only, exclusão autorizada, snapshot por obra (0027), gravação parcial (só o que mudou), ordem da planilha (0036), local da linha (0039), acessos (0051), empreiteiros ligados ao Hub (0074), entrada de nota excluída (0075) e RPCs sem acesso público: OK',
+    'PostgreSQL isolado: migrações, metadados, conflito de versão, rollback, base imutável, histórico append-only, exclusão autorizada, snapshot por obra (0027), gravação parcial (só o que mudou), ordem da planilha (0036), local da linha (0039), acessos (0051), empreiteiros ligados ao Hub (0074), entrada de nota excluída (0075), cronograma de suprimentos (0078) e RPCs sem acesso público: OK',
   );
 } finally {
   await db.close();

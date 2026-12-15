@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import type { LocalDate } from '@/domain/entities';
-import type { PurchasesPortfolioResponse } from '@/domain/purchases';
+import type { SupplyPortfolioResponse } from '@/domain/supply';
 import { ppcLines } from '@/domain/ppc-scope';
 import { ppcSeries } from '@/domain/rules';
 import { startOfWeek } from '@/domain/validation';
@@ -104,20 +104,23 @@ const parseExtras = (body: unknown): Fetched<DashboardExtrasResponse> => {
 
 const listText = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} e ${items.at(-1)}`);
 
-const PURCHASES_URL = '/api/compras/geral';
-const parsePurchases = (body: unknown): Fetched<PurchasesPortfolioResponse> => {
-  const response = body as PurchasesPortfolioResponse;
+/** A mesma rota de `fetchSupplyPortfolio` (`modules/suprimentos/api.ts`), lida aqui por `useFetched` para separar o
+ * 403 (sem o módulo: "ausente") da falha. */
+const SUPPLY_URL = '/api/suprimentos/geral';
+const parseSupply = (body: unknown): Fetched<SupplyPortfolioResponse> => {
+  const response = body as SupplyPortfolioResponse;
   return response && typeof response.available === 'boolean'
     ? { status: 'ready', data: response }
     : { status: 'error', message: 'Resposta inesperada do servidor.' };
 };
 
-/** As compras previstas para a folha "Compras previstas" do PDF do Dashboard geral (central de compras, 09/12/2026,
- * regra 14 do modelo): uma leitura de `GET /api/compras/geral`, feita junto com as outras do PDF. 403 (a pessoa não
- * tem o módulo Compras) vira "ausente" e a folha não sai; `available: false` (sem a migração 0071) chega como resposta
- * pronta e a folha também não sai; erro de rede idem, sem derrubar o resto do PDF. */
-export function usePurchasesForPrint(enabled = true): Fetched<PurchasesPortfolioResponse> {
-  return useFetched(PURCHASES_URL, enabled, parsePurchases);
+/** O cronograma de suprimentos para a folha "Suprimentos" do PDF do Dashboard geral (15/12/2026, regra 15 do modelo
+ * aprovado "Cronograma de suprimentos"; até 14/12 era a folha "Compras previstas" da central de compras): uma leitura
+ * de `GET /api/suprimentos/geral`, feita junto com as outras do PDF. 403 (a pessoa não tem o módulo Suprimentos, chave
+ * `compras`) vira "ausente" e a folha não sai; `available: false` (sem a migração 0078) chega como resposta pronta e a
+ * folha também não sai; erro de rede idem, sem derrubar o resto do PDF. */
+export function useSupplyForPrint(enabled = true): Fetched<SupplyPortfolioResponse> {
+  return useFetched(SUPPLY_URL, enabled, parseSupply);
 }
 
 export function usePortfolio(input: PortfolioInput): PortfolioState {

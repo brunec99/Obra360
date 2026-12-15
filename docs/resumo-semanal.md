@@ -131,6 +131,19 @@ porque a nova não cabia. Não validado com e-mail real.
 
 ## Compras previstas no resumo (09/12/2026)
 
+> **15/12/2026: substituída pela seção "Suprimentos"**, que vem do
+> [Cronograma de suprimentos](cronograma-suprimentos.md#resumo-semanal-de-sábado), regra 15. A conta é a mesma da aba
+> Suprimentos do Dashboard geral aberta sem filtro: material e equipamento, sem "serviço iniciado"
+> (`supplyOverview`/`supplySection` em `src/domain/weekly-report.ts`, `SUPPLY_REPORT_ROWS = 10`). A seção traz:
+>
+> - as próximas contratações a começar;
+> - a contagem por situação;
+> - o "cotar junto";
+> - as sem data por obra.
+>
+> Sem a migração 0078, a seção some. A leitura `readPurchasesPortfolio` e o arquivo `purchases-portfolio.ts` foram
+> retirados. O texto abaixo é o registro de 09/12.
+
 Regra 14 do modelo "Central de compras · fase 1", aprovado em 09/12/2026 ([Central de compras](central-compras.md)):
 **o relatório de sábado cita as compras atrasadas e sem card**. A leitura é a mesma da aba "Compras" do Dashboard
 geral (`readPurchasesPortfolio`, em `src/infrastructure/repositories/supabase/purchases-portfolio.ts`): uma compra

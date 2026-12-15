@@ -44,13 +44,12 @@ export const PENDING_TAG_LABELS: Record<PendingTag, string> = { mat: 'MAT', eqp:
 export const PENDING_TAG_NAMES: Record<PendingTag, string> = {
   mat: 'Material',
   // 09/12/2026 (central de compras, decisão 1 do modelo): equipamento comprado ou locado, antes contado como MAT.
+  // Fica depois de 15/12/2026, quando o pacote de compra saiu do card (regra 14 do cronograma de suprimentos).
   eqp: 'Equipamento',
   mo: 'Mão de obra',
   sst: 'Segurança do trabalho',
   metodo: 'Método',
 };
-/** Etiquetas de compra: as que casam com um pacote de compra (`purchases.ts`). */
-export const isPurchaseCardTag = (tag: PendingTag | undefined): tag is 'mat' | 'eqp' => tag === 'mat' || tag === 'eqp';
 export const isPendingTag = (value: unknown): value is PendingTag => PENDING_TAGS.includes(value as PendingTag);
 /** Texto do card sem etiqueta (os anteriores a 01/12/2026), no chip, no filtro e nos quadros do Dashboard. */
 export const NO_TAG_LABEL = 'Sem etiqueta';
@@ -61,9 +60,9 @@ export interface PendingCard {
   title: string;
   /** Ausente só nos cards criados antes de 01/12/2026; todo card novo tem. */
   tag?: PendingTag;
-  /** Pacote de compra (`purchase_packages.id`, migração 0071, 09/12/2026): obrigatório quando a etiqueta é
-   * MAT ou EQP e a origem é um serviço da Linha de Balanço, se há pacote cadastrado; opcional nos demais. */
-  packageId?: string;
+  /* O pacote de compra do card (`pending_cards.package_id`, migração 0071, 09/12/2026) saiu em 15/12/2026: o Quadro
+   * de Restrições voltou a ser só da obra (regra 14 do cronograma de suprimentos, `supply.ts`). A coluna fica no
+   * banco sem uso: não é lida nem gravada, e os cards que tinham pacote ficam com ele lá, intocado. */
   description?: string;
   status: PendingStatus;
   /** Motivo da pausa ou do cancelamento; some quando o card sai dessas colunas. */
@@ -143,23 +142,6 @@ export interface PendingData {
   items: PendingChecklistItem[];
   messages: PendingMessage[];
 }
-/** Pacote de compra como o quadro o vê (09/12/2026): o cadastro é de `purchases.ts`; aqui só o que o card e o
- * filtro usam. */
-export interface PendingPackage {
-  id: string;
-  name: string;
-  tag: 'mat' | 'eqp';
-  /** Lead time padrão em dias úteis: sugerido ao escolher o pacote no card. */
-  leadTimeDays: number;
-  active: boolean;
-}
-/** Pacote ligado a um serviço da Linha de Balanço nesta obra (sugestão no formulário do card). */
-export interface PendingServicePackage {
-  serviceId: string;
-  packageId: string;
-  leadTimeDays?: number;
-}
-
 /** Resposta do GET /api/pendencias e de cada comando. */
 export interface PendingResponse extends PendingData {
   available: boolean;
@@ -167,10 +149,6 @@ export interface PendingResponse extends PendingData {
   /** Quem pediu é admin (pode excluir qualquer card). */
   admin: boolean;
   actorId: string;
-  /** Pacotes de compra (09/12/2026): os ativos e os que algum card da obra usa. Ausente sem a migração 0071. */
-  packages?: PendingPackage[];
-  /** Pacotes ligados aos serviços da Linha de Balanço desta obra. Ausente sem a migração 0071. */
-  servicePackages?: PendingServicePackage[];
 }
 
 /** Tarefa do médio prazo ou serviço do longo prazo a que uma pendência criada na aba 2 pode ser ligada
@@ -213,9 +191,6 @@ export type PendingCommand =
       title: string;
       /** Obrigatória (01/12/2026). */
       tag: PendingTag;
-      /** Pacote de compra (09/12/2026): precisa ter a etiqueta do card. Obrigatório no card MAT ou EQP ligado a
-       * serviço da Linha de Balanço quando existe pacote cadastrado dessa etiqueta. */
-      packageId?: string;
       description?: string;
       origin: 'manual' | 'medio_prazo' | 'longo_prazo';
       /** Obrigatório fora do manual. */
@@ -232,8 +207,6 @@ export type PendingCommand =
       title?: string;
       /** Troca a etiqueta; não dá para tirar (a restrição sempre tem uma). */
       tag?: PendingTag;
-      /** Troca o pacote de compra; `null` tira (não no card MAT ou EQP ligado a serviço da Linha de Balanço). */
-      packageId?: string | null;
       description?: string;
       /** Só nos cards manuais e nos de restrição; nos ligados a tarefa ou serviço a data vem da origem. */
       dueDate?: LocalDate;

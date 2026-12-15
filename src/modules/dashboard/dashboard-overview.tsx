@@ -48,6 +48,7 @@ import {
 } from './extras/panels';
 import { PresencePanel } from './extras/presence-panels';
 import { StockEntryModule } from './extras/stock-entry-panel';
+import { SupplyModule, useSupplyPanel } from './panels/supply-panel';
 
 /** Aba 0, Dashboard da obra (04/11/2026, modelo aprovado): os cinco níveis numa página, até a semana
  * analisada, só com os módulos que a pessoa pode abrir e que têm dado nesta obra. Filtros no topo (escala e
@@ -67,7 +68,11 @@ import { StockEntryModule } from './extras/stock-entry-panel';
  * 07/12/2026 (regra 15 da entrada de nota): o quadro 2.5 · Entradas de nota (`StockEntryModule`, em
  * `extras/stock-entry-panel.tsx`) em Controles de obra, logo depois do Diário de Obra, para quem tem o Estoque e só
  * com entrada registrada no período. Não é um `DashboardModule` (ver `use-dashboard-data.ts`): não entra em
- * "Quadros" nem em "Módulos sem dados". */
+ * "Quadros" nem em "Módulos sem dados".
+ * 15/12/2026 (cronograma de suprimentos, regra 15): o quadro "Suprimentos da obra" (`SupplyModule`, em
+ * `panels/supply-panel.tsx`) no fim do grupo Prazo, para quem tem o módulo Suprimentos ou o Longo prazo e só na obra
+ * que está no cronograma; como as entradas de nota, fica fora de "Quadros" e de "Módulos sem dados". É o retrato de
+ * hoje: não segue o período nem os filtros. */
 
 export function Text({ segments }: { segments: Segment[] }) {
   return (
@@ -377,6 +382,14 @@ const HELP = (
       a lançada em que o Sienge deixou insumo fora do estoque diz quais. Só aparece quando houve entrada no período.
     </p>
     <p>
+      <strong>Suprimentos da obra.</strong> Para quem tem o módulo Suprimentos ou o Longo prazo, no fim do grupo Prazo, o quadro do
+      cronograma de suprimentos da obra: as contratações de material e equipamento por situação (atrasadas, a começar em até 30 dias,
+      próximos 90 dias, programadas, em andamento, contratadas e sem data), as próximas contratações com o começar até, a necessidade em
+      obra e a etapa registrada, e quantas atividades do macrofluxo padrão faltam na Linha de Balanço. É o retrato de hoje, com a mesma
+      conta da aba Suprimentos do Dashboard geral, e não segue o período nem os filtros. Só aparece quando a obra está no cronograma (algum
+      serviço da Linha de Balanço ligado ao macrofluxo padrão).
+    </p>
+    <p>
       <strong>Nada se edita aqui.</strong> Os números saem das abas de origem; "Abrir aba" leva até elas. "Gerar PDF" imprime a página com
       os filtros de agora, uma folha de resumo e uma por módulo.
     </p>
@@ -407,6 +420,7 @@ export function DashboardOverview({
     floors: floorNames && new Set([...floorNames].map(floorKey)),
     modules: modulesChosen,
   });
+  const supply = useSupplyPanel(workId);
 
   if (dash.status === 'loading') return <LoadState />;
   if (dash.status === 'error') return <LoadState error />;
@@ -438,12 +452,15 @@ export function DashboardOverview({
   };
   // As entradas de nota (07/12/2026) entram no grupo do Diário de Obra, logo depois dele.
   const stockVisible = dash.stockEntries.status !== 'absent';
+  // Suprimentos da obra (15/12/2026) no fim do grupo Prazo, depois do Quadro de Restrições.
+  const supplyVisible = supply.status !== 'absent';
   // Os grupos com algum quadro na tela; grupo sem quadro não mostra o título.
   const groups = PANEL_GROUPS.map(group => ({
     label: group.label,
     keys: group.keys.filter(visible),
     stock: stockVisible && group.keys.includes('daily'),
-  })).filter(group => group.keys.length || group.stock);
+    supply: supplyVisible && group.keys.includes('restrictions'),
+  })).filter(group => group.keys.length || group.stock || group.supply);
   const shownKeys = groups.flatMap(group => group.keys);
 
   return (
@@ -605,11 +622,12 @@ export function DashboardOverview({
               card
             );
           }),
+          group.supply ? <SupplyModule key="suprimentos" workId={workId} state={supply} ctx={extrasContext(dash)} /> : null,
           group.stock ? (
             <StockEntryModule key="entradas-de-nota" workId={workId} state={dash.stockEntries} ctx={extrasContext(dash)} />
           ) : null,
         ])}
-        {!shownKeys.length && !stockVisible && (
+        {!shownKeys.length && !stockVisible && !supplyVisible && (
           <div className="panel p-6 text-sm text-slate-500">
             Nenhum quadro para mostrar:{' '}
             {available.length ? 'os módulos que você pode abrir ainda não têm dados nesta obra.' : 'nenhum módulo liberado para você.'}
@@ -618,8 +636,8 @@ export function DashboardOverview({
       </div>
       <p data-tour="dash-rodape" className="dsh-foot-note">
         Ranking das obras, avanço físico e os quadros 1.1 (Linha de Balanço e legalização, Custo), 1.4, 2.2, 2.3, 2.4, 2.5, 3.1 e 3.2
-        consideram sempre a obra inteira; o recorte por empreiteiro e pavimento vale nos demais quadros. Nada aqui se edita: os links levam
-        à aba de origem.{' '}
+        consideram sempre a obra inteira; o recorte por empreiteiro e pavimento vale nos demais quadros. Suprimentos da obra é o retrato de
+        hoje, fora do período. Nada aqui se edita: os links levam à aba de origem.{' '}
         {dash.unavailable.length > 0 && (
           <button type="button" className="text-link inline-flex items-center gap-1" onClick={() => window.location.reload()}>
             <RefreshCw size={12} aria-hidden /> Recarregar a página

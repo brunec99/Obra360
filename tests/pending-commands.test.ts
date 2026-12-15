@@ -787,136 +787,39 @@ test('origens para ligar à mão: tarefas do plano vivo mais recente, na ordem, 
   assert.deepEqual(pendingSourceOptions(sources({})), { tasks: [], services: [] });
 });
 
-// ─── Pacote de compra no card (central de compras, 09/12/2026, regra 12 do modelo) ───────────────
+// ─── Sem pacote de compra (cronograma de suprimentos, 15/12/2026, regra 14) ─────────────────────
+// A central de compras de 09/12/2026 pedia o pacote de compra no card MAT ou EQP ligado a serviço da Linha de
+// Balanço. Desde 15/12/2026 o quadro é só da obra: o card nasce e muda sem pacote, e a etiqueta EQP fica.
 
-const PACKAGES = [
-  { id: 'pk-aco', name: 'Aço CA-50', tag: 'mat' as const, leadTimeDays: 25, active: true },
-  { id: 'pk-grua', name: 'Grua / cremalheira', tag: 'eqp' as const, leadTimeDays: 60, active: true },
-  { id: 'pk-velho', name: 'Pacote inativo', tag: 'mat' as const, leadTimeDays: 10, active: false },
-];
 const lobSource = { source: { start: '2026-12-14', label: 'Estrutura: torre' } };
 
-test('pacote: obrigatório no card MAT ou EQP ligado a serviço da Linha de Balanço quando há pacote cadastrado', () => {
-  const ctx = context({ ...lobSource, packages: PACKAGES });
-  refuses(
-    () => planPendingCommand(data(), create({ origin: 'longo_prazo', sourceId: 's1', tag: 'mat' }), ctx),
-    /Escolha o pacote de compra/,
-  );
-  refuses(
-    () => planPendingCommand(data(), create({ origin: 'longo_prazo', sourceId: 's1', tag: 'eqp' }), ctx),
-    /Escolha o pacote de compra/,
-  );
-  const created = planPendingCommand(data(), create({ origin: 'longo_prazo', sourceId: 's1', tag: 'eqp', packageId: 'pk-grua' }), ctx);
-  assert.equal(created.insert.cards[0].packageId, 'pk-grua');
-  assert.equal(created.insert.cards[0].tag, 'eqp');
-  // MO, SST e Método não têm pacote; o avulso de material também não precisa.
-  assert.equal(
-    planPendingCommand(data(), create({ origin: 'longo_prazo', sourceId: 's1', tag: 'mo' }), ctx).insert.cards[0].packageId,
-    undefined,
-  );
-  assert.equal(planPendingCommand(data(), create({ tag: 'mat' }), ctx).insert.cards[0].packageId, undefined);
-  // Avulso pode levar pacote, se quiser.
-  assert.equal(planPendingCommand(data(), create({ tag: 'mat', packageId: 'pk-aco' }), ctx).insert.cards[0].packageId, 'pk-aco');
+test('sem pacote: card MAT ou EQP ligado a serviço da Linha de Balanço nasce sem pedir pacote', () => {
+  for (const tag of ['mat', 'eqp'] as const) {
+    const created = planPendingCommand(data(), create({ origin: 'longo_prazo', sourceId: 's1', tag }), context(lobSource));
+    const [inserted] = created.insert.cards;
+    assert.equal(inserted.tag, tag);
+    assert.equal(inserted.origin, 'longo_prazo');
+    assert.equal('packageId' in inserted, false);
+  }
 });
 
-test('pacote: sem cadastro (ou sem a migração 0071) o quadro segue como antes', () => {
-  const sem = planPendingCommand(data(), create({ origin: 'longo_prazo', sourceId: 's1', tag: 'mat' }), context(lobSource));
-  assert.equal(sem.insert.cards[0].packageId, undefined);
-  // Só pacote inativo da etiqueta também não obriga.
-  const inativo = context({ ...lobSource, packages: [PACKAGES[2]] });
-  assert.equal(
-    planPendingCommand(data(), create({ origin: 'longo_prazo', sourceId: 's1', tag: 'mat' }), inativo).insert.cards[0].packageId,
-    undefined,
-  );
-  // Só pacote EQP cadastrado: o card MAT não é obrigado, o EQP é.
-  const soEqp = context({ ...lobSource, packages: [PACKAGES[1]] });
-  assert.equal(
-    planPendingCommand(data(), create({ origin: 'longo_prazo', sourceId: 's1', tag: 'mat' }), soEqp).insert.cards[0].packageId,
-    undefined,
-  );
-  refuses(() => planPendingCommand(data(), create({ origin: 'longo_prazo', sourceId: 's1', tag: 'eqp' }), soEqp), /Escolha o pacote/);
+test('sem pacote: um packageId que ainda chegue no comando é ignorado, sem erro', () => {
+  const stale = { packageId: 'pk-aco' } as Record<string, unknown>;
+  const created = planPendingCommand(data(), { ...create({ tag: 'eqp' }), ...stale } as PendingCommand, context());
+  assert.equal('packageId' in created.insert.cards[0], false);
+  const current = data({ cards: [card('a', { tag: 'mat', origin: 'longo_prazo', sourceId: 's1' })] });
+  const update = { type: 'update_card', cardId: 'a', packageId: 'pk-grua' } as unknown as PendingCommand;
+  assert.deepEqual(touched(planPendingCommand(current, update, context())), [], 'só o pacote: nada a gravar');
 });
 
-test('pacote: precisa existir e ter a etiqueta do card', () => {
-  const ctx = context({ packages: PACKAGES });
-  refuses(() => planPendingCommand(data(), create({ tag: 'mat', packageId: 'pk-nao-existe' }), ctx), /Pacote de compra não encontrado/);
-  refuses(
-    () => planPendingCommand(data(), create({ tag: 'mat', packageId: 'pk-grua' }), ctx),
-    /é EQP: a etiqueta do card precisa ser a mesma/,
-  );
-  refuses(
-    () => planPendingCommand(data(), create({ tag: 'mo', packageId: 'pk-aco' }), ctx),
-    /é MAT: a etiqueta do card precisa ser a mesma/,
-  );
-  refuses(() => planPendingCommand(data(), create({ tag: 'mat', packageId: 7 as never }), ctx), /Pacote de compra inválido/);
-  // Pacote inativo ainda pode ser escolhido quando existe (o card antigo pode estar nele).
-  assert.equal(planPendingCommand(data(), create({ tag: 'mat', packageId: 'pk-velho' }), ctx).insert.cards[0].packageId, 'pk-velho');
-});
-
-test('pacote: update_card liga, troca e tira, com histórico; null é recusado no card obrigatório', () => {
-  const ctx = context({ packages: PACKAGES });
-  const current = data({
-    cards: [
-      card('avulso', { tag: 'mat' }),
-      card('lob', { tag: 'mat', origin: 'longo_prazo', sourceId: 's1', packageId: 'pk-aco' }),
-      card('lob-sem', { tag: 'eqp', origin: 'longo_prazo', sourceId: 's1' }),
-    ],
-  });
-  const liga = planPendingCommand(current, { type: 'update_card', cardId: 'avulso', packageId: 'pk-aco' }, ctx);
-  assert.equal(liga.update.cards[0].packageId, 'pk-aco');
+test('sem pacote: trocar a etiqueta de MAT para EQP (e de volta) grava só a etiqueta', () => {
+  const current = data({ cards: [card('a', { tag: 'mat', origin: 'longo_prazo', sourceId: 's1' })] });
+  const eqp = planPendingCommand(current, { type: 'update_card', cardId: 'a', tag: 'eqp' }, context());
+  assert.equal(eqp.update.cards[0].tag, 'eqp');
   assert.deepEqual(
-    liga.insert.messages.map(x => x.body),
-    ['ligou ao pacote de compra Aço CA-50'],
+    eqp.insert.messages.map(x => x.body),
+    ['mudou a etiqueta de MAT para EQP'],
   );
-  const troca = planPendingCommand(current, { type: 'update_card', cardId: 'lob', packageId: 'pk-velho' }, ctx);
-  assert.equal(troca.update.cards[0].packageId, 'pk-velho');
-  assert.deepEqual(
-    troca.insert.messages.map(x => x.body),
-    ['trocou o pacote de compra de Aço CA-50 para Pacote inativo'],
-  );
-  const tira = planPendingCommand(current, { type: 'update_card', cardId: 'avulso', packageId: null }, context({ packages: PACKAGES }));
-  assert.deepEqual(touched(tira), [], 'tirar de quem não tem não grava nada');
-  const comPacote = data({ cards: [card('a', { tag: 'mat', packageId: 'pk-aco' })] });
-  const tirou = planPendingCommand(comPacote, { type: 'update_card', cardId: 'a', packageId: null }, ctx);
-  assert.equal(tirou.update.cards[0].packageId, undefined);
-  assert.deepEqual(
-    tirou.insert.messages.map(x => x.body),
-    ['tirou o pacote de compra Aço CA-50'],
-  );
-  // Card MAT ligado a serviço da Linha de Balanço não fica sem pacote enquanto houver pacote MAT ativo.
-  refuses(() => planPendingCommand(current, { type: 'update_card', cardId: 'lob', packageId: null }, ctx), /Escolha o pacote de compra/);
-  // O card antigo (sem pacote) recebe o pacote no card aberto.
-  const antigo = planPendingCommand(current, { type: 'update_card', cardId: 'lob-sem', packageId: 'pk-grua' }, ctx);
-  assert.equal(antigo.update.cards[0].packageId, 'pk-grua');
-  // O mesmo pacote não grava nada.
-  assert.deepEqual(touched(planPendingCommand(current, { type: 'update_card', cardId: 'lob', packageId: 'pk-aco' }, ctx)), []);
-});
-
-test('pacote: mudar a etiqueta de um card com pacote de outra etiqueta pede para trocar o pacote junto', () => {
-  const ctx = context({ packages: PACKAGES });
-  const current = data({ cards: [card('a', { tag: 'mat', packageId: 'pk-aco', origin: 'longo_prazo', sourceId: 's1' })] });
-  refuses(
-    () => planPendingCommand(current, { type: 'update_card', cardId: 'a', tag: 'eqp' }, ctx),
-    /troque ou tire o pacote junto com a etiqueta/,
-  );
-  // Junto, passa: etiqueta e pacote novos, duas linhas de histórico.
-  const junto = planPendingCommand(current, { type: 'update_card', cardId: 'a', tag: 'eqp', packageId: 'pk-grua' }, ctx);
-  assert.equal(junto.update.cards[0].tag, 'eqp');
-  assert.equal(junto.update.cards[0].packageId, 'pk-grua');
-  assert.deepEqual(
-    junto.insert.messages.map(x => x.body),
-    ['mudou a etiqueta de MAT para EQP', 'trocou o pacote de compra de Aço CA-50 para Grua / cremalheira'],
-  );
-  // Virar MO tira a exigência, mas o pacote MAT não casa: também pede para trocar ou tirar.
-  refuses(() => planPendingCommand(current, { type: 'update_card', cardId: 'a', tag: 'mo' }, ctx), /troque ou tire o pacote/);
-  const paraMo = planPendingCommand(current, { type: 'update_card', cardId: 'a', tag: 'mo', packageId: null }, ctx);
-  assert.equal(paraMo.update.cards[0].tag, 'mo');
-  assert.equal(paraMo.update.cards[0].packageId, undefined);
-  // Card MO ligado a serviço virando MAT, com pacote MAT cadastrado, precisa escolher o pacote.
-  const mo = data({ cards: [card('b', { tag: 'mo', origin: 'longo_prazo', sourceId: 's1' })] });
-  refuses(() => planPendingCommand(mo, { type: 'update_card', cardId: 'b', tag: 'mat' }, ctx), /Escolha o pacote de compra/);
-  assert.equal(
-    planPendingCommand(mo, { type: 'update_card', cardId: 'b', tag: 'mat', packageId: 'pk-aco' }, ctx).update.cards[0].packageId,
-    'pk-aco',
-  );
+  const mo = planPendingCommand(data({ cards: [eqp.update.cards[0]] }), { type: 'update_card', cardId: 'a', tag: 'mo' }, context());
+  assert.equal(mo.update.cards[0].tag, 'mo');
 });

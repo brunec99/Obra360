@@ -527,6 +527,20 @@ Não houve teste logado nem pergunta real.
 
 ## Central de compras na Claudia (09/12/2026)
 
+> **15/12/2026: a central de compras foi substituída pelo [Cronograma de suprimentos](cronograma-suprimentos.md).**
+> Pela regra 15, a ferramenta `listar_compras_previstas` deu lugar a **`consultar_suprimentos`**
+> (`src/application/use-cases/agent-supply-report.ts`). A nova lê a mesma conta da aba Suprimentos
+> (`readSupplyPortfolio` → `computeSupplyRows`): as contratações por obra, insumo e frente, com a situação, o
+> "começar até" e o "cotar junto". Ela não grava nada e não fala mais de pacotes de compra.
+>
+> Nas ferramentas de restrição (`propor_restricoes`, `listar_restricoes`) saíram o campo `pacote`, o pacote
+> obrigatório e a lead time sugerida pelo pacote. A descrição de `listar_restricoes` diz agora que o quadro é só da
+> obra e que as contratações de material e equipamento de todas as obras são do cronograma de suprimentos
+> (Dashboard geral › Suprimentos), e não cards do quadro. A etiqueta EQP continua.
+>
+> O texto abaixo é o registro de 09/12 e não vale mais para pacote, "Ligar serviços" nem `listar_compras_previstas`
+> como estava.
+
 Fase 1 da central de compras (proposta da Giovanna / Suprimentos de 08/12/2026, modelo "Central de compras · fase 1" aprovado em 09/12/2026, regras 12 e 14): a Claudia geral passa a ler as compras previstas da aba "Compras" do Dashboard geral, e as restrições pelo chat ganham a etiqueta EQP e o pacote de compra.
 
 **Comportamento entregue.**

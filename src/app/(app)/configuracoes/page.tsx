@@ -8,7 +8,8 @@ export default function ConfiguracoesPage() {
       <h1 className="page-title">Configurações</h1>
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
         <p className="text-sm text-slate-500">
-          Takt de cada obra, papéis e acessos dos usuários, pacotes de compra, o estado do banco e as versões do sistema.
+          Takt de cada obra, papéis e acessos dos usuários, insumos e macrofluxo padrão do cronograma de suprimentos, o estado do banco e as
+          versões do sistema.
         </p>
         <div data-tour="config-ajuda" className="inline-flex">
           <HelpNote title="Como funciona: configurações" compact>
@@ -24,10 +25,15 @@ export default function ConfiguracoesPage() {
               herda o que o Gestor pode.
             </p>
             <p>
-              <strong>Pacotes de compra</strong> (central de compras): o cadastro único do que o Suprimentos cota, com etiqueta MAT ou EQP,
-              lead time padrão em dias úteis, palavras para a sugestão e ativo. Aparece para quem tem o módulo Compras e para o admin. A
-              ligação de cada pacote com os serviços se faz na aba Compras do Dashboard geral ou no painel do bloco da Linha de Balanço,
-              obra a obra; pacote inativo não some das ligações que já tem, só deixa de ser oferecido em ligação nova.
+              <strong>Suprimentos</strong> (cronograma de suprimentos): o cadastro único dos insumos com o fluxo interno (EAP, alçadas,
+              cotação e contrato, em dias úteis), os dias do fornecedor depois da assinatura e a fonte do número; o lead time próprio de uma
+              obra; e os insumos de cada atividade padrão, que valem para todas as obras. Aparece para quem tem o módulo Suprimentos e para
+              o admin. A exceção de uma obra só (acrescentar ou tirar um insumo ali) se faz no painel do bloco da Linha de Balanço.
+            </p>
+            <p>
+              <strong>Macrofluxo padrão</strong>: as atividades padrão da ATR por etapa da obra e o de-para de cada obra, em que cada
+              serviço da Linha de Balanço aponta para uma atividade padrão ou fica fora do padrão. A sugestão pelo nome só vale depois de
+              confirmada; a obra entra no cronograma de suprimentos quando tem um serviço ligado.
             </p>
             <p>
               <strong>Banco de dados</strong> lista as migrações conhecidas e pergunta ao banco quais já estão aplicadas. As críticas fazem
