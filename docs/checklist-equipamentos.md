@@ -14,6 +14,16 @@ os TSTs criam os modelos na própria tela.
 
 **Atualização de 11/11/2026 (noite):** a migração foi aplicada no `takt-hub` pela CLI do Supabase, a pedido do usuário, e conferida no catálogo (tabela, RLS ligada, grant para `service_role`, sem acesso de `anon`). A tela ainda não foi aberta logada em produção.
 
+## Assinatura do responsável pelo preenchimento (16/12/2026)
+
+**Pedido:** e-mail da responsável de SST de 16/12/2026, na conversa "Obra360: liberar o QR do checklist de equipamentos no Cloudflare Access": (1) "Operador do equipamento (opcional)" passa a "Responsável pelo preenchimento"; (2) "Empresa do operador (opcional)" passa a "Empresa do responsável pelo preenchimento"; (3) "Assinatura do operador (opcional)" passa a "Assinatura do Responsável pelo preenchimento". O usuário mandou "veja o email da renata sobre mudanças solicitadas, corrija e mande para ela". Versão **V1.37.3** (a V1.37.2 foi o e-mail pela caixa aplicativo@, de outra sessão, publicada no mesmo dia).
+
+- **Formulário da tela logada** (`checklist-overview.tsx`): os três rótulos trocados. O "(opcional)" ficou, porque os campos continuam opcionais na tela logada (decisão do Claude: o pedido troca o nome, não a regra). O exemplo do nome virou "Nome completo de quem preenche" e a dica embaixo da empresa virou "Preenchendo por outra pessoa, como o operador do equipamento, escreva o nome e a empresa dela e peça a assinatura ao lado."
+- **Coerência, por decisão do Claude:** "Ver respostas" e o relatório em PDF (`report-print.tsx`) dizem "Responsável pelo preenchimento: …" no lugar de "Operador: …", e "Assinado por" cai em "responsável não informado" sem nome. As mensagens de limite de tamanho (`checklist-commands.ts`) usam os nomes novos dos campos.
+- **Não mudou:** os dados gravados (`operator_name`, `operator_company`, assinatura), sem migração; a tela do QR, que já fala com quem preenche ("Seu nome completo", "Empresa em que você trabalha", "Assinatura"); os e-mails (o de não conformidade já dizia "Preenchido por …"; o de embargo segue com "Operador: …"); e os textos que chamam o link de "QR do operador".
+- Manual da Claudia (`manual/checklist.ts`) e tour da aba atualizados com os nomes novos.
+- **Validação:** sequência do `ci.yml` local (tipos, lint, Prettier, testes, validação das migrações, build e e2e). A tela não foi aberta logada.
+
 ## Preenchimento aberto pelo link dos dashboards (09/12/2026)
 
 **Pedido:** e-mail da responsável de SST de 09/12/2026, na conversa "Obra360: liberar o QR do checklist de equipamentos no Cloudflare Access": "Fazer o ajuste no Dashboard Geral no item 3.2 Checklist onde consigo clicar no campo em vermelho direcionando para o preenchimento pendente." O usuário mandou "veja o email da renata, corrija e responda". O detalhe dos dashboards está em [Dashboard](dashboard.md), seção "Clique no vencido do checklist leva ao preenchimento (09/12/2026)". **Publicado em produção em 09/12/2026 como V1.23.2** (`a371712627e1`); resposta enviada à responsável de SST.

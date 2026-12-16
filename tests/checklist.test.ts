@@ -357,7 +357,7 @@ test('checklist pelo QR: exige nome completo, empresa e assinatura, e aceita de 
   assert.throws(() => send(data(), { ...base, operatorName: 'Carlos' }), /nome completo/);
   assert.throws(() => parseOperatorRun({ ...base, operatorCompany: undefined }), /operatorCompany/);
   assert.throws(() => send(data(), { ...base, operatorCompany: '   ' }), /Informe a empresa/);
-  assert.throws(() => send(data(), { ...base, operatorCompany: 'x'.repeat(81) }), /Empresa do operador: até 80/);
+  assert.throws(() => send(data(), { ...base, operatorCompany: 'x'.repeat(81) }), /Empresa do responsável pelo preenchimento: até 80/);
   assert.throws(() => parseOperatorRun({ ...base, signature: undefined }), /signature/);
   assert.throws(() => send(data(), { ...base, signature: 'nao-e-png' }), /Assinatura inválida/);
   assert.throws(() => send(data(), { ...base, photos: [{ id: 'f1', data: PNG }] }), /Foto inválida/);

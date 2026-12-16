@@ -316,8 +316,8 @@ function RunBlock({
         <RunStatus run={run} />
       </header>
       <p className="ck-run-meta">
-        Preenchido {run.source === 'link' ? 'pelo QR, sem login' : author ? `pela tela, por ${author}` : 'pela tela'} · Operador:{' '}
-        <b>{run.operatorName || 'não informado'}</b> · Empresa: <b>{run.operatorCompany || 'não informada'}</b>
+        Preenchido {run.source === 'link' ? 'pelo QR, sem login' : author ? `pela tela, por ${author}` : 'pela tela'} · Responsável pelo
+        preenchimento: <b>{run.operatorName || 'não informado'}</b> · Empresa: <b>{run.operatorCompany || 'não informada'}</b>
       </p>
       <table className="ck-items">
         <colgroup>
@@ -374,9 +374,9 @@ function RunBlock({
         {files.signatureUrl ? (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element -- URL assinada do bucket privado */}
-            <img src={files.signatureUrl} alt={`Assinatura de ${run.operatorName || 'operador'}`} />
+            <img src={files.signatureUrl} alt={`Assinatura de ${run.operatorName || 'quem preencheu'}`} />
             <span>
-              Assinado por <b>{run.operatorName || 'operador não informado'}</b>
+              Assinado por <b>{run.operatorName || 'responsável não informado'}</b>
               {run.signedAt ? ` em ${formatMoment(run.signedAt)}` : ''}
             </span>
           </>

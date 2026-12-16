@@ -41,7 +41,18 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.37.3',
+    date: '2026-12-16',
+    level: 'fix',
+    title: 'Checklist de equipamentos: a assinatura é do responsável pelo preenchimento',
+    changes: [
+      'No formulário do checklist (tela do sistema), os campos “Operador do equipamento”, “Empresa do operador” e “Assinatura do operador” passaram a se chamar “Responsável pelo preenchimento”, “Empresa do responsável pelo preenchimento” e “Assinatura do responsável pelo preenchimento”. Continuam opcionais.',
+      '“Ver respostas” e o relatório em PDF mostram o nome como “Responsável pelo preenchimento”. O que já foi gravado não muda, e a tela do QR segue igual.',
+    ],
+  },
+  {
     version: '1.37.2',
+    commit: 'a97ad88b188a',
     date: '2026-12-16',
     level: 'fix',
     title: 'E-mails do sistema pela caixa aplicativo@ da ATR',
