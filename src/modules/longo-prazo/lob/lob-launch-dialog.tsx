@@ -4,9 +4,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import {
   LOB_LIMITS,
+  LOCAL_OFFSETS,
   activityEnd,
   activityFinish,
+  localOffsetLabel,
+  normalizeName,
   planLaunch,
+  type LaunchLocalPlan,
   type LobActivity,
   type LobCommand,
   type LobData,
@@ -24,10 +28,23 @@ import { fetchFlows } from './lob-api';
 
 /** Diálogo "Lançar fluxo na Linha de Balanço" (modelo de 04/11/2026, tela 3; regras 8 a 12). Pede
  * fluxo, locais, início, sentido e ritmo e calcula a prévia no navegador com o mesmo `planLaunch`
- * que o servidor usa: o que a prévia mostra é o que será gravado. O servidor confere tudo de novo. */
+ * que o servidor usa: o que a prévia mostra é o que será gravado. O servidor confere tudo de novo.
+ *
+ * Início "Depois de um serviço da obra" (16/12/2026, pedido da Giovanna): o primeiro serviço do fluxo começa, em
+ * cada local, depois do bloco de um serviço que já está na obra, no mesmo local ou até 3 locais abaixo ou acima
+ * (as mesmas opções de "Editar o pacote"), com a espera informada; a data vira o "Não antes de", opcional. A
+ * prévia mostra, local a local, qual bloco o fluxo segue e o que definiu o início. */
 
 type FlowsState = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; flows: ServiceFlow[] };
 type RhythmKind = LobRhythm['kind'];
+type StartMode = 'date' | 'after';
+/** O que definiu o início do primeiro serviço do fluxo num local, para a coluna da prévia. */
+const DRIVER_LABEL: Record<LaunchLocalPlan['driver'], string> = {
+  predecessor: 'a predecessora',
+  rhythm: 'o ritmo',
+  date: 'a data',
+  existing: 'já existia',
+};
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const errorMessage = (error: unknown) => (error instanceof Error && error.message ? error.message : 'Falha na comunicação com o servidor.');
@@ -79,6 +96,11 @@ export function LobLaunchDialog({
   const [direction, setDirection] = useState<LobDirection>();
   const [rhythmKind, setRhythmKind] = useState<RhythmKind>('continuous');
   const [taktDays, setTaktDays] = useState('10');
+  const [startMode, setStartMode] = useState<StartMode>('date');
+  const [afterServiceId, setAfterServiceId] = useState('');
+  const [afterOffset, setAfterOffset] = useState(0);
+  const [afterLag, setAfterLag] = useState('0');
+  const [notBefore, setNotBefore] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -104,6 +126,16 @@ export function LobLaunchDialog({
   const effectiveDirection: LobDirection = direction ?? flow?.direction ?? 'bottom_up';
   const locals = [...data.locals].sort((a, b) => a.orderIndex - b.orderIndex);
   const selectedIds = locals.filter(l => selected.has(l.id)).map(l => l.id);
+  // Os serviços que o fluxo pode seguir: os da obra com blocos, menos os do próprio fluxo (o lançamento reaproveita
+  // pelo nome e seria o fluxo esperando por ele mesmo).
+  const blocksOf = new Map<string, number>();
+  for (const a of data.activities) blocksOf.set(a.serviceId, (blocksOf.get(a.serviceId) ?? 0) + 1);
+  const flowNames = new Set((flow?.services ?? []).map(fs => normalizeName(fs.name)));
+  const afterOptions = [...data.services]
+    .filter(s => blocksOf.has(s.id) && !flowNames.has(normalizeName(s.name)))
+    .sort((a, b) => a.orderIndex - b.orderIndex);
+  const afterService = data.services.find(s => s.id === afterServiceId);
+  const initialService = flow?.services.find(fs => !fs.predecessors.length);
 
   // Prévia recalculada a cada mudança: o mesmo `planLaunch` do servidor, barato para o tamanho de um fluxo.
   const preview = (() => {
@@ -114,7 +146,18 @@ export function LobLaunchDialog({
         : rhythmKind === 'together'
           ? { kind: 'together' }
           : { kind: 'continuous' };
-    const params: LobLaunchParams = { localIds: selectedIds, start, direction: effectiveDirection, rhythm };
+    const params: LobLaunchParams =
+      startMode === 'after'
+        ? {
+            localIds: selectedIds,
+            ...(notBefore ? { start: notBefore } : {}),
+            after: { serviceId: afterServiceId, localOffset: afterOffset, lagDays: Number(afterLag) },
+            direction: effectiveDirection,
+            rhythm,
+          }
+        : { localIds: selectedIds, start, direction: effectiveDirection, rhythm };
+    if (startMode === 'after' && !afterServiceId)
+      return { params, error: afterOptions.length ? 'Escolha o serviço da obra que o fluxo segue.' : undefined };
     try {
       let n = 0;
       const plan = planLaunch({
@@ -139,6 +182,14 @@ export function LobLaunchDialog({
   const serviceNames = new Map([...data.services, ...(plan?.services ?? [])].map(s => [s.id, s.name]));
   const localNames = new Map(data.locals.map(l => [l.id, l.name]));
   const blockLabel = (a: LobActivity) => `${serviceNames.get(a.serviceId) ?? 'Serviço'} · ${localNames.get(a.localId) ?? 'local'}`;
+  const where = afterOffset === 0 ? 'neste local' : localOffsetLabel(afterOffset);
+  /** A coluna "Segue" da prévia: o bloco que o primeiro serviço do fluxo segue no local, ou por que não há. */
+  const followsText = (local: LaunchLocalPlan) => {
+    if (local.driver === 'existing') return 'o bloco já existe e é mantido';
+    const pred = local.predecessorId ? data.activities.find(a => a.id === local.predecessorId) : undefined;
+    if (pred) return blockLabel(pred);
+    return `sem ${afterService?.name ?? 'o serviço'} ${where}: ${local.driver === 'rhythm' ? 'segue o ritmo' : 'começa na data “Não antes de”'}`;
+  };
   const first = plan?.activities.reduce<LobActivity | undefined>((best, a) => (!best || a.start < best.start ? a : best), undefined);
   const last = plan?.activities.reduce<LobActivity | undefined>(
     (best, a) => (!best || activityEnd(a, data.calendar) > activityEnd(best, data.calendar) ? a : best),
@@ -292,23 +343,120 @@ export function LobLaunchDialog({
             </div>
           </div>
 
-          {/* Início */}
+          {/* Início: numa data ou depois de um serviço da obra (16/12/2026) */}
           <div className={row}>
-            <label htmlFor="lob-launch-start" className={rowLabel}>
+            <p id="lob-launch-start-label" className={rowLabel}>
               Início
-            </label>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                id="lob-launch-start"
-                type="date"
-                className="field w-auto"
-                value={start}
-                onChange={event => setStart(event.target.value)}
-              />
-              <span className="text-xs text-slate-500">
-                {weekdayName(start) && <span className="mr-2 text-slate-400">{weekdayName(start)}</span>}
-                Primeiro serviço, no primeiro local marcado. Fim de semana cai na segunda seguinte.
-              </span>
+            </p>
+            <div className="space-y-2">
+              <div role="radiogroup" aria-labelledby="lob-launch-start-label" className="flex flex-wrap gap-2">
+                <Radio name="lob-start-mode" checked={startMode === 'date'} onChange={() => setStartMode('date')}>
+                  Numa data
+                </Radio>
+                <Radio name="lob-start-mode" checked={startMode === 'after'} onChange={() => setStartMode('after')}>
+                  Depois de um serviço da obra
+                </Radio>
+              </div>
+              {startMode === 'date' ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    id="lob-launch-start"
+                    type="date"
+                    aria-label="Data de início"
+                    className="field w-auto"
+                    value={start}
+                    onChange={event => setStart(event.target.value)}
+                  />
+                  <span className="text-xs text-slate-500">
+                    {weekdayName(start) && <span className="mr-2 text-slate-400">{weekdayName(start)}</span>}
+                    Primeiro serviço, no primeiro local marcado. Fim de semana cai na segunda seguinte.
+                  </span>
+                </div>
+              ) : !afterOptions.length ? (
+                <p className="callout callout-info text-xs leading-5">
+                  A obra ainda não tem blocos de um serviço de fora deste fluxo para ele seguir. Lance numa data, ou crie antes os blocos do
+                  serviço que vem primeiro.
+                </p>
+              ) : (
+                <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
+                  <div className="grid gap-1">
+                    <label htmlFor="lob-launch-after-service" className="text-xs font-semibold text-slate-600">
+                      Serviço que o fluxo segue
+                    </label>
+                    <select
+                      id="lob-launch-after-service"
+                      className="field"
+                      value={afterService ? afterServiceId : ''}
+                      onChange={event => setAfterServiceId(event.target.value)}
+                    >
+                      <option value="">Escolha o serviço…</option>
+                      {afterOptions.map(s => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({plural(blocksOf.get(s.id) ?? 0, 'bloco', 'blocos')})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid gap-1">
+                    <label htmlFor="lob-launch-after-offset" className="text-xs font-semibold text-slate-600">
+                      Local do serviço
+                    </label>
+                    <select
+                      id="lob-launch-after-offset"
+                      className="field"
+                      value={afterOffset}
+                      onChange={event => setAfterOffset(Number(event.target.value))}
+                    >
+                      {LOCAL_OFFSETS.map(offset => (
+                        <option key={offset} value={offset}>
+                          {localOffsetLabel(offset)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid gap-1">
+                    <label htmlFor="lob-launch-after-lag" className="text-xs font-semibold text-slate-600">
+                      Espera (dias úteis)
+                    </label>
+                    <input
+                      id="lob-launch-after-lag"
+                      type="number"
+                      min={-LOB_LIMITS.lagDays}
+                      max={LOB_LIMITS.lagDays}
+                      step={1}
+                      className="field w-28 tabular-nums"
+                      aria-describedby="lob-launch-after-hint"
+                      value={afterLag}
+                      onChange={event => setAfterLag(event.target.value)}
+                    />
+                  </div>
+                  <div className="grid gap-1">
+                    <label htmlFor="lob-launch-not-before" className="text-xs font-semibold text-slate-600">
+                      Não antes de <span className="font-normal text-slate-500">(opcional)</span>
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        id="lob-launch-not-before"
+                        type="date"
+                        className="field w-auto"
+                        value={notBefore}
+                        onChange={event => setNotBefore(event.target.value)}
+                      />
+                      {notBefore && (
+                        <button type="button" className="text-link text-xs" onClick={() => setNotBefore('')}>
+                          Limpar
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <p id="lob-launch-after-hint" className="text-xs leading-5 text-slate-500 sm:col-span-2">
+                    Em cada local, {initialService ? <b>{initialService.name}</b> : 'o primeiro serviço do fluxo'} começa quando{' '}
+                    {afterService ? <b>{afterService.name}</b> : 'o serviço escolhido'} termina {where}, mais a espera (negativa antecipa),
+                    ligado a ele. O ritmo e a data “Não antes de” também valem: vence a data mais tarde. Local sem esse serviço segue o
+                    ritmo; se for o primeiro do lançamento, informe a data “Não antes de”.
+                  </p>
+                </div>
+              )}
             </div>
           </div>
 
@@ -389,6 +537,47 @@ export function LobLaunchDialog({
                   </div>
                 </div>
               )}
+              {plan && startMode === 'after' && plan.locals.length > 0 && (
+                <div className="custom-scrollbar max-h-64 overflow-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-left text-xs">
+                    <caption className="sr-only">Início do primeiro serviço do fluxo em cada local, na ordem do lançamento</caption>
+                    <thead className="sticky top-0 bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+                      <tr>
+                        <th scope="col" className="px-2.5 py-1.5 font-bold">
+                          Local
+                        </th>
+                        <th scope="col" className="px-2.5 py-1.5 font-bold">
+                          Segue
+                        </th>
+                        <th scope="col" className="px-2.5 py-1.5 font-bold">
+                          {initialService ? `${initialService.name} começa` : 'Começa'}
+                        </th>
+                        <th scope="col" className="px-2.5 py-1.5 font-bold">
+                          Fluxo termina
+                        </th>
+                        <th scope="col" className="px-2.5 py-1.5 font-bold">
+                          Quem define
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {plan.locals.map(local => (
+                        <tr key={local.localId}>
+                          <th scope="row" className="px-2.5 py-1.5 font-semibold text-slate-700">
+                            {localNames.get(local.localId) ?? 'local'}
+                          </th>
+                          <td className={`px-2.5 py-1.5 ${local.predecessorId ? 'text-slate-700' : 'text-slate-500'}`}>
+                            {followsText(local)}
+                          </td>
+                          <td className="px-2.5 py-1.5 tabular-nums text-slate-900">{formatDate(local.start)}</td>
+                          <td className="px-2.5 py-1.5 tabular-nums text-slate-700">{formatDate(local.finish)}</td>
+                          <td className="px-2.5 py-1.5 text-slate-500">{DRIVER_LABEL[local.driver]}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
               {plan && plan.skipped.length > 0 && (
                 <p className="callout callout-warning text-xs leading-5">
                   {plural(plan.skipped.length, 'bloco já existe', 'blocos já existem')} e{' '}
@@ -408,7 +597,8 @@ export function LobLaunchDialog({
               {flow && data.activities.length > 0 && (
                 <p className="callout callout-info text-xs leading-5">
                   Antes de lançar, uma linha de base automática <b>"Antes do lançamento {formatDate(today)}"</b> guarda o cronograma de
-                  hoje. Desfazer o lançamento é restaurá-la.
+                  hoje. Ctrl+Z (Desfazer) tira o lançamento inteiro enquanto a tela estiver aberta; depois, o caminho de volta é restaurar
+                  essa linha de base.
                 </p>
               )}
               {error && (

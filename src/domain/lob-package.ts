@@ -11,6 +11,7 @@ import {
   activityEnd,
   activityFinish,
   addWorkdays,
+  LOB_LIMITS,
   LobError,
   minimumStart,
   predecessorsOf,
@@ -39,8 +40,8 @@ export const PACKAGE_LIMITS = {
   /** Deslocamento máximo de uma vez, em dias úteis, para cada lado. */
   deltaDays: 730,
   rules: 5,
-  /** "N locais abaixo/acima" vai até 3. */
-  localOffset: 3,
+  /** "N locais abaixo/acima" vai até 3: o mesmo limite do lançamento depois de um serviço (16/12/2026). */
+  localOffset: LOB_LIMITS.localOffset,
 } as const;
 
 export interface PackageMoveResult {

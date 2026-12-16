@@ -109,8 +109,19 @@ export interface LobHistoryChanges {
     rules: LobPackageRule[];
     mode: 'replace' | 'add';
   };
-  /** Lançamento de fluxo. */
-  launch?: { flowId: string; flowName?: string; localCount: number; start: LocalDate; direction: LobDirection; rhythm: LobRhythm };
+  /** Lançamento de fluxo. Desde 16/12/2026 pode ser "depois de um serviço" (`after`, com o nome do pacote no momento),
+   * e aí `start` é o "Não antes de", que pode faltar. */
+  launch?: {
+    flowId: string;
+    flowName?: string;
+    localCount: number;
+    start?: LocalDate;
+    after?: { serviceId: string; serviceName?: string; localOffset: number; lagDays: number };
+    direction: LobDirection;
+    rhythm: LobRhythm;
+  };
+  /** Desfazer ou refazer (`revert_changes`, 16/12/2026): o lado e o que foi desfeito, como a tela mostrou no botão. */
+  revert?: { direction: 'undo' | 'redo'; label: string };
   /** Atualização pelo fluxo (03/12/2026): o fluxo e se os blocos dos serviços que saíram foram excluídos. */
   sync?: { flowId: string; flowName?: string; removeDropped: boolean };
   calendar?: LobHistoryCalendarChange;
@@ -400,17 +411,30 @@ export function buildLobHistoryEntry(
       } else set('lagDays', old?.lagDays);
       break;
     }
-    case 'launch_flow':
+    case 'launch_flow': {
+      const after = command.params.after;
+      const afterName = after && serviceName(after.serviceId);
       changes.launch = {
         flowId: command.flowId,
         flowName: mutation.insert.launches[0]?.flowName,
         localCount: command.params.localIds.length,
-        start: command.params.start,
+        ...(command.params.start ? { start: command.params.start } : {}),
+        ...(after
+          ? {
+              after: {
+                serviceId: after.serviceId,
+                localOffset: after.localOffset,
+                lagDays: after.lagDays,
+                ...(afterName ? { serviceName: afterName } : {}),
+              },
+            }
+          : {}),
         direction: command.params.direction,
         rhythm: command.params.rhythm,
       };
       changes.created = { locals: mutation.insert.locals.length, services: mutation.insert.services.length };
       break;
+    }
     case 'sync_flow':
       // Os números vêm em `summary` e o nome da linha de base automática em `automaticBaseline`.
       changes.sync = { flowId: command.flowId, flowName: mutation.update.launches[0]?.flowName, removeDropped: command.removeDropped };
@@ -461,6 +485,10 @@ export function buildLobHistoryEntry(
     case 'revert_service_edit':
       set('serviceId', revertedService(before, command));
       changes.count = command.items.length;
+      break;
+    case 'revert_changes':
+      changes.revert = { direction: command.direction, label: command.label };
+      changes.created = { locals: 0, services: mutation.insert.services.length };
       break;
   }
 
@@ -661,13 +689,23 @@ export function describeLobHistory(record: LobHistoryRecord, names: LobHistoryNa
         const launched = num(summary.launched) || blocks;
         const skipped = num(summary.skipped);
         const services = num(c.created?.services);
-        return `Lançou o fluxo ${str(l?.flowName) ?? 'excluído'}${l ? ` em ${plural(num(l.localCount), 'local', 'locais')}` : ''}${
-          str(l?.start) ? `, a partir de ${formatDate(l!.start)}` : ''
-        }${details([
-          blocksPart(launched),
-          skipped ? `${skipped} já ${skipped === 1 ? 'existia' : 'existiam'}` : undefined,
-          services ? plural(services, 'pacote novo', 'pacotes novos') : undefined,
-        ])}.`;
+        const after = l?.after && typeof l.after === 'object' ? l.after : undefined;
+        const start = str(l?.start);
+        // "depois de Estrutura 1 local abaixo (espera 2), não antes de 05/01/2027" ou "a partir de 05/01/2027".
+        const when = after
+          ? `, depois de ${serviceName(after.serviceId, after.serviceName) ?? 'um pacote excluído'} ${offsetLabel(num(after.localOffset))}${
+              num(after.lagDays) ? ` (espera ${signed(num(after.lagDays))})` : ''
+            }${start ? `, não antes de ${formatDate(start)}` : ''}`
+          : start
+            ? `, a partir de ${formatDate(start)}`
+            : '';
+        return `Lançou o fluxo ${str(l?.flowName) ?? 'excluído'}${l ? ` em ${plural(num(l.localCount), 'local', 'locais')}` : ''}${when}${details(
+          [
+            blocksPart(launched),
+            skipped ? `${skipped} já ${skipped === 1 ? 'existia' : 'existiam'}` : undefined,
+            services ? plural(services, 'pacote novo', 'pacotes novos') : undefined,
+          ],
+        )}.`;
       }
       case 'sync_flow': {
         const added = num(summary.added);
@@ -778,6 +816,16 @@ export function describeLobHistory(record: LobHistoryRecord, names: LobHistoryNa
       }
       case 'revert_service_edit':
         return `Desfez a edição d${thePackage(c.serviceId)}${details([blocksPart(blocks), linksLabel(c.links)])}.`;
+      case 'revert_changes': {
+        // "Desfez: lançamento do fluxo Acabamento (120 blocos; +240 −0 ligações)." O rótulo é o que o botão mostrou.
+        const r = c.revert && typeof c.revert === 'object' ? c.revert : undefined;
+        const services = num(c.created?.services);
+        return `${r?.direction === 'redo' ? 'Refez' : 'Desfez'}: ${str(r?.label) ?? 'alteração'}${details([
+          blocksPart(blocks),
+          linksLabel(c.links),
+          services ? plural(services, 'pacote recriado', 'pacotes recriados') : undefined,
+        ])}.`;
+      }
       case 'set_service_packages': {
         // Central de compras (09/12/2026, regra 17): pacotes de compra do serviço antes e depois, pelos nomes.
         const p = c.purchase && typeof c.purchase === 'object' ? c.purchase : undefined;

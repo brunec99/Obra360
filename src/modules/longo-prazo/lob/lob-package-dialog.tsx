@@ -3,7 +3,9 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode 
 import { Check, Plus, Trash2, X } from 'lucide-react';
 import {
   LOB_LIMITS,
+  LOCAL_OFFSETS,
   isLobError,
+  localOffsetLabel,
   workdayDelta,
   type LobCalendar,
   type LobData,
@@ -29,15 +31,10 @@ import { formatDate } from '@/shared/format';
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`;
 const errorMessage = (error: unknown) => (error instanceof Error && error.message ? error.message : 'Falha na comunicação com o servidor.');
-/** "mesmo local", "1 local abaixo", "2 locais acima". */
-const offsetLabel = (offset: number) =>
-  offset === 0 ? 'mesmo local' : `${plural(Math.abs(offset), 'local', 'locais')} ${offset < 0 ? 'abaixo' : 'acima'}`;
-/** As opções do local da predecessora, na ordem do modelo: mesmo local, abaixo (1 a 3), acima (1 a 3). */
-const OFFSETS = [
-  0,
-  ...Array.from({ length: PACKAGE_LIMITS.localOffset }, (_, i) => -(i + 1)),
-  ...Array.from({ length: PACKAGE_LIMITS.localOffset }, (_, i) => i + 1),
-];
+/** "mesmo local", "1 local abaixo", "2 locais acima"; e as opções na ordem do modelo (mesmo local, abaixo de 1 a 3,
+ * acima de 1 a 3). Vêm do domínio desde 16/12/2026: a janela de lançamento usa as mesmas. */
+const offsetLabel = localOffsetLabel;
+const OFFSETS = LOCAL_OFFSETS;
 /** Lista de nomes curta: até 6, depois "e mais N". */
 const nameList = (names: string[], max = 6) =>
   names.length > max ? `${names.slice(0, max).join(', ')} e mais ${names.length - max}` : names.join(', ');

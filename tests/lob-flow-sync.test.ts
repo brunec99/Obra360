@@ -373,3 +373,39 @@ test('flowChangeTouchesLob: o editor do fluxo só oferece "Atualizar a Linha de 
   assert.deepEqual(withoutStandardActivity(original), [EST]);
   assert.equal(original[0].standardActivityId, 'ap-estrutura-de-concreto');
 });
+
+test('sync_flow de um lançamento "depois de um serviço" sem data (16/12/2026): os blocos novos entram e o serviço predecessor continua valendo', () => {
+  // A obra já tinha Fundação em P1 a P3; o fluxo foi lançado depois dela, sem "Não antes de".
+  const base: LobData = {
+    ...emptyLobData(),
+    locals: ['P1', 'P2', 'P3'].map((name, i) => ({ id: `l${i + 1}`, workId: W, name, orderIndex: i, createdAt: OLD, updatedAt: OLD })),
+    services: [{ id: 'svc-fun', workId: W, name: 'Fundação', color: '#336699', orderIndex: 0, createdAt: OLD, updatedAt: OLD }],
+    activities: ['l1', 'l2', 'l3'].map((localId, i) => ({
+      id: `fun${i + 1}`,
+      workId: W,
+      serviceId: 'svc-fun',
+      localId,
+      start: ['2027-01-04', '2027-01-11', '2027-01-18'][i],
+      durationDays: 5,
+      createdAt: OLD,
+      updatedAt: OLD,
+    })),
+  };
+  const command = parseLobCommand({
+    type: 'launch_flow',
+    workId: W,
+    flowId: 'flow-1',
+    params: {
+      localIds: ['l1', 'l2', 'l3'],
+      after: { serviceId: 'svc-fun', localOffset: 0, lagDays: 0 },
+      direction: 'bottom_up',
+      rhythm: { kind: 'continuous' },
+    },
+  });
+  const data = apply(base, planLobCommand(base, command, ctx(), { flow: flow([EST, ALV]) }));
+  assert.equal(data.launches[0].params.start, undefined);
+  assert.equal(block(data, 'Estrutura', 'l1').start, '2027-01-11');
+  const changed = flow([EST, ALV, CON], 2);
+  const synced = apply(data, sync(data, changed));
+  assert.equal(synced.activities.filter(a => a.serviceId === serviceId(synced, 'Contrapiso')).length, 3);
+});

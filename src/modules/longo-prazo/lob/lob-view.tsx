@@ -21,6 +21,7 @@ import {
   MoreHorizontal,
   Plus,
   Printer,
+  Redo2,
   Ruler,
   Search,
   SquarePlus,
@@ -48,14 +49,23 @@ import {
   type LobActivity,
   type LobCalendar,
   type LobCommand,
-  type LobDependency,
-  type LobLinkRevert,
+  type LobData,
   type LobPackageEdit,
   type LocalDate,
 } from '@/domain/lob';
 import { durationGap, lobDurations, type LobDurations } from '@/domain/lob-agent-summary';
 import { isStartedActivity, planPackageMove, type PackageMoveResult } from '@/domain/lob-package';
 import { isDefaultLobCalendar, lobCalendarLabel } from '@/domain/lob-calendar';
+import {
+  lobUndoEffect,
+  lobUndoEntry,
+  lobUndoLabel,
+  mergeTouched,
+  revertChangesCommand,
+  shortUndoLabel,
+  undoDatesCommand,
+  type LobUndoEntry,
+} from '@/domain/lob-undo';
 import {
   formatIdp,
   IDP_CURRENT_HINT,
@@ -80,7 +90,8 @@ import { useConfirm } from '@/modules/layout/confirm';
 import { useToast } from '@/modules/layout/toast';
 import { HelpNote } from '@/modules/layout/help-note';
 import { formatDate, workPath } from '@/shared/format';
-import { useLob, type LobDateChange, type LobFullResult, type LobSync } from './lob-api';
+import { useLob, type LobFullResult, type LobSync } from './lob-api';
+import { useLobUndo } from './use-lob-undo';
 import { LobChart, type LobZoom } from './lob-chart';
 import { CRITICAL_COLOR, ZOOM_SCALE_MAX, ZOOM_SCALE_MIN, ZOOM_SCALE_STEP, signedWorkdays } from './lob-model';
 import { LobTable } from './lob-table';
@@ -113,43 +124,18 @@ import { Pill } from './measurement-sheet';
  * o gráfico (ou tabela) com legenda.
  * Os dados vêm de `useLob`; toda alteração é um comando ao servidor. Os de datas (mover, esticar,
  * desfazer) aparecem NA HORA, calculados aqui com a mesma regra do servidor, e gravam em segundo
- * plano, em fila (23/11/2026); os demais esperam a obra inteira de volta. "Desfazer" guarda, por
- * comando, as datas que ele mudou e as devolve numa gravação só; vale na sessão (regra 16).
+ * plano, em fila (23/11/2026); os demais esperam a obra inteira de volta. "Desfazer" e "Refazer"
+ * (16/12/2026, pedido da Giovanna) cobrem tudo o que mexe em blocos, ligações, pacotes, lançamentos e
+ * calendário: a tela guarda a diferença de cada comando (`lob-undo.ts`) e a devolve numa gravação só;
+ * vale na sessão (regra 16).
  *
  * Pacote inteiro (25/11/2026, pedido do Jorge Lucas; modelo aprovado no mesmo dia): a chave "Arrastar:
  * Pacote | Bloco" escolhe se o arrasto e as setas movem o serviço em todos os locais (`move_service`) ou
- * só o bloco; "Editar o pacote" (no painel do bloco) abre a janela da edição em massa (`edit_service`),
- * cujo "Desfazer" devolve também as ligações (`revert_service_edit`); "Histórico" lista as gravações. */
+ * só o bloco; "Editar o pacote" (no painel do bloco) abre a janela da edição em massa (`edit_service`);
+ * "Histórico" lista as gravações. */
 
 type Period = 'all' | '3m' | '6m' | 'custom';
 type Panel = 'locals' | 'baselines' | 'launch' | 'late' | 'calendar' | 'history';
-/** O que um comando alterou, para "Desfazer" devolver: as datas de antes dos blocos e, na edição do
- * pacote (regra 11 do modelo de 25/11/2026), as ligações a devolver. Com ligações, o desfazer vai ao
- * servidor por `revert_service_edit`; sem, só as datas, na hora, por `set_activity_dates`. */
-type UndoEntry = { dates: LobDateChange[]; links?: LobLinkRevert };
-const UNDO_DEPTH = 50;
-/** As ligações que "Desfazer" precisa devolver depois de um comando: as criadas saem, as retiradas
- * voltam com todos os campos (inclusive a data de criação) e as de espera mudada voltam à de antes. */
-function linkRevert(before: LobDependency[], after: LobDependency[]): LobLinkRevert {
-  const now = new Map(after.map(d => [d.id, d]));
-  const old = new Set(before.map(d => d.id));
-  return {
-    remove: after.filter(d => !old.has(d.id)).map(d => d.id),
-    restore: before
-      .filter(d => !now.has(d.id))
-      .map(d => ({
-        id: d.id,
-        predecessorId: d.predecessorId,
-        successorId: d.successorId,
-        lagDays: d.lagDays,
-        kind: d.kind,
-        createdAt: d.createdAt,
-      })),
-    update: before
-      .filter(d => now.has(d.id) && now.get(d.id)!.lagDays !== d.lagDays)
-      .map(d => ({ dependencyId: d.id, lagDays: d.lagDays })),
-  };
-}
 /** Os números que o servidor espalha na resposta de "Editar o pacote". */
 type PackageEditResult = LobFullResult & {
   pushed?: number;
@@ -612,7 +598,8 @@ function LobViewInner({ workId }: { workId: string }) {
   // depois de "Agora não"; sai do endereço como o `?lancar=`.
   const syncParam = searchParams.get('atualizar') ?? undefined;
   const [todayToken, setTodayToken] = useState(0);
-  const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
+  // Desfazer e refazer (16/12/2026): uma pilha de cada lado, hoje só a do cronograma oficial.
+  const undoStacks = useLobUndo();
   const [busy, setBusy] = useState(false);
   /** O que o arrasto move: o pacote inteiro (padrão) ou só o bloco (25/11/2026). */
   const [dragMode, setDragMode] = useState<DragMode>('package');
@@ -623,7 +610,7 @@ function LobViewInner({ workId }: { workId: string }) {
   /** Janela "Nova tarefa" aberta (02/12/2026), com o local e o dia do duplo clique, quando veio dele. */
   const [newActivity, setNewActivity] = useState<{ localId?: string; start?: LocalDate }>();
   const deleteMarkedRef = useRef<() => void>(() => {});
-  const undoRef = useRef<() => void>(() => {});
+  const stepRef = useRef<(direction: 'undo' | 'redo') => void>(() => {});
   // "Criar pendência" de um serviço (10/11/2026): card da Lista de pendência da aba 2, só para quem abre
   // a aba 2 (a API das pendências é do módulo "vagoes").
   const developer = useDeveloper(),
@@ -738,13 +725,18 @@ function LobViewInner({ workId }: { workId: string }) {
     [data, showCritical],
   );
 
-  // Teclas: H rola até hoje; Ctrl+Z / Cmd+Z desfaz. Fora de campos e com nenhum diálogo aberto.
+  // Teclas: H rola até hoje; Ctrl+Z / Cmd+Z desfaz; Ctrl+Shift+Z / Cmd+Shift+Z e Ctrl+Y refazem. Fora de campos e
+  // com nenhum diálogo aberto.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (isTyping(event.target) || document.querySelector('dialog[open]')) return;
-      if ((event.key === 'z' || event.key === 'Z') && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey) {
+      const key = event.key.toLowerCase();
+      if (key === 'z' && (event.ctrlKey || event.metaKey) && !event.altKey) {
         event.preventDefault();
-        undoRef.current();
+        stepRef.current(event.shiftKey ? 'redo' : 'undo');
+      } else if (key === 'y' && event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        stepRef.current('redo');
       } else if ((event.key === 'Delete' || event.key === 'Backspace') && !event.ctrlKey && !event.metaKey && !event.altKey) {
         // Com blocos marcados, Delete pergunta se exclui os marcados.
         deleteMarkedRef.current();
@@ -775,86 +767,91 @@ function LobViewInner({ workId }: { workId: string }) {
     onNotice: text => toast({ title: text }),
   });
 
-  const pushUndo = (entry: UndoEntry) => setUndoStack(stack => [...stack.slice(-(UNDO_DEPTH - 1)), entry]);
-  /** Executa um comando e guarda, para "Desfazer", as datas dos blocos que ele mudou. Só comandos
-   * que mantêm o mesmo conjunto de blocos entram na pilha: lançar, importar e excluir não se desfazem.
-   * Comando de datas (mover, esticar, mover o pacote) aparece na hora e grava em segundo plano: o
-   * "Desfazer" já fica disponível, e, se o servidor recusar, a tela volta e a entrada sai da pilha.
-   * "Editar o pacote" guarda também as ligações de antes (regra 11: Ctrl+Z desfaz datas e ligações
-   * enquanto a tela estiver aberta). */
-  const run = async (command: LobCommand) => {
+  /** Guarda o passo de um comando que já voltou do servidor (ou de uma sequência, como a "Nova tarefa"): a
+   * diferença entre a obra de antes e a de agora, só nas linhas que o servidor diz ter gravado (`touched`). O
+   * comando que o desfazer não cobre (medição, custos, importação, excluir local ou pacote) limpa as duas pilhas. */
+  const recordStep = (command: LobCommand, before: LobData, after: LobFullResult | undefined, label?: string, touched = after?.touched) => {
+    const effect = lobUndoEffect(command.type);
+    if (effect === 'clear') return undoStacks.clear();
+    if (effect === 'keep' || !after?.available) return;
+    const entry = lobUndoEntry(before, after, label ?? lobUndoLabel(command, before, after), touched);
+    if (entry) undoStacks.record(entry);
+  };
+  /** Executa um comando e guarda o passo dele para "Desfazer" (16/12/2026: todo comando que mexe em blocos, ligações,
+   * pacotes, lançamentos ou calendário). Comando de datas (mover, esticar, mover o pacote) aparece na hora e grava
+   * em segundo plano: o passo já entra, só com as datas de antes e de depois, e, se o servidor recusar, a tela
+   * volta e o passo sai da pilha. Os demais esperam a obra de volta, e o passo é a diferença dela. */
+  const run = async (command: LobCommand, label?: string): Promise<LobFullResult | undefined> => {
+    if (!data) return undefined;
     if (isLobScheduleCommand(command)) {
-      const { previous, done } = dispatch(command);
-      const entry: UndoEntry | undefined = previous.length ? { dates: previous } : undefined;
-      if (entry) pushUndo(entry);
+      const text = label ?? lobUndoLabel(command, data);
+      const { previous, next, done } = dispatch(command);
+      const entry: LobUndoEntry | undefined = previous.length ? { kind: 'dates', label: text, before: previous, after: next } : undefined;
+      if (entry) undoStacks.record(entry);
       try {
         await done;
       } catch (error) {
-        if (entry) setUndoStack(stack => stack.filter(e => e !== entry));
+        if (entry) undoStacks.remove(entry);
         throw error;
       }
-      return;
+      return undefined;
     }
-    const before = new Map((data?.activities ?? []).map(a => [a.id, a]));
-    const linksBefore = command.type === 'edit_service' ? (data?.dependencies ?? []) : undefined;
+    const before = data;
     const response = await execute(command);
-    if (response.available && response.activities.length === before.size && response.activities.every(a => before.has(a.id))) {
-      const dates = response.activities
-        .filter(a => {
-          const b = before.get(a.id)!;
-          return b.start !== a.start || b.durationDays !== a.durationDays;
-        })
-        .map(a => {
-          const b = before.get(a.id)!;
-          return { id: a.id, start: b.start, durationDays: b.durationDays };
-        });
-      const links = linksBefore ? linkRevert(linksBefore, response.dependencies) : undefined;
-      const withLinks = !!links && links.remove.length + links.restore.length + links.update.length > 0;
-      if (dates.length || withLinks) pushUndo(withLinks ? { dates, links } : { dates });
-    }
+    recordStep(command, before, response, label);
     return response;
   };
   const fail = (error: unknown) => toast({ title: 'Não foi possível salvar', description: errorMessage(error), tone: 'danger' });
-  const undo = async () => {
+  /** Desfaz ou refaz o passo do topo. Passo de datas: na hora, numa gravação só (`set_activity_dates`). Os demais vão
+   * ao servidor (`revert_changes`), que confere tudo contra a obra de agora; a tela espera e relê. Recusa (bloco já
+   * medido, ligação que fecharia ciclo, algo que outra pessoa mudou) vira aviso com o motivo, e o passo sai da pilha. */
+  const step = async (direction: 'undo' | 'redo') => {
     if (!data || readOnly || busy) return;
-    const entry = undoStack[undoStack.length - 1];
+    const entry = direction === 'undo' ? undoStacks.takeUndo() : undoStacks.takeRedo();
     if (!entry) return;
-    setUndoStack(stack => stack.slice(0, -1));
-    const items = entry.dates.map(item => ({ activityId: item.id, start: item.start, durationDays: item.durationDays }));
-    if (entry.links) {
-      // Edição do pacote: as datas e as ligações de antes numa gravação só. As ligações não se
-      // calculam na tela, então espera a obra de volta do servidor.
-      setBusy(true);
+    const moveTo = direction === 'undo' ? undoStacks.pushRedo : undoStacks.pushUndo;
+    const done = direction === 'undo' ? 'Desfeito' : 'Refeito';
+    const refused = direction === 'undo' ? 'Não deu para desfazer' : 'Não deu para refazer';
+    const back = direction === 'undo' ? 'Ctrl+Shift+Z refaz.' : 'Ctrl+Z desfaz de novo.';
+    const warn = (error: unknown) =>
+      toast({ title: `${refused}: ${entry.label}`, description: errorMessage(error), tone: 'danger', duration: 12000 });
+    if (entry.kind === 'dates') {
+      let saved: Promise<void>;
       try {
-        await execute({ type: 'revert_service_edit', workId, items, links: entry.links });
-        toast({
-          title: 'Edição do pacote desfeita',
-          description: entry.dates.length
-            ? `${plural(entry.dates.length, 'bloco voltou', 'blocos voltaram')} às datas anteriores, e as ligações voltaram ao que eram.`
-            : 'As ligações voltaram ao que eram.',
-        });
+        // Uma gravação só para todos os blocos do passo (o bloco e as sucessoras): as datas mudam na tela na hora e o
+        // servidor confirma em segundo plano.
+        saved = dispatch(undoDatesCommand(workId, direction, entry)).done;
       } catch (error) {
-        fail(error);
-      } finally {
-        setBusy(false);
+        warn(error);
+        return;
+      }
+      moveTo(entry);
+      const n = (direction === 'undo' ? entry.before : entry.after).length;
+      toast({
+        title: `${done}: ${entry.label}`,
+        description: `${plural(n, 'bloco mudou', 'blocos mudaram')} de data. ${back}`,
+      });
+      try {
+        await saved;
+      } catch (error) {
+        undoStacks.remove(entry);
+        warn(error);
       }
       return;
     }
+    setBusy(true);
     try {
-      // Uma gravação só para todos os blocos da entrada (o bloco arrastado e as sucessoras): as datas
-      // voltam na tela na hora e o servidor confirma em segundo plano.
-      const { done } = dispatch({ type: 'set_activity_dates', workId, items });
-      toast({
-        title: 'Alteração desfeita',
-        description: `${plural(entry.dates.length, 'bloco voltou', 'blocos voltaram')} às datas anteriores.`,
-      });
-      await done;
+      await execute(revertChangesCommand(workId, direction, entry));
+      moveTo(entry);
+      toast({ title: `${done}: ${entry.label}`, description: back });
     } catch (error) {
-      fail(error);
+      warn(error);
+    } finally {
+      setBusy(false);
     }
   };
   useEffect(() => {
-    undoRef.current = undo;
+    stepRef.current = direction => void step(direction);
   });
 
   // ─── Excluir vários blocos de uma vez (02/12/2026, pedido do usuário) ─────────
@@ -896,7 +893,7 @@ function LobViewInner({ workId }: { workId: string }) {
     const ok = await confirm({
       title: `Excluir ${plural(deletable.length, 'bloco', 'blocos')}?`,
       description:
-        `${names}. As dependências que entram e saem deles também são removidas, e não dá para desfazer.` +
+        `${names}. As dependências que entram e saem deles também são removidas; Ctrl+Z (Desfazer) traz tudo de volta.` +
         (kept ? ` ${plural(kept, 'bloco já medido fica', 'blocos já medidos ficam')} de fora.` : ''),
       confirmLabel: 'Excluir',
       tone: 'danger',
@@ -905,11 +902,11 @@ function LobViewInner({ workId }: { workId: string }) {
     const ids = deletable.map(a => a.id);
     setBusy(true);
     try {
-      await execute({ type: 'delete_activities', workId, activityIds: ids });
+      await run({ type: 'delete_activities', workId, activityIds: ids });
       // Desmarca tudo, inclusive o medido que ficou de fora: não sobra nada a fazer com ele na barra.
       setMarked(new Set());
       if (selectedId && ids.includes(selectedId)) setSelectedId(undefined);
-      toast({ title: `${plural(ids.length, 'bloco excluído', 'blocos excluídos')}`, description: names + '.' });
+      toast({ title: `${plural(ids.length, 'bloco excluído', 'blocos excluídos')}`, description: `${names}. Ctrl+Z desfaz.` });
     } catch (error) {
       fail(error);
     } finally {
@@ -1187,23 +1184,21 @@ function LobViewInner({ workId }: { workId: string }) {
     setSelectedId(id);
     setDetailsOpen(true);
   };
-  /** OK da janela "Informações da tarefa" (10/12/2026): os comandos em ordem e um passo só no "Desfazer",
-   * com as datas de antes de todos os blocos que andaram (o bloco e as sucessoras empurradas) e, se alguma
-   * ligação mudou, as ligações de antes; nesse caso o desfazer vai ao servidor por `revert_service_edit`,
-   * como o de "Editar o pacote". Erro antes de gravar qualquer coisa volta para a janela mostrar; erro no
-   * meio avisa que o que veio antes ficou gravado (e entra no "Desfazer"). */
+  /** OK da janela "Informações da tarefa" (10/12/2026): os comandos em ordem e um passo só no "Desfazer" (desde
+   * 16/12/2026 a diferença de tudo o que a janela gravou: datas, duração, observação, datas reais, pacote e
+   * ligações). Erro antes de gravar qualquer coisa volta para a janela mostrar; erro no meio avisa que o que veio
+   * antes ficou gravado (e entra no "Desfazer"). */
   const applyTask = async (commands: LobCommand[]): Promise<string | undefined> => {
-    const before = new Map(data.activities.map(a => [a.id, a]));
-    const linksBefore = data.dependencies;
+    const before = data;
     const subject = selected ? label(selected) : 'Tarefa';
     let response: LobFullResult | undefined;
-    let done = 0;
+    const responses: LobFullResult[] = [];
     let failure: unknown;
     setBusy(true);
     try {
       for (const command of commands) {
         response = await execute(command);
-        done++;
+        responses.push(response);
       }
     } catch (error) {
       failure = error;
@@ -1211,29 +1206,30 @@ function LobViewInner({ workId }: { workId: string }) {
       setBusy(false);
     }
     let summary = '';
-    if (response?.available) {
-      const dates = response.activities
-        .filter(a => {
-          const b = before.get(a.id);
-          return !!b && (b.start !== a.start || b.durationDays !== a.durationDays);
-        })
-        .map(a => {
-          const b = before.get(a.id)!;
-          return { id: a.id, start: b.start, durationDays: b.durationDays };
-        });
-      const links = linkRevert(linksBefore, response.dependencies);
-      const withLinks = links.remove.length + links.restore.length + links.update.length > 0;
-      if (dates.length || withLinks) pushUndo(withLinks ? { dates, links } : { dates });
-      summary = [
-        dates.length ? `${plural(dates.length, 'bloco mudou', 'blocos mudaram')} de data` : '',
-        withLinks ? 'predecessoras atualizadas' : '',
-      ]
+    if (response?.available && commands[0]) {
+      const entry = lobUndoEntry(
+        before,
+        response,
+        commands.length === 1 ? lobUndoLabel(commands[0], before, response) : `edição da tarefa ${subject}`,
+        mergeTouched(responses.map(r => r.touched)),
+      );
+      if (entry) undoStacks.record(entry);
+      const previous = new Map(before.activities.map(a => [a.id, a]));
+      const dates = response.activities.filter(a => {
+        const b = previous.get(a.id);
+        return !!b && (b.start !== a.start || b.durationDays !== a.durationDays);
+      }).length;
+      const links =
+        entry?.kind === 'changes' &&
+        entry.undo.dependencies.insert.length + entry.undo.dependencies.update.length + entry.undo.dependencies.remove.length > 0;
+      summary = [dates ? `${plural(dates, 'bloco mudou', 'blocos mudaram')} de data` : '', links ? 'predecessoras atualizadas' : '']
         .filter(Boolean)
         .join(', ');
-      if (summary) summary = `${summary.charAt(0).toUpperCase()}${summary.slice(1)}. Ctrl+Z desfaz.`;
+      if (summary) summary = `${summary.charAt(0).toUpperCase()}${summary.slice(1)}.`;
+      if (entry) summary = `${summary ? `${summary} ` : ''}Ctrl+Z desfaz.`;
     }
     if (failure) {
-      if (!done) return errorMessage(failure);
+      if (!responses.length) return errorMessage(failure);
       toast({
         title: 'Parte das alterações foi salva',
         description: `${errorMessage(failure)} O que veio antes deste passo ficou gravado${summary ? ` (${summary})` : ''}.`,
@@ -1249,7 +1245,8 @@ function LobViewInner({ workId }: { workId: string }) {
   const deleteBlock = async (activity: LobActivity) => {
     const ok = await confirm({
       title: `Excluir ${label(activity)}?`,
-      description: 'As dependências que entram e saem deste bloco também são removidas. Bloco já medido não pode ser excluído.',
+      description:
+        'As dependências que entram e saem deste bloco também são removidas; Ctrl+Z (Desfazer) traz tudo de volta. Bloco já medido não pode ser excluído.',
       confirmLabel: 'Excluir',
       tone: 'danger',
     });
@@ -1296,17 +1293,16 @@ function LobViewInner({ workId }: { workId: string }) {
       setBusy(false);
     }
   };
-  /** Grava o calendário da obra. Não entra no "Desfazer" (que só devolve datas): a pilha é zerada, e o
-   * caminho de volta é a linha de base automática que o servidor guarda antes da mudança. */
+  /** Grava o calendário da obra. Desde 16/12/2026 entra no "Desfazer": o passo devolve o calendário de antes e as
+   * datas que ele mudou. O servidor continua guardando a linha de base automática antes da mudança. */
   const applyCalendar = async (next: LobCalendar) => {
-    const response = await execute({ type: 'set_calendar', workId, calendar: next });
-    setUndoStack([]);
-    const moved = response.changedBlocks ?? 0;
+    const response = await run({ type: 'set_calendar', workId, calendar: next });
+    const moved = response?.changedBlocks ?? 0;
     toast({
       title: 'Calendário da obra atualizado',
       description: moved
-        ? `${plural(moved, 'bloco mudou', 'blocos mudaram')} de data. O cronograma anterior ficou na linha de base automática “Antes da mudança de calendário”.`
-        : 'Nenhum bloco mudou de data.',
+        ? `${plural(moved, 'bloco mudou', 'blocos mudaram')} de data. O cronograma anterior ficou na linha de base automática “Antes da mudança de calendário”. Ctrl+Z desfaz.`
+        : 'Nenhum bloco mudou de data. Ctrl+Z desfaz.',
     });
   };
   /** "Remover folgas" (02/12/2026, pedido do usuário): cada bloco não iniciado com predecessora vai para logo
@@ -1366,49 +1362,72 @@ function LobViewInner({ workId }: { workId: string }) {
   };
   /** "Nova tarefa" (02/12/2026, pedido do usuário: criar blocos direto na tela, sem lançar um fluxo, para os
    * pavimentos que não se repetem): serviço novo (se for o caso), o bloco e a predecessora, nessa ordem. Se
-   * algum passo falhar, a janela continua aberta com o motivo; o que já foi gravado fica. */
+   * algum passo falhar, a janela continua aberta com o motivo; o que já foi gravado fica. Os passos gravados
+   * entram juntos no "Desfazer" (16/12/2026): desfazer a nova tarefa tira o bloco, a ligação e o pacote novo. */
   const createActivity = async (input: NewActivityInput) => {
-    let serviceId: string;
-    if ('id' in input.service) serviceId = input.service.id;
-    else {
-      const name = input.service.name.trim();
-      const response = await execute({ type: 'create_service', workId, name, color: input.service.color });
-      const created = response.available ? response.services.find(x => normalizeName(x.name) === normalizeName(name)) : undefined;
-      if (!created) throw new Error('O serviço foi criado, mas não voltou do servidor. Recarregue a página.');
-      serviceId = created.id;
-    }
-    const response = await execute({
-      type: 'create_activity',
-      workId,
-      serviceId,
-      localId: input.localId,
-      start: input.start,
-      durationDays: input.durationDays,
-    });
-    const block = response.available ? response.activities.find(a => a.serviceId === serviceId && a.localId === input.localId) : undefined;
-    let linkError = '';
-    if (block && input.predecessor)
-      try {
-        await execute({
-          type: 'add_dependency',
-          workId,
-          predecessorId: input.predecessor.activityId,
-          successorId: block.id,
-          lagDays: input.predecessor.lagDays,
-          kind: 'fs',
-        });
-      } catch (error) {
-        linkError = errorMessage(error);
+    const before = data;
+    const responses: LobFullResult[] = [];
+    const send = async (command: LobCommand) => {
+      const response = await execute(command);
+      responses.push(response);
+      return response;
+    };
+    let serviceId: string | undefined;
+    let text = '';
+    try {
+      if ('id' in input.service) serviceId = input.service.id;
+      else {
+        const name = input.service.name.trim();
+        text = `novo pacote ${name}`;
+        const response = await send({ type: 'create_service', workId, name, color: input.service.color });
+        const created = response.available ? response.services.find(x => normalizeName(x.name) === normalizeName(name)) : undefined;
+        if (!created) throw new Error('O serviço foi criado, mas não voltou do servidor. Recarregue a página.');
+        serviceId = created.id;
       }
-    setNewActivity(undefined);
-    if (block) setSelectedId(block.id);
-    toast({
-      title: 'Tarefa criada',
-      description: linkError
-        ? `O bloco foi criado, mas a predecessora não: ${linkError}`
-        : 'O bloco já está no gráfico. Duração, predecessoras e equipe se ajustam no painel dele.',
-      tone: linkError ? 'danger' : undefined,
-    });
+      const command: LobCommand = {
+        type: 'create_activity',
+        workId,
+        serviceId,
+        localId: input.localId,
+        start: input.start,
+        durationDays: input.durationDays,
+      };
+      const response = await send(command);
+      text = lobUndoLabel(command, before, response.available ? response : undefined);
+      const block = response.available
+        ? response.activities.find(a => a.serviceId === serviceId && a.localId === input.localId)
+        : undefined;
+      let linkError = '';
+      if (block && input.predecessor)
+        try {
+          await send({
+            type: 'add_dependency',
+            workId,
+            predecessorId: input.predecessor.activityId,
+            successorId: block.id,
+            lagDays: input.predecessor.lagDays,
+            kind: 'fs',
+          });
+        } catch (error) {
+          linkError = errorMessage(error);
+        }
+      setNewActivity(undefined);
+      if (block) setSelectedId(block.id);
+      toast({
+        title: 'Tarefa criada',
+        description: linkError
+          ? `O bloco foi criado, mas a predecessora não: ${linkError}`
+          : 'O bloco já está no gráfico. Duração, predecessoras e equipe se ajustam no painel dele. Ctrl+Z desfaz.',
+        tone: linkError ? 'danger' : undefined,
+      });
+    } finally {
+      // Um passo só para o que foi gravado, mesmo que a sequência tenha parado no meio.
+      const last = responses.at(-1);
+      if (last?.available) {
+        const entry = lobUndoEntry(before, last, text || 'nova tarefa', mergeTouched(responses.map(r => r.touched)));
+        if (entry) undoStacks.record(entry);
+      }
+    }
   };
   const openLaunch = (flowId?: string) => {
     if (!data.locals.length) {
@@ -1434,8 +1453,8 @@ function LobViewInner({ workId }: { workId: string }) {
     if (!ok) return;
     setBusy(true);
     try {
-      const response = await execute({ type: 'import_planner', workId });
-      if (response.available)
+      const response = await run({ type: 'import_planner', workId });
+      if (response?.available)
         toast({
           title: 'Plano importado',
           description: `${plural(response.activities.length, 'bloco', 'blocos')} em ${plural(response.locals.length, 'local', 'locais')}.`,
@@ -1586,16 +1605,35 @@ function LobViewInner({ workId }: { workId: string }) {
         </button>
         <span className="flex-1" />
         {!readOnly && <SaveStatus sync={sync} />}
+        {/* Desfazer e Refazer (16/12/2026): o botão diz o que volta; o texto inteiro fica na dica e no leitor de tela. */}
         {!readOnly && (
           <button
             data-tour="longo-lob-desfazer"
             type="button"
             className="button-ghost"
-            disabled={!undoStack.length || busy}
-            title="Ctrl+Z"
-            onClick={undo}
+            disabled={!undoStacks.nextUndo || busy}
+            title={undoStacks.nextUndo ? `Desfazer: ${undoStacks.nextUndo.label} (Ctrl+Z)` : 'Nada a desfazer (Ctrl+Z)'}
+            aria-label={undoStacks.nextUndo ? `Desfazer: ${undoStacks.nextUndo.label}` : 'Desfazer'}
+            onClick={() => void step('undo')}
           >
             <Undo2 size={15} aria-hidden /> Desfazer
+            {undoStacks.nextUndo && (
+              <span aria-hidden className="hidden max-w-[14rem] truncate text-xs font-normal text-slate-500 2xl:inline">
+                {shortUndoLabel(undoStacks.nextUndo.label)}
+              </span>
+            )}
+          </button>
+        )}
+        {!readOnly && (
+          <button
+            type="button"
+            className="button-ghost"
+            disabled={!undoStacks.nextRedo || busy}
+            title={undoStacks.nextRedo ? `Refazer: ${undoStacks.nextRedo.label} (Ctrl+Shift+Z ou Ctrl+Y)` : 'Nada a refazer (Ctrl+Shift+Z)'}
+            aria-label={undoStacks.nextRedo ? `Refazer: ${undoStacks.nextRedo.label}` : 'Refazer'}
+            onClick={() => void step('redo')}
+          >
+            <Redo2 size={15} aria-hidden /> Refazer
           </button>
         )}
         <Popover tourId="longo-lob-mais" label={<MoreHorizontal size={16} aria-hidden />} ariaLabel="Mais ações" align="end">
@@ -1658,8 +1696,16 @@ function LobViewInner({ workId }: { workId: string }) {
             As datas abrem <strong>travadas</strong>, para ninguém reprogramar sem querer. Clique no cadeado para liberar e então{' '}
             <strong>arraste</strong> um bloco: ele nunca entra antes do fim das predecessoras, e as sucessoras se deslocam junto enquanto
             você arrasta. Ao soltar, a mudança aparece na hora e é gravada em segundo plano (“Salvando…”, depois “Salvo”); se a gravação
-            falhar, a tela volta ao que estava e avisa. <strong>Desfazer</strong> (Ctrl+Z) devolve as datas (e, na edição do pacote, as
-            ligações) enquanto a tela estiver aberta. Duração, dependências, equipe e datas reais se editam no painel do bloco selecionado.
+            falhar, a tela volta ao que estava e avisa. Duração, dependências, equipe e datas reais se editam no painel do bloco
+            selecionado.
+          </p>
+          <p>
+            <strong>Desfazer</strong> (Ctrl+Z) e <strong>Refazer</strong> (Ctrl+Shift+Z ou Ctrl+Y) valem para tudo o que mexe no cronograma:
+            arrastar e mover o pacote, lançar um fluxo, criar uma tarefa, excluir blocos, mudar ligações, esperas e datas na janela da
+            tarefa, editar o pacote, remover folgas, mudar o calendário, atualizar pelo fluxo e restaurar uma linha de base. O botão diz o
+            que vai voltar; são até 50 passos de cada lado, enquanto a tela estiver aberta. Alguns casos o sistema recusa, com o motivo:
+            bloco que já foi medido não sai, e uma ligação não volta se fechar um ciclo ou se outra pessoa mudou a mesma coisa depois.
+            Medições, custos, a importação do Planejador e excluir um local ou um pacote não se desfazem e esvaziam as duas pilhas.
           </p>
           <p>
             <strong>Macrofluxo padrão.</strong> Nas obras do cronograma de suprimentos, o aviso amarelo acima dos indicadores diz quais
@@ -1691,10 +1737,12 @@ function LobViewInner({ workId }: { workId: string }) {
             da Tabela, e use “Excluir” na barra que aparece (ou a tecla Delete).
           </p>
           <p>
-            <strong>Lançar fluxo</strong> cria os blocos a partir de um fluxo da empresa nos locais marcados; antes de cada lançamento numa
-            obra que já tem blocos, uma linha de base automática guarda o cronograma. <strong>Salvar linha de base</strong> guarda uma
-            versão do cronograma com nome, para comparar no gráfico ou restaurar depois. Com uma linha de base escolhida no filtro, o
-            tracejado mostra onde cada bloco estava; passe o mouse no bloco ou no tracejado para ver as datas da linha de base e o{' '}
+            <strong>Lançar fluxo</strong> cria os blocos a partir de um fluxo da empresa nos locais marcados, a partir de uma data ou{' '}
+            <strong>depois de um serviço da obra</strong> (o primeiro serviço do fluxo começa, em cada local, quando termina aquele serviço
+            no mesmo local, ou alguns locais abaixo ou acima, com a espera que você informar); antes de cada lançamento numa obra que já tem
+            blocos, uma linha de base automática guarda o cronograma. <strong>Salvar linha de base</strong> guarda uma versão do cronograma
+            com nome, para comparar no gráfico ou restaurar depois. Com uma linha de base escolhida no filtro, o tracejado mostra onde cada
+            bloco estava; passe o mouse no bloco ou no tracejado para ver as datas da linha de base e o{' '}
             <strong>desvio em dias úteis</strong> (+ atrasado, − adiantado), que também aparece como selo no bloco nos zooms Mês e Semana,
             no painel do bloco e na Tabela.
           </p>

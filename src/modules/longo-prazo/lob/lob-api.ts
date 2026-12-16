@@ -18,6 +18,7 @@ import {
   type ServiceFlow,
   type ServiceFlowDocument,
 } from '@/domain/lob';
+import type { LobTouched } from '@/domain/lob-undo';
 
 /** Cliente das visões Linha de Balanço, Fluxos e Medições (aba 1). Os dados vivem fora do snapshot
  * do planejamento: GET /api/lob, POST /api/lob/commands, /api/lob/flows e, para as fotos,
@@ -58,6 +59,8 @@ export async function fetchLob(workId: string): Promise<LobResponse> {
 /** O resumo que alguns comandos devolvem junto da obra: lançamento, calendário e, desde 02/12/2026, "Remover
  * folgas" (`changedBlocks`, `earlier`, `later`) e a exclusão em lote (`deleted`, `links`). */
 export type LobFullResult = LobResponse & {
+  /** As linhas que o comando gravou (16/12/2026), para o "Desfazer" não levar o que outra pessoa mudou. */
+  touched?: LobTouched;
   launched?: number;
   skipped?: number;
   changedBlocks?: number;
@@ -156,7 +159,7 @@ export interface LobTransport {
   fetch(): Promise<LobResponse>;
   send(command: LobCommand): Promise<LobCommandResult>;
 }
-/** Datas que um comando de datas mudou na tela (os valores de ANTES), para o "Desfazer". */
+/** Datas que um comando de datas mudou na tela, para o "Desfazer" (os valores de antes) e o "Refazer" (os de depois). */
 export type LobDateChange = { id: string; start: string; durationDays: number };
 interface PendingOp {
   command: LobScheduleCommand;
@@ -310,13 +313,13 @@ export class LobSession {
    * conflito (409) os dados são relidos. Comando de datas passa por `dispatch` (na hora, na tela). */
   execute(command: LobCommand): Promise<LobFullResult> {
     if (isLobScheduleCommand(command) && this.view.status === 'ready') {
-      let done: Promise<void>;
+      let dispatched: ReturnType<LobSession['dispatch']>;
       try {
-        done = this.dispatch(command).done;
+        dispatched = this.dispatch(command);
       } catch (error) {
         return Promise.reject(error);
       }
-      return done.then(() => this.fullResult());
+      return dispatched.done.then(() => ({ ...this.fullResult(), touched: dispatched.touched }));
     }
     return this.enqueue(async () => {
       try {
@@ -346,18 +349,21 @@ export class LobSession {
 
   /** Aplica um comando de datas NA HORA e grava em segundo plano. Lança, sem mudar nada, se as regras
    * recusarem (a mesma mensagem que o servidor daria). Devolve as datas de antes dos blocos que
-   * mudaram (para o "Desfazer") e a promessa da gravação, que rejeita se o servidor recusar ou
-   * falhar: aí a tela já voltou ao estado confirmado. */
-  dispatch(command: LobScheduleCommand): { previous: LobDateChange[]; done: Promise<void> } {
+   * mudaram (para o "Desfazer"), as de depois (para o "Refazer", 16/12/2026) e a promessa da gravação,
+   * que rejeita se o servidor recusar ou falhar: aí a tela já voltou ao estado confirmado. */
+  dispatch(command: LobScheduleCommand): { previous: LobDateChange[]; next: LobDateChange[]; touched: LobTouched; done: Promise<void> } {
     if (this.view.status !== 'ready' || !this.confirmed) throw new Error('A Linha de Balanço ainda está carregando.');
     const base = this.view.data;
     const predicted = planLobCommand(base, command, this.context()).update.activities;
     const before = new Map(base.activities.map(a => [a.id, a]));
     const previous: LobDateChange[] = [];
+    const next: LobDateChange[] = [];
     for (const a of predicted) {
       const b = before.get(a.id);
-      if (b && (b.start !== a.start || b.durationDays !== a.durationDays))
+      if (b && (b.start !== a.start || b.durationDays !== a.durationDays)) {
         previous.push({ id: b.id, start: b.start, durationDays: b.durationDays });
+        next.push({ id: a.id, start: a.start, durationDays: a.durationDays });
+      }
     }
     const op: PendingOp = { command, predicted };
     this.pending.push(op);
@@ -399,7 +405,9 @@ export class LobSession {
     });
     // Quem não acompanha a gravação (o arrasto) não pode gerar "rejeição não tratada".
     done.catch(() => undefined);
-    return { previous, done };
+    // Os blocos que a gravação muda (datas, observação, datas reais): o "Desfazer" de uma sequência olha só para eles.
+    const touched: LobTouched = { activities: predicted.map(a => a.id), dependencies: [], services: [], launches: [], calendar: false };
+    return { previous, next, touched, done };
   }
 }
 

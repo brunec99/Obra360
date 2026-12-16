@@ -4,6 +4,7 @@ import {
   isLobCommandError,
   isLobScheduleCommand,
   lobCommandTarget,
+  lobMutationTouched,
   parseLobCommand,
   planLobCommand,
   type LobExtras,
@@ -112,7 +113,9 @@ export async function POST(request: Request) {
     // Sem a tabela, todo item pareceria novo: recusa antes de planejar.
     if (command.type === 'save_costs' && !costsAvailable) return responseError(new LobCostsUnavailableError().message, 503);
     // Sem a 0056 não há onde gravar o calendário: recusa antes de calcular datas com ele.
-    if (command.type === 'set_calendar' && !calendarAvailable) return responseError(new LobCalendarUnavailableError().message, 503);
+    // O mesmo vale para o desfazer (ou refazer) de uma mudança de calendário (16/12/2026).
+    const writesCalendar = command.type === 'set_calendar' || (command.type === 'revert_changes' && !!command.calendar);
+    if (writesCalendar && !calendarAvailable) return responseError(new LobCalendarUnavailableError().message, 503);
     let mutation: LobMutation;
     const context = commandContext(profile.id);
     try {
@@ -132,7 +135,9 @@ export async function POST(request: Request) {
     const fresh = await withSignedUrls(reloaded.data);
     const costAccess: LobCostAccess = reloaded.costsAvailable ? 'full' : 'unavailable';
     const extra = mutation.summary ?? {};
-    return NextResponse.json({ available: true, ...fresh, ...extra, costAccess }, { headers });
+    // As linhas gravadas (16/12/2026): a tela calcula o "Desfazer" só sobre elas.
+    const touched = lobMutationTouched(mutation);
+    return NextResponse.json({ available: true, ...fresh, ...extra, costAccess, touched }, { headers });
   } catch (error) {
     if (error instanceof LobUnavailableError || error instanceof LobCostsUnavailableError || error instanceof LobCalendarUnavailableError)
       return responseError(error.message, 503);

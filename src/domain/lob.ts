@@ -96,9 +96,21 @@ export interface LobBaseline {
 }
 export type LobRhythm = { kind: 'continuous' } | { kind: 'takt'; days: number } | { kind: 'together' };
 export type LobDirection = 'bottom_up' | 'top_down';
+/** "Depois de um serviço da obra" (16/12/2026, pedido da Giovanna): em cada local, o serviço inicial do fluxo começa
+ * depois do bloco do serviço `serviceId` (um serviço que já está na obra e não faz parte do fluxo) no local
+ * `localOffset` posições abaixo (negativo) ou acima (positivo) na ordem dos locais da obra, com `lagDays` dias úteis
+ * de espera (negativa = antecipação). Gravado como ligação término → início, como as regras de "Editar o pacote". */
+export interface LobLaunchAfter {
+  serviceId: LobId;
+  localOffset: number;
+  lagDays: number;
+}
 export interface LobLaunchParams {
   localIds: LobId[];
-  start: LocalDate;
+  /** Data de início. Com `after` é o "Não antes de", opcional: o fluxo nunca começa antes dela. Lançamentos de antes
+   * de 16/12/2026 sempre têm a data e nunca têm `after`. */
+  start?: LocalDate;
+  after?: LobLaunchAfter;
   direction: LobDirection;
   rhythm: LobRhythm;
   /** Revisão do fluxo no lançamento ou na última atualização pela tela (03/12/2026): fluxo com revisão maior
@@ -272,8 +284,21 @@ export const LOB_LIMITS = {
   costCode: 40,
   /** Teto de um item de custo, em reais (um trilhão): barra valor colado com lixo. */
   maxCostAmount: 1_000_000_000_000,
+  /** "N locais abaixo/acima" das ligações por local ("Editar o pacote" e o lançamento depois de um serviço). */
+  localOffset: 3,
 } as const;
 export const DELAY_CAUSES: readonly string[] = NON_FULFILLMENT_CAUSES.filter(c => c !== 'Causa não informada');
+/** "mesmo local", "1 local abaixo", "2 locais acima": o local de uma ligação por posição na ordem dos locais. */
+export const localOffsetLabel = (offset: number) =>
+  offset === 0
+    ? 'mesmo local'
+    : `${Math.abs(offset).toLocaleString('pt-BR')} ${Math.abs(offset) === 1 ? 'local' : 'locais'} ${offset < 0 ? 'abaixo' : 'acima'}`;
+/** As opções do local da predecessora, na ordem do modelo de "Editar o pacote": mesmo local, abaixo (1 a 3), acima (1 a 3). */
+export const LOCAL_OFFSETS: readonly number[] = [
+  0,
+  ...Array.from({ length: LOB_LIMITS.localOffset }, (_, i) => -(i + 1)),
+  ...Array.from({ length: LOB_LIMITS.localOffset }, (_, i) => i + 1),
+];
 
 /** Caminhos no bucket `medicoes`: `<obra>/<item>/<foto>.jpg` e a miniatura. */
 export const lobPhotoPaths = (workId: string, itemId: string, photoId: string) => ({
@@ -416,8 +441,6 @@ export function baselineFinishDate(baseline: Pick<LobBaseline, 'snapshot'>, cale
 }
 
 // ─── Rede e reprogramação ───────────────────────────────────────────────────────
-
-const maxDate = (a: LocalDate, b: LocalDate) => (a > b ? a : b);
 
 /** Predecessoras de cada bloco. */
 export function predecessorsOf(dependencies: LobDependency[]) {
@@ -866,6 +889,19 @@ export function flowLevels(services: FlowService[]): Map<string, number> {
   return level;
 }
 
+/** Como o serviço inicial do fluxo começa em cada local (16/12/2026), para a prévia da janela de lançamento. */
+export interface LaunchLocalPlan {
+  localId: LobId;
+  /** Bloco do serviço `after` que o serviço inicial segue neste local; ausente = local sem ele (ou lançamento sem `after`). */
+  predecessorId?: LobId;
+  /** Início do serviço inicial neste local (do bloco novo ou do que já existia). */
+  start: LocalDate;
+  /** O que definiu esse início: o fim da predecessora + espera, o ritmo da equipe, a data ("Início" ou "Não antes de")
+   * ou o bloco que já existia e foi mantido (regra 11). */
+  driver: 'predecessor' | 'rhythm' | 'date' | 'existing';
+  /** Último dia trabalhado do fluxo neste local (o maior término entre os blocos dele, novos ou mantidos). */
+  finish: LocalDate;
+}
 export interface LaunchPlan {
   /** Serviços novos da obra (os que já existiam pelo nome são reaproveitados). */
   services: LobService[];
@@ -873,6 +909,8 @@ export interface LaunchPlan {
   dependencies: LobDependency[];
   /** Serviço × local que já existia e foi mantido (regra 11). */
   skipped: { serviceName: string; localName: string }[];
+  /** Os locais na ordem do lançamento (a do sentido). */
+  locals: LaunchLocalPlan[];
   start?: LocalDate;
   end?: LocalDate;
 }
@@ -888,16 +926,39 @@ export interface LaunchInput {
   now: string;
   newId: () => string;
 }
+/** "neste local", "1 local abaixo", "2 locais acima": onde o lançamento procurou o bloco predecessor. */
+const afterWhere = (offset: number) => (offset === 0 ? 'neste local' : localOffsetLabel(offset));
+/** Confere o "depois de um serviço" do lançamento contra a obra e o fluxo e devolve o serviço predecessor. */
+function launchAfterService(after: LobLaunchAfter, flow: ServiceFlowDocument, services: LobService[]): LobService {
+  if (!Number.isInteger(after.localOffset) || Math.abs(after.localOffset) > LOB_LIMITS.localOffset)
+    fail(`Local da predecessora inválido: use até ${LOB_LIMITS.localOffset} locais abaixo ou acima.`);
+  if (!Number.isInteger(after.lagDays) || Math.abs(after.lagDays) > LOB_LIMITS.lagDays)
+    fail(`Espera inválida: use de −${LOB_LIMITS.lagDays} a ${LOB_LIMITS.lagDays} dias úteis.`);
+  const service =
+    services.find(s => s.id === after.serviceId) ?? fail('O serviço predecessor não existe mais na obra. Recarregue a página.');
+  // Um serviço do próprio fluxo (o mesmo nome, que o lançamento reaproveita) ligaria o fluxo a ele mesmo.
+  if (flow.services.some(fs => normalizeName(fs.name) === normalizeName(service.name)))
+    fail(`"${service.name}" faz parte deste fluxo: escolha como predecessora um serviço de fora dele.`);
+  return service;
+}
 /** Lança um fluxo (regras 8 a 12): para cada serviço, em ordem topológica, e cada local escolhido,
  * na ordem do sentido, o bloco começa no máximo entre o início pedido, o fim das predecessoras no
  * mesmo local (+ espera) e o ritmo: contínuo (a equipe passa ao local seguinte quando termina) ou
  * takt fixo (início a cada N dias úteis), os dois gravados como dependência "equipe segue". Bloco de
- * serviço que já existe no local é mantido, e as sucessoras encaixam nele. Puro: nada de banco. */
+ * serviço que já existe no local é mantido, e as sucessoras encaixam nele. Puro: nada de banco.
+ *
+ * Com `params.after` (16/12/2026, pedido da Giovanna), o serviço inicial do fluxo também espera, em cada local, o
+ * bloco do serviço predecessor no local `localOffset` posições abaixo ou acima na ordem dos locais da obra (a mesma
+ * conta de "Editar o pacote"), com a espera informada, e ganha a ligação término → início com ele. A data passa a ser
+ * o "Não antes de", opcional. Local sem bloco predecessor segue o ritmo; se nem o ritmo nem a data dizem quando ele
+ * começa (o primeiro local, ou qualquer um com "todos juntos"), o lançamento é recusado pedindo a data. */
 export function planLaunch(input: LaunchInput): LaunchPlan {
   const { flow, params, existing, workId, now, newId, launchId } = input;
   const calendar = existing.calendar;
   validateFlowForLaunch(flow);
-  if (!isLocalDate(params.start)) fail('Informe a data de início do lançamento.');
+  if (params.start !== undefined && !isLocalDate(params.start))
+    fail(params.after ? 'Data "Não antes de" inválida.' : 'Informe a data de início do lançamento.');
+  if (!params.after && !params.start) fail('Informe a data de início do lançamento.');
   const chosen = new Set(params.localIds);
   const ordered = input.locals
     .filter(l => chosen.has(l.id))
@@ -909,8 +970,10 @@ export function planLaunch(input: LaunchInput): LaunchPlan {
     (!Number.isInteger(params.rhythm.days) || params.rhythm.days < 1 || params.rhythm.days > LOB_LIMITS.taktDays)
   )
     fail(`Takt inválido: informe de 1 a ${LOB_LIMITS.taktDays} dias úteis.`);
+  const after = params.after;
+  const afterService = after && launchAfterService(after, flow, existing.services);
 
-  const start = nextWorkday(params.start, calendar);
+  const floor = params.start ? nextWorkday(params.start, calendar) : undefined;
   const serviceByName = new Map(existing.services.map(s => [normalizeName(s.name), s]));
   const newServices: LobService[] = [];
   let orderIndex = existing.services.reduce((max, s) => Math.max(max, s.orderIndex), -1) + 1;
@@ -939,36 +1002,64 @@ export function planLaunch(input: LaunchInput): LaunchPlan {
   const existingAt = new Map(existing.activities.map(a => [`${a.serviceId}|${a.localId}`, a]));
   const created = new Map<string, LobActivity>();
   const at = (serviceId: LobId, localId: LobId) => created.get(`${serviceId}|${localId}`) ?? existingAt.get(`${serviceId}|${localId}`);
+  // A ordem dos locais da obra, de baixo para cima: é nela que "1 local abaixo" se conta, como nas regras do pacote.
+  const workOrder = [...input.locals].sort((a, b) => a.orderIndex - b.orderIndex);
+  const position = new Map(workOrder.map((l, i) => [l.id, i]));
+  const afterBlock = (localId: LobId) => {
+    if (!after || !afterService) return undefined;
+    const target = workOrder[(position.get(localId) ?? 0) + after.localOffset];
+    return target && existingAt.get(`${afterService.id}|${target.id}`);
+  };
   const activities: LobActivity[] = [];
   const dependencies: LobDependency[] = [];
   const skipped: LaunchPlan['skipped'] = [];
+  const localPlans = new Map<LobId, Omit<LaunchLocalPlan, 'finish'>>();
   const dep = (predecessorId: LobId, successorId: LobId, lagDays: number, kind: LobDependencyKind) =>
     dependencies.push({ id: newId(), workId, predecessorId, successorId, lagDays, kind, createdAt: now });
   let first: LocalDate | undefined, last: LocalDate | undefined;
   for (const fs of flowOrder(flow.services)) {
     const service = serviceOf.get(fs.id)!;
+    const initial = !fs.predecessors.length;
     let previous: LobActivity | undefined;
     for (const local of ordered) {
       const existingBlock = existingAt.get(`${service.id}|${local.id}`);
       if (existingBlock) {
         skipped.push({ serviceName: service.name, localName: local.name });
+        if (initial) localPlans.set(local.id, { localId: local.id, start: existingBlock.start, driver: 'existing' });
         previous = existingBlock;
         continue;
       }
-      let st = start;
+      // Cada restrição na ordem data, ritmo, predecessora: no empate, a última vence (é a que "puxou" o bloco).
+      let st = floor;
+      let driver: LaunchLocalPlan['driver'] = 'date';
+      const raise = (candidate: LocalDate, by: LaunchLocalPlan['driver']) => {
+        if (!st || candidate >= st) {
+          st = candidate;
+          driver = by;
+        }
+      };
       const links: { predecessorId: LobId; lagDays: number; kind: LobDependencyKind }[] = [];
       if (previous && params.rhythm.kind !== 'together') {
         const lag = params.rhythm.kind === 'continuous' ? 0 : params.rhythm.days - previous.durationDays;
-        st = maxDate(st, addWorkdays(activityEnd(previous, calendar), lag, calendar));
+        raise(addWorkdays(activityEnd(previous, calendar), lag, calendar), 'rhythm');
         links.push({ predecessorId: previous.id, lagDays: lag, kind: 'crew' });
       }
       for (const p of fs.predecessors) {
         const predService = serviceOf.get(p.serviceId);
         const predBlock = predService && at(predService.id, local.id);
         if (!predBlock) continue;
-        st = maxDate(st, addWorkdays(activityEnd(predBlock, calendar), p.lagDays, calendar));
+        raise(addWorkdays(activityEnd(predBlock, calendar), p.lagDays, calendar), 'predecessor');
         links.push({ predecessorId: predBlock.id, lagDays: p.lagDays, kind: 'fs' });
       }
+      const outside = initial ? afterBlock(local.id) : undefined;
+      if (outside && after) {
+        raise(addWorkdays(activityEnd(outside, calendar), after.lagDays, calendar), 'predecessor');
+        links.push({ predecessorId: outside.id, lagDays: after.lagDays, kind: 'fs' });
+      }
+      if (!st)
+        return fail(
+          `${local.name}: não há bloco de ${afterService?.name ?? 'predecessora'} ${afterWhere(after?.localOffset ?? 0)} para o fluxo começar depois. Informe a data "Não antes de".`,
+        );
       const block: LobActivity = {
         id: newId(),
         workId,
@@ -983,6 +1074,7 @@ export function planLaunch(input: LaunchInput): LaunchPlan {
       activities.push(block);
       created.set(`${service.id}|${local.id}`, block);
       for (const l of links) dep(l.predecessorId, block.id, l.lagDays, l.kind);
+      if (initial) localPlans.set(local.id, { localId: local.id, start: st, driver, ...(outside ? { predecessorId: outside.id } : {}) });
       previous = block;
       if (!first || st < first) first = st;
       const end = activityEnd(block, calendar);
@@ -990,7 +1082,17 @@ export function planLaunch(input: LaunchInput): LaunchPlan {
     }
   }
   if (existing.activities.length + activities.length > LOB_LIMITS.activities) fail(`A obra passaria de ${LOB_LIMITS.activities} blocos.`);
-  return { services: newServices, activities, dependencies, skipped, start: first, end: last };
+  const locals: LaunchLocalPlan[] = ordered.map(local => {
+    let finish: LocalDate | undefined;
+    for (const fs of flow.services) {
+      const block = at(serviceOf.get(fs.id)!.id, local.id);
+      const end = block && activityFinish(block, calendar);
+      if (end && (!finish || end > finish)) finish = end;
+    }
+    const plan = localPlans.get(local.id)!;
+    return { ...plan, finish: finish ?? plan.start };
+  });
+  return { services: newServices, activities, dependencies, skipped, locals, start: first, end: last };
 }
 
 // ─── Avanço, previsto e atraso ──────────────────────────────────────────────────
@@ -1316,13 +1418,42 @@ export type LobCommand =
   /** "Editar o pacote" (25/11/2026): duração, ritmo e predecessoras iguais em todos os locais marcados,
    * numa gravação só e com a linha de base automática antes; ver `planPackageEdit`. */
   | ({ type: 'edit_service'; workId: LobId } & LobPackageEdit)
-  /** O "Desfazer" de "Editar o pacote": devolve as datas e as ligações de antes numa gravação só. */
+  /** O "Desfazer" de "Editar o pacote" até 16/12/2026: devolve as datas e as ligações de antes numa gravação só.
+   * Substituído por `revert_changes`; fica aceito para uma aba aberta com a versão anterior da tela. */
   | {
       type: 'revert_service_edit';
       workId: LobId;
       items: { activityId: LobId; start: LocalDate; durationDays: number }[];
       links: LobLinkRevert;
-    };
+    }
+  /** Desfazer e refazer de tudo (16/12/2026, pedido da Giovanna): a tela calcula a diferença entre a obra antes e
+   * depois de um comando (`diffLob` em `lob-undo.ts`) e manda o lado que volta (desfazer) ou que repete (refazer).
+   * O servidor confere tudo contra a obra de agora (ver `planRevertChanges`) e grava numa operação só. */
+  | ({ type: 'revert_changes'; workId: LobId; direction: 'undo' | 'redo'; label: string } & LobChangeSet);
+/** As linhas de uma tabela da Linha de Balanço que um desfazer/refazer cria (`insert`, com o id de antes), devolve ao
+ * estado de antes (`update`, a linha inteira) e exclui (`remove`). Linhas inteiras de propósito: o que a etapa
+ * seguinte acrescentar aos blocos e às ligações volta junto, sem um comando novo. */
+export interface LobRowChanges<T> {
+  insert: T[];
+  update: T[];
+  remove: LobId[];
+}
+/** Um lado da diferença entre dois estados da obra: blocos, ligações, serviços, lançamentos e, quando mudou, o
+ * calendário a gravar. Locais, linhas de base, medições e custos ficam de fora: os comandos que mexem neles limpam
+ * a pilha de desfazer. */
+export interface LobChangeSet {
+  activities: LobRowChanges<LobActivity>;
+  dependencies: LobRowChanges<LobDependency>;
+  services: LobRowChanges<LobService>;
+  launches: LobRowChanges<LobLaunch>;
+  calendar?: LobCalendar;
+}
+export const emptyLobChangeSet = (): LobChangeSet => ({
+  activities: { insert: [], update: [], remove: [] },
+  dependencies: { insert: [], update: [], remove: [] },
+  services: { insert: [], update: [], remove: [] },
+  launches: { insert: [], update: [], remove: [] },
+});
 /** Uma regra de predecessora do pacote: o bloco do pacote `serviceId` no local `localOffset` posições
  * abaixo (negativo) ou acima (positivo) na ordem dos locais da obra, com `lagDays` dias úteis de espera. */
 export interface LobPackageRule {

@@ -246,13 +246,18 @@ export function planFlowSync(input: FlowSyncInput): FlowSyncPlan {
   for (const launch of launches) {
     const params = { ...launch.params, localIds: launch.params.localIds.filter(id => localIds.has(id)) };
     if (!params.localIds.length) continue;
-    const start = params.start > today ? params.start : today;
+    // Lançado "depois de um serviço" sem data (16/12/2026): a data é a de hoje, como para o lançamento já passado.
+    const start = params.start && params.start > today ? params.start : today;
+    // O serviço predecessor segue valendo enquanto existir na obra e não tiver virado serviço do fluxo.
+    const afterService = params.after && services.find(s => s.id === params.after!.serviceId);
+    const after =
+      afterService && !flow.services.some(fs => normalizeName(fs.name) === normalizeName(afterService.name)) ? params.after : undefined;
     const plan = planLaunch({
       workId,
       flow,
       flowId: flow.id,
       locals: data.locals,
-      params: { localIds: params.localIds, start, direction: params.direction, rhythm: params.rhythm },
+      params: { localIds: params.localIds, start, direction: params.direction, rhythm: params.rhythm, ...(after ? { after } : {}) },
       existing: { services, activities, dependencies, calendar },
       launchId: launch.id,
       now,
