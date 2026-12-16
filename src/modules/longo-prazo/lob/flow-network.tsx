@@ -1,12 +1,16 @@
 'use client';
 import { memo, useId, useMemo, type KeyboardEvent } from 'react';
-import { flowLevels, type FlowService } from '@/domain/lob';
+import { flowLevels, linkLabel, linkTypeOf, type FlowService, type LobLinkType } from '@/domain/lob';
 import { Callout } from '@/modules/planejamento/ui';
 
 /** Rede de precedência de um fluxo de serviços, desenhada sozinha a partir da coluna "Depois de"
  * (regra 5, modelo aprovado de 04/11/2026): um cartão por serviço, uma coluna por nível de
  * precedência (`flowLevels`), setas término → início com a espera no meio. Não há arrastar: a
- * posição é consequência das predecessoras, por isso o componente é puro e memoizado. */
+ * posição é consequência das predecessoras, por isso o componente é puro e memoizado.
+ *
+ * Tipos de ligação (16/12/2026, pedido da Giovanna, regra 22 do modelo): a seta continua saindo do cartão da
+ * predecessora para o da sucessora (a rede mostra a ordem, não as datas), e o rótulo leva o tipo quando não é
+ * TI ("II+2", "TT"); a TI segue com a espera de sempre ("+5 d"). */
 
 /** Medidas do modelo: cartão 122×54, colunas separadas por 46 px, linhas por 16 px, margem 16 px. */
 const NW = 122;
@@ -22,6 +26,9 @@ const DETAIL_CHARS = 21;
 const ellipsize = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 /** "+5 d", "0 d" ou "−3 d" (antecipação), com o sinal tipográfico de menos. */
 export const lagLabel = (lagDays: number) => `${lagDays > 0 ? '+' : lagDays < 0 ? '−' : ''}${Math.abs(lagDays)} d`;
+/** Rótulo da ligação do fluxo: a espera, na TI ("+5 d"); o tipo com a espera, nos demais ("II+2", "TT−1"). */
+export const flowLinkLabel = (link: { lagDays: number; type?: LobLinkType }) =>
+  linkTypeOf(link) === 'TI' ? lagLabel(link.lagDays) : linkLabel(link);
 
 interface Card {
   service: FlowService;
@@ -86,7 +93,7 @@ function layout(services: FlowService[]): Layout {
         path: `M${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2 - 2} ${y2}`,
         labelX: mx,
         labelY: (y1 + y2) / 2,
-        label: lagLabel(link.lagDays),
+        label: flowLinkLabel(link),
       });
     }
   }
@@ -129,7 +136,7 @@ export const FlowNetwork = memo(function FlowNetwork({
   const byId = new Map(services.map(s => [s.id, s]));
   const summary = services
     .filter(s => s.predecessors.length)
-    .map(s => `${s.name} depois de ${s.predecessors.map(p => `${byId.get(p.serviceId)?.name ?? '?'} ${lagLabel(p.lagDays)}`).join(' e ')}`)
+    .map(s => `${s.name} depois de ${s.predecessors.map(p => `${byId.get(p.serviceId)?.name ?? '?'} ${flowLinkLabel(p)}`).join(' e ')}`)
     .join('; ');
   const label =
     `Rede do fluxo: ${services.length} ${services.length === 1 ? 'serviço' : 'serviços'} em ${net.columns} ${net.columns === 1 ? 'etapa' : 'etapas'}` +

@@ -2,7 +2,10 @@ import {
   baselineSpan,
   closedMeasurements,
   formatMonths,
+  hasLocal,
   isLate,
+  isMilestone,
+  linkTypeOf,
   lobSpan,
   measuredPercents,
   monthsBetween,
@@ -15,6 +18,14 @@ import {
   type LocalDate,
 } from './lob';
 import { lobWeights, performanceBaseline, weightingLabel } from './lob-performance';
+import {
+  linkTypesText,
+  lobMilestones,
+  lobMilestoneSummary,
+  milestoneLineText,
+  nonTiLinkLines,
+  type LobMilestoneSummary,
+} from './lob-milestone-report';
 
 /** A Linha de Balanço (aba 1.1, serviço × local) em números para a Claudia (01/12/2026). Até aqui a Claudia da
  * obra só lia o plano do Planejador (serviço por pavimentos): obra que tem só a Linha de Balanço, como as
@@ -27,7 +38,11 @@ import { lobWeights, performanceBaseline, weightingLabel } from './lob-performan
  *   `consultar_lob`; o de cada serviço pela duração dos blocos dele.
  * - Medido = medição fechada mais recente até hoje; a aberta não conta. Puro.
  * - Durações (02/12/2026, cartões "Duração da linha de base" e "Duração do planejamento" da aba 1.1): `lobDurations`
- *   e `lobDurationsText` montam a frase que os dashboards, os PDFs e os textos da Claudia repetem. */
+ *   e `lobDurationsText` montam a frase que os dashboards, os PDFs e os textos da Claudia repetem.
+ * - Marcos e tipos de ligação (16/12/2026, pedido da Giovanna, regras 20 a 22 do modelo): o resumo traz os marcos da
+ *   obra (`lob-milestone-report.ts`: nome, local ou obra inteira, dia, prazo, cumprido ou atrasado) e, quando há
+ *   ligação que não é TI, a contagem por tipo. O serviço de marco sai na lista com "marco" na situação: ele não tem
+ *   avanço (duração zero, peso zero), só cumprido ou não. */
 export interface LobServiceLine {
   id: string;
   name: string;
@@ -41,6 +56,9 @@ export interface LobServiceLine {
   measured: number;
   planned: number;
   lateBlocks: number;
+  /** Serviço de marco (16/12/2026): os blocos são marcos; `met` = quantos foram cumpridos. */
+  milestone?: true;
+  met?: number;
 }
 export interface LobAgentSummary {
   locals: number;
@@ -59,6 +77,10 @@ export interface LobAgentSummary {
   withoutBlocks: string[];
   /** Duração do planejamento e da linha de base do IDP, em meses (02/12/2026). */
   durations: LobDurations;
+  /** Marcos da obra (16/12/2026); ausente sem marco. */
+  milestones?: LobMilestoneSummary;
+  /** "1.180 ligações: 1.165 TI, 12 II, 3 TT", só quando alguma não é TI (16/12/2026). */
+  linkTypes?: string;
 }
 
 /** `undefined` quando a Linha de Balanço não tem bloco. */
@@ -82,9 +104,12 @@ export function lobAgentSummary(lob: LobData, today: LocalDate): LobAgentSummary
     const blocks = byService.get(service.id);
     if (!blocks) continue;
     const serviceSpan = lobSpan(blocks, calendar)!;
+    // O marco da obra inteira não tem local: o "1º local" sai dos blocos com local (sem nenhum, fica sem).
     const first = blocks
+      .filter(hasLocal)
       .filter(a => a.start === serviceSpan.start)
       .sort((a, b) => (localOrder.get(a.localId) ?? 0) - (localOrder.get(b.localId) ?? 0))[0];
+    const milestone = service.milestone || blocks.every(isMilestone);
     services.push({
       id: service.id,
       name: service.name,
@@ -92,10 +117,11 @@ export function lobAgentSummary(lob: LobData, today: LocalDate): LobAgentSummary
       blocks: blocks.length,
       start: serviceSpan.start,
       finish: serviceSpan.finish,
-      ...(localName.get(first.localId) ? { firstLocal: localName.get(first.localId) } : {}),
+      ...(first && localName.get(first.localId) ? { firstLocal: localName.get(first.localId) } : {}),
       measured: physicalProgress(blocks, measured) ?? 0,
       planned: plannedProgress(blocks, today, undefined, calendar) ?? 0,
       lateBlocks: late(blocks),
+      ...(milestone ? { milestone: true as const, met: blocks.filter(a => (measured[a.id] ?? 0) >= 100 || !!a.actualFinish).length } : {}),
     });
   }
   services.sort((a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name, 'pt-BR') || a.id.localeCompare(b.id));
@@ -106,8 +132,11 @@ export function lobAgentSummary(lob: LobData, today: LocalDate): LobAgentSummary
   const closed = closedMeasurements(lob.measurements).filter(m => m.date <= today);
   const last = closed.at(-1);
   const open = openMeasurement(lob.measurements);
+  const milestones = lobMilestoneSummary(lobMilestones(lob, today));
+  const typed = lob.dependencies.some(d => linkTypeOf(d) !== 'TI');
   return {
-    locals: new Set(activities.map(a => a.localId)).size,
+    // Os locais com bloco; o marco da obra inteira não conta como local.
+    locals: new Set(activities.filter(hasLocal).map(a => a.localId)).size,
     blocks: activities.length,
     start: span.start,
     finish: span.finish,
@@ -120,11 +149,21 @@ export function lobAgentSummary(lob: LobData, today: LocalDate): LobAgentSummary
     services,
     withoutBlocks,
     durations: lobDurations(lob),
+    ...(milestones ? { milestones } : {}),
+    ...(typed ? { linkTypes: linkTypesText(lob.dependencies) } : {}),
   };
 }
 
-/** "atrasado: 2 de 23 blocos", "concluído", "em andamento" ou "a iniciar". */
+/** "atrasado: 2 de 23 blocos", "concluído", "em andamento" ou "a iniciar". No serviço de marco (16/12/2026): "marco:
+ * cumprido", "marco: 1 de 3 cumpridos, 1 atrasado" ou "marco: a cumprir". */
 export function lobServiceSituation(line: LobServiceLine): string {
+  if (line.milestone) {
+    const met = line.met ?? 0;
+    const late = line.lateBlocks ? `, ${line.lateBlocks} ${line.lateBlocks === 1 ? 'atrasado' : 'atrasados'}` : '';
+    if (met >= line.blocks) return line.blocks === 1 ? 'marco: cumprido' : `marco: ${line.blocks} de ${line.blocks} cumpridos`;
+    if (line.blocks === 1) return `marco: ${line.lateBlocks ? 'atrasado' : 'a cumprir'}`;
+    return `marco: ${met} de ${line.blocks} cumpridos${late}`;
+  }
   if (line.measured >= 99.95) return 'concluído';
   if (line.lateBlocks) return `atrasado: ${line.lateBlocks} de ${line.blocks} ${line.blocks === 1 ? 'bloco' : 'blocos'}`;
   if (line.planned === 0 && line.measured === 0) return 'a iniciar';
@@ -194,4 +233,57 @@ export function planDurationText(durations: LobDurations): string {
   const against =
     gap === undefined ? 'sem linha de base' : gap === 0 ? 'igual à linha de base' : `${formatMonths(gap, true)} vs linha de base`;
   return `planejamento ${formatMonths(plan.months)} (${against})`;
+}
+
+// ─── Marcos em texto (16/12/2026) ───────────────────────────────────────────────────────────────────
+
+/** Os marcos da obra numa frase, para o dossiê, `listar_servicos_macro` e `consultar_lob`: "Marcos: 4 (1 cumprido, 2
+ * atrasados). Próximos em aberto: 10/12 · Vistoria de liberação · 2º pav · prazo 22/12 · atrasado 4 d.u.; 23/12 · Fim
+ * da estrutura · Obra inteira · prazo 18/12 · 3 d.u. além do prazo (e mais 2)." Sem ponto final quando todos foram
+ * cumpridos ("Marcos: 3, todos cumpridos."). */
+export function lobMilestonesText(summary: LobMilestoneSummary): string {
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const head = `Marcos: ${summary.total}`;
+  if (summary.met === summary.total) return `${head}, ${summary.total === 1 ? 'cumprido' : 'todos cumpridos'}.`;
+  const counts = [
+    summary.met ? plural(summary.met, 'cumprido', 'cumpridos') : '',
+    summary.late ? plural(summary.late, 'atrasado', 'atrasados') : '',
+  ].filter(Boolean);
+  const more = summary.more ? ` (e mais ${summary.more})` : '';
+  const text = `${head}${counts.length ? ` (${counts.join(', ')})` : ''}. Próximos em aberto: ${summary.next.map(milestoneLineText).join('; ')}${more}`;
+  // "d.u." já termina em ponto.
+  return text.endsWith('.') ? text : `${text}.`;
+}
+
+/** Quantos marcos e quantas ligações que não são TI `consultar_lob` lista (16/12/2026). */
+export const LOB_REPORT_MILESTONES = 15;
+
+/** Os marcos e as ligações que não são TI em linhas, para `consultar_lob` (16/12/2026): primeiro os marcos em aberto,
+ * do mais cedo (os atrasados vêm antes, porque o dia deles passou), depois os cumpridos, do mais recente; até
+ * `LOB_REPORT_MILESTONES` de cada. Sem marco e com todas as ligações TI, nada. Puro. */
+export function lobMilestoneReportLines(lob: LobData, today: LocalDate, limit = LOB_REPORT_MILESTONES): string[] {
+  const out: string[] = [];
+  const all = lobMilestones(lob, today);
+  const summary = lobMilestoneSummary(all);
+  if (summary) {
+    const met = all.filter(l => l.met).sort((a, b) => (b.metDate ?? b.date).localeCompare(a.metDate ?? a.date));
+    const ordered = [...all.filter(l => !l.met), ...met];
+    out.push(
+      '',
+      `Marcos (${summary.total}: ${summary.met} ${summary.met === 1 ? 'cumprido' : 'cumpridos'}, ${summary.late} ${summary.late === 1 ? 'atrasado' : 'atrasados'}; duração zero, não pesam no avanço nem no IDP; "Obra inteira" = marco da obra toda, sem local). Os em aberto primeiro:`,
+      'dia · marco · local · prazo · situação',
+      ...ordered.slice(0, limit).map(l => `- ${milestoneLineText(l)}`),
+    );
+    if (ordered.length > limit) out.push(`(Mostrando ${limit} de ${ordered.length} marcos.)`);
+  }
+  const others = nonTiLinkLines(lob, limit);
+  if (others.total) {
+    out.push(
+      '',
+      `Ligações: ${linkTypesText(lob.dependencies)} (TI término → início, II início → início, TT término → término, IT início → término; a espera em dias úteis, negativa = antecipação). As que não são TI:`,
+      ...others.lines.map(l => `- ${l}`),
+    );
+    if (others.total > limit) out.push(`(Mostrando ${limit} de ${others.total}.)`);
+  }
+  return out;
 }

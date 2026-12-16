@@ -7,7 +7,10 @@ import { blockPct, signedPp, type MeasurementReport, type ReportPoint } from './
 /** A folha do botão "Gerar PDF" das Medições (10/12/2026, pedido do Jonatan): A4 em pé, no mesmo padrão da
  * impressão da Linha de Balanço (faixa azul com os logos). A visão Medições põe este componente direto no
  * <body> enquanto imprime; na impressão o resto da página some e só o relatório sai; na tela ele nunca
- * aparece. As contas ficam em `measurement-report.ts`. */
+ * aparece. As contas ficam em `measurement-report.ts`.
+ *
+ * Marco (16/12/2026, pedido da Giovanna, regra 20 do modelo): a linha do marco não tem percentual; as colunas de
+ * previsto a desvio dão lugar à situação ("Cumprido em dd/mm", "não cumprido", "a cumprir"). */
 
 const INK = '#1f2f3d';
 const MUTED = '#59738a';
@@ -333,28 +336,42 @@ export function MeasurementPrint({ report, printedAt, printedBy }: { report: Mea
                 <tr className="mp-local">
                   <td colSpan={9}>{group.local}</td>
                 </tr>
-                {group.rows.map(row => (
-                  <tr key={row.id}>
-                    <td>
-                      <i className="mp-sw" style={{ background: row.color }} />
-                      {row.service}
-                    </td>
-                    <td className="mp-r">{blockPct(row.planned)}</td>
-                    <td className="mp-r">{blockPct(row.previous)}</td>
-                    <td className="mp-r" style={{ fontWeight: 700 }}>
-                      {row.value !== undefined ? blockPct(row.value) : <span className="mp-muted">—</span>}
-                    </td>
-                    <td className="mp-r">{row.gain !== undefined ? signedPp(row.gain).replace(' pp', '') : '—'}</td>
-                    <td className="mp-r" style={{ color: deviationColor(row.deviation) }}>
-                      {row.deviation !== undefined ? signedPp(row.deviation).replace(' pp', '') : '—'}
-                    </td>
-                    <td>{row.actualStart ? shortDay(row.actualStart) : '—'}</td>
-                    <td>{row.actualFinish ? shortDay(row.actualFinish) : '—'}</td>
-                    <td style={{ color: row.late ? TONE_COLOR.bad : MUTED }}>
-                      {[row.late ? 'atrasado' : '', row.remark].filter(Boolean).join(' · ')}
-                    </td>
-                  </tr>
-                ))}
+                {group.rows.map(row =>
+                  row.milestone ? (
+                    <tr key={row.id}>
+                      <td>
+                        <i className="mp-sw" style={{ background: row.color, transform: 'rotate(45deg) scale(.8)' }} />
+                        {row.service} <span className="mp-muted">(marco)</span>
+                      </td>
+                      <td colSpan={5} style={{ fontWeight: 700, color: row.metOn ? undefined : row.late ? TONE_COLOR.bad : MUTED }}>
+                        {row.status}
+                      </td>
+                      <td colSpan={2}>{row.metOn ? shortDay(row.metOn) : '—'}</td>
+                      <td style={{ color: row.late ? TONE_COLOR.bad : MUTED }}>{row.remark}</td>
+                    </tr>
+                  ) : (
+                    <tr key={row.id}>
+                      <td>
+                        <i className="mp-sw" style={{ background: row.color }} />
+                        {row.service}
+                      </td>
+                      <td className="mp-r">{blockPct(row.planned)}</td>
+                      <td className="mp-r">{blockPct(row.previous)}</td>
+                      <td className="mp-r" style={{ fontWeight: 700 }}>
+                        {row.value !== undefined ? blockPct(row.value) : <span className="mp-muted">—</span>}
+                      </td>
+                      <td className="mp-r">{row.gain !== undefined ? signedPp(row.gain).replace(' pp', '') : '—'}</td>
+                      <td className="mp-r" style={{ color: deviationColor(row.deviation) }}>
+                        {row.deviation !== undefined ? signedPp(row.deviation).replace(' pp', '') : '—'}
+                      </td>
+                      <td>{row.actualStart ? shortDay(row.actualStart) : '—'}</td>
+                      <td>{row.actualFinish ? shortDay(row.actualFinish) : '—'}</td>
+                      <td style={{ color: row.late ? TONE_COLOR.bad : MUTED }}>
+                        {[row.late ? 'atrasado' : '', row.remark].filter(Boolean).join(' · ')}
+                      </td>
+                    </tr>
+                  ),
+                )}
               </tbody>
             ))}
           </table>

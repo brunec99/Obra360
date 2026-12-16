@@ -126,6 +126,12 @@ export function buildPrevisionBaseline(
   const snapshot: LobBaselineEntry[] = [];
   for (const a of data.activities) {
     const service = serviceName.get(a.serviceId) ?? '';
+    // O marco da obra inteira (16/12/2026, local nulo) nasce no Obra 360 e não tem atividade no Prevision: sai
+    // como sem par, com "Obra inteira" no lugar do local, e fica fora da foto.
+    if (a.localId === null) {
+      unmatched.push(`${service} › Obra inteira`);
+      continue;
+    }
     const local = localName.get(a.localId) ?? '';
     const key = blockKey(service, local);
     // Mesmo serviço e local duas vezes no Prevision (atividade em partes): a primeira já venceu em `dates`.

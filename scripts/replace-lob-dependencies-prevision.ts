@@ -5,10 +5,19 @@
  *
  * Uso:
  *   node --import tsx scripts/replace-lob-dependencies-prevision.ts --obra <código> --prevision <id> --out <pasta>
- *     [--json <resposta do Prevision>] [--linha-de-base "<nome>"] [--env-file <arquivo>]
+ *     [--json <resposta do Prevision>] [--linha-de-base "<nome>"] [--tipos-reais] [--env-file <arquivo>]
  *   node --import tsx scripts/replace-lob-dependencies-prevision.ts --obra <código> --prevision <id> --out <pasta>
  *     --json <pasta>/prevision-<id>.json --actor <profileId> --confirmar <código do plano> [--backup <arquivo>]
- *     [--env-file <arquivo>] --apply
+ *     [--tipos-reais] [--env-file <arquivo>] --apply
+ *
+ * --tipos-reais (16/12/2026, pedido da Giovanna, regra 24 do modelo "Cenários e mais na Linha de Balanço"): as
+ * ligações do Prevision entram com o TIPO real (TI, II, TT ou IT) e a defasagem dele como espera, em vez de virar
+ * término → início com uma espera calculada pelas datas do dia. Sem a opção, tudo como antes. Na obra de ligações
+ * deduzidas (Atmos), é a troca de sempre, com os tipos. Na obra carregada pela API do Prevision (Brizz, Essenza,
+ * Tauá), em que as ligações da importação já são as do Prevision e a reconstrução não bate, só se reescrevem as que
+ * estão num par do Prevision: nenhuma sai e nenhuma entra. Nos dois casos a espera não passa da folga de hoje
+ * (nenhuma data muda), o relatório lista ANTES de gravar os conflitos e os blocos que andariam se valessem as
+ * esperas inteiras do Prevision, e a gravação exige o mesmo --confirmar <código do plano>. Exige a migração 0079.
  *
  * Sem --apply é SIMULAÇÃO: só lê o banco (consultas, nada é gravado) e o Prevision (GraphQL, chave em
  * PREVISION_GRAPHQL_TOKEN; com --json, a resposta guardada), imprime o relatório e grava na pasta de
@@ -36,15 +45,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
-import { activityFinish, type LobDependency } from '../src/domain/lob';
+import { activityFinish, linkLabel, linkTypeOf, type LobDependency } from '../src/domain/lob';
 import { lobCalendarLabel } from '../src/domain/lob-calendar';
-import { previsionApiCalendar, type PrevisionApiProject } from '../src/domain/lob-prevision-import';
+import { previsionApiCalendar, previsionLinkType, type PrevisionApiProject } from '../src/domain/lob-prevision-import';
 import {
   planDependencyReplacement,
   reconstructDeducedDependencies,
   replacementBaseline,
   translatePrevisionLinks,
   type DependencyReplacementPlan,
+  type IgnoredReason,
+  type KeptReason,
   type MergedRealLink,
   type RealLink,
 } from '../src/domain/lob-dependency-replacement';
@@ -54,7 +65,7 @@ import { applyLobMutation, loadLob } from '../src/infrastructure/repositories/su
 import { getServiceClient } from '../src/infrastructure/repositories/supabase/client';
 
 const USAGE =
-  'Uso: node --import tsx scripts/replace-lob-dependencies-prevision.ts --obra <código> --prevision <id> --out <pasta> [--json <arquivo>] [--linha-de-base "<nome>"] [--env-file <arquivo>]\n     com --apply: --json <arquivo> --actor <profileId> --confirmar <código do plano> [--backup <arquivo>]';
+  'Uso: node --import tsx scripts/replace-lob-dependencies-prevision.ts --obra <código> --prevision <id> --out <pasta> [--json <arquivo>] [--linha-de-base "<nome>"] [--tipos-reais] [--env-file <arquivo>]\n     com --apply: --json <arquivo> --actor <profileId> --confirmar <código do plano> [--backup <arquivo>]';
 
 function fail(message: string): never {
   console.error(message);
@@ -74,6 +85,7 @@ const { values } = (() => {
         confirmar: { type: 'string' },
         backup: { type: 'string' },
         'env-file': { type: 'string' },
+        'tipos-reais': { type: 'boolean', default: false },
         apply: { type: 'boolean', default: false },
       },
     });
@@ -110,21 +122,26 @@ const EMPTY = (): Record<LobTable, never[]> => ({
   costs: [],
 });
 const KIND = { crew: 'equipe segue', fs: 'sequência' } as const;
-const KEPT = {
+const KEPT: Record<KeptReason, string> = {
   manual: 'criada à mão (não está no Prevision)',
   'manual-tambem-no-prevision': 'criada à mão, também no Prevision',
   'deduzida-igual-ao-prevision': 'deduzida igual ao Prevision',
-} as const;
-const IGNORED = {
+  'fora-do-prevision': 'da importação, não está mais no Prevision (a reescrita de tipos não tira)',
+};
+const IGNORED: Record<IgnoredReason, string> = {
   'apagada-a-mao': 'está no Prevision, mas a deduzida foi apagada à mão: não volta',
   'a-conferir': 'a conferir: a reconstrução não explica as deduzidas destes blocos',
   'sem-bloco': 'sem bloco na obra',
-} as const;
+  'so-reescrita': 'está no Prevision sem ligação na obra: a reescrita de tipos não cria',
+};
+const realTypes = values['tipos-reais'];
 
-/** "término → início +1 d.ú." */
+/** "término → início +1 d.ú." e, com --tipos-reais, como fica aqui: "(TI)", "(II+4)". */
 const describeLink = (l: Pick<RealLink, 'from' | 'to' | 'delayDays'>) =>
-  `${l.from === 'start' ? 'início' : 'término'} → ${l.to === 'start' ? 'início' : 'término'} ${l.delayDays < 0 ? '−' : '+'}${Math.abs(l.delayDays)} d.ú.`;
+  `${l.from === 'start' ? 'início' : 'término'} → ${l.to === 'start' ? 'início' : 'término'} ${l.delayDays < 0 ? '−' : '+'}${Math.abs(l.delayDays)} d.ú.${realTypes ? ` (${linkLabel(previsionLinkType(l))})` : ''}`;
 const describeLinks = (m: MergedRealLink) => m.links.map(describeLink).join(' | ');
+/** "II+4" da ligação gravada (TI quando não tem tipo). */
+const typeOf = (d: Pick<LobDependency, 'type' | 'lagDays'>) => linkLabel(d);
 
 function csv(rows: (string | number | undefined)[][]): string {
   const cell = (v: string | number | undefined) => {
@@ -135,19 +152,27 @@ function csv(rows: (string | number | undefined)[][]): string {
   return `﻿${rows.map(r => r.map(cell).join(';')).join('\r\n')}\r\n`;
 }
 
-/** Impressão digital do plano: muda se mudar qualquer ligação que sai ou que entra. */
+/** Impressão digital do plano: muda se mudar qualquer ligação que sai ou que entra. O tipo só entra quando não é TI,
+ * para o código da simulação sem --tipos-reais continuar o mesmo de antes (16/12/2026). */
 function planCode(plan: DependencyReplacementPlan) {
   const content = JSON.stringify({
     remove: plan.remove.map(r => r.dependency.id).sort(),
     insert: plan.insert
-      .map(i => `${i.dependency.predecessorId}|${i.dependency.successorId}|${i.dependency.lagDays}|${i.dependency.kind}`)
+      .map(
+        i =>
+          `${i.dependency.predecessorId}|${i.dependency.successorId}|${i.dependency.lagDays}|${i.dependency.kind}${
+            linkTypeOf(i.dependency) === 'TI' ? '' : `|${linkTypeOf(i.dependency)}`
+          }`,
+      )
       .sort(),
   });
   return createHash('sha256').update(content).digest('hex').slice(0, 12);
 }
 
 async function main() {
-  console.log(`${values.apply ? 'GRAVAÇÃO' : 'SIMULAÇÃO (só leitura; use --apply para gravar)'} — ligações do Prevision`);
+  console.log(
+    `${values.apply ? 'GRAVAÇÃO' : 'SIMULAÇÃO (só leitura; use --apply para gravar)'} — ligações do Prevision${realTypes ? ', com os tipos reais (--tipos-reais)' : ''}`,
+  );
   console.log(`Banco: ${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).host}`);
   fs.mkdirSync(values.out!, { recursive: true });
   const client = getServiceClient();
@@ -168,7 +193,11 @@ async function main() {
   const locals = new Map(current.locals.map(l => [l.id, l.name]));
   const activities = new Map(current.activities.map(a => [a.id, a]));
   const serviceOf = (id: string) => services.get(activities.get(id)?.serviceId ?? '') ?? id;
-  const localOf = (id: string) => locals.get(activities.get(id)?.localId ?? '') ?? '';
+  // O marco da obra inteira não tem local (16/12/2026).
+  const localOf = (id: string) => {
+    const a = activities.get(id);
+    return a && a.localId === null ? 'Obra inteira' : (locals.get(a?.localId ?? '') ?? '');
+  };
   const label = (id: string) => `${serviceOf(id)} › ${localOf(id)}`;
   console.log(
     `Linha de Balanço: ${current.activities.length} blocos, ${current.dependencies.length} ligações; calendário: ${lobCalendarLabel(current.calendar)}`,
@@ -220,6 +249,7 @@ async function main() {
     deduced: reconstruction.error ? undefined : reconstruction.dependencies,
     newId: randomUUID,
     now: new Date().toISOString(),
+    realTypes,
   });
   if (!plan.imported.length) fail(`Nenhuma ligação tem o instante da linha de base "${baseline.name}" (${importedAt}). Nada a trocar.`);
   const code = planCode(plan);
@@ -256,16 +286,31 @@ async function main() {
   const swaps = plan.insert.filter(i => i.replaces).length;
   const removedOnly = plan.remove.length - swaps;
   console.log('\n=== Plano ===');
+  if (plan.rewriteOnly)
+    console.log(
+      'Reescrita só de tipos: as ligações da importação já são as do Prevision (a reconstrução do conjunto deduzido não bate), então só trocam as que estão num par do Prevision; nenhuma sai e nenhuma entra.',
+    );
   console.log(`Remover: ${removedOnly} deduzidas que não estão no Prevision`);
-  console.log(`Trocar a espera: ${swaps} deduzidas que estão no Prevision com outra espera (sai a deduzida, entra a real)`);
+  console.log(
+    `Trocar ${realTypes ? 'o tipo ou a espera' : 'a espera'}: ${swaps} da importação que estão no Prevision com ${realTypes ? 'outro tipo ou outra espera' : 'outra espera'} (sai a antiga, entra a real${realTypes ? ', com a data de criação da antiga' : ''})`,
+  );
   console.log(`Inserir: ${plan.insert.length - swaps} ligações do Prevision que não existem`);
+  if (realTypes) {
+    const types = count(
+      plan.insert.map(i => i.dependency),
+      d => linkTypeOf(d),
+    );
+    console.log(`Tipos das que entram: ${[...types].map(([type, n]) => `${n} ${type}`).join(', ') || 'nenhuma'}`);
+  }
   const kept = count(plan.kept, k => k.reason);
   console.log(
     `Manter: ${plan.kept.length} (${kept.get('deduzida-igual-ao-prevision') ?? 0} deduzidas iguais ao Prevision, ${kept.get('manual-tambem-no-prevision') ?? 0} criadas à mão que também estão no Prevision, ${kept.get('manual') ?? 0} criadas à mão fora do Prevision)`,
   );
+  if (kept.get('fora-do-prevision'))
+    console.log(`  ${kept.get('fora-do-prevision')} da importação que não estão mais no Prevision ficam como estão`);
   const ignored = count(plan.ignored, i => i.reason);
   console.log(
-    `Ignorar: ${plan.ignored.length} (${ignored.get('apagada-a-mao') ?? 0} apagadas à mão que estão no Prevision, ${ignored.get('sem-bloco') ?? 0} sem bloco na obra, ${ignored.get('a-conferir') ?? 0} a conferir)`,
+    `Ignorar: ${plan.ignored.length} (${ignored.get('apagada-a-mao') ?? 0} apagadas à mão que estão no Prevision, ${ignored.get('sem-bloco') ?? 0} sem bloco na obra, ${ignored.get('a-conferir') ?? 0} a conferir${ignored.get('so-reescrita') ? `, ${ignored.get('so-reescrita')} pares do Prevision sem ligação na obra, que a reescrita não cria` : ''})`,
   );
   const lagChangedIds = new Map(r.lagChanged.map(x => [x.dependency.id, x.importedLag]));
   if (lagChangedIds.size) {
@@ -296,6 +341,18 @@ async function main() {
       `  ${String(c.link.conflictDays).padStart(3)} d.ú.  ${label(s.id)} (início ${br(s.start)}) ⟵ ${label(p.id)} (término ${br(activityFinish(p, current.calendar))}); ${describeLinks(c.link)}; pede início em ${br(c.link.minimumStart)}${c.status === 'mantida' ? ' · ligação deduzida igual, mantida' : ''}${s.actualStart ? ' · sucessora já iniciada' : ''}`,
     );
   }
+  // Os blocos que andariam com as esperas inteiras do Prevision (16/12/2026): a lista para conferir ANTES de gravar.
+  // A gravação não move nenhum (a espera gravada fica na folga de hoje).
+  console.log(
+    `\nBlocos que andariam se valessem as esperas inteiras do Prevision: ${plan.wouldMove.length}${plan.wouldMove.length ? ' (os conflitos e o que eles empurram; nenhum anda na gravação)' : ''}`,
+  );
+  for (const moved of plan.wouldMove.slice(0, 15)) {
+    const before = activities.get(moved.id)!;
+    console.log(
+      `  ${label(moved.id)}: início ${br(before.start)} → ${br(moved.start)}${before.actualStart ? ` · já iniciado em ${br(before.actualStart)}` : ''}`,
+    );
+  }
+  if (plan.wouldMove.length > 15) console.log(`  … e mais ${plan.wouldMove.length - 15} (no relatório JSON)`);
   console.log(`\nCiclos: ${plan.cycles.length}`);
   for (const cycle of plan.cycles)
     console.log(`  ${cycle.dependencies.map(d => `${label(d.predecessorId)} → ${label(d.successorId)} (${d.origin})`).join('; ')}`);
@@ -316,14 +373,18 @@ async function main() {
     'Entram',
     plan.insert.filter(i => !i.replaces),
     i =>
-      `${label(i.dependency.predecessorId)} → ${label(i.dependency.successorId)} (${KIND[i.dependency.kind]}, espera ${i.dependency.lagDays}; ${describeLinks(i.link)})`,
+      `${label(i.dependency.predecessorId)} → ${label(i.dependency.successorId)} (${KIND[i.dependency.kind]}, ${realTypes ? typeOf(i.dependency) : `espera ${i.dependency.lagDays}`}; ${describeLinks(i.link)})`,
   );
   const removedById = new Map(plan.remove.map(x => [x.dependency.id, x.dependency]));
   sample(
-    'Trocam a espera',
+    realTypes ? 'Trocam o tipo ou a espera' : 'Trocam a espera',
     plan.insert.filter(i => i.replaces),
     i =>
-      `${label(i.dependency.predecessorId)} → ${label(i.dependency.successorId)}: ${removedById.get(i.replaces!)!.lagDays} → ${i.dependency.lagDays} (${describeLinks(i.link)})`,
+      `${label(i.dependency.predecessorId)} → ${label(i.dependency.successorId)}: ${
+        realTypes
+          ? `${typeOf(removedById.get(i.replaces!)!)} → ${typeOf(i.dependency)}`
+          : `${removedById.get(i.replaces!)!.lagDays} → ${i.dependency.lagDays}`
+      } (${describeLinks(i.link)})`,
   );
 
   // ─── Arquivos ───
@@ -339,6 +400,7 @@ async function main() {
   };
   const linkJson = (m: MergedRealLink) => ({
     vinculos: m.links.map(describeLink),
+    tipo: m.type,
     esperaPedida: m.wantedLag,
     folgaAtual: m.gap,
     esperaGravada: m.lagDays,
@@ -351,6 +413,7 @@ async function main() {
     predecessora: stamp(d.predecessorId),
     sucessora: stamp(d.successorId),
     tipo: KIND[d.kind],
+    ligacao: typeOf(d),
     espera: d.lagDays,
     criadaEm: d.createdAt,
   });
@@ -359,6 +422,8 @@ async function main() {
   const report = {
     geradoEm: new Date().toISOString(),
     modo: values.apply ? 'gravação' : 'simulação',
+    tiposReais: realTypes,
+    reescritaSoDeTipos: plan.rewriteOnly,
     banco: new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).host,
     obra: { id: work.id, nome: work.name, codigo: work.code, calendario: current.calendar ?? null },
     prevision: { id: project.id, nome: project.name, atividades: project.activities.length, vinculos: previsionLinks },
@@ -380,8 +445,14 @@ async function main() {
       blocosEmConflito: successors.size,
       ciclos: plan.cycles.length,
       blocosQueSeMoveriam: plan.moved.length,
+      blocosQueAndariamComAsEsperasDoPrevision: plan.wouldMove.length,
       ligacoesDepois: plan.finalDependencies.length,
     },
+    blocosQueAndariamComAsEsperasDoPrevision: plan.wouldMove.map(a => ({
+      ...stamp(a.id),
+      inicioComAsEsperasDoPrevision: a.start,
+      terminoComAsEsperasDoPrevision: activityFinish(a, current.calendar),
+    })),
     reconstrucao: {
       situacao: reconstruction.error ? 'não refeita' : r.status,
       erro: reconstruction.error,
@@ -432,7 +503,8 @@ async function main() {
       'Local predecessor',
       'Término atual da predecessora',
       'Vínculo no Prevision',
-      'Espera pedida (dias úteis após o término)',
+      'Tipo que será gravado',
+      realTypes ? 'Espera pedida (dias úteis, no tipo)' : 'Espera pedida (dias úteis após o término)',
       'Folga atual (dias úteis)',
       'Espera que será gravada',
       'Sucessora no Prevision',
@@ -454,6 +526,7 @@ async function main() {
         localOf(p.id),
         br(activityFinish(p, current.calendar)),
         describeLinks(c.link),
+        c.link.type,
         c.link.wantedLag,
         c.link.gap,
         c.link.lagDays,
@@ -477,6 +550,7 @@ async function main() {
     m: MergedRealLink | undefined,
     createdAt: string | undefined,
     note = '',
+    types: [string, string] = ['', ''],
   ) => [
     action,
     reason,
@@ -485,6 +559,8 @@ async function main() {
     serviceOf(successorId),
     localOf(successorId),
     KIND[kind],
+    types[0],
+    types[1],
     before,
     after,
     m?.wantedLag,
@@ -504,6 +580,8 @@ async function main() {
       'Serviço sucessor',
       'Local sucessor',
       'Tipo',
+      'Ligação atual',
+      'Ligação depois',
       'Espera atual (dias úteis)',
       'Espera depois (dias úteis)',
       'Espera pedida pelo Prevision',
@@ -528,6 +606,7 @@ async function main() {
           undefined,
           d.createdAt,
           lagNote(d.id),
+          [typeOf(d), ''],
         );
       }),
     ...plan.insert.map(i => {
@@ -535,8 +614,8 @@ async function main() {
       const old = i.replaces ? removedById.get(i.replaces) : undefined;
       return old
         ? row(
-            'trocar a espera',
-            'deduzida, está no Prevision com outra espera',
+            realTypes ? 'trocar o tipo ou a espera' : 'trocar a espera',
+            realTypes ? 'da importação, está no Prevision com outro tipo ou outra espera' : 'deduzida, está no Prevision com outra espera',
             d.predecessorId,
             d.successorId,
             d.kind,
@@ -545,8 +624,12 @@ async function main() {
             i.link,
             old.createdAt,
             lagNote(old.id),
+            [typeOf(old), typeOf(d)],
           )
-        : row('inserir', 'do Prevision, não existe', d.predecessorId, d.successorId, d.kind, undefined, d.lagDays, i.link, undefined);
+        : row('inserir', 'do Prevision, não existe', d.predecessorId, d.successorId, d.kind, undefined, d.lagDays, i.link, undefined, '', [
+            '',
+            typeOf(d),
+          ]);
     }),
     ...plan.kept.map(k => {
       const d = k.dependency;
@@ -561,6 +644,7 @@ async function main() {
         k.link,
         d.createdAt,
         lagNote(d.id),
+        [typeOf(d), typeOf(d)],
       );
     }),
     ...plan.ignored
@@ -577,6 +661,8 @@ async function main() {
         i.unmatched!.predecessor,
         '',
         i.unmatched!.successor,
+        '',
+        '',
         '',
         '',
         '',
@@ -612,7 +698,7 @@ async function main() {
   if (!values.apply) {
     const json = values.json ?? path.join(values.out!, `prevision-${values.prevision}.json`);
     console.log(
-      `Para gravar este plano (depois do retorno do Jorge):\n  node --import tsx scripts/replace-lob-dependencies-prevision.ts --obra ${work.code} --prevision ${values.prevision} --out ${values.out} --json ${json}${values['env-file'] ? ` --env-file ${values['env-file']}` : ''} --actor <profileId> --confirmar ${code} --apply`,
+      `Para gravar este plano (depois de conferir os conflitos com a obra):\n  node --import tsx scripts/replace-lob-dependencies-prevision.ts --obra ${work.code} --prevision ${values.prevision} --out ${values.out} --json ${json}${values['env-file'] ? ` --env-file ${values['env-file']}` : ''}${realTypes ? ' --tipos-reais' : ''} --actor <profileId> --confirmar ${code} --apply`,
     );
     return;
   }
@@ -620,7 +706,12 @@ async function main() {
   // ─── Gravação ───
   if (values.confirmar !== code)
     fail(`\nO plano mudou desde a simulação (código ${code}, informado ${values.confirmar}). Simule de novo. Nada foi gravado.`);
-  if (reconstruction.error || r.status !== 'ok') fail('\nA reconstrução do conjunto deduzido não bateu: nada foi gravado.');
+  // Na reescrita só de tipos (--tipos-reais numa obra carregada pela API), a reconstrução não bate por natureza: só
+  // trocam ligações num par que já existe, sem tirar nem pôr nenhuma (o domínio garante; conferido de novo aqui).
+  if (plan.rewriteOnly) {
+    if (plan.remove.some(x => x.reason !== 'troca-de-espera') || plan.insert.some(i => !i.replaces))
+      fail('\nA reescrita de tipos tiraria ou poria ligação: nada foi gravado.');
+  } else if (reconstruction.error || r.status !== 'ok') fail('\nA reconstrução do conjunto deduzido não bateu: nada foi gravado.');
   if (plan.cycles.length) fail('\nA rede nova teria ciclo: nada foi gravado.');
   if (plan.moved.length) fail('\nA rede nova moveria blocos: nada foi gravado.');
   if (!plan.remove.length && !plan.insert.length) {

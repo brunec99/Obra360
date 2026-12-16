@@ -20,6 +20,7 @@ import { checklistFillPath, formatDate, workPath } from '@/shared/format';
 import { seriesColor } from '@/shared/palette';
 import { Legend } from '../charts';
 import { blockDurations, CREW_SCOPE, crewShareLabel, crewSummaryText, crewTone, idpCurrentView } from '../extras/extras-summary';
+import { LobNextMilestones, milestoneCountsText } from '../extras/lob-milestones';
 import { dayMonth, pct, plural, signedPoints } from '../model';
 import {
   appropriatedShare,
@@ -572,6 +573,29 @@ export function IdpRows({ rows }: { rows: readonly PortfolioRow[] }) {
   );
 }
 
+/** Próximos marcos da Linha de Balanço por obra (16/12/2026, pedido da Giovanna, regra 20 do modelo): o nome da obra
+ * com as contas ("6 marcos · 2 cumpridos · 1 atrasado") e, embaixo, até cinco marcos em aberto (`.dsh-marks`) e o
+ * "e mais N", a mesma lista da aba 0. Só as obras com marco; sem nenhuma, uma linha avisa. `periodIn` acrescenta os
+ * cumpridos no período. */
+export function LobMilestoneRows({ rows, periodIn }: { rows: readonly PortfolioRow[]; periodIn?: string }) {
+  const list = rows.filter(row => row.balance?.lob?.milestones);
+  if (!list.length) return <p className="dsh-empty">Nenhuma obra com marco na Linha de Balanço.</p>;
+  return (
+    <div className="pf-rows">
+      {list.map(row => {
+        const summary = row.balance!.lob!.milestones!;
+        return (
+          <div key={row.work.id} className="pf-rowx">
+            <Name work={row.work} sub={milestoneCountsText(summary)} />
+            <div style={{ gridColumn: '2 / -1', minWidth: 0 }}>
+              <LobNextMilestones summary={summary} periodIn={periodIn} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 export function LegalizationRows({ rows }: { rows: readonly PortfolioRow[] }) {
   const list = rows.filter(row => row.balance?.legalization);
   if (!list.length) return <p className="dsh-empty">Nenhuma obra com Gantt de legalização.</p>;

@@ -16,6 +16,8 @@
  *  6. Ganho mensal = acumulado do mês − acumulado do mês anterior; o que não existe conta como zero,
  *     então o primeiro mês medido leva tudo o que foi realizado até ali.
  *  7. A medição aberta não entra (como no IDP).
+ *  8. Marco (16/12/2026, pedido da Giovanna, regra 20 do modelo): peso zero pelo mesmo `lobWeights`, então ele
+ *     não muda a linha de base, o previsto nem o realizado; só a data dele pode alargar o eixo dos meses.
  *
  * Desempenho: o início e o fim de cada bloco são calculados uma vez por série; por mês, só o bloco
  * que está no meio da execução no último dia do mês passa pela conta de dias úteis. */

@@ -6,10 +6,14 @@ import {
   flowOrder,
   LOB_COLORS,
   LOB_LIMITS,
+  LOB_LINK_TYPE_LABEL,
+  LOB_LINK_TYPES,
   LOB_UNITS,
+  linkTypeOf,
   validateFlowDocument,
   validateFlowForLaunch,
   type FlowService,
+  type LobLinkType,
   type ServiceFlow,
   type ServiceFlowDocument,
 } from '@/domain/lob';
@@ -20,7 +24,7 @@ import { useConfirm } from '@/modules/layout/confirm';
 import { useToast } from '@/modules/layout/toast';
 import { formatTimestamp, workPath } from '@/shared/format';
 import { createFlow, deleteFlow, isLobConflict, updateFlow } from './lob-api';
-import { FlowNetwork, lagLabel } from './flow-network';
+import { FlowNetwork, flowLinkLabel } from './flow-network';
 import { ActivityOptions, useSupplyCatalog } from './supply-standards';
 import { activityGroups } from './supply-standards-model';
 
@@ -34,12 +38,19 @@ import { activityGroups } from './supply-standards-model';
  * uma atividade do macrofluxo padrão (`standardActivityId` no documento do fluxo), e a obra lançada por
  * ele nasce com o de-para feito. A coluna só aparece com o catálogo lido (sem acesso ou sem a migração
  * 0078, some). Mudar só a atividade não muda a Linha de Balanço: o aviso "Atualizar a Linha de Balanço"
- * não aparece por ela (`flowChangeTouchesLob`). */
+ * não aparece por ela (`flowChangeTouchesLob`).
+ *
+ * Tipo da ligação (16/12/2026, pedido da Giovanna, regra 22 do modelo): a janela da predecessora escolhe o tipo
+ * (TI, II, TT ou IT, TI de partida) junto com a espera. O documento só guarda o tipo quando não é TI, como
+ * `validateFlowDocument`: os fluxos de antes ficam iguais e "Atualizar pelo fluxo" não vê mudança onde não houve. */
 
 type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'conflict';
 type Popover = { kind: 'color'; serviceId: string } | { kind: 'dep'; serviceId: string; predecessorId?: string };
 const SAVE_DELAY = 1000;
 const newId = () => crypto.randomUUID();
+/** A ligação do fluxo como o documento guarda: sem o tipo quando é TI. */
+const flowLink = (serviceId: string, lagDays: number, type: LobLinkType): FlowService['predecessors'][number] =>
+  type === 'TI' ? { serviceId, lagDays } : { serviceId, lagDays, type };
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 /** "Brizz", "Brizz e Atmos", "Brizz, Atmos e Tauá". */
 export const listNames = (names: string[]) =>
@@ -115,7 +126,8 @@ function Anchored({ anchor, label, onClose, children }: { anchor: HTMLElement; l
   const rect = anchor.getBoundingClientRect();
   const width = 272;
   const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-  const below = rect.bottom + 240 < window.innerHeight || rect.top < 240;
+  // Altura prevista da janela da predecessora (pacote, tipo e espera, 16/12/2026): cabe abaixo do botão ou vai para cima.
+  const below = rect.bottom + 310 < window.innerHeight || rect.top < 310;
   useEffect(() => {
     const outside = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node) && !anchor.contains(event.target as Node)) onClose();
@@ -181,6 +193,7 @@ export function FlowEditor({
   const [busy, setBusy] = useState<'duplicate' | 'delete'>();
   const [lagDraft, setLagDraft] = useState('0');
   const [predDraft, setPredDraft] = useState('');
+  const [typeDraft, setTypeDraft] = useState<LobLinkType>('TI');
   /** Alguma alteração foi salva nesta visita (03/12/2026): aparece o aviso de atualizar a Linha de Balanço. */
   const [changedHere, setChangedHere] = useState(false);
   /** O último documento gravado (ou o que abriu): diz se a gravação seguinte muda algo para a obra. */
@@ -405,13 +418,17 @@ export function FlowEditor({
       [next[index], next[target]] = [next[target], next[index]];
       return next;
     });
-  const addPredecessor = (successorId: string, predecessorId: string, lagDays: number) =>
+  /** Liga (ou troca a espera e o tipo de) uma predecessora. Editar uma que já existe a deixa no mesmo lugar da lista:
+   * mudar só o tipo ou a espera não deve parecer, no documento, uma ligação tirada e posta de novo. */
+  const addPredecessor = (successorId: string, predecessorId: string, lagDays: number, type: LobLinkType) => {
+    const current = draft.services.find(s => s.id === successorId)?.predecessors ?? [];
+    const link = flowLink(predecessorId, lagDays, type);
     patchService(successorId, {
-      predecessors: [
-        ...(draft.services.find(s => s.id === successorId)?.predecessors.filter(p => p.serviceId !== predecessorId) ?? []),
-        { serviceId: predecessorId, lagDays },
-      ],
+      predecessors: current.some(p => p.serviceId === predecessorId)
+        ? current.map(p => (p.serviceId === predecessorId ? link : p))
+        : [...current, link],
     });
+  };
   const removePredecessor = (successorId: string, predecessorId: string) =>
     patchService(successorId, {
       predecessors: draft.services.find(s => s.id === successorId)?.predecessors.filter(p => p.serviceId !== predecessorId) ?? [],
@@ -433,6 +450,7 @@ export function FlowEditor({
       const current = next.predecessorId ? service?.predecessors.find(p => p.serviceId === next.predecessorId) : undefined;
       setLagDraft(String(current?.lagDays ?? 0));
       setPredDraft(next.predecessorId ?? '');
+      setTypeDraft(current ? linkTypeOf(current) : 'TI');
     }
     setAnchor(element);
     setPopover(next);
@@ -814,13 +832,13 @@ export function FlowEditor({
                               type="button"
                               className="hover:underline disabled:no-underline"
                               disabled={locked}
-                              title="Alterar a espera"
-                              aria-label={`${pred?.name ?? 'Serviço fora do fluxo'}, espera ${lagLabel(link.lagDays)}; clique para alterar`}
+                              title={`${LOB_LINK_TYPE_LABEL[linkTypeOf(link)]}: alterar o tipo ou a espera`}
+                              aria-label={`${pred?.name ?? 'Serviço fora do fluxo'}, ${LOB_LINK_TYPE_LABEL[linkTypeOf(link)]}, espera ${link.lagDays} dias úteis; clique para alterar`}
                               onClick={e =>
                                 openPopover({ kind: 'dep', serviceId: service.id, predecessorId: link.serviceId }, e.currentTarget)
                               }
                             >
-                              {pred?.name ?? 'Serviço fora do fluxo'} <b className="tabular-nums">{lagLabel(link.lagDays)}</b>
+                              {pred?.name ?? 'Serviço fora do fluxo'} <b className="tabular-nums">{flowLinkLabel(link)}</b>
                             </button>
                             <button
                               type="button"
@@ -901,7 +919,8 @@ export function FlowEditor({
           </button>
         )}
         <p className="text-xs text-slate-500">
-          Duração em dias úteis (segunda a sexta). A rede acima é desenhada a partir da coluna "Depois de"; a espera pode ser negativa
+          Duração em dias úteis (segunda a sexta). A rede acima é desenhada a partir da coluna "Depois de": cada ligação tem o tipo (TI
+          término → início, o de sempre; II início → início; TT término → término; IT início → término) e a espera, que pode ser negativa
           (antecipação).
           {catalog &&
             ' A atividade padrão liga o serviço ao macrofluxo padrão do cronograma de suprimentos: a obra lançada por este fluxo já nasce com o de-para feito. Mudar só ela não muda a Linha de Balanço.'}
@@ -939,7 +958,7 @@ export function FlowEditor({
       {popover?.kind === 'dep' && anchor && popoverService && (
         <Anchored
           anchor={anchor}
-          label={popover.predecessorId ? `Espera de ${popoverService.name}` : `Predecessora de ${popoverService.name}`}
+          label={popover.predecessorId ? `Ligação de ${popoverService.name}` : `Predecessora de ${popoverService.name}`}
           onClose={closePopover}
         >
           <form
@@ -948,13 +967,13 @@ export function FlowEditor({
               e.preventDefault();
               const predecessorId = popover.predecessorId ?? predDraft;
               if (!predecessorId || !lagOk) return;
-              addPredecessor(popoverService.id, predecessorId, lagValue);
+              addPredecessor(popoverService.id, predecessorId, lagValue, typeDraft);
               closePopover();
             }}
           >
             <div>
               <label htmlFor={`${uid}-pred`} className="mb-1 block text-xs font-semibold text-slate-500">
-                {popoverService.name} começa depois de
+                Predecessora de {popoverService.name}
               </label>
               {popover.predecessorId ? (
                 <p className="text-sm font-semibold text-slate-800">{byId.get(popover.predecessorId)?.name ?? 'Serviço fora do fluxo'}</p>
@@ -972,6 +991,23 @@ export function FlowEditor({
                   Nenhum serviço disponível: os demais já são predecessores ou dependem deste (fechariam um ciclo).
                 </p>
               )}
+            </div>
+            <div>
+              <label htmlFor={`${uid}-type`} className="mb-1 block text-xs font-semibold text-slate-500">
+                Tipo da ligação
+              </label>
+              <select
+                id={`${uid}-type`}
+                className="field py-1.5"
+                value={typeDraft}
+                onChange={e => setTypeDraft(e.target.value as LobLinkType)}
+              >
+                {LOB_LINK_TYPES.map(type => (
+                  <option key={type} value={type}>
+                    {type} · {LOB_LINK_TYPE_LABEL[type].toLowerCase()}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <label htmlFor={`${uid}-lag`} className="mb-1 block text-xs font-semibold text-slate-500">

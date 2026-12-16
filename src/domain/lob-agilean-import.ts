@@ -33,6 +33,7 @@ import { addDays, isLocalDate, type LocalDate } from './long-term-plan';
 import {
   activityFinish,
   cascade,
+  isMilestone,
   LOB_LIMITS,
   LobError,
   normalizeName,
@@ -320,7 +321,10 @@ export function planAgileanUpdate(
   }
   const serviceById = new Map(current.services.map(s => [s.id, s]));
   const free = new Map<string, LobActivity>(); // serviço|local → bloco da obra ainda sem par
-  for (const a of current.activities) free.set(`${a.serviceId}|${a.localId}`, a);
+  // Marcos (16/12/2026, duração zero, num local ou na obra inteira) nascem no Obra 360: o Agilean não os tem. Ficam
+  // fora do pareamento (não impedem a atualização), com as datas e as ligações deles como estão.
+  const milestoneIds = new Set(current.activities.filter(isMilestone).map(a => a.id));
+  for (const a of current.activities) if (!milestoneIds.has(a.id)) free.set(`${a.serviceId}|${a.localId}`, a);
 
   /** Pontuação do par: 3 nome igual, 2 sigla, 1 eliminação; null quando falta bloco do serviço em algum local. */
   const score = (blocks: AgileanBlock[], service: LobService) => {
@@ -397,7 +401,10 @@ export function planAgileanUpdate(
   });
 
   // Dependências deduzidas para as datas novas, pela mesma regra da importação: monta-se a importação
-  // com os nomes da obra e os ids dos blocos dela são trocados pelos dos blocos existentes.
+  // com os nomes da obra e os ids dos blocos dela são trocados pelos dos blocos existentes. As ligações que tocam um
+  // marco (16/12/2026) não são deduzidas de nada: ficam, com o tipo e a espera que têm.
+  const touchesMilestone = (d: LobDependency) => milestoneIds.has(d.predecessorId) || milestoneIds.has(d.successorId);
+  const keptDependencies = current.dependencies.filter(touchesMilestone);
   let insertDependencies: LobDependency[] = [];
   if (!unmatchedBlocks.length && !leftoverActivities.length && !missingLocals.length) {
     const groupOf = (name: string, agileanGroup: string): PrevisionLocalGroup => {
@@ -447,8 +454,12 @@ export function planAgileanUpdate(
       predecessorId: realId.get(d.predecessorId)!,
       successorId: realId.get(d.successorId)!,
     }));
-    const moved = cascade(activities, insertDependencies, calendar);
-    if (moved.length) throw new LobError(`As dependências refeitas moveriam ${moved.length} blocos. Nada foi gravado.`);
+    // As ligações dos marcos ficam (as demais são refeitas): a conferência conta com elas.
+    const moved = cascade(activities, [...insertDependencies, ...keptDependencies], calendar);
+    if (moved.length)
+      throw new LobError(
+        `As dependências refeitas moveriam ${moved.length} blocos${moved.some(a => milestoneIds.has(a.id)) ? ' (há marco entre eles: confira as ligações dos marcos)' : ''}. Nada foi gravado.`,
+      );
   }
 
   const baseline: LobBaseline = {
@@ -476,7 +487,7 @@ export function planAgileanUpdate(
     activities,
     changed,
     services,
-    deleteDependencies: current.dependencies,
+    deleteDependencies: current.dependencies.filter(d => !touchesMilestone(d)),
     insertDependencies,
     baseline,
     newCalendar,

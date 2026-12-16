@@ -6,6 +6,7 @@ import {
   byRound,
   DELAY_CAUSES,
   isLate,
+  isMilestone,
   LOB_LIMITS,
   measurableActivities,
   measuredPercents,
@@ -25,6 +26,7 @@ import { useConfirm } from '@/modules/layout/confirm';
 import { useToast } from '@/modules/layout/toast';
 import { Callout } from '@/modules/planejamento/ui';
 import { formatDate } from '@/shared/format';
+import { WHOLE_WORK_LOCAL } from './lob-model';
 import { PhotoDialog, PhotoStrip, type LobExecute } from './measurement-photos';
 
 /** A medição aberta (ou uma rodada fechada, para consulta ou correção) de uma obra: tabela agrupada
@@ -32,7 +34,12 @@ import { PhotoDialog, PhotoStrip, type LobExecute } from './measurement-photos';
  * − / +, câmera direta). Os dois layouts saem do mesmo estado e dos mesmos comandos; a diferença é
  * só o que se desenha. Cada valor é gravado no blur (um `save_items` com um item), porque no
  * canteiro a medição é feita em partes e a aba pode ser fechada a qualquer momento (regra 24: o
- * rascunho fica guardado até salvar). */
+ * rascunho fica guardado até salvar).
+ *
+ * Marco (16/12/2026, pedido da Giovanna, regra 20 do modelo): ele é "cumprido" ou não, sem valor no meio: a caixa
+ * "Cumprido" grava 100% (desmarcar remove o lançamento) e a data real é uma só, "Cumprido em", que vai para o
+ * início e o término reais juntos; sem ela, salvar a medição põe a data da medição nos dois, como num bloco que
+ * chega a 100%. O marco da obra inteira aparece no grupo "Obra inteira", acima do local mais alto. */
 
 // ─── Linhas da folha ────────────────────────────────────────────────────────────
 
@@ -52,6 +59,8 @@ export interface SheetRow {
   late: boolean;
   /** Houve avanço nesta rodada e ainda não há foto (regra 21). */
   needsPhoto: boolean;
+  /** Marco (duração zero): cumprido ou não, sem valor no meio (16/12/2026). */
+  milestone: boolean;
 }
 export type SheetTab = 'current' | 'future' | 'done';
 export const TAB_LABELS: Record<SheetTab, string> = { current: 'Atuais', future: 'Futuras', done: 'Concluídas' };
@@ -114,7 +123,8 @@ export function buildSheet(data: LobData, measurement: LobMeasurement): Record<S
     return {
       activity,
       service: services.get(activity.serviceId) ?? UNKNOWN_SERVICE(activity.serviceId),
-      local: locals.get(activity.localId) ?? UNKNOWN_LOCAL(activity.localId),
+      // Marco da obra inteira (sem local): o grupo "Obra inteira", acima do local mais alto.
+      local: activity.localId === null ? WHOLE_WORK_LOCAL : (locals.get(activity.localId) ?? UNKNOWN_LOCAL(activity.localId)),
       planned: plannedPercent(activity, measurement.date, data.calendar),
       previous: before,
       item,
@@ -122,6 +132,7 @@ export function buildSheet(data: LobData, measurement: LobMeasurement): Record<S
       value,
       late: isLate(activity, value, measurement.date, data.calendar),
       needsPhoto: !!item && item.value > item.previousValue && itemPhotos.length === 0,
+      milestone: isMilestone(activity),
     };
   };
   const order = (a: SheetRow, b: SheetRow) =>
@@ -451,6 +462,14 @@ export function MeasurementSheet({
       toast({ title: 'Data real não gravada', description: errorMessage(cause, 'Tente de novo.'), tone: 'danger' });
     }
   };
+  /** "Cumprido em" do marco: a mesma data no início e no término reais (o marco ocupa um dia só). */
+  const saveMet = async (row: SheetRow, value: string) => {
+    try {
+      await onExecute({ type: 'update_activity', activityId: row.activity.id, actualStart: value || null, actualFinish: value || null });
+    } catch (cause) {
+      toast({ title: 'Data real não gravada', description: errorMessage(cause, 'Tente de novo.'), tone: 'danger' });
+    }
+  };
   const changeDate = async (value: string) => {
     if (!value || value === measurement.date) return;
     try {
@@ -538,6 +557,27 @@ export function MeasurementSheet({
   const mobileGroup = groups.find(g => g.local.id === mobileLocal) ?? groups[0];
 
   // ─── Pedaços compartilhados ────────────────────────────────────────────────
+  /** O marco só tem "cumprido" ou não: marcar grava 100%; desmarcar remove o lançamento (com a confirmação de
+   * sempre, que avisa das fotos). Já cumprido numa medição anterior, fica marcado e travado. */
+  const metToggle = (row: SheetRow, size: 'sm' | 'lg') => {
+    const met = currentValue(row) >= 100;
+    const locked = inputDisabled() || row.previous >= 100;
+    return (
+      <label
+        className={`inline-flex cursor-pointer items-center gap-2 font-semibold text-slate-700 ${size === 'lg' ? 'h-11 flex-1 rounded-lg border border-slate-200 px-3 text-base' : 'text-sm'} ${locked ? 'cursor-not-allowed opacity-60' : ''}`}
+      >
+        <input
+          type="checkbox"
+          className={size === 'lg' ? 'h-5 w-5' : 'h-4 w-4'}
+          aria-label={`${rowLabel(row)} cumprido`}
+          checked={met}
+          disabled={locked}
+          onChange={event => (event.target.checked ? setAndSave(row, 100) : void saveValue(row, ''))}
+        />
+        Cumprido
+      </label>
+    );
+  };
   const valueInput = (row: SheetRow, size: 'sm' | 'lg') => {
     const id = row.activity.id;
     const draft = drafts[id];
@@ -807,47 +847,90 @@ export function MeasurementSheet({
                                   <br />
                                   <span className="text-xs text-slate-500">
                                     {row.local.name}
-                                    {row.service.unit ? ` · ${row.service.unit}` : ''} · {shortDate(row.activity.start)}–
-                                    {shortDate(activityFinish(row.activity, data.calendar))}
+                                    {row.milestone ? (
+                                      <> · marco em {shortDate(row.activity.start)}</>
+                                    ) : (
+                                      <>
+                                        {row.service.unit ? ` · ${row.service.unit}` : ''} · {shortDate(row.activity.start)}–
+                                        {shortDate(activityFinish(row.activity, data.calendar))}
+                                      </>
+                                    )}
                                   </span>
                                 </span>
                               </span>
                             </td>
-                            <td className="text-right tabular-nums">{formatPercent(row.planned)}</td>
-                            <td className="text-right text-slate-500 tabular-nums">{formatPercent(row.previous)}</td>
+                            <td className="text-right tabular-nums">
+                              {row.milestone ? (row.planned >= 100 ? 'vencido' : 'a vencer') : formatPercent(row.planned)}
+                            </td>
+                            <td className="text-right text-slate-500 tabular-nums">
+                              {row.milestone ? (row.previous >= 100 ? 'cumprido' : '—') : formatPercent(row.previous)}
+                            </td>
                             <td>
-                              <span className="inline-flex items-center gap-1">
-                                {valueInput(row, 'sm')}
-                                <span className="text-xs text-slate-500">%</span>
-                                <span className="inline-flex gap-1">{shortcuts(row, 'sm')}</span>
-                              </span>
+                              {row.milestone ? (
+                                metToggle(row, 'sm')
+                              ) : (
+                                <span className="inline-flex items-center gap-1">
+                                  {valueInput(row, 'sm')}
+                                  <span className="text-xs text-slate-500">%</span>
+                                  <span className="inline-flex gap-1">{shortcuts(row, 'sm')}</span>
+                                </span>
+                              )}
                               {errors[id] && (
                                 <p role="alert" className="mt-1 max-w-xs text-xs text-danger">
                                   {errors[id]}
                                 </p>
                               )}
                             </td>
-                            <td className="text-right">{delta(row)}</td>
-                            <td>
-                              <DateField
-                                label={`Início real de ${rowLabel(row)}`}
-                                value={row.activity.actualStart ?? ''}
-                                max={today}
-                                disabled={!canEdit || busy}
-                                onCommit={value => saveActual(row, 'actualStart', value)}
-                                className="w-[9.5rem]"
-                              />
+                            <td className="text-right">
+                              {row.milestone ? (
+                                row.late ? (
+                                  <span className="text-xs font-bold text-danger">não cumprido</span>
+                                ) : (
+                                  <span className="text-xs text-slate-400">—</span>
+                                )
+                              ) : (
+                                delta(row)
+                              )}
                             </td>
-                            <td>
-                              <DateField
-                                label={`Término real de ${rowLabel(row)}`}
-                                value={row.activity.actualFinish ?? ''}
-                                max={today}
-                                disabled={!canEdit || busy}
-                                onCommit={value => saveActual(row, 'actualFinish', value)}
-                                className="w-[9.5rem]"
-                              />
-                            </td>
+                            {row.milestone ? (
+                              // O marco tem uma data real só: "Cumprido em" grava o início e o término reais juntos.
+                              <td colSpan={2}>
+                                <span className="inline-flex items-center gap-2 text-xs text-slate-500">
+                                  Cumprido em
+                                  <DateField
+                                    label={`Data em que ${rowLabel(row)} foi cumprido`}
+                                    value={row.activity.actualFinish ?? row.activity.actualStart ?? ''}
+                                    max={today}
+                                    disabled={!canEdit || busy}
+                                    onCommit={value => saveMet(row, value)}
+                                    className="w-[9.5rem]"
+                                  />
+                                </span>
+                              </td>
+                            ) : (
+                              <>
+                                <td>
+                                  <DateField
+                                    label={`Início real de ${rowLabel(row)}`}
+                                    value={row.activity.actualStart ?? ''}
+                                    max={today}
+                                    disabled={!canEdit || busy}
+                                    onCommit={value => saveActual(row, 'actualStart', value)}
+                                    className="w-[9.5rem]"
+                                  />
+                                </td>
+                                <td>
+                                  <DateField
+                                    label={`Término real de ${rowLabel(row)}`}
+                                    value={row.activity.actualFinish ?? ''}
+                                    max={today}
+                                    disabled={!canEdit || busy}
+                                    onCommit={value => saveActual(row, 'actualFinish', value)}
+                                    className="w-[9.5rem]"
+                                  />
+                                </td>
+                              </>
+                            )}
                             <td>
                               <div className="inline-flex gap-1">
                                 <IconAction
@@ -986,23 +1069,36 @@ export function MeasurementSheet({
                         <span className="min-w-0 flex-1 truncate">{row.service.name}</span>
                         {row.late && <Pill tone="late">atrasado</Pill>}
                       </div>
-                      <p className="mt-1 flex justify-between text-xs text-slate-500 tabular-nums">
-                        <span>
-                          Previsto <b className="text-slate-800">{formatPercent(row.planned)}</b>
-                        </span>
-                        <span>
-                          {previousRound ? `M${previousRound.number}` : 'Anterior'}{' '}
-                          <b className="text-slate-800">{formatPercent(row.previous)}</b>
-                        </span>
-                      </p>
-                      <div className="relative mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden>
-                        <i className="absolute inset-y-0 left-0 rounded-full bg-slate-300" style={{ width: `${row.planned}%` }} />
-                        <i
-                          className="absolute inset-y-0 left-0 rounded-full"
-                          style={{ width: `${shown}%`, background: row.service.color }}
-                        />
-                      </div>
-                      <div className="mt-2.5 flex items-center gap-2">
+                      {row.milestone ? (
+                        // Marco no celular: o dia dele e a caixa "Cumprido" no lugar do − / +.
+                        <>
+                          <p className="mt-1 text-xs text-slate-500 tabular-nums">
+                            Marco em <b className="text-slate-800">{shortDate(row.activity.start)}</b>
+                            {row.activity.deadline ? ` · prazo ${shortDate(row.activity.deadline)}` : ''}
+                          </p>
+                          <div className="mt-2.5 flex items-center gap-2">{metToggle(row, 'lg')}</div>
+                        </>
+                      ) : (
+                        <>
+                          <p className="mt-1 flex justify-between text-xs text-slate-500 tabular-nums">
+                            <span>
+                              Previsto <b className="text-slate-800">{formatPercent(row.planned)}</b>
+                            </span>
+                            <span>
+                              {previousRound ? `M${previousRound.number}` : 'Anterior'}{' '}
+                              <b className="text-slate-800">{formatPercent(row.previous)}</b>
+                            </span>
+                          </p>
+                          <div className="relative mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden>
+                            <i className="absolute inset-y-0 left-0 rounded-full bg-slate-300" style={{ width: `${row.planned}%` }} />
+                            <i
+                              className="absolute inset-y-0 left-0 rounded-full"
+                              style={{ width: `${shown}%`, background: row.service.color }}
+                            />
+                          </div>
+                        </>
+                      )}
+                      <div className={`mt-2.5 flex items-center gap-2 ${row.milestone ? 'hidden' : ''}`}>
                         <button
                           type="button"
                           aria-label="Menos 5"
@@ -1024,7 +1120,7 @@ export function MeasurementSheet({
                           <Plus size={18} aria-hidden />
                         </button>
                       </div>
-                      <div className="mt-2 flex gap-1.5">{shortcuts(row, 'lg')}</div>
+                      {!row.milestone && <div className="mt-2 flex gap-1.5">{shortcuts(row, 'lg')}</div>}
                       {errors[id] && (
                         <p role="alert" className="mt-1.5 text-xs text-danger">
                           {errors[id]}
@@ -1043,8 +1139,9 @@ export function MeasurementSheet({
                       </div>
                       {row.needsPhoto && (
                         <p className="mt-1.5 text-xs font-semibold text-warning">
-                          Avançou de {formatPercent(row.item!.previousValue)} para {formatPercent(row.item!.value)}: tire ao menos uma foto
-                          para enviar.
+                          {row.milestone
+                            ? 'Marco cumprido: tire ao menos uma foto para enviar.'
+                            : `Avançou de ${formatPercent(row.item!.previousValue)} para ${formatPercent(row.item!.value)}: tire ao menos uma foto para enviar.`}
                         </p>
                       )}
                       {(row.late || row.item?.delayCause || row.item?.note || expanded[id]) && (

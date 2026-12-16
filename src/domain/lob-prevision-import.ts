@@ -17,8 +17,8 @@ import { LOB_CALENDAR_MAX_HOLIDAYS, normalizeLobCalendar } from './lob-calendar'
 import {
   activityEnd,
   activityFinish,
-  addWorkdays,
   flowLevels,
+  linkMinimumStart,
   LOB_COLORS,
   LOB_LIMITS,
   LobError,
@@ -34,10 +34,12 @@ import {
   type LobBaseline,
   type LobCalendar,
   type LobDependency,
+  type LobLinkType,
   type LobLocal,
   type LobMeasurement,
   type LobMeasurementItem,
   type LobService,
+  type LocatedActivity,
   type ServiceFlowDocument,
 } from './lob';
 import { baselineDatesEntry } from './lob-prevision-baseline';
@@ -102,13 +104,49 @@ export interface PrevisionSchedule {
 }
 /** Uma dependência do Prevision entre dois blocos (índices em `blocks`): a data de referência da
  * predecessora (início ou término), a data amarrada da sucessora (início ou término) e a defasagem
- * em dias corridos (negativa = antes). */
+ * em dias ÚTEIS (negativa = antes). Até 16/12/2026 o campo se chamava `lagCalendarDays` e a importação contava
+ * dias corridos; a conferência de 25/11/2026 nas 1.125 ligações do Atmos mostrou que o Prevision conta dias úteis
+ * (`lob-dependency-replacement.ts`). */
 export interface PrevisionLink {
   predecessor: number;
   successor: number;
   from: 'start' | 'finish';
   to: 'start' | 'finish';
-  lagCalendarDays: number;
+  delayDays: number;
+}
+
+// ─── Tipo das ligações do Prevision (16/12/2026, pedido da Giovanna, regra 24 do modelo) ───
+
+/** O tipo e a espera de um vínculo do Prevision na Linha de Balanço, como no Project: a data de referência da
+ * predecessora e a data amarrada da sucessora dão o tipo (término → início = TI, início → início = II, término →
+ * término = TT, início → término = IT), e a defasagem do Prevision, em dias úteis, vira a espera.
+ *
+ * Só a TI muda de número: o "Término + 1" do Prevision é a sucessora no dia útil seguinte ao último dia da
+ * predecessora, que aqui é a TI sem espera (o mesmo que o Project chama de TI+0); então a espera é a defasagem
+ * menos 1 (Término + 0 = TI−1, a sucessora começa no último dia da predecessora). Nos outros três a defasagem já é
+ * a espera: II+0 = começam no mesmo dia, TT+0 = terminam no mesmo dia, IT+0 = a sucessora termina no dia em que a
+ * predecessora começa (as contas de `linkMinimumStart`). Defasagem negativa ("antes") dá espera negativa. */
+export function previsionLinkType(link: Pick<PrevisionLink, 'from' | 'to' | 'delayDays'>): { type: LobLinkType; lagDays: number } {
+  if (link.from === 'finish' && link.to === 'start') return { type: 'TI', lagDays: link.delayDays - 1 };
+  if (link.from === 'start' && link.to === 'start') return { type: 'II', lagDays: link.delayDays };
+  if (link.from === 'finish' && link.to === 'finish') return { type: 'TT', lagDays: link.delayDays };
+  return { type: 'IT', lagDays: link.delayDays };
+}
+
+/** A espera que cabe nas datas de hoje: a pedida, reduzida (nunca aumentada) até a sucessora cumprir a ligação com o
+ * início que tem, para nada se mover. `shortfall` = dias úteis que a sucessora começa antes do que a ligação pedida
+ * exige (0 = cumpre); `minimumStart` = o início que a ligação pedida exige; `slack` = a espera com que a ligação
+ * fica justa nas datas de hoje (a "folga" no tipo dela: maior que a pedida quando sobra folga, menor quando falta). */
+export function fitLinkLag(
+  link: { type: LobLinkType; lagDays: number },
+  predecessor: Pick<LobActivity, 'start' | 'durationDays'>,
+  successor: Pick<LobActivity, 'start' | 'durationDays'>,
+  calendar?: LobCalendar,
+): { lagDays: number; shortfall: number; minimumStart: LocalDate; slack: number } {
+  const minimumStart = linkMinimumStart(link, predecessor, successor.durationDays, calendar);
+  const shortfall = minimumStart > successor.start ? workdaysBetween(successor.start, minimumStart, calendar) : 0;
+  const extra = minimumStart < successor.start ? workdaysBetween(minimumStart, successor.start, calendar) : 0;
+  return { lagDays: link.lagDays - shortfall, shortfall, minimumStart, slack: link.lagDays - shortfall + extra };
 }
 
 const datePart = (value: string | undefined): LocalDate | undefined => {
@@ -378,7 +416,7 @@ export function readPrevisionApiSchedule(project: PrevisionApiProject, calendar?
         unknown++;
         continue;
       }
-      if (predecessor !== successor) links.push({ predecessor, successor, from, to, lagCalendarDays: sign * Math.round(p.delay) });
+      if (predecessor !== successor) links.push({ predecessor, successor, from, to, delayDays: sign * Math.round(p.delay) });
     }
   }
   if (unknown)
@@ -469,7 +507,8 @@ export interface PrevisionImport {
   /** Todos os locais usados, de baixo para cima, com o grupo. */
   localOrder: { local: LobLocal; group: PrevisionLocalGroup }[];
   services: LobService[];
-  activities: LobActivity[];
+  /** Todos com local: a importação não cria o marco da obra inteira. */
+  activities: LocatedActivity[];
   dependencies: LobDependency[];
   measurement?: LobMeasurement;
   items: LobMeasurementItem[];
@@ -491,6 +530,8 @@ export interface PrevisionImport {
       merged: number;
       /** A espera foi reduzida à folga real, porque as datas do Prevision não cumprem a regra dele. */
       relaxed: number;
+      /** Ligações gravadas por tipo (16/12/2026). */
+      types: Record<LobLinkType, number>;
     };
   };
 }
@@ -576,10 +617,11 @@ export function buildPrevisionImport(schedule: PrevisionSchedule, options: Previ
   let withHolidays = 0;
   const workDaysOf = new Map<string, number>();
   const percentOf = new Map<string, number>();
-  const activities: LobActivity[] = schedule.blocks.map(b => {
+  // Todo bloco importado tem local (o marco da obra inteira, sem local, só nasce no Obra 360).
+  const activities: LocatedActivity[] = schedule.blocks.map(b => {
     const durationDays = Math.min(LOB_LIMITS.durationDays, Math.max(1, workdaysBetween(b.start, addDays(b.finish, 1), calendar)));
     if (durationDays > b.workDays) withHolidays++;
-    const activity: LobActivity = {
+    const activity: LocatedActivity = {
       id: newId(),
       workId,
       serviceId: serviceByName.get(b.serviceName)!.id,
@@ -616,35 +658,49 @@ export function buildPrevisionImport(schedule: PrevisionSchedule, options: Previ
   // (menos equipamentos, que não dependem uns dos outros), cada bloco depende dos que começam
   // imediatamente antes dele; a espera é a do fluxo, sem passar da folga real, para nada se mover.
   const dependencies: LobDependency[] = [];
-  const link = (p: LobActivity, s: LobActivity, lagDays: number, kind: LobDependency['kind']) =>
-    dependencies.push({ id: newId(), workId, predecessorId: p.id, successorId: s.id, lagDays: clampLag(lagDays), kind, createdAt: now });
+  const link = (p: LobActivity, s: LobActivity, lagDays: number, kind: LobDependency['kind'], type?: LobLinkType) =>
+    dependencies.push({
+      id: newId(),
+      workId,
+      predecessorId: p.id,
+      successorId: s.id,
+      lagDays: clampLag(lagDays),
+      kind,
+      ...(type ? { type } : {}),
+      createdAt: now,
+    });
   let linkStats: PrevisionImport['stats']['links'];
   if (schedule.links) {
-    // Dependências reais do Prevision. Aqui toda dependência é término → início com espera em dias
-    // úteis, então cada vínculo vira o início mínimo que ele impõe à sucessora, medido a partir do
-    // fim da predecessora (negativo quando as duas se sobrepõem, como no início → início). A espera
-    // nunca passa da folga real entre os dois blocos: as datas do Prevision ficam como estão.
-    linkStats = { total: schedule.links.length, merged: 0, relaxed: 0 };
-    const pairs = new Map<string, { p: LobActivity; s: LobActivity; lag: number }>();
+    // Dependências reais do Prevision, com o TIPO real desde 16/12/2026 (regra 24 do modelo da Giovanna): término →
+    // início, início → início, término → término ou início → término, com a defasagem dele em dias úteis
+    // (`previsionLinkType`). Até aqui toda dependência virava término → início com uma espera calculada pelas datas
+    // do dia da importação, que deixava de valer quando as datas mudavam. A espera nunca passa da folga real entre os
+    // dois blocos (`fitLinkLag`): as datas do Prevision ficam como estão, e a ligação reduzida conta em `relaxed`.
+    linkStats = { total: schedule.links.length, merged: 0, relaxed: 0, types: { TI: 0, II: 0, TT: 0, IT: 0 } };
+    const pairs = new Map<string, { p: LobActivity; s: LobActivity; type: LobLinkType; lag: number; minimum: LocalDate }>();
     for (const l of schedule.links) {
       const p = activities[l.predecessor];
       const s = activities[l.successor];
       if (!p || !s || p === s) continue;
-      const target = addDays(l.from === 'start' ? p.start : activityFinish(p, calendar), l.lagCalendarDays);
-      const required =
-        l.to === 'start' ? nextWorkday(target, calendar) : addWorkdays(nextWorkday(target, calendar), -(s.durationDays - 1), calendar);
-      const gap = signedGap(p, s, calendar);
-      const wanted = signedGap(p, { start: required }, calendar);
-      if (wanted > gap) linkStats.relaxed++;
-      const lag = Math.min(wanted, gap);
+      const real = previsionLinkType(l);
+      const fit = fitLinkLag(real, p, s, calendar);
+      if (fit.shortfall > 0) linkStats.relaxed++;
+      const candidate = { p, s, type: real.type, lag: fit.lagDays, minimum: fit.minimumStart };
       const key = `${p.id}|${s.id}`;
       const same = pairs.get(key);
+      // O banco aceita uma ligação por par: dos vínculos repetidos (o mesmo par com dois tipos), fica o mais
+      // exigente, o que pede o início mais tarde à sucessora; no empate, o primeiro.
       if (same) {
         linkStats.merged++;
-        same.lag = Math.max(same.lag, lag);
-      } else pairs.set(key, { p, s, lag });
+        if (candidate.minimum > same.minimum) pairs.set(key, candidate);
+      } else pairs.set(key, candidate);
     }
-    for (const { p, s, lag } of pairs.values()) link(p, s, lag, p.serviceId === s.serviceId ? 'crew' : 'fs');
+    for (const { p, s, type, lag } of pairs.values()) {
+      linkStats.types[type]++;
+      // "Equipe segue" é sempre término → início (regra 21, e a migração 0079 recusa outra): o mesmo serviço de um
+      // local ao outro com outro tipo entra como ligação comum, com o tipo dele.
+      link(p, s, lag, p.serviceId === s.serviceId && type === 'TI' ? 'crew' : 'fs', type);
+    }
   } else {
     const byService = groupBy(activities, a => a.serviceId);
     for (const list of byService.values()) {
@@ -773,7 +829,7 @@ function immediatePredecessors(list: LobActivity[], calendar?: LobCalendar): [Lo
  * frequente no Prevision (dias úteis dele, sem os feriados). Serviço que ficaria sem predecessora
  * passa a depender do serviço inicial, porque o lançamento aceita um só. */
 function deriveFlows(
-  activities: LobActivity[],
+  activities: LocatedActivity[],
   localOrder: PrevisionImport['localOrder'],
   workDaysOf: Map<string, number>,
   services: LobService[],

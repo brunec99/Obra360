@@ -2,6 +2,7 @@ import type { DailyEquipmentStatus, DailyShiftKey, DailyWeather } from '@/domain
 import type { LocalDate } from '@/domain/entities';
 import type { ChecklistFrequency } from '@/domain/equipment-checklist';
 import type { LobBaselineDuration, LobDuration } from '@/domain/lob-agent-summary';
+import type { LobMilestoneSummary } from '@/domain/lob-milestone-report';
 import type { LobPerformanceStatus } from '@/domain/lob-performance';
 import type { PendingTag } from '@/domain/pending-board';
 import type { StockEntryBlock } from '@/domain/stock-entry-report';
@@ -253,6 +254,10 @@ export interface LobBlock {
   planDuration?: LobDuration;
   /** Duração da linha de base do IDP (a mesma de `baselineName`), com o nome; ausente sem linha de base manual. */
   baselineDuration?: LobBaselineDuration;
+  /** Marcos (16/12/2026, pedido da Giovanna, regra 20 do modelo): os próximos em aberto (até cinco, depois "e mais N"),
+   * os atrasados e os cumpridos no período, na data de referência do quadro (o fim do período, ou hoje se ele ainda
+   * não chegou). Ausente na obra sem marco. Marco não pesa: nada daqui entra no real, no planejado nem no IDP. */
+  milestones?: LobMilestoneSummary;
 }
 
 /** Custo (01/12/2026, pedido do usuário "prazo, custo, qualidade e SST"): o orçamento apropriado nos pacotes da

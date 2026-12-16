@@ -259,9 +259,10 @@ export function FlowSyncDialog({
           </div>
         )}
         <p className="text-xs leading-5 text-slate-500">
-          Só vai para a obra o que mudou no fluxo; o que foi ajustado à mão na Linha de Balanço fica. Blocos já iniciados não mudam de
-          duração. As sucessoras andam para frente quando preciso; duração menor abre folga, que o botão “Remover folgas” fecha. Antes de
-          gravar, o sistema guarda a linha de base automática “Antes de atualizar pelo fluxo”.
+          Só vai para a obra o que mudou no fluxo (durações, predecessoras, esperas e tipos de ligação); o que foi ajustado à mão na Linha
+          de Balanço fica. Blocos já iniciados não mudam de duração. As sucessoras andam para frente quando preciso; duração menor abre
+          folga, que o botão “Remover folgas” fecha. Antes de gravar, o sistema guarda a linha de base automática “Antes de atualizar pelo
+          fluxo”.
         </p>
       </div>
 

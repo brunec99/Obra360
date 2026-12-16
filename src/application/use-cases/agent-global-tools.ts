@@ -21,7 +21,7 @@ import {
   type LobData,
   type LobMeasurementItem,
 } from '../../domain/lob';
-import { lobDurations, lobDurationsText } from '../../domain/lob-agent-summary';
+import { lobDurations, lobDurationsText, lobMilestoneReportLines } from '../../domain/lob-agent-summary';
 import {
   formatIdp,
   IDP_CURRENT_HINT,
@@ -360,7 +360,7 @@ const VAGOES_SPEC: AgentToolSpec = {
 const LOB_SPEC: AgentToolSpec = {
   name: 'consultar_lob',
   description:
-    'Linha de Balanço da obra (aba 1.1, visão padrão "Linha de Balanço": blocos por serviço × local, medidos em rodadas): a duração da linha de base (a mesma do IDP) e a do planejamento atual, em meses corridos, como os cartões da aba; avanço físico medido × previsto para hoje da obra e de cada serviço, o esperado para hoje pela linha de base (a mesma do IDP), o IDP (índice de desempenho de prazo = % físico real ÷ % físico planejado na última medição fechada, contra a linha de base manual mais recente ou o cronograma atual; 1,00 ou mais em dia, 0,90 a 0,99 atenção, abaixo de 0,90 atrasado) da obra e de cada serviço, e, quando há linha de base, o IDP sobre o previsto da obra (o mesmo real ÷ o previsto pelo cronograma atual na mesma data; o principal é o da linha de base), blocos atrasados com o atraso em dias úteis e o motivo informado na medição, e a última medição fechada. Avanço, previsto e IDP vêm no mesmo peso, dito no texto: por custo quando todos os pacotes de serviço com blocos têm custo apropriado, senão pela duração; no peso por custo, desde 15/12/2026, o custo indireto (itens do orçamento sem pacote) entra em partes iguais entre os pacotes com blocos (valores em reais não saem desta ferramenta). Repartir um item entre vários pacotes se faz na tela, botão "Ratear" da visão Custos. Traz também as 10 alterações mais recentes do histórico da Linha de Balanço: quem alterou, o que mudou, quando e quantos blocos (o histórico conta desde 25/11/2026; medições não entram, e custos aparecem só como contagem). Só lê: mover o pacote, editar o pacote ou mudar datas não se faz pelo chat; oriente a pessoa a usar a tela (chave "Arrastar: Pacote | Bloco" e botão "Editar o pacote"). Para a lista de serviços com início, fim e local do primeiro bloco (a que dá o nome exato para ligar uma restrição) e para o plano do Planejador (serviço por pavimentos), use listar_servicos_macro.',
+    'Linha de Balanço da obra (aba 1.1, visão padrão "Linha de Balanço": blocos por serviço × local, medidos em rodadas): a duração da linha de base (a mesma do IDP) e a do planejamento atual, em meses corridos, como os cartões da aba; avanço físico medido × previsto para hoje da obra e de cada serviço, o esperado para hoje pela linha de base (a mesma do IDP), o IDP (índice de desempenho de prazo = % físico real ÷ % físico planejado na última medição fechada, contra a linha de base manual mais recente ou o cronograma atual; 1,00 ou mais em dia, 0,90 a 0,99 atenção, abaixo de 0,90 atrasado) da obra e de cada serviço, e, quando há linha de base, o IDP sobre o previsto da obra (o mesmo real ÷ o previsto pelo cronograma atual na mesma data; o principal é o da linha de base), blocos atrasados com o atraso em dias úteis e o motivo informado na medição, e a última medição fechada. Desde 16/12/2026, também os marcos (blocos de duração zero, num local ou na "Obra inteira"; não pesam no avanço nem no IDP): dia, nome, local, prazo e situação (cumprido em dd/mm, dentro do prazo, N d.u. além do prazo, atrasado, sem prazo), os em aberto primeiro; e, quando alguma ligação não é TI (término → início), a contagem por tipo (II início → início, TT término → término, IT início → término) e essas ligações com a espera ("II+4"). Avanço, previsto e IDP vêm no mesmo peso, dito no texto: por custo quando todos os pacotes de serviço com blocos têm custo apropriado, senão pela duração; no peso por custo, desde 15/12/2026, o custo indireto (itens do orçamento sem pacote) entra em partes iguais entre os pacotes com blocos (valores em reais não saem desta ferramenta). Repartir um item entre vários pacotes se faz na tela, botão "Ratear" da visão Custos. Traz também as 10 alterações mais recentes do histórico da Linha de Balanço: quem alterou, o que mudou, quando e quantos blocos (o histórico conta desde 25/11/2026; medições não entram, e custos aparecem só como contagem). Só lê: mover o pacote, editar o pacote ou mudar datas não se faz pelo chat; oriente a pessoa a usar a tela (chave "Arrastar: Pacote | Bloco" e botão "Editar o pacote"). Para a lista de serviços com início, fim e local do primeiro bloco (a que dá o nome exato para ligar uma restrição) e para o plano do Planejador (serviço por pavimentos), use listar_servicos_macro.',
   input_schema: { type: 'object', properties: { obra: OBRA_INPUT }, additionalProperties: false },
 };
 
@@ -766,6 +766,9 @@ export function lobReport(lob: LobData, work: AgentWorkRef, today: string): stri
     );
   }
 
+  // Marcos e tipos de ligação (16/12/2026, regras 20 a 22 do modelo da Giovanna).
+  lines.push(...lobMilestoneReportLines(data, today));
+
   if (lateBlocks.length) {
     const causes = delayCauses(lob, today);
     const ranked = lateBlocks
@@ -787,7 +790,7 @@ const lateLine = (
   today: string,
   calendar?: LobCalendar,
 ) =>
-  `- ${serviceName.get(a.serviceId) ?? '?'} · ${localName.get(a.localId) ?? '?'} | previsto ${pct(plannedPercent(a, today, calendar))} | medido ${pct(measured[a.id] ?? 0)} | atraso de ${plural(days, 'dia útil', 'dias úteis')}${causes.get(a.id) ? ` | motivo: ${causes.get(a.id)}` : ''}`;
+  `- ${serviceName.get(a.serviceId) ?? '?'} · ${a.localId === null ? 'Obra inteira' : (localName.get(a.localId) ?? '?')} | previsto ${pct(plannedPercent(a, today, calendar))} | medido ${pct(measured[a.id] ?? 0)} | atraso de ${plural(days, 'dia útil', 'dias úteis')}${causes.get(a.id) ? ` | motivo: ${causes.get(a.id)}` : ''}`;
 
 /** "25/11/2026 14:03" no fuso das obras; carimbo inválido volta como veio. */
 const stampOf = (value: string) => (Number.isNaN(Date.parse(value)) ? value : formatTimestamp(value).replace(',', ''));

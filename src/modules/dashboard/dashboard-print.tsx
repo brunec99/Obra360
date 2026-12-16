@@ -32,6 +32,7 @@ import {
   DetailColumn,
   detailFlowItem,
   HeadcountPanel,
+  LobMilestonesPanel,
   ProductionPanel,
   RestrictionsPanel,
   SafetyPanel,
@@ -73,7 +74,10 @@ import { supplyDetailItems, SupplyPanel, useSupplyPanel } from './panels/supply-
  * Restrições, a folha "Suprimentos da obra" (o retrato de hoje do cronograma de suprimentos da obra, para quem tem o
  * módulo Suprimentos ou o Longo prazo e só na obra que está no cronograma) e, quando as listas passam do que a folha
  * mostra, as folhas "Suprimentos da obra · listas completas" (`supplyDetailItems` + `flowSheets`). A impressão espera
- * também por esse quadro. */
+ * também por esse quadro.
+ *
+ * 16/12/2026 (marcos da Linha de Balanço, regra 20 do modelo da Giovanna): logo depois da folha da Linha de Balanço, a
+ * folha "Linha de Balanço · próximos marcos", só na obra com marco (`LobMilestonesPanel`). */
 
 /** Espera máxima pelos quadros (plano de longo prazo, terminalidade, ranking) antes de imprimir assim mesmo. */
 const PANELS_TIMEOUT_MS = 10000;
@@ -343,6 +347,20 @@ export function DashboardPrint({ workId, filters }: { workId: string; filters: P
       </Sheet>
     ));
   }
+  // Próximos marcos da Linha de Balanço (16/12/2026, pedido da Giovanna, regra 20 do modelo): folha própria, só na obra
+  // com marco, porque a folha de cima tem altura fixa e o quadro da Linha de Balanço já a enche. A lista é curta (até
+  // cinco marcos, "e mais N" e os cumpridos no período), então cabe numa folha sempre.
+  const lobWithMilestones = balance?.lob?.milestones ? balance.lob : undefined;
+  if (lobWithMilestones)
+    sheets.push((page, total) => (
+      <Sheet key="marcos">
+        <Head dash={dash} title="LINHA DE BALANÇO · PRÓXIMOS MARCOS" filters={filtersLine} />
+        <div className="dsh-row" style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)' }}>
+          <LobMilestonesPanel lob={lobWithMilestones} ctx={ctx} />
+        </div>
+        <Foot dash={dash} page={page} total={total} generated={generated} />
+      </Sheet>
+    ));
   if (supplyData) {
     sheets.push((page, total) => (
       <Sheet key="suprimentos">

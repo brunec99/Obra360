@@ -4,13 +4,20 @@
  *
  * Funções puras: a folha (`lob-print.tsx`) só desenha o que sai daqui. O papel e as medidas são os da
  * impressão do médio prazo (A3 deitada, `print-layout.ts`), e as alturas das faixas são fixas, então a
- * altura de cada local é uma conta, não uma medição. */
+ * altura de cada local é uma conta, não uma medição.
+ *
+ * Marcos (16/12/2026, pedido da Giovanna, regras 17 a 19 do modelo): saem como na tela. O marco num local é um
+ * losango no fim do dia dele, no meio da linha, sem repartir a linha em faixas; o da obra inteira é uma linha
+ * tracejada por todos os locais da folha, com o nome numa faixa estreita logo abaixo da régua. Passou do prazo:
+ * vermelho, com "+N d.u.". */
 import {
   activityEnd,
   activityFinish,
   baselineEntryFinish,
+  deadlineDelay,
   formatMonths,
   isLate,
+  isMilestone,
   type LobActivity,
   type LobBaseline,
   type LobCalendar,
@@ -22,7 +29,7 @@ import {
 } from '@/domain/lob';
 import { addDays, daysBetween } from '@/domain/long-term-plan';
 import { SHEET_H, SHEET_W } from '@/modules/medio-prazo/print-layout';
-import { TODAY_REACH_DAYS, assignLanes, orderedLocals } from './lob-model';
+import { TODAY_REACH_DAYS, WHOLE_WORK_NAME, assignLanes, orderedLocals } from './lob-model';
 
 export { PRINT_MARGIN_MM, PRINT_PAPER, SHEET_H, SHEET_W, mixWhite } from '@/modules/medio-prazo/print-layout';
 
@@ -56,6 +63,10 @@ export const QUARTERS_AFTER_MONTHS = 30;
 /** Regra 6: o nome do serviço entra no bloco a partir de 7 letras (≈ 5,2 px por letra a 8,5 px, negrito). */
 export const LABEL_MIN_CHARS = 7;
 const CHAR_W = 5.2;
+/** Faixa dos marcos da obra inteira, abaixo da régua (só quando há algum no período), e a meia diagonal do
+ * losango do marco num local. */
+export const MILESTONE_STRIP_H = 16;
+export const MILESTONE_R = 4.5;
 
 // ─── Período e régua ────────────────────────────────────────────────────────────
 
@@ -153,6 +164,8 @@ export function printRuler(window: PrintWindow, width = PLOT_W): PrintRuler {
 
 export interface PrintBlock {
   id: LobId;
+  /** Barra (bloco) ou losango (marco num local, 16/12/2026). No losango, a caixa é o quadrado dele. */
+  shape: 'bar' | 'diamond';
   x: number;
   width: number;
   /** Topo e altura dentro da linha do local. */
@@ -167,6 +180,18 @@ export interface PrintBlock {
   critical: boolean;
   /** Regra 7: o traço da linha de base, embaixo do bloco; ausente sem linha de base ou sem o bloco nela. */
   baseline?: { x: number; width: number };
+  /** Dias úteis que o marco passou do prazo (regra 19 do modelo de 16/12/2026); 0 sem prazo ou dentro dele. */
+  overdue: number;
+}
+/** Marco da obra inteira (16/12/2026): a linha tracejada em `x`, com o nome que cabe até o próximo. */
+export interface PrintWholeWork {
+  id: LobId;
+  x: number;
+  label: string;
+  color: string;
+  measured: number;
+  late: boolean;
+  overdue: number;
 }
 export interface PrintRow {
   local: LobLocal;
@@ -184,6 +209,10 @@ export interface PrintChart {
   /** Uma folha por grupo de até `LOCALS_PER_SHEET` locais, de cima (o local mais alto) para baixo. */
   sheets: PrintRow[][];
   rowHeight: number;
+  /** Marcos da obra inteira no período, da esquerda para a direita; saem em todas as folhas. */
+  wholeWork: PrintWholeWork[];
+  /** Altura da faixa deles abaixo da régua: as linhas dos locais começam em `stripH` (0 sem marco da obra). */
+  stripH: number;
   /** Regra 11: hoje e as medições fechadas, dentro do período. */
   todayX?: number;
   measurements: PrintMarker[];
@@ -201,11 +230,30 @@ export interface PrintChartInput {
   measurementDates?: { number: number; date: LocalDate }[];
 }
 
-/** Blocos à vista pelos filtros da tela (regra 4), com início e último dia trabalhado. */
+/** Blocos à vista pelos filtros da tela (regra 4), com início e último dia trabalhado. O marco da obra inteira
+ * (sem local) vale para todos os locais: entra com qualquer filtro de locais, como na tela. */
 export function visibleActivities(input: Pick<PrintChartInput, 'data' | 'hiddenServiceIds' | 'visibleLocalIds'>): LobActivity[] {
   const locals = new Set(orderedLocals(input.data.locals, input.visibleLocalIds).map(l => l.id));
   const services = new Set(input.data.services.map(s => s.id));
-  return input.data.activities.filter(a => locals.has(a.localId) && services.has(a.serviceId) && !input.hiddenServiceIds?.has(a.serviceId));
+  return input.data.activities.filter(
+    a =>
+      (a.localId === null ? locals.size > 0 : locals.has(a.localId)) &&
+      services.has(a.serviceId) &&
+      !input.hiddenServiceIds?.has(a.serviceId),
+  );
+}
+/** Centro do marco: o fim do dia dele, como na tela (regra 18). */
+const milestoneDay = (start: LocalDate) => addDays(start, 1);
+/** O texto do marco da obra inteira na folha: "Fim da estrutura · 30/04 · +3 d.u.", encolhido até `room` px
+ * (≈ 4,9 px por letra a 8,5 px em negrito); o atraso fica, o nome encolhe; sem espaço, só o atraso ou nada. */
+export function printWholeWorkLabel(name: string, day: LocalDate, overdue: number, room: number): string {
+  const late = overdue > 0 ? ` · +${overdue} d.u.` : '';
+  const chars = Math.floor(room / 4.9);
+  const full = `${name} · ${day.slice(8, 10)}/${day.slice(5, 7)}${late}`;
+  if (full.length <= chars) return full;
+  const withName = chars - late.length;
+  if (withName >= 4) return `${name.slice(0, withName - 1)}…${late}`;
+  return overdue > 0 && chars >= late.length - 3 ? `+${overdue} d.u.` : '';
 }
 
 export function printChart(input: PrintChartInput): PrintChart {
@@ -234,22 +282,31 @@ export function printChart(input: PrintChartInput): PrintChart {
   const chunks: LobLocal[][] = [];
   for (let i = 0; i < locals.length; i += LOCALS_PER_SHEET) chunks.push(locals.slice(i, i + LOCALS_PER_SHEET));
   if (!chunks.length) chunks.push([]);
-  const rowHeight = Math.min(ROW_MAX_H, ROWS_H / Math.max(1, Math.min(LOCALS_PER_SHEET, locals.length)));
 
   const serviceById = new Map(input.data.services.map(s => [s.id, s]));
   const byLocal = new Map<LobId, LobActivity[]>();
+  const whole: LobActivity[] = [];
   for (const a of activities) {
     const finish = activityFinish(a, calendar);
     if (finish < window.start || a.start > window.end) continue;
+    if (a.localId === null) {
+      whole.push(a);
+      continue;
+    }
     const list = byLocal.get(a.localId);
     if (list) list.push(a);
     else byLocal.set(a.localId, [a]);
   }
+  // A faixa dos marcos da obra inteira tira a altura dela das linhas dos locais.
+  const stripH = whole.length && locals.length ? MILESTONE_STRIP_H : 0;
+  const rowHeight = Math.min(ROW_MAX_H, (ROWS_H - stripH) / Math.max(1, Math.min(LOCALS_PER_SHEET, locals.length)));
+  const overdueOf = (a: LobActivity) => (a.deadline ? deadlineDelay(a, calendar) : 0);
   const withBaseline = !!input.baseline;
   const sheets = chunks.map(chunk =>
     chunk.map((local, index): PrintRow => {
-      const list = byLocal.get(local.id) ?? [];
-      // Serviços simultâneos no mesmo local repartem a altura em faixas, como na tela.
+      const all = byLocal.get(local.id) ?? [];
+      // Serviços simultâneos no mesmo local repartem a altura em faixas, como na tela; o marco não entra nas faixas.
+      const list = all.filter(a => !isMilestone(a));
       const lanes = assignLanes(
         list.map(a => ({ start: a.start, end: activityEnd(a, calendar), order: serviceById.get(a.serviceId)?.orderIndex ?? 0 })),
       );
@@ -282,16 +339,61 @@ export function printChart(input: PrintChartInput): PrintChart {
           late: isLate(a, input.percents[a.id], input.today, calendar),
           critical: !!input.criticalIds?.has(a.id),
           ...(base ? { baseline: base } : {}),
+          shape: 'bar',
+          overdue: 0,
         });
       });
-      return { local, y: index * rowHeight, height: rowHeight, blocks };
+      // Marcos do local: losango no meio da linha, por cima das barras (depois delas na lista).
+      const r = Math.min(MILESTONE_R, rowHeight * 0.3);
+      for (const a of all) {
+        if (!isMilestone(a) || !inside(a.start)) continue;
+        const cx = Math.min(PLOT_W, xOf(milestoneDay(a.start)));
+        const e = baselineOf.get(a.id);
+        const service = serviceById.get(a.serviceId)!;
+        blocks.push({
+          id: a.id,
+          shape: 'diamond',
+          x: cx - r,
+          width: 2 * r,
+          y: rowHeight / 2 - r,
+          height: 2 * r,
+          color: service.color,
+          label: '',
+          measured: Math.max(0, Math.min(100, input.percents[a.id] ?? 0)),
+          late: isLate(a, input.percents[a.id], input.today, calendar),
+          critical: !!input.criticalIds?.has(a.id),
+          // A linha de base do marco é o traço curto no dia dela.
+          ...(e && inside(e.start) ? { baseline: { x: Math.min(PLOT_W, xOf(milestoneDay(e.start))) - 1, width: 2 } } : {}),
+          overdue: overdueOf(a),
+        });
+      }
+      return { local, y: stripH + index * rowHeight, height: rowHeight, blocks };
     }),
   );
+  whole.sort((a, b) => a.start.localeCompare(b.start));
+  const lineXs = whole.map(a => Math.min(PLOT_W, xOf(milestoneDay(a.start))));
+  const wholeWork: PrintWholeWork[] = stripH
+    ? whole.map((a, i) => {
+        const overdue = overdueOf(a);
+        const room = (i + 1 < lineXs.length ? lineXs[i + 1] : PLOT_W) - lineXs[i] - 8;
+        return {
+          id: a.id,
+          x: lineXs[i],
+          label: printWholeWorkLabel(serviceById.get(a.serviceId)?.name ?? WHOLE_WORK_NAME, a.start, overdue, room),
+          color: serviceById.get(a.serviceId)?.color ?? '#59738a',
+          measured: Math.max(0, Math.min(100, input.percents[a.id] ?? 0)),
+          late: isLate(a, input.percents[a.id], input.today, calendar),
+          overdue,
+        };
+      })
+    : [];
   return {
     window,
     ruler,
     sheets,
     rowHeight,
+    wholeWork,
+    stripH,
     ...(inside(input.today) ? { todayX: xOf(input.today) } : {}),
     measurements: (input.measurementDates ?? [])
       .filter(m => inside(m.date))
@@ -313,7 +415,8 @@ export interface PrintPackage {
 }
 
 /** Cada serviço com blocos à vista, na ordem da obra (a do fluxo): primeiro início, último término e o %
- * medido pesado pela duração. */
+ * medido pesado pela duração. Serviço só de marcos (16/12/2026): a duração é zero, então o % é a parte dos
+ * marcos cumpridos (o marco não pesa no avanço da obra, regra 20, mas o quadro mostra quantos já foram). */
 export function printPackages(
   services: LobService[],
   activities: LobActivity[],
@@ -335,7 +438,8 @@ export function printPackages(
       days += a.durationDays;
       done += a.durationDays * Math.max(0, Math.min(100, percents[a.id] ?? 0));
     }
-    rows.push({ id: s.id, name: s.name, color: s.color, start, finish, measured: days ? done / days : 0 });
+    const met = list.filter(a => (percents[a.id] ?? 0) >= 100).length;
+    rows.push({ id: s.id, name: s.name, color: s.color, start, finish, measured: days ? done / days : (100 * met) / list.length });
   }
   return rows;
 }
@@ -419,10 +523,13 @@ export function printCards(input: {
   ];
 }
 
-/** "12 serviços · 14 locais · 168 blocos · 3 atrasados · início 02/02/2026 · término 29/09/2027". */
+/** "12 serviços · 14 locais · 168 blocos · 3 marcos · 3 atrasados · início 02/02/2026 · término 29/09/2027". Os
+ * marcos (16/12/2026) contam à parte dos blocos, e os atrasados juntam os dois. */
 export function printSummary(chart: PrintChart, packages: PrintPackage[]): string {
   const rows = chart.sheets.flat();
-  const blocks = rows.flatMap(r => r.blocks);
+  const all = rows.flatMap(r => r.blocks);
+  const blocks = all.filter(b => b.shape === 'bar');
+  const milestones = all.length - blocks.length + chart.wholeWork.length;
   const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
   const start = packages.reduce<LocalDate | undefined>((m, p) => (!m || p.start < m ? p.start : m), undefined);
   const finish = packages.reduce<LocalDate | undefined>((m, p) => (!m || p.finish > m ? p.finish : m), undefined);
@@ -430,7 +537,8 @@ export function printSummary(chart: PrintChart, packages: PrintPackage[]): strin
     n(packages.length, 'serviço', 'serviços'),
     n(rows.length, 'local', 'locais'),
     n(blocks.length, 'bloco', 'blocos'),
-    n(blocks.filter(b => b.late).length, 'atrasado', 'atrasados'),
+    ...(milestones ? [n(milestones, 'marco', 'marcos')] : []),
+    n(all.filter(b => b.late).length + chart.wholeWork.filter(w => w.late).length, 'atrasado', 'atrasados'),
     ...(start ? [`início ${formatDay(start)}`] : []),
     ...(finish ? [`término ${formatDay(finish)}`] : []),
   ].join(' · ');

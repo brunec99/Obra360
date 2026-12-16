@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { activityFinish, cascade, type LobLocal } from '../src/domain/lob';
+import { activityFinish, cascade, linkLabel, linkMinimumStart, type LobCalendar, type LobLocal } from '../src/domain/lob';
 import type { MspdiProject, MspdiTask } from '../src/domain/mspdi-import';
 import {
   buildPrevisionImport,
   detachFlowIds,
+  fitLinkLag,
   localGroup,
   previsionApiCalendar,
+  previsionLinkType,
   readPrevisionApiSchedule,
   readPrevisionSchedule,
   type PrevisionApiProject,
@@ -319,9 +321,9 @@ function apiProject(over: Partial<PrevisionApiProject> = {}): PrevisionApiProjec
       activity('a2', 's1', 'f2', '2026-11-09', '2026-11-13', 5, 40, [after('a1')]),
       // Atravessa o feriado de 20/11: 5 dias úteis de 16/11 a 23/11.
       activity('a3', 's1', 'f3', '2026-11-16', '2026-11-23', 5, 0, [after('a2')]),
-      // Cura de 10 dias corridos depois da estrutura do térreo (06/11 + 10 = 16/11).
-      activity('b1', 's2', 'f1', '2026-11-16', '2026-11-19', 4, 0, [after('a1', 10)]),
-      // Início → início com a alvenaria do térreo, 7 dias corridos depois, e folga real maior.
+      // Cura de 6 dias úteis depois da estrutura do térreo (06/11 + 6 dias úteis = 16/11).
+      activity('b1', 's2', 'f1', '2026-11-16', '2026-11-19', 4, 0, [after('a1', 6)]),
+      // Início → início com a alvenaria do térreo, 7 dias úteis depois, e folga real maior.
       activity('b2', 's2', 'f2', '2026-11-30', '2026-12-03', 4, 0, [
         { predecessorId: 'b1', baseAttribute: 'start_at', precedenceAttribute: 'start', timeOperation: 'after', delay: 7 },
         after('a2'),
@@ -385,7 +387,7 @@ test('API: recusa cronograma Gantt e avisa atividade sem lote, sem datas ou repe
   assert.match(schedule.warnings.join('\n'), /1 dependência/);
 });
 
-test('API: dependências reais, com a espera em dias úteis e sem mover nenhum bloco', () => {
+test('API: dependências reais com o tipo do Prevision, a espera em dias úteis e sem mover nenhum bloco', () => {
   const project = apiProject();
   const calendar = previsionApiCalendar(project);
   const result = buildPrevisionImport(readPrevisionApiSchedule(project, calendar), options({ calendar, withFlows: false }));
@@ -394,17 +396,17 @@ test('API: dependências reais, com a espera em dias úteis e sem mover nenhum b
     const a = result.activities.find(x => x.id === id)!;
     return `${result.services.find(s => s.id === a.serviceId)!.name.slice(0, 3)}/${result.localOrder.find(l => l.local.id === a.localId)!.local.name}`;
   };
-  const deps = result.dependencies.map(d => `${name(d.predecessorId)} → ${name(d.successorId)} ${d.kind} ${d.lagDays}`).sort();
+  const deps = result.dependencies.map(d => `${name(d.predecessorId)} → ${name(d.successorId)} ${d.kind} ${linkLabel(d)}`).sort();
   assert.deepEqual(deps, [
-    // Início → início + 7 dias corridos pede 23/11; a alvenaria do térreo libera em 23/11 (20/11 é feriado): espera 0.
-    'ALV/Térreo → ALV/2º pavto crew 0',
-    'EST/2º pavto → ALV/2º pavto fs 0',
-    'EST/2º pavto → EST/3º pavto crew 0',
-    // 10 dias corridos depois de 06/11 = 16/11: cinco dias úteis depois do fim da estrutura.
-    'EST/Térreo → ALV/Térreo fs 5',
-    'EST/Térreo → EST/2º pavto crew 0',
+    // Início → início + 7 dias úteis (16/12/2026, tipo real): II+7, e o mesmo serviço com outro tipo não é "equipe segue".
+    'ALV/Térreo → ALV/2º pavto fs II+7',
+    'EST/2º pavto → ALV/2º pavto fs TI',
+    'EST/2º pavto → EST/3º pavto crew TI',
+    // Término + 6 dias úteis depois de 06/11 = 16/11: TI com cinco dias úteis de espera.
+    'EST/Térreo → ALV/Térreo fs TI+5',
+    'EST/Térreo → EST/2º pavto crew TI',
   ]);
-  assert.deepEqual(result.stats.links, { total: 5, merged: 0, relaxed: 0 });
+  assert.deepEqual(result.stats.links, { total: 5, merged: 0, relaxed: 0, types: { TI: 4, II: 1, TT: 0, IT: 0 } });
   assert.equal(cascade(result.activities, result.dependencies, calendar).length, 0);
   // A duração é a do Prevision (o feriado não conta) e o término fica na mesma data.
   const top = result.activities.find(a => name(a.id) === 'EST/3º pavto')!;
@@ -426,10 +428,91 @@ test('API: espera maior que a folga real é reduzida, e par repetido fica com a 
   ];
   const calendar = previsionApiCalendar(project);
   const result = buildPrevisionImport(readPrevisionApiSchedule(project, calendar), options({ calendar, withFlows: false }));
-  assert.deepEqual(result.stats.links, { total: 6, merged: 1, relaxed: 1 });
+  assert.deepEqual(result.stats.links, { total: 6, merged: 1, relaxed: 1, types: { TI: 4, II: 1, TT: 0, IT: 0 } });
   const first = result.activities[0];
   const second = result.activities[1];
   const dep = result.dependencies.find(d => d.predecessorId === first.id && d.successorId === second.id)!;
-  assert.equal(dep.lagDays, 0);
+  // O término → início pede mais que o início → início: fica ele, reduzido à folga real.
+  assert.deepEqual([dep.type, dep.lagDays, dep.kind], ['TI', 0, 'crew']);
+  assert.equal(cascade(result.activities, result.dependencies, calendar).length, 0);
+});
+
+// ─── Tipos reais das ligações do Prevision (16/12/2026, regra 24 do modelo da Giovanna) ─────────
+
+test('tipo do vínculo do Prevision: término + 1 é TI sem espera; nos outros três a defasagem é a espera', () => {
+  const t = (from: 'start' | 'finish', to: 'start' | 'finish', delayDays: number) => previsionLinkType({ from, to, delayDays });
+  assert.deepEqual(t('finish', 'start', 1), { type: 'TI', lagDays: 0 });
+  assert.deepEqual(t('finish', 'start', 6), { type: 'TI', lagDays: 5 });
+  // Término + 0: a sucessora começa no último dia da predecessora.
+  assert.deepEqual(t('finish', 'start', 0), { type: 'TI', lagDays: -1 });
+  assert.deepEqual(t('start', 'start', 3), { type: 'II', lagDays: 3 });
+  assert.deepEqual(t('finish', 'finish', 0), { type: 'TT', lagDays: 0 });
+  assert.deepEqual(t('finish', 'finish', 2), { type: 'TT', lagDays: 2 });
+  assert.deepEqual(t('start', 'finish', 5), { type: 'IT', lagDays: 5 });
+  // "Antes" (defasagem negativa) vira antecipação.
+  assert.deepEqual(t('finish', 'start', -2), { type: 'TI', lagDays: -3 });
+  assert.deepEqual(t('start', 'start', -2), { type: 'II', lagDays: -2 });
+  assert.deepEqual(t('finish', 'finish', -1), { type: 'TT', lagDays: -1 });
+  assert.deepEqual(t('start', 'finish', -1), { type: 'IT', lagDays: -1 });
+});
+
+test('o tipo convertido impõe à sucessora a mesma data que o Prevision, em dias úteis do calendário', () => {
+  // Predecessora de segunda 02/11 a sexta 06/11; sucessora de 3 dias.
+  const pred = { start: '2026-11-02', durationDays: 5 };
+  const minimum = (from: 'start' | 'finish', to: 'start' | 'finish', delayDays: number, calendar?: LobCalendar) =>
+    linkMinimumStart(previsionLinkType({ from, to, delayDays }), pred, 3, calendar);
+  // Término + 1: segunda 09/11. Início + 2: quarta 04/11.
+  assert.equal(minimum('finish', 'start', 1), '2026-11-09');
+  assert.equal(minimum('start', 'start', 2), '2026-11-04');
+  // Término → término + 0: a sucessora termina na sexta 06/11, então começa na quarta 04/11.
+  assert.equal(minimum('finish', 'finish', 0), '2026-11-04');
+  // Início → término + 4: termina na sexta 06/11 (segunda 02/11 + 4 dias úteis).
+  assert.equal(minimum('start', 'finish', 4), '2026-11-04');
+  // A defasagem conta dias úteis: com feriado na terça 10/11, término + 6 cai na terça 17/11.
+  assert.equal(minimum('finish', 'start', 6, { weekdays: [1, 2, 3, 4, 5], holidays: ['2026-11-10'] }), '2026-11-17');
+  // Antecipação: término − 2 = quarta 04/11 (dois dias úteis antes da sexta).
+  assert.equal(minimum('finish', 'start', -2), '2026-11-04');
+});
+
+test('espera que cabe nas datas: reduzida até a sucessora cumprir, com a folga no tipo da ligação', () => {
+  const pred = { start: '2026-11-02', durationDays: 5 };
+  // II+7 pede quarta 11/11; a sucessora começa na segunda 09/11: faltam 2 dias úteis, a espera vira 5.
+  assert.deepEqual(fitLinkLag({ type: 'II', lagDays: 7 }, pred, { start: '2026-11-09', durationDays: 3 }), {
+    lagDays: 5,
+    shortfall: 2,
+    minimumStart: '2026-11-11',
+    slack: 5,
+  });
+  // TT+0 com folga: a sucessora termina dois dias úteis depois do que pede; a espera fica, e a folga é 2.
+  assert.deepEqual(fitLinkLag({ type: 'TT', lagDays: 0 }, pred, { start: '2026-11-06', durationDays: 3 }), {
+    lagDays: 0,
+    shortfall: 0,
+    minimumStart: '2026-11-04',
+    slack: 2,
+  });
+});
+
+test('API: os quatro tipos entram como no Prevision, e nada se move', () => {
+  const project = apiProject();
+  const link = (predecessorId: string, baseAttribute: string, precedenceAttribute: string, delay: number, timeOperation = 'after') => ({
+    predecessorId,
+    baseAttribute,
+    precedenceAttribute,
+    timeOperation,
+    delay,
+  });
+  // A alvenaria do 2º termina depois da estrutura do 3º (TT+0: 23/11; ela termina em 03/12, com folga) e 12 dias úteis
+  // depois de a alvenaria do térreo começar (IT+12: 16/11 + 12 dias úteis, com o feriado de 20/11 = 03/12, justo).
+  project.activities[4].predecessors = [
+    link('a3', 'end_at', 'end', 0),
+    link('b1', 'start_at', 'end', 12),
+    link('a2', 'end_at', 'start', 1, 'after'),
+  ];
+  const calendar = previsionApiCalendar(project);
+  const result = buildPrevisionImport(readPrevisionApiSchedule(project, calendar), options({ calendar, withFlows: false }));
+  const b2 = result.activities[4];
+  const into = result.dependencies.filter(d => d.successorId === b2.id).map(d => linkLabel(d));
+  assert.deepEqual(into.sort(), ['IT+12', 'TI', 'TT']);
+  assert.deepEqual(result.stats.links?.types, { TI: 4, II: 0, TT: 1, IT: 1 });
   assert.equal(cascade(result.activities, result.dependencies, calendar).length, 0);
 });

@@ -4,7 +4,7 @@ import { commitmentCompanyOf, nameKey, type BriefingLevel } from '../../domain/a
 import { isMonthlyPlan, newestPlanFirst } from '../../domain/legalization';
 import { daysBetween, floorSchedule, latestPercents, type LongTermPlanDocument } from '../../domain/long-term-plan';
 import type { LobData } from '../../domain/lob';
-import { lobAgentSummary, lobServiceSituation } from '../../domain/lob-agent-summary';
+import { lobAgentSummary, lobMilestonesText, lobServiceSituation } from '../../domain/lob-agent-summary';
 import { clampToWeek, weekLineFromTask } from '../../domain/plan-to-week';
 import { taskLocals } from '../../domain/plan-local';
 import { PPC_EXCLUDED_COMPANY, ppcLines } from '../../domain/ppc-scope';
@@ -102,7 +102,7 @@ export const AGENT_TOOL_SPECS: AgentToolSpec[] = [
   {
     name: 'listar_servicos_macro',
     description:
-      'Lista os serviços do longo prazo da obra. Primeiro a Linha de Balanço (aba 1.1, serviço × local, a visão padrão do longo prazo): cada serviço com bloco lançado, com equipe, quantos locais, início do primeiro bloco, fim do último, local do primeiro bloco, medido e previsto para hoje e situação; depois, se houver, o plano do Planejador (serviço por pavimentos). O nome do serviço, como sai aqui, é o que vai em "servico" de propor_restricoes. Use para saber quando um serviço começa (ex.: a primeira frente de elétrica, para a contratação da mão de obra) e SEMPRE antes de dizer que a obra não tem longo prazo ou que um serviço não existe nele.',
+      'Lista os serviços do longo prazo da obra. Primeiro a Linha de Balanço (aba 1.1, serviço × local, a visão padrão do longo prazo): cada serviço com bloco lançado, com equipe, quantos locais, início do primeiro bloco, fim do último, local do primeiro bloco, medido e previsto para hoje e situação; embaixo, os marcos (duração zero: nome, local ou obra inteira, dia, prazo, cumprido ou atrasado; o serviço de marco tem "marco" na situação e não tem avanço) e, quando alguma ligação não é TI, a contagem por tipo; depois, se houver, o plano do Planejador (serviço por pavimentos). O nome do serviço, como sai aqui, é o que vai em "servico" de propor_restricoes. Use para saber quando um serviço começa (ex.: a primeira frente de elétrica, para a contratação da mão de obra) e SEMPRE antes de dizer que a obra não tem longo prazo ou que um serviço não existe nele.',
     input_schema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -385,10 +385,18 @@ export function lobServicesText(lob: LobData, today: string): string | undefined
   const empty = summary.withoutBlocks.length
     ? `\nServiços cadastrados sem bloco (fora do cronograma; não podem ser ligados a restrição): ${summary.withoutBlocks.join('; ')}.`
     : '';
+  // Marcos e tipos de ligação (16/12/2026, regras 20 a 22): o marco não tem avanço, só cumprido ou não.
+  const extra = [
+    summary.milestones ? lobMilestonesText(summary.milestones) : '',
+    summary.linkTypes
+      ? `Ligações: ${summary.linkTypes} (TI término → início, II início → início, TT término → término, IT início → término).`
+      : '',
+  ].filter(Boolean);
   return [
     `Linha de Balanço (aba 1.1, serviço × local): ${count(summary.services.length, 'serviço', 'serviços')} com blocos, ${count(summary.locals, 'local', 'locais')}, ${count(summary.blocks, 'bloco', 'blocos')}; de ${dmy(summary.start)} a ${dmy(summary.finish)}. Avanço medido ${round(summary.measured)} × previsto ${round(summary.planned)} para hoje (${summary.weighting}); ${measurement}.`,
     'Para ligar uma restrição a um serviço, use em "servico" o nome exatamente como abaixo: a entrega fica no dia útil anterior ao início do serviço (o do primeiro bloco).',
     `serviço | equipe | locais | início | fim | 1º local | medido | previsto hoje | situação\n${lines.join('\n')}${cut}${empty}`,
+    ...extra,
   ].join('\n');
 }
 

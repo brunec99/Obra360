@@ -36,9 +36,11 @@ import {
   activityFinish,
   baselineFinishDate,
   closedMeasurements,
+  deadlineDelay,
   delayDays,
   formatMonths,
   isLate,
+  isMilestone,
   lobSpan,
   measuredPercents,
   normalizeName,
@@ -82,7 +84,7 @@ import { HelpNote } from '@/modules/layout/help-note';
 import { formatDate, workPath } from '@/shared/format';
 import { useLob, type LobDateChange, type LobFullResult, type LobSync } from './lob-api';
 import { LobChart, type LobZoom } from './lob-chart';
-import { CRITICAL_COLOR, ZOOM_SCALE_MAX, ZOOM_SCALE_MIN, ZOOM_SCALE_STEP, signedWorkdays } from './lob-model';
+import { CRITICAL_COLOR, WHOLE_WORK_NAME, ZOOM_SCALE_MAX, ZOOM_SCALE_MIN, ZOOM_SCALE_STEP, signedWorkdays } from './lob-model';
 import { LobTable } from './lob-table';
 import { LobTaskDialog } from './lob-task-dialog';
 import { useServiceRestrictions } from './service-restrictions';
@@ -359,13 +361,25 @@ function CheckList({
 const menuItem =
   'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50';
 
-/** Diálogo "Atrasos": os blocos cujo previsto até hoje passa do medido (regra 14). */
+/** Diálogo "Atrasos": os blocos cujo previsto até hoje passa do medido (regra 14). Marco (16/12/2026, regras 19 e
+ * 20 do modelo da Giovanna): entra o que passou do dia sem ser cumprido e o que tem a data além do prazo; no lugar
+ * dos percentuais, o dia do marco e "não cumprido"; prazo estourado (de marco ou bloco) leva "prazo dd/mm". */
 function LateDialog({
   rows,
   onSelect,
   onClose,
 }: {
-  rows: { id: string; label: string; planned: number; measured: number; delay: number }[];
+  rows: {
+    id: string;
+    label: string;
+    planned: number;
+    measured: number;
+    delay: number;
+    /** Dia do marco (só marcos). */
+    milestone?: LocalDate;
+    /** Prazo estourado (marco ou bloco). */
+    deadline?: LocalDate;
+  }[];
   onSelect: (id: string) => void;
   onClose: () => void;
 }) {
@@ -373,6 +387,8 @@ function LateDialog({
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
   }, []);
+  const milestones = rows.filter(r => r.milestone).length;
+  const overdue = rows.some(r => r.deadline);
   return (
     <dialog
       ref={dialog}
@@ -385,10 +401,16 @@ function LateDialog({
           <div>
             <p className="eyebrow">Linha de Balanço</p>
             <h3 id="lob-late-title" className="mt-1 text-base font-bold text-slate-900">
-              {plural(rows.length, 'bloco atrasado', 'blocos atrasados')}
+              {[
+                rows.length - milestones || !milestones ? plural(rows.length - milestones, 'bloco atrasado', 'blocos atrasados') : '',
+                milestones ? plural(milestones, 'marco atrasado', 'marcos atrasados') : '',
+              ]
+                .filter(Boolean)
+                .join(' e ')}
             </h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              Previsto até hoje acima do medido em 10 pontos ou mais. Clique para ver o bloco.
+              Previsto até hoje acima do medido em 10 pontos ou mais
+              {milestones || overdue ? '; marco cujo dia passou sem ser cumprido; data além do prazo' : ''}. Clique para ver o bloco.
             </p>
           </div>
           <button type="button" className="button-ghost shrink-0" onClick={() => dialog.current?.close()}>
@@ -413,9 +435,12 @@ function LateDialog({
                       {row.label}
                     </button>
                   </th>
-                  <td className="text-right tabular-nums">{row.planned}%</td>
-                  <td className="text-right tabular-nums text-danger">{row.measured}%</td>
-                  <td className="text-right tabular-nums">{plural(row.delay, 'dia útil', 'dias úteis')}</td>
+                  <td className="text-right tabular-nums">{row.milestone ? `marco ${dayMonth(row.milestone)}` : `${row.planned}%`}</td>
+                  <td className="text-right tabular-nums text-danger">{row.milestone ? 'não cumprido' : `${row.measured}%`}</td>
+                  <td className="text-right tabular-nums">
+                    {plural(row.delay, 'dia útil', 'dias úteis')}
+                    {row.deadline && <span className="block text-xs font-semibold text-danger">prazo {dayMonth(row.deadline)}</span>}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -1014,7 +1039,8 @@ function LobViewInner({ workId }: { workId: string }) {
   // ─── Derivados da obra carregada ──────────────────────────────────────────
   const services = [...data.services].sort((a, b) => a.orderIndex - b.orderIndex);
   const locals = [...data.locals].sort((a, b) => a.orderIndex - b.orderIndex);
-  const localName = (id: string) => data.locals.find(l => l.id === id)?.name ?? 'local';
+  // Marco da obra inteira (16/12/2026, regra 20 do modelo da Giovanna): sem local, aparece como "Obra inteira".
+  const localName = (id: string | null) => (id === null ? WHOLE_WORK_NAME : (data.locals.find(l => l.id === id)?.name ?? 'local'));
   const serviceName = (id: string) => data.services.find(s => s.id === id)?.name ?? 'Serviço';
   const label = (a: LobActivity) => `${serviceName(a.serviceId)} · ${localName(a.localId)}`;
   const selected = selectedId ? data.activities.find(a => a.id === selectedId) : undefined;
@@ -1450,10 +1476,10 @@ function LobViewInner({ workId }: { workId: string }) {
   const exportCsv = () => {
     const localOrder = new Map(locals.map((l, i) => [l.id, i]));
     const serviceOrder = new Map(services.map((s, i) => [s.id, i]));
+    // Marco da obra inteira (sem local) vai para o fim do CSV.
+    const orderOf = (id: string | null) => (id === null ? locals.length : (localOrder.get(id) ?? 0));
     const sorted = [...data.activities].sort(
-      (a, b) =>
-        (localOrder.get(a.localId) ?? 0) - (localOrder.get(b.localId) ?? 0) ||
-        (serviceOrder.get(a.serviceId) ?? 0) - (serviceOrder.get(b.serviceId) ?? 0),
+      (a, b) => orderOf(a.localId) - orderOf(b.localId) || (serviceOrder.get(a.serviceId) ?? 0) - (serviceOrder.get(b.serviceId) ?? 0),
     );
     const rows: (string | number)[][] = [
       ['Local', 'Serviço', 'Início', 'Término', 'Duração (dias úteis)', 'Previsto até hoje (%)', 'Medido (%)'],
@@ -1484,6 +1510,8 @@ function LobViewInner({ workId }: { workId: string }) {
     URL.revokeObjectURL(url);
   };
 
+  // Marco (16/12/2026, regras 19 e 20 do modelo da Giovanna): entra na lista quando o dia dele passou sem ser
+  // cumprido ou quando a data passou do prazo; a linha mostra o dia e, com o prazo estourado, "prazo dd/mm".
   const lateRows = lateActivities
     .map(a => ({
       id: a.id,
@@ -1491,6 +1519,8 @@ function LobViewInner({ workId }: { workId: string }) {
       planned: plannedPercent(a, today, calendar),
       measured: percents[a.id] ?? 0,
       delay: delayDays(a, percents[a.id], today, calendar),
+      ...(isMilestone(a) ? { milestone: a.start } : {}),
+      ...(a.deadline && deadlineDelay(a, calendar) > 0 ? { deadline: a.deadline } : {}),
     }))
     .sort((a, b) => b.delay - a.delay || a.label.localeCompare(b.label, 'pt-BR'));
 
@@ -1677,6 +1707,19 @@ function LobViewInner({ workId }: { workId: string }) {
             linha de base automática. <strong>Histórico</strong> lista as alterações gravadas.
           </p>
           <p>
+            <strong>Marcos.</strong> Um marco é um evento de um dia só, sem duração (habite-se, vistoria, entrega). O marco de um local
+            aparece como um losango na linha do local; o <strong>marco da obra inteira</strong> é uma linha vertical tracejada que corta
+            todos os locais, com o nome no alto. Arrasta-se como um bloco e pode ter predecessora. Com <strong>prazo</strong>, a data que
+            passa dele fica em vermelho com “+N d.u.”, e o marco entra em <strong>Atrasados</strong> (também quando o dia passou sem ser
+            cumprido). Na medição, o marco é só “cumprido” ou não, com a data real; ele não pesa no avanço físico, no IDP nem na Curva S.
+          </p>
+          <p>
+            <strong>Tipos de ligação.</strong> TI (término → início, o padrão): a sucessora só começa depois do fim da predecessora; II
+            (início → início): só começa depois do início dela; TT (término → término): só termina depois do fim dela; IT (início →
+            término): só termina depois do início dela. A espera em dias úteis afasta (+) ou sobrepõe (−). No bloco selecionado, as linhas
+            vermelhas saem do início ou do fim conforme o tipo e trazem o rótulo (por exemplo, “II+2”); o TI sem espera fica sem rótulo.
+          </p>
+          <p>
             <strong>Zoom:</strong> Semana, Mês, Trimestre ou a obra inteira na largura da tela; os botões − e + (ou Ctrl + roda do mouse
             sobre o gráfico) fazem o ajuste fino. <strong>Caminho crítico</strong> destaca os blocos sem folga: os que, se atrasarem,
             empurram o término da obra pelas dependências. <strong>Imprimir</strong> (ou Ctrl+P) monta a folha em A3 deitada com o que está
@@ -1839,9 +1882,36 @@ function LobViewInner({ workId }: { workId: string }) {
               </p>
             </div>
             <p className="text-xs tabular-nums text-slate-500">
-              {formatDate(selected.start)} → {formatDate(activityFinish(selected, calendar))} ·{' '}
-              {plural(selected.durationDays, 'dia útil', 'dias úteis')} ·{' '}
-              {plural(data.dependencies.filter(d => d.successorId === selected.id).length, 'predecessora', 'predecessoras')}
+              {isMilestone(selected) ? (
+                // Marco (16/12/2026, regra 20): um dia só, sem duração; o prazo estourado sai em vermelho (regra 19).
+                <>
+                  Marco em {formatDate(selected.start)}
+                  {selected.deadline ? (
+                    <span className={deadlineDelay(selected, calendar) > 0 ? 'font-semibold text-danger' : undefined}>
+                      {' '}
+                      · prazo {formatDate(selected.deadline)}
+                      {deadlineDelay(selected, calendar) > 0 ? ` (+${deadlineDelay(selected, calendar)} d.u.)` : ''}
+                    </span>
+                  ) : null}{' '}
+                  ·{' '}
+                  {(percents[selected.id] ?? 0) >= 100
+                    ? `cumprido${selected.actualFinish ? ` em ${formatDate(selected.actualFinish)}` : ''}`
+                    : 'a cumprir'}
+                </>
+              ) : (
+                <>
+                  {formatDate(selected.start)} → {formatDate(activityFinish(selected, calendar))} ·{' '}
+                  {plural(selected.durationDays, 'dia útil', 'dias úteis')}
+                  {selected.deadline ? (
+                    <span className={deadlineDelay(selected, calendar) > 0 ? 'font-semibold text-danger' : undefined}>
+                      {' '}
+                      · prazo {formatDate(selected.deadline)}
+                      {deadlineDelay(selected, calendar) > 0 ? ` (+${deadlineDelay(selected, calendar)} d.u.)` : ''}
+                    </span>
+                  ) : null}
+                </>
+              )}{' '}
+              · {plural(data.dependencies.filter(d => d.successorId === selected.id).length, 'predecessora', 'predecessoras')}
             </p>
             <div className="ml-auto flex items-center gap-1">
               <button type="button" className="button-secondary px-2.5 py-1.5 text-xs" onClick={() => setDetailsOpen(true)}>

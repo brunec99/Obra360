@@ -6,6 +6,8 @@ import {
   baselineEntries,
   baselineEntryEnd,
   baselineEntryFinish,
+  deadlineDelay,
+  isMilestone,
   isWorkday,
   weekday,
   type CalendarChangePreview,
@@ -55,7 +57,25 @@ export const GEOMETRY = {
   padAfter: 24,
   /** Largura mínima do bloco para receber o nome do serviço. */
   minLabelWidth: 40,
+  /** Marco num local (16/12/2026, regra 17 do modelo da Giovanna): meia diagonal do losango, em px. */
+  milestone: 5,
+  /** Faixa dos marcos da obra inteira, entre o cabeçalho do tempo e os locais: só existe quando há um à vista. */
+  strip: 20,
 } as const;
+
+/** Nome que o marco da obra inteira (sem local, regra 17) mostra no lugar do local: tabela, medição, impressão. */
+export const WHOLE_WORK_NAME = 'Obra inteira';
+/** Chave do marco da obra inteira nos mapas por local (arrasto, grupos da medição): nenhum local tem id vazio. */
+export const WHOLE_WORK_KEY = '';
+/** O "local" do marco da obra inteira nas visões que agrupam por local: fica acima do local mais alto. */
+export const WHOLE_WORK_LOCAL: LobLocal = {
+  id: WHOLE_WORK_KEY,
+  workId: '',
+  name: WHOLE_WORK_NAME,
+  orderIndex: Number.MAX_SAFE_INTEGER,
+  createdAt: '',
+  updatedAt: '',
+};
 
 /** Pixels por dia corrido em cada zoom, antes do ajuste fino (`zoomScale`). Cada nível tem mais ou
  * menos o triplo do seguinte, para a troca de visão ser evidente: numa tela de 1.100 px cabem cerca
@@ -190,15 +210,28 @@ export interface LobRow {
   /** Maior número de faixas usadas na linha (1 = nenhuma sobreposição). */
   lanes: number;
 }
+/** Como o bloco é desenhado (16/12/2026): barra (bloco com duração), losango (marco num local) ou linha
+ * vertical tracejada (marco da obra inteira, com o nome na faixa de cima). */
+export type LobBlockShape = 'bar' | 'diamond' | 'line';
 export interface LobBlock {
   activity: LobActivity;
   service: LobService;
+  /** No marco da obra inteira, que atravessa todas as linhas, o local é `WHOLE_WORK_LOCAL` e a linha é nula. */
   local: LobLocal;
-  row: LobRow;
+  row: LobRow | null;
+  shape: LobBlockShape;
+  /** A caixa do bloco: a barra; no losango, o quadrado em volta dele; na linha vertical, a cabeça dela na faixa
+   * dos marcos. É onde a dica encosta e o que o arrasto desloca. */
   x: number;
   y: number;
   w: number;
   h: number;
+  /** Onde as ligações saem e chegam (regra 22): a borda do início e a do término; no marco, as duas são o
+   * fim do dia dele (o marco "cai no último dia da predecessora", regra 18). */
+  startX: number;
+  finishX: number;
+  /** Altura das ligações: o meio da barra, o centro do losango ou a cabeça da linha vertical. */
+  cy: number;
   start: LocalDate;
   /** Fim exclusivo (primeiro dia útil livre). */
   end: LocalDate;
@@ -206,13 +239,24 @@ export interface LobBlock {
   finish: LocalDate;
   /** O bloco contra a linha de base escolhida (desvio em dias úteis, ou "novo"); ausente sem linha de base. */
   deviation?: LobBaselineDeviation;
+  /** Dias úteis que o marco passou do prazo (regra 19); 0 sem prazo ou dentro dele. */
+  overdue: number;
+  /** Só no marco da obra inteira: o nome que cabe na faixa de cima até o próximo marco (vazio quando não cabe
+   * nada: o nome fica na dica) e de que lado do traço ele fica. */
+  label?: string;
+  labelAnchor?: 'start' | 'end';
 }
 export interface LobGhost {
   activityId: string;
+  /** Barra, losango ou linha vertical, como o bloco estava na linha de base. */
+  shape: LobBlockShape;
   x: number;
   y: number;
   w: number;
   h: number;
+  /** Onde o tracejado termina (a borda direita da barra, o centro do marco) e a altura do meio dele. */
+  finishX: number;
+  cy: number;
   start: LocalDate;
   durationDays: number;
   /** Último dia trabalhado na linha de base. */
@@ -286,8 +330,15 @@ export interface LobLayout {
   width: number;
   height: number;
   rows: LobRow[];
+  /** Todos os blocos à vista, inclusive os marcos da obra inteira (`wholeWork`). */
   blocks: LobBlock[];
   blockById: Map<string, LobBlock>;
+  /** Marcos da obra inteira à vista, da esquerda para a direita (16/12/2026). */
+  wholeWork: LobBlock[];
+  /** Topo e altura da faixa desses marcos, logo abaixo do cabeçalho; altura 0 quando não há nenhum (e aí
+   * `top` é o de sempre, `GEOMETRY.top`). */
+  stripY: number;
+  stripH: number;
   ghosts: LobGhost[];
   header: LobHeader;
   /** Dias sem trabalho da janela (fins de semana e os dias do calendário da obra), com os dias
@@ -613,9 +664,33 @@ export function lobHeader(
 const drawnWidth = (xOf: (date: LocalDate) => number, start: LocalDate, finish: LocalDate) =>
   r2(Math.max(2, xOf(addDays(finish, 1)) - xOf(start) - GEOMETRY.blockGap));
 
-/** Monta o layout inteiro. Chamar dentro de um `useMemo`: percorre todos os blocos uma vez. */
+/** Centro do marco: o FIM do dia dele, onde acaba a barra de uma predecessora "término → início" que termina
+ * no mesmo dia (regra 18: ligado por TI, o marco cai no último dia da predecessora), como no modelo aprovado. */
+export const milestoneX = (xOf: (date: LocalDate) => number, day: LocalDate) => r2(xOf(addDays(day, 1)) - GEOMETRY.blockGap);
+
+/** Texto do marco da obra inteira na faixa de cima: "Fim da estrutura · 30/04", com "+N d.u." no fim quando
+ * passou do prazo (regra 19). `room` é a largura livre até o próximo marco (ou a borda): o nome encolhe com
+ * reticências, mas o atraso fica; com menos de quatro letras de espaço, sobra só o atraso (ou nada) e o nome vai
+ * para a dica. Letra de 10,5 px em negrito: ~6,2 px por caractere. */
+export function wholeWorkLabel(name: string, day: LocalDate, overdue: number, room: number): string {
+  const late = overdue > 0 ? ` · +${overdue} d.u.` : '';
+  const chars = Math.floor(room / 6.2);
+  const full = `${name} · ${shortDate(day)}${late}`;
+  if (full.length <= chars) return full;
+  const withName = chars - late.length;
+  if (withName >= 4) return `${clip(name, withName)}${late}`;
+  return overdue > 0 && chars >= late.length - 3 ? `+${overdue} d.u.` : '';
+}
+
+/** Monta o layout inteiro. Chamar dentro de um `useMemo`: percorre todos os blocos uma vez.
+ *
+ * Marcos (16/12/2026, pedido da Giovanna, regras 17 a 19 do modelo): o marco num local é um losango no meio da
+ * linha, por cima das barras, e não reparte a linha em faixas (a barra da predecessora que termina no mesmo dia
+ * viraria meia faixa); o marco da obra inteira (`localId` nulo) é uma linha vertical por todos os locais, com a
+ * cabeça numa faixa própria entre o cabeçalho e os locais (`stripY`/`stripH`), que só existe quando há um à
+ * vista. Ele vale para a obra toda, então aparece com qualquer filtro de locais. */
 export function lobLayout(input: LobLayoutInput): LobLayout {
-  const { left, top, right, bottom, row: rowHeight } = GEOMETRY;
+  const { left, right, bottom, row: rowHeight } = GEOMETRY;
   const { start, end } = pinnedWindow(timeWindow(input), input);
   const days = Math.max(1, daysBetween(start, end));
   const pxPerDay = input.pin && !input.range ? input.pin.pxPerDay : pxPerDayFor(input.zoom, days, input.availableWidth, input.zoomScale);
@@ -625,24 +700,40 @@ export function lobLayout(input: LobLayoutInput): LobLayout {
   const dateAtX = (x: number) => nearestWorkday(addDays(start, Math.round((x - left) / pxPerDay)), calendar);
 
   const locals = orderedLocals(input.data.locals, input.visibleLocalIds);
-  const rows: LobRow[] = locals.map((local, index) => ({ local, index, y: top, height: rowHeight, lanes: 1 }));
+  const rows: LobRow[] = locals.map((local, index) => ({ local, index, y: GEOMETRY.top, height: rowHeight, lanes: 1 }));
   const rowByLocal = new Map(rows.map(r => [r.local.id, r]));
   const serviceById = new Map(input.data.services.map(s => [s.id, s]));
 
   // Blocos visíveis de cada local, para repartir a linha em faixas quando se sobrepõem.
-  type Placed = { activity: LobActivity; service: LobService; row: LobRow; end: LocalDate; lane: number; lanes: number };
+  type Placed = {
+    activity: LobActivity;
+    service: LobService;
+    row: LobRow;
+    end: LocalDate;
+    lane: number;
+    lanes: number;
+    milestone: boolean;
+  };
   const placed: Placed[] = [];
+  const whole: { activity: LobActivity; service: LobService; end: LocalDate }[] = [];
   const byRow = new Map<string, Placed[]>();
   for (const activity of input.data.activities) {
     if (input.hiddenServiceIds?.has(activity.serviceId)) continue;
-    const row = rowByLocal.get(activity.localId);
     const service = serviceById.get(activity.serviceId);
-    if (!row || !service) continue;
+    if (!service) continue;
     const blockEnd = activityEnd(activity, calendar);
     // Fora do período escolhido: nem desenha. Quem cruza a borda entra e o gráfico recorta.
     if (blockEnd <= start || activity.start >= end) continue;
-    const item: Placed = { activity, service, row, end: blockEnd, lane: 0, lanes: 1 };
+    if (activity.localId === null) {
+      // Sem nenhum local à vista não há por onde a linha passar.
+      if (rows.length) whole.push({ activity, service, end: blockEnd });
+      continue;
+    }
+    const row = rowByLocal.get(activity.localId);
+    if (!row) continue;
+    const item: Placed = { activity, service, row, end: blockEnd, lane: 0, lanes: 1, milestone: isMilestone(activity) };
     placed.push(item);
+    if (item.milestone) continue;
     const list = byRow.get(row.local.id);
     if (list) list.push(item);
     else byRow.set(row.local.id, [item]);
@@ -654,6 +745,9 @@ export function lobLayout(input: LobLayoutInput): LobLayout {
     row.lanes = Math.max(1, ...lanes.map(l => l.lanes));
     row.height = rowHeightFor(row.lanes);
   }
+  const stripY = GEOMETRY.top;
+  const stripH = whole.length ? GEOMETRY.strip : 0;
+  const top = stripY + stripH;
   // De cima para baixo: o local mais alto (último índice) fica no topo do gráfico.
   let cursorY = top;
   for (let i = rows.length - 1; i >= 0; i--) {
@@ -665,28 +759,76 @@ export function lobLayout(input: LobLayoutInput): LobLayout {
   const blocks: LobBlock[] = [];
   const blockById = new Map<string, LobBlock>();
   const deviationOf = input.baseline ? baselineDeviations(input.baseline, calendar) : undefined;
-  for (const { activity, service, row, end: blockEnd, lane, lanes } of placed) {
-    const x = xOf(activity.start);
+  const overdueOf = (activity: LobActivity) => (activity.deadline ? deadlineDelay(activity, calendar) : 0);
+  for (const { activity, service, row, end: blockEnd, lane, lanes, milestone } of placed) {
     const finish = activityFinish(activity, calendar);
-    const inner = row.height - 2 * GEOMETRY.blockPad;
-    const h = (inner - (lanes - 1) * GEOMETRY.laneGap) / lanes;
+    let shape: Pick<LobBlock, 'shape' | 'x' | 'y' | 'w' | 'h' | 'startX' | 'finishX' | 'cy'>;
+    if (milestone) {
+      // A caixa do losango tem 2 px de folga em volta: é a área do clique e do arrasto.
+      const cx = milestoneX(xOf, activity.start),
+        cy = r2(row.y + row.height / 2),
+        half = GEOMETRY.milestone + 2;
+      shape = { shape: 'diamond', x: r2(cx - half), y: r2(cy - half), w: 2 * half, h: 2 * half, startX: cx, finishX: cx, cy };
+    } else {
+      const inner = row.height - 2 * GEOMETRY.blockPad;
+      const h = (inner - (lanes - 1) * GEOMETRY.laneGap) / lanes;
+      const x = r2(xOf(activity.start)),
+        y = r2(row.y + GEOMETRY.blockPad + lane * (h + GEOMETRY.laneGap)),
+        w = drawnWidth(xOf, activity.start, finish);
+      shape = { shape: 'bar', x, y, w, h: r2(h), startX: x, finishX: r2(x + w), cy: r2(y + h / 2) };
+    }
     const block: LobBlock = {
       activity,
       service,
       local: row.local,
       row,
-      x: r2(x),
-      y: r2(row.y + GEOMETRY.blockPad + lane * (h + GEOMETRY.laneGap)),
-      w: drawnWidth(xOf, activity.start, finish),
-      h: r2(h),
+      ...shape,
       start: activity.start,
       end: blockEnd,
       finish,
       deviation: deviationOf?.(activity),
+      overdue: overdueOf(activity),
     };
     blocks.push(block);
     blockById.set(activity.id, block);
   }
+  // Marcos da obra inteira, da esquerda para a direita: o nome de cada um cabe até o próximo.
+  whole.sort((a, b) => a.activity.start.localeCompare(b.activity.start) || a.service.orderIndex - b.service.orderIndex);
+  const wholeWork: LobBlock[] = [];
+  const lineXs = whole.map(w => milestoneX(xOf, w.activity.start));
+  whole.forEach(({ activity, service, end: blockEnd }, i) => {
+    const cx = lineXs[i];
+    const overdue = overdueOf(activity);
+    // O nome vai à direita do traço; perto da borda direita (ou sem espaço até o próximo), à esquerda, se lá
+    // couber mais. 10 px descontam a cabeça do traço e o respiro.
+    const after = (i + 1 < lineXs.length ? lineXs[i + 1] : left + innerW) - cx - 10;
+    const before = cx - (i > 0 ? lineXs[i - 1] : left) - 10;
+    const anchor: 'start' | 'end' = after < 60 && before > after ? 'end' : 'start';
+    const block: LobBlock = {
+      activity,
+      service,
+      local: WHOLE_WORK_LOCAL,
+      row: null,
+      shape: 'line',
+      x: r2(cx - 6),
+      y: stripY,
+      w: 12,
+      h: stripH,
+      startX: cx,
+      finishX: cx,
+      cy: r2(stripY + stripH / 2),
+      start: activity.start,
+      end: blockEnd,
+      finish: activityFinish(activity, calendar),
+      deviation: deviationOf?.(activity),
+      overdue,
+      label: wholeWorkLabel(service.name, activity.start, overdue, anchor === 'start' ? after : before),
+      labelAnchor: anchor,
+    };
+    wholeWork.push(block);
+    blocks.push(block);
+    blockById.set(activity.id, block);
+  });
 
   // Linha de base: fantasma só onde o bloco atual existe e saiu do lugar (mudou de início, de duração
   // ou de término — este muda sozinho quando o calendário ganha um feriado no meio do bloco).
@@ -700,17 +842,33 @@ export function lobLayout(input: LobLayoutInput): LobLayout {
       continue;
     const ghostEnd = baselineEntryEnd(entry, calendar);
     if (ghostEnd <= start || entry.start >= end) continue;
-    const x = xOf(entry.start);
-    ghosts.push({
-      activityId: entry.activityId,
-      x: r2(x),
-      y: block.y,
-      w: drawnWidth(xOf, entry.start, ghostFinish),
-      h: block.h,
-      start: entry.start,
-      durationDays: entry.durationDays,
-      finish: ghostFinish,
-    });
+    const dates = { start: entry.start, durationDays: entry.durationDays, finish: ghostFinish };
+    if (block.shape === 'line' || entry.durationDays <= 0) {
+      // Marco (16/12/2026): o tracejado é o losango (ou a linha da obra inteira) no dia da linha de base.
+      const cx = milestoneX(xOf, entry.start);
+      ghosts.push(
+        block.shape === 'line'
+          ? { activityId: entry.activityId, shape: 'line', x: r2(cx - 4), y: top, w: 8, h: innerH, finishX: cx, cy: block.cy, ...dates }
+          : {
+              activityId: entry.activityId,
+              shape: 'diamond',
+              x: r2(cx - GEOMETRY.milestone),
+              y: r2(block.cy - GEOMETRY.milestone),
+              w: 2 * GEOMETRY.milestone,
+              h: 2 * GEOMETRY.milestone,
+              finishX: cx,
+              cy: block.cy,
+              ...dates,
+            },
+      );
+      continue;
+    }
+    // Bloco que hoje é losango e era barra (não acontece pelas regras dos comandos): a barra ocupa a linha.
+    const y = block.shape === 'bar' || !block.row ? block.y : r2(block.row.y + GEOMETRY.blockPad);
+    const h = block.shape === 'bar' || !block.row ? block.h : r2(block.row.height - 2 * GEOMETRY.blockPad);
+    const x = r2(xOf(entry.start));
+    const w = drawnWidth(xOf, entry.start, ghostFinish);
+    ghosts.push({ activityId: entry.activityId, shape: 'bar', x, y, w, h, finishX: r2(x + w), cy: r2(y + h / 2), ...dates });
   }
 
   // Dias sem trabalho atrás dos blocos, quando o zoom dá espaço: uma faixa por sequência de dias.
@@ -748,6 +906,9 @@ export function lobLayout(input: LobLayoutInput): LobLayout {
     rows,
     blocks,
     blockById,
+    wholeWork,
+    stripY,
+    stripH,
     ghosts,
     header: lobHeader(start, end, pxPerDay, left, calendar),
     offRuns,
@@ -774,9 +935,10 @@ export function dragShifts(layout: LobLayout, changed: LobActivity[], calendar?:
   for (const activity of changed) {
     const block = layout.blockById.get(activity.id);
     if (!block) continue;
-    const x = layout.xOf(activity.start);
-    const w = drawnWidth(layout.xOf, activity.start, activityFinish(activity, calendar));
-    const dx = r2(x - block.x);
+    // O deslocamento sai do início (a barra começa nele; o marco anda junto com o dia dele). O marco não muda de
+    // largura; o marco da obra inteira fica na chave `WHOLE_WORK_KEY` (o id do local dele).
+    const w = block.shape === 'bar' ? drawnWidth(layout.xOf, activity.start, activityFinish(activity, calendar)) : block.w;
+    const dx = r2(layout.xOf(activity.start) - layout.xOf(block.start));
     if (!dx && w === block.w) continue;
     let row = byRow.get(block.local.id);
     if (!row) byRow.set(block.local.id, (row = new Map()));
@@ -894,16 +1056,14 @@ export function predecessorChoices(
     after.add(id);
     queue.push(...(next.get(id) ?? []));
   }
+  // Marco da obra inteira (16/12/2026): "Obra inteira" no lugar do local, depois do local mais alto.
+  const orderOf = (localId: string | null) => (localId === null ? Number.MAX_SAFE_INTEGER : (localOrder.get(localId) ?? 0));
   return data.activities
     .filter(a => a.id !== activityId && !already.has(a.id))
-    .sort(
-      (a, b) =>
-        (localOrder.get(a.localId) ?? 0) - (localOrder.get(b.localId) ?? 0) ||
-        (serviceOrder.get(a.serviceId) ?? 0) - (serviceOrder.get(b.serviceId) ?? 0),
-    )
+    .sort((a, b) => orderOf(a.localId) - orderOf(b.localId) || (serviceOrder.get(a.serviceId) ?? 0) - (serviceOrder.get(b.serviceId) ?? 0))
     .map(a => ({
       id: a.id,
-      label: `${serviceName.get(a.serviceId) ?? 'Serviço'} · ${localName.get(a.localId) ?? 'local'}`,
+      label: `${serviceName.get(a.serviceId) ?? 'Serviço'} · ${a.localId === null ? WHOLE_WORK_NAME : (localName.get(a.localId) ?? 'local')}`,
       ...(after.has(a.id) ? { blocked: 'já vem depois deste bloco: ligar fecharia um ciclo' } : {}),
     }));
 }

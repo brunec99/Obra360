@@ -3,16 +3,28 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode 
 import { Check, Plus, Trash2, X } from 'lucide-react';
 import {
   LOB_LIMITS,
+  LOB_LINK_TYPE_LABEL,
+  LOB_LINK_TYPES,
+  hasLocal,
   isLobError,
+  isWholeWork,
   workdayDelta,
   type LobCalendar,
   type LobData,
   type LobId,
+  type LobLinkType,
   type LobPackageEdit,
   type LobPackageRule,
   type LocalDate,
 } from '@/domain/lob';
-import { PACKAGE_LIMITS, isStartedActivity, packageLogic, planPackageEdit, type PackageEditPlan } from '@/domain/lob-package';
+import {
+  PACKAGE_LIMITS,
+  isMilestonePackage,
+  isStartedActivity,
+  packageLogic,
+  planPackageEdit,
+  type PackageEditPlan,
+} from '@/domain/lob-package';
 import { usePlanning } from '@/modules/planejamento/planning-provider';
 import { Callout } from '@/modules/planejamento/ui';
 import { formatDate } from '@/shared/format';
@@ -25,7 +37,12 @@ import { formatDate } from '@/shared/format';
  * A janela monta a mesma configuração para todos os locais marcados e calcula a prévia no navegador com
  * o mesmo `planPackageEdit` que o servidor usa no comando `edit_service`: o que a prévia mostra é o que
  * será gravado. Nada é gravado até "Aplicar"; quem manda o comando é a visão, em `onApply`. Se a
- * gravação falhar, o motivo aparece aqui e a janela fica aberta; se der certo, a visão fecha. */
+ * gravação falhar, o motivo aparece aqui e a janela fica aberta; se der certo, a visão fecha.
+ *
+ * Tipos de ligação e marcos (16/12/2026, pedido da Giovanna, regras 17 e 22 do modelo): cada predecessora
+ * ganha a coluna "Tipo" (TI, II, TT ou IT; TI de partida, o de sempre), e o pacote de marco tem a duração
+ * travada em zero. O marco da obra inteira não tem local: não aparece entre os locais para marcar e, como
+ * predecessora, vale em todos os locais (o "local da predecessora" fica sem efeito). */
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`;
 const errorMessage = (error: unknown) => (error instanceof Error && error.message ? error.message : 'Falha na comunicação com o servidor.');
@@ -61,6 +78,8 @@ interface RuleDraft {
   serviceId: LobId;
   localOffset: number;
   lagDays: string;
+  /** Tipo da ligação (16/12/2026); TI de partida. */
+  type: LobLinkType;
 }
 let ruleSeq = 0;
 
@@ -71,19 +90,24 @@ function buildDraft(input: {
   serviceId: LobId;
   localIds: LobId[];
   duration: string;
+  /** Pacote de marco: a duração não vai (fica em zero). */
+  milestone: boolean;
   rhythm: LobPackageEdit['rhythm'];
   lag: string;
   rules: RuleDraft[];
   mode: LobPackageEdit['mode'];
 }): Draft {
-  const durationDays = parseInteger(input.duration, 1, LOB_LIMITS.durationDays);
-  if (input.duration.trim() && durationDays === undefined) return { error: DURATION_ERROR };
+  const durationDays = input.milestone ? undefined : parseInteger(input.duration, 1, LOB_LIMITS.durationDays);
+  if (!input.milestone && input.duration.trim() && durationDays === undefined) return { error: DURATION_ERROR };
   const lagDays = input.rhythm === 'chain' ? parseInteger(input.lag, -LOB_LIMITS.lagDays, LOB_LIMITS.lagDays, 0) : 0;
   if (lagDays === undefined) return { error: LAG_ERROR };
+  // O tipo só vai quando não é TI, como o servidor guarda (`parsePackageEdit`): o aviso de recusa compara o
+  // rascunho pelo conteúdo.
   const rules: LobPackageRule[] = input.rules.map(r => ({
     serviceId: r.serviceId,
     localOffset: r.localOffset,
     lagDays: parseInteger(r.lagDays, -LOB_LIMITS.lagDays, LOB_LIMITS.lagDays, 0) ?? NaN,
+    ...(r.type !== 'TI' ? { type: r.type } : {}),
   }));
   if (rules.some(r => Number.isNaN(r.lagDays))) return { error: LAG_ERROR };
   if (new Set(rules.map(r => `${r.serviceId}|${r.localOffset}`)).size !== rules.length)
@@ -277,10 +301,18 @@ function PackageForm({
   const serviceName = useMemo(() => new Map(services.map(s => [s.id, s.name])), [services]);
   const localName = useMemo(() => new Map(locals.map(l => [l.id, l.name])), [locals]);
   const all = useMemo(() => activities.filter(a => a.serviceId === serviceId), [activities, serviceId]);
+  const milestone = useMemo(() => isMilestonePackage({ activities, services }, serviceId), [activities, services, serviceId]);
+  /** O marco da obra inteira do pacote, se houver: sem local, fica fora da edição. */
+  const wholeWork = all.find(isWholeWork);
+  /** Pacotes que só têm o marco da obra inteira: como predecessora, valem em todos os locais. */
+  const wholeOnly = useMemo(() => {
+    const located = new Set(activities.filter(hasLocal).map(a => a.serviceId));
+    return new Set(activities.filter(a => isWholeWork(a) && !located.has(a.serviceId)).map(a => a.serviceId));
+  }, [activities]);
   /** Regra 7: os locais em que o pacote tem bloco, na ordem da obra (de baixo para cima). */
   const rows = useMemo(() => {
     const count = new Map<LobId, { total: number; started: number }>();
-    for (const a of all) {
+    for (const a of all.filter(hasLocal)) {
       const c = count.get(a.localId) ?? { total: 0, started: 0 };
       c.total++;
       if (isStartedActivity(a)) c.started++;
@@ -309,14 +341,17 @@ function PackageForm({
   const [lag, setLag] = useState(() => String(logic.internal[0]?.lagDays ?? 0));
   const [rules, setRules] = useState<RuleDraft[]>(() => {
     const first = logic.external.find(e => Math.abs(e.localOffset) <= PACKAGE_LIMITS.localOffset);
-    return first ? [{ key: ++ruleSeq, serviceId: first.serviceId, localOffset: first.localOffset, lagDays: String(first.lagDays) }] : [];
+    return first
+      ? [{ key: ++ruleSeq, serviceId: first.serviceId, localOffset: first.localOffset, lagDays: String(first.lagDays), type: first.type }]
+      : [];
   });
   const [mode, setMode] = useState<LobPackageEdit['mode']>('replace');
 
   // O que vai para o servidor, conferido como o servidor confere (`parsePackageEdit`).
   const draft = useMemo(
-    () => buildDraft({ serviceId, localIds: rows.filter(r => marked.has(r.id)).map(r => r.id), duration, rhythm, lag, rules, mode }),
-    [serviceId, rows, marked, duration, rhythm, lag, rules, mode],
+    () =>
+      buildDraft({ serviceId, localIds: rows.filter(r => marked.has(r.id)).map(r => r.id), duration, milestone, rhythm, lag, rules, mode }),
+    [serviceId, rows, marked, duration, milestone, rhythm, lag, rules, mode],
   );
 
   // Regra 11: a prévia acompanha cada mudança. O cálculo roda com o valor adiado, para a digitação não
@@ -327,7 +362,7 @@ function PackageForm({
     if (!deferred.edit) return { error: deferred.error };
     try {
       let n = 0;
-      const plan = planPackageEdit({ activities, dependencies, locals, calendar }, deferred.edit, {
+      const plan = planPackageEdit({ activities, dependencies, locals, calendar, services }, deferred.edit, {
         workId: activities[0]?.workId ?? '',
         now: PREVIEW_NOW,
         newId: () => `previa-${n++}`,
@@ -336,7 +371,7 @@ function PackageForm({
     } catch (error) {
       return { error: isLobError(error) ? error.message : 'Não foi possível calcular a prévia. Recarregue a página.' };
     }
-  }, [deferred, activities, dependencies, locals, calendar]);
+  }, [deferred, activities, dependencies, locals, calendar, services]);
   const plan = preview.plan;
 
   const markedRows = rows.filter(r => marked.has(r.id));
@@ -344,7 +379,7 @@ function PackageForm({
   const startedTotal = rows.reduce((sum, r) => sum + r.started, 0);
   // Regra 8: a duração de hoje dos blocos que a edição pega (sem nenhum marcado, a do pacote todo).
   const durationNote = (() => {
-    const editable = all.filter(a => marked.has(a.localId) && !isStartedActivity(a));
+    const editable = all.filter(a => hasLocal(a) && marked.has(a.localId) && !isStartedActivity(a));
     const list = editable.length ? editable : all;
     if (!list.length) return '';
     const days = list.map(a => a.durationDays);
@@ -376,7 +411,7 @@ function PackageForm({
     const used = new Set(rules.map(r => r.serviceId));
     const next = candidates.find(s => !used.has(s.id)) ?? candidates[0];
     const key = ++ruleSeq;
-    setRules(list => [...list, { key, serviceId: next.id, localOffset: 0, lagDays: '0' }]);
+    setRules(list => [...list, { key, serviceId: next.id, localOffset: 0, lagDays: '0', type: 'TI' }]);
   };
 
   const row = 'grid gap-1.5 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-4';
@@ -455,10 +490,15 @@ function PackageForm({
                 <p className="mt-1.5 text-xs text-slate-500">
                   Ordem dos locais da obra, de baixo para cima.
                   {startedTotal > 0 && ' Bloco já iniciado aparece marcado, mas não entra: fica onde está.'}
+                  {wholeWork && ' O marco da obra inteira não tem local e fica de fora: mude-o na janela da tarefa.'}
                 </p>
               </>
             ) : (
-              <p className="text-sm text-slate-500 sm:pt-2">Este pacote não tem blocos nos locais da obra.</p>
+              <p className="text-sm text-slate-500 sm:pt-2">
+                {wholeWork
+                  ? 'Este pacote só tem o marco da obra inteira, que não tem local: mude-o na janela da tarefa.'
+                  : 'Este pacote não tem blocos nos locais da obra.'}
+              </p>
             )}
           </div>
         </div>
@@ -472,19 +512,25 @@ function PackageForm({
                 id="lob-package-duration"
                 type="number"
                 inputMode="numeric"
-                min={1}
+                min={milestone ? 0 : 1}
                 max={LOB_LIMITS.durationDays}
-                className="field w-24 text-right tabular-nums"
+                className="field w-24 text-right tabular-nums disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500"
                 placeholder="manter"
-                value={duration}
+                aria-describedby="lob-package-duration-note"
+                value={milestone ? '0' : duration}
+                disabled={milestone}
                 onChange={event => setDuration(event.target.value)}
               />
               <label htmlFor="lob-package-duration" className="text-sm text-slate-700">
                 Dias úteis em cada local
               </label>
-              {durationNote && <span className="text-xs text-slate-500">{durationNote}</span>}
+              {durationNote && !milestone && <span className="text-xs text-slate-500">{durationNote}</span>}
             </div>
-            <p className="mt-1 text-xs text-slate-500">Vazio mantém a duração de cada bloco.</p>
+            <p id="lob-package-duration-note" className="mt-1 text-xs text-slate-500">
+              {milestone
+                ? 'Pacote de marco: a duração fica em zero (o marco ocupa um dia só, regra 17).'
+                : 'Vazio mantém a duração de cada bloco.'}
+            </p>
           </div>
         </div>
 
@@ -535,10 +581,14 @@ function PackageForm({
                 {external.length ? (
                   <>
                     {external.map((e, index) => (
-                      <span key={`${e.serviceId}|${e.localOffset}|${e.lagDays}`}>
+                      <span key={`${e.serviceId}|${e.localOffset}|${e.type}|${e.lagDays}`}>
                         {index > 0 && '; '}
                         {e.count} de <b className="font-semibold text-slate-700">{serviceName.get(e.serviceId) ?? 'outro pacote'}</b> (
-                        {offsetLabel(e.localOffset)}, espera {e.lagDays})
+                        {wholeOnly.has(e.serviceId) ? 'obra inteira' : offsetLabel(e.localOffset)},{' '}
+                        <abbr title={LOB_LINK_TYPE_LABEL[e.type]} className="no-underline">
+                          {e.type}
+                        </abbr>
+                        , espera {e.lagDays})
                       </span>
                     ))}
                     {logic.external.length > external.length &&
@@ -561,6 +611,7 @@ function PackageForm({
               <ul className="space-y-1.5" aria-label="Predecessoras de outros pacotes">
                 {rules.map((r, index) => {
                   const known = candidates.some(s => s.id === r.serviceId);
+                  const whole = wholeOnly.has(r.serviceId);
                   return (
                     <li key={r.key} className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-white p-2">
                       <select
@@ -578,13 +629,32 @@ function PackageForm({
                       </select>
                       <select
                         aria-label={`Local da predecessora ${index + 1}`}
-                        className="field w-auto py-1.5 text-xs"
-                        value={r.localOffset}
+                        className="field w-auto py-1.5 text-xs disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500"
+                        value={whole ? 0 : r.localOffset}
+                        disabled={whole}
+                        title={whole ? 'Marco da obra inteira: sem local, vale em todos os locais' : undefined}
                         onChange={event => updateRule(r.key, { localOffset: Number(event.target.value) })}
                       >
-                        {OFFSETS.map(offset => (
-                          <option key={offset} value={offset}>
-                            {offsetLabel(offset)}
+                        {whole ? (
+                          <option value={0}>obra inteira</option>
+                        ) : (
+                          OFFSETS.map(offset => (
+                            <option key={offset} value={offset}>
+                              {offsetLabel(offset)}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                      <select
+                        aria-label={`Tipo da ligação da predecessora ${index + 1}: ${LOB_LINK_TYPE_LABEL[r.type]}`}
+                        title={LOB_LINK_TYPE_LABEL[r.type]}
+                        className="field w-auto py-1.5 text-xs"
+                        value={r.type}
+                        onChange={event => updateRule(r.key, { type: event.target.value as LobLinkType })}
+                      >
+                        {LOB_LINK_TYPES.map(type => (
+                          <option key={type} value={type} title={LOB_LINK_TYPE_LABEL[type]}>
+                            {type}
                           </option>
                         ))}
                       </select>
@@ -634,6 +704,12 @@ function PackageForm({
               </span>
             </div>
             {rules.length > 0 && (
+              <p className="text-xs leading-5 text-slate-500">
+                Tipo: <b>TI</b> término → início (o de sempre), <b>II</b> início → início, <b>TT</b> término → término, <b>IT</b> início →
+                término. A espera conta em dias úteis do calendário da obra; negativa antecipa.
+              </p>
+            )}
+            {rules.length > 0 && (
               <div className="grid gap-1.5 sm:grid-cols-2">
                 <Choice
                   name="lob-package-mode"
@@ -667,7 +743,11 @@ function PackageForm({
                     <Stat
                       label="Ligações"
                       value={`+${plan.insert.length} · −${plan.remove.length}`}
-                      hint={plan.update.length ? plural(plan.update.length, 'espera muda', 'esperas mudam') : 'nenhuma espera muda'}
+                      hint={
+                        plan.update.length
+                          ? plural(plan.update.length, 'muda de espera ou tipo', 'mudam de espera ou tipo')
+                          : 'nenhuma muda de espera ou tipo'
+                      }
                     />
                     <Stat label="Sucessoras empurradas" value={plan.pushed} hint="fora da edição, só para a frente" />
                     <Stat

@@ -15,12 +15,14 @@ import { FREQUENCY_LABEL } from '@/domain/equipment-checklist';
 import { formatMonths } from '@/domain/lob';
 import { durationGap, durationGapText, lobDurationsText } from '@/domain/lob-agent-summary';
 import { formatMoney, IDP_CURRENT_HINT, IDP_CURRENT_LABEL, idpTone } from '@/domain/lob-performance';
+import type { LobMilestoneSummary } from '@/domain/lob-milestone-report';
 import { PENDING_TAG_NAMES } from '@/domain/pending-board';
 import { SAFETY_CONSEQUENCES } from '@/domain/safety';
 import { checklistFillPath, formatDate, workPath } from '@/shared/format';
 import { CHART } from '@/shared/palette';
 import { NONE } from '@/modules/seguranca/safety-view';
 import { HBars, StackBar } from '../charts';
+import { LobNextMilestones, milestoneCountsText } from './lob-milestones';
 import { dayMonth, pct, plural, signedDays, type Tone } from '../model';
 import { SAFETY_CONSEQUENCE_COLORS } from '../portfolio/portfolio-charts';
 import type { PortfolioSafety } from '../portfolio/types';
@@ -488,6 +490,35 @@ function IdpCurrentMini({ lob, paper }: { lob: LobBlock; paper: boolean }) {
   );
 }
 
+/** Os próximos marcos da Linha de Balanço (16/12/2026, pedido da Giovanna, regra 20 do modelo), no quadro da aba 0: na
+ * tela, uma faixa abaixo do IDP e da legalização; no papel, o quadro `LobMilestonesPanel`, numa folha própria do PDF,
+ * porque a folha da Linha de Balanço, do Custo e do Quadro de Restrições tem altura fixa e já está cheia. */
+function LobMilestonesBlock({ summary, ctx }: { summary: LobMilestoneSummary; ctx: ExtrasPanelContext }) {
+  return (
+    <Block
+      title="Linha de Balanço: próximos marcos"
+      desc={`${milestoneCountsText(summary)} em ${dayMonth(ctx.end)}. Os em aberto, do mais cedo; marco não pesa no avanço nem no IDP.`}
+    >
+      <LobNextMilestones summary={summary} periodIn={ctx.periodIn} />
+    </Block>
+  );
+}
+
+/** O quadro dos marcos no PDF da aba 0 (16/12/2026), só na obra com marco: o mesmo conteúdo da faixa da tela. */
+export function LobMilestonesPanel({ lob, ctx }: { lob: LobBlock; ctx: ExtrasPanelContext }) {
+  if (!lob.milestones) return null;
+  return (
+    <Frame
+      variant="paper"
+      title="Aba 1.1 · Próximos marcos da Linha de Balanço"
+      desc={`Marcos em aberto em ${dayMonth(ctx.end)}, do mais cedo, com o prazo e a situação, e os cumpridos ${ctx.periodIn}. Marco não pesa no avanço, no IDP nem na Curva S.`}
+      ctx={ctx}
+    >
+      <LobMilestonesBlock summary={lob.milestones} ctx={ctx} />
+    </Frame>
+  );
+}
+
 export function BalancePanel({ data, variant, ctx }: { data: BalancePanelData; variant: Variant; ctx: ExtrasPanelContext }) {
   const { lob, legalization } = data;
   const idp = lob ? idpView(lob) : undefined;
@@ -498,6 +529,8 @@ export function BalancePanel({ data, variant, ctx }: { data: BalancePanelData; v
       variant={variant}
       title="Aba 1.1 · Linha de Balanço e legalização"
       desc={`IDP da última medição fechada até ${refDay} e o Gantt de legalização na mesma data. Sem valores em reais.`}
+      more={variant === 'screen' && lob?.milestones ? <LobMilestonesBlock summary={lob.milestones} ctx={ctx} /> : undefined}
+      moreColumns="wide"
       ctx={ctx}
     >
       <Block

@@ -2,7 +2,7 @@ import type { PlanningData, PlanTask, Team, WeeklyCommitment } from './entities'
 import { isMonthlyPlan, newestPlanFirst } from './legalization';
 import { daysBetween, floorSchedule, latestPercents, physicalProgress, planSpan, type LongTermPlanDocument } from './long-term-plan';
 import type { LobData } from './lob';
-import { lobAgentSummary, lobDurationsText } from './lob-agent-summary';
+import { lobAgentSummary, lobDurationsText, lobMilestonesText } from './lob-agent-summary';
 import { analyzeSchedule, DEFAULT_CALENDAR } from './plan-schedule';
 import { PPC_EXCLUDED_COMPANY, ppcLines } from './ppc-scope';
 import { causePareto, isOverdue, ppc, ppcSeries, rollUpPlan, targetPercent, wagonStatus } from './rules';
@@ -463,6 +463,9 @@ export function buildBriefing(input: BriefingInput): AgentBriefing {
       lines.push(
         `- Linha de Balanço (aba 1.1, serviço × local): ${plural(lob.services.length, 'serviço', 'serviços')} com blocos em ${plural(lob.locals, 'local', 'locais')} (${plural(lob.blocks, 'bloco', 'blocos')}), de ${dmy(lob.start)} a ${dmy(lob.finish)}.${durations ? ` ${durations}.` : ''} Avanço medido ${num(lob.measured)}% × previsto ${num(lob.planned)}% para hoje (${lob.weighting}); ${measurement}; ${plural(lob.lateBlocks, 'bloco atrasado', 'blocos atrasados')}. Cada serviço, com início, fim e locais, sai em listar_servicos_macro.`,
       );
+      // Marcos e tipos de ligação (16/12/2026, regras 20 a 22 do modelo da Giovanna).
+      if (lob.milestones) lines.push(`- ${lobMilestonesText(lob.milestones)}`);
+      if (lob.linkTypes) lines.push(`- Ligações da Linha de Balanço: ${lob.linkTypes}.`);
     } else if (input.lobUnread) lines.push('- Linha de Balanço: não foi possível ler agora (não conclua que a obra não a tem).');
     if (!input.longTermPlan || !s.services) {
       if (lob || input.lobUnread) lines.push('- Plano do Planejador (serviço por pavimentos): não preenchido.');

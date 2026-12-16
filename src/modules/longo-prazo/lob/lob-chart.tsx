@@ -17,6 +17,10 @@ import {
   createMovePlanner,
   delayDays,
   isLate,
+  LOB_LINK_TYPE_LABEL,
+  LOB_LINK_TYPES,
+  linkLabel,
+  linkTypeOf,
   plannedPercent,
   workdaysBetween,
   type LobActivity,
@@ -54,6 +58,8 @@ import {
   signedWorkdays,
   typicalDurations,
   weekdayDate,
+  WHOLE_WORK_KEY,
+  WHOLE_WORK_NAME,
   type LobBlock,
   type LobGhost,
   type LobLayout,
@@ -81,7 +87,15 @@ export type { LobZoom } from './lob-model';
  * Pacote inteiro (25/11/2026, pedido do Jorge Lucas): com `packageMode`, arrastar um bloco (ou as setas)
  * move todos os blocos não iniciados do mesmo serviço juntos, com a prévia do planejador de pacote (a
  * mesma regra do servidor); Alt + arrastar move só o bloco, como antes. O pacote do bloco selecionado
- * fica em destaque e os demais esmaecem, como no modo de caminho crítico. */
+ * fica em destaque e os demais esmaecem, como no modo de caminho crítico.
+ *
+ * Marcos e tipos de ligação (16/12/2026, pedido da Giovanna, regras 17 a 22 do modelo): o marco num local é um
+ * losango na cor do serviço, no fim do dia dele; o da obra inteira é uma linha vertical tracejada por todos os
+ * locais, com o nome numa faixa logo abaixo do cabeçalho. Os dois se selecionam, se abrem e se arrastam como os
+ * blocos (o arrasto segue a mesma regra do planejador: sem predecessora, vai aonde for solto; com ela, não passa
+ * do mínimo que a ligação permite). Passou do prazo: vermelho, com "+N d.u.". As linhas vermelhas do bloco
+ * selecionado saem do início ou do término da predecessora e chegam ao início ou ao término da sucessora,
+ * conforme o tipo (TI, II, TT, IT), com o rótulo "II+4". */
 
 export interface LobChartProps {
   data: LobData;
@@ -163,6 +177,10 @@ const escapeId = (id: string) => (typeof CSS !== 'undefined' && 'escape' in CSS 
 const workdayShift = (from: LocalDate, to: LocalDate, calendar?: LobCalendar) =>
   to >= from ? workdaysBetween(from, to, calendar) : -workdaysBetween(to, from, calendar);
 const percentText = (value: number) => `${String(Math.round(value * 10) / 10).replace('.', ',')}%`;
+/** Losango de meia diagonal `r` com centro em (cx, cy): o marco (16/12/2026). */
+const diamondPath = (cx: number, cy: number, r: number) => `M${cx} ${cy - r}L${cx + r} ${cy}L${cx} ${cy + r}L${cx - r} ${cy}Z`;
+/** Quanto a ligação recua da âncora para não entrar no marco: a meia diagonal do losango; zero na barra. */
+const anchorInset = (b: LobBlock) => (b.shape === 'bar' ? 0 : GEOMETRY.milestone);
 const sameSet = (a: ReadonlySet<string> | undefined, b: ReadonlySet<string> | undefined) => {
   if (a === b) return true;
   if (!a || !b || a.size !== b.size) return false;
@@ -213,13 +231,22 @@ const HEADER_PAD = 6;
  * faixas e a grade vertical. As células, as linhas e as faixas vêm prontas de `layout.header` e
  * `layout.offRuns` (semanas, meses ou trimestres, conforme a escala). */
 const Axes = memo(function Axes({ layout }: { layout: LobLayout }) {
-  const { left, top, innerW, innerH, rows, header, offRuns } = layout;
+  const { left, top, innerW, innerH, rows, header, offRuns, stripY, stripH } = layout;
   const dayLabels = header.days.length > 0;
   const band = GEOMETRY.band;
   const bottomY = top + innerH;
   const textY = (y: number) => y + band / 2 + 3.5;
+  // O cabeçalho do tempo termina em `stripY`; entre ele e os locais fica a faixa dos marcos da obra inteira
+  // (16/12/2026), quando há algum (`stripH` > 0; sem ela, `stripY` é o próprio `top`).
+  const headerBottom = stripY;
   return (
     <g aria-hidden="true">
+      {stripH > 0 && (
+        <>
+          <rect x={left} y={stripY} width={innerW} height={stripH} fill={CHART.surface} />
+          <line x1={left} x2={left + innerW} y1={top} y2={top} stroke={CHART.gridStrong} strokeWidth={0.75} />
+        </>
+      )}
       <rect x={left} y={top} width={innerW} height={innerH} fill={CHART.surfaceMuted} />
       {rows.map(r =>
         r.index % 2 === 0 ? (
@@ -239,7 +266,7 @@ const Axes = memo(function Axes({ layout }: { layout: LobLayout }) {
           key={l.x}
           x1={l.x}
           x2={l.x}
-          y1={top}
+          y1={headerBottom}
           y2={bottomY}
           stroke={l.strong ? CHART.gridStrong : CHART.grid}
           strokeWidth={l.strong ? 1.5 : 1}
@@ -253,7 +280,7 @@ const Axes = memo(function Axes({ layout }: { layout: LobLayout }) {
       <rect x={left} y={band} width={innerW} height={band} fill={CHART.surfaceMuted} />
       {header.top.map(c => (
         <g key={c.x}>
-          {c.x > left && <line x1={c.x} x2={c.x} y1={0} y2={top} stroke={CHART.gridStrong} strokeWidth={1.5} />}
+          {c.x > left && <line x1={c.x} x2={c.x} y1={0} y2={headerBottom} stroke={CHART.gridStrong} strokeWidth={1.5} />}
           {c.label && (
             // O rótulo acompanha a rolagem dentro da célula (`placeHeader`): um mês ou um ano mais
             // largo que a tela não fica sem nome.
@@ -274,7 +301,7 @@ const Axes = memo(function Axes({ layout }: { layout: LobLayout }) {
       ))}
       {header.bottom.map(c => (
         <g key={c.x}>
-          {c.x > left && <line x1={c.x} x2={c.x} y1={band} y2={top} stroke={CHART.gridStrong} strokeWidth={c.strong ? 1.5 : 1} />}
+          {c.x > left && <line x1={c.x} x2={c.x} y1={band} y2={headerBottom} stroke={CHART.gridStrong} strokeWidth={c.strong ? 1.5 : 1} />}
           {c.label && !dayLabels && (
             // Semana: o número é o dia da segunda-feira, junto da linha dela. Mês e trimestre: no meio.
             <text
@@ -312,7 +339,7 @@ const Axes = memo(function Axes({ layout }: { layout: LobLayout }) {
       ))}
       <line x1={left} x2={left + innerW} y1={band} y2={band} stroke={CHART.gridStrong} />
       <line x1={left} x2={left + innerW} y1={0.5} y2={0.5} stroke={CHART.gridStrong} />
-      <line x1={left + innerW} x2={left + innerW} y1={0} y2={top} stroke={CHART.gridStrong} strokeWidth={1.5} />
+      <line x1={left + innerW} x2={left + innerW} y1={0} y2={headerBottom} stroke={CHART.gridStrong} strokeWidth={1.5} />
     </g>
   );
 });
@@ -356,23 +383,44 @@ const Markers = memo(function Markers({ layout, today }: { layout: LobLayout; to
 const Ghosts = memo(function Ghosts({ ghosts }: { ghosts: LobLayout['ghosts'] }) {
   return (
     <g aria-hidden="true">
-      {ghosts.map(g => (
-        <rect
-          key={g.activityId}
-          data-gid={g.activityId}
-          className="lob-ghost"
-          x={g.x}
-          y={g.y}
-          width={g.w}
-          height={g.h}
-          rx={3}
-          fill="transparent"
-          pointerEvents="all"
-          stroke={CHART.baseline}
-          strokeWidth={1}
-          strokeDasharray="3 2"
-        />
-      ))}
+      {ghosts.map(g =>
+        g.shape === 'bar' ? (
+          <rect
+            key={g.activityId}
+            data-gid={g.activityId}
+            className="lob-ghost"
+            x={g.x}
+            y={g.y}
+            width={g.w}
+            height={g.h}
+            rx={3}
+            fill="transparent"
+            pointerEvents="all"
+            stroke={CHART.baseline}
+            strokeWidth={1}
+            strokeDasharray="3 2"
+          />
+        ) : g.shape === 'diamond' ? (
+          // Marco num local (16/12/2026): o losango tracejado no dia da linha de base.
+          <path
+            key={g.activityId}
+            data-gid={g.activityId}
+            className="lob-ghost"
+            d={diamondPath(g.finishX, g.cy, GEOMETRY.milestone)}
+            fill="transparent"
+            pointerEvents="all"
+            stroke={CHART.baseline}
+            strokeWidth={1}
+            strokeDasharray="2 2"
+          />
+        ) : (
+          // Marco da obra inteira: a linha tracejada mais fina, onde ele estava; a faixa transparente é a área do mouse.
+          <g key={g.activityId} data-gid={g.activityId} className="lob-ghost">
+            <rect x={g.x} y={g.y} width={g.w} height={g.h} fill="transparent" pointerEvents="all" />
+            <line x1={g.finishX} x2={g.finishX} y1={g.y} y2={g.y + g.h} stroke={CHART.baseline} strokeWidth={1} strokeDasharray="2 4" />
+          </g>
+        ),
+      )}
     </g>
   );
 });
@@ -382,7 +430,13 @@ const Ghosts = memo(function Ghosts({ ghosts }: { ghosts: LobLayout['ghosts'] })
  * e sem eventos de ponteiro. */
 /** O que prende o bloco selecionado (24/11/2026, pedido do usuário): linhas vermelhas finas das
  * predecessoras até ele e dele até as sucessoras, com seta no destino. Só as dependências do selecionado,
- * e só entre blocos visíveis; durante o arrasto as linhas somem (as posições estão mudando). */
+ * e só entre blocos visíveis; durante o arrasto as linhas somem (as posições estão mudando).
+ *
+ * Tipos de ligação (16/12/2026, pedido da Giovanna, regra 22 do modelo): a linha sai do INÍCIO da predecessora
+ * (II, IT) ou do TÉRMINO dela (TI, TT) e chega ao início da sucessora (TI, II) ou ao término (TT, IT); quem sai do
+ * início sai para a esquerda, quem chega ao término chega pela direita. O rótulo diz o tipo e a espera em dias
+ * úteis ("II+4", "TT−2"); a TI sem espera, a ligação de sempre, fica sem rótulo. No marco a âncora é o losango
+ * (ou a cabeça da linha da obra inteira). */
 function DependencyLinks({
   selected,
   dependencies,
@@ -394,28 +448,58 @@ function DependencyLinks({
 }) {
   const links = dependencies
     .filter(d => d.predecessorId === selected.activity.id || d.successorId === selected.activity.id)
-    .map(d => ({ id: d.id, from: blockById.get(d.predecessorId), to: blockById.get(d.successorId) }))
-    .filter((l): l is { id: string; from: LobBlock; to: LobBlock } => !!l.from && !!l.to);
+    .map(d => ({ d, from: blockById.get(d.predecessorId), to: blockById.get(d.successorId) }))
+    .filter((l): l is { d: LobData['dependencies'][number]; from: LobBlock; to: LobBlock } => !!l.from && !!l.to);
   if (!links.length) return null;
   return (
     <g pointerEvents="none" aria-hidden="true" data-links="dependencias">
-      {links.map(({ id, from, to }) => {
-        const x1 = from.x + from.w,
-          y1 = from.y + from.h / 2,
-          x2 = to.x,
-          y2 = to.y + to.h / 2;
+      {links.map(({ d, from, to }) => {
+        const type = linkTypeOf(d);
+        const fromFinish = type[0] === 'T',
+          toStart = type[1] === 'I';
+        // Sentido de saída (+1 = para a direita) e de chegada (−1 = vem da esquerda).
+        const out = fromFinish ? 1 : -1,
+          inward = toStart ? -1 : 1;
+        const x1 = (fromFinish ? from.finishX : from.startX) + out * anchorInset(from),
+          y1 = from.cy,
+          x2 = (toStart ? to.startX : to.finishX) + inward * anchorInset(to),
+          y2 = to.cy;
         const bend = Math.max(14, Math.abs(x2 - x1) / 2);
+        const c1 = x1 + out * bend,
+          c2 = x2 + inward * bend,
+          tail = x2 + inward * 4;
+        const label = linkLabel(d);
+        // O rótulo no meio da curva (t = 0,5 da Bézier cúbica), com contorno branco para ler sobre os blocos.
+        const mx = (x1 + 3 * c1 + 3 * c2 + tail) / 8,
+          my = (y1 + y2) / 2;
         return (
-          <g key={id}>
+          <g key={d.id} data-link-type={type}>
             <path
-              d={`M${x1} ${y1} C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2 - 4} ${y2}`}
+              d={`M${x1} ${y1} C${c1} ${y1} ${c2} ${y2} ${tail} ${y2}`}
               fill="none"
               stroke={CHART.late}
               strokeWidth={1.25}
               strokeLinecap="round"
             />
-            <path d={`M${x2} ${y2} l-5 -3 v6 z`} fill={CHART.late} />
+            <path d={toStart ? `M${x2} ${y2} l-5 -3 v6 z` : `M${x2} ${y2} l5 -3 v6 z`} fill={CHART.late} />
             <circle cx={x1} cy={y1} r={1.75} fill={CHART.late} />
+            {label !== 'TI' && (
+              <text
+                x={mx}
+                y={my - 3}
+                textAnchor="middle"
+                fontSize={9.5}
+                fontWeight={800}
+                fill={CHART.late}
+                stroke={CHART.surface}
+                strokeWidth={3}
+                strokeLinejoin="round"
+                paintOrder="stroke"
+                style={{ fontVariantNumeric: 'tabular-nums' }}
+              >
+                {label}
+              </text>
+            )}
           </g>
         );
       })}
@@ -426,22 +510,35 @@ function DependencyLinks({
 function PairLink({ block, ghost }: { block: LobBlock; ghost: LobGhost }) {
   const days = block.deviation?.status === 'compared' ? block.deviation.finishDays : 0;
   const color = days > 0 ? DEVIATION_COLORS.late : days < 0 ? DEVIATION_COLORS.ahead : CHART.ink;
-  const y = block.y + block.h / 2;
-  const from = ghost.x + ghost.w,
-    to = block.x + block.w;
+  // Na linha da obra inteira, o fio corre logo abaixo da faixa dos marcos, na primeira linha.
+  const y = ghost.shape === 'line' ? ghost.y + 8 : block.cy;
+  const from = ghost.finishX,
+    to = block.finishX;
   return (
     <g pointerEvents="none" aria-hidden="true">
-      <rect
-        x={ghost.x - 1}
-        y={ghost.y - 1}
-        width={ghost.w + 2}
-        height={ghost.h + 2}
-        rx={4}
-        fill="none"
-        stroke={CHART.ink}
-        strokeWidth={1.75}
-        strokeDasharray="4 2"
-      />
+      {ghost.shape === 'bar' ? (
+        <rect
+          x={ghost.x - 1}
+          y={ghost.y - 1}
+          width={ghost.w + 2}
+          height={ghost.h + 2}
+          rx={4}
+          fill="none"
+          stroke={CHART.ink}
+          strokeWidth={1.75}
+          strokeDasharray="4 2"
+        />
+      ) : ghost.shape === 'diamond' ? (
+        <path
+          d={diamondPath(ghost.finishX, ghost.cy, GEOMETRY.milestone + 1.5)}
+          fill="none"
+          stroke={CHART.ink}
+          strokeWidth={1.5}
+          strokeDasharray="3 2"
+        />
+      ) : (
+        <line x1={from} x2={from} y1={ghost.y} y2={ghost.y + ghost.h} stroke={CHART.ink} strokeWidth={1.5} strokeDasharray="4 3" />
+      )}
       {Math.abs(to - from) >= 3 && (
         <>
           <line x1={from} x2={to} y1={y} y2={y} stroke={color} strokeWidth={1.5} />
@@ -456,7 +553,7 @@ function PairLink({ block, ghost }: { block: LobBlock; ghost: LobGhost }) {
 /** Coluna fixa dos locais. É um segundo <svg> em `position: sticky`, por cima do gráfico: ao rolar,
  * os blocos passam por baixo dela. */
 const LocalLabels = memo(function LocalLabels({ layout }: { layout: LobLayout }) {
-  const { left, top, innerH, rows, height } = layout;
+  const { left, top, innerH, rows, height, stripY, stripH } = layout;
   return (
     <svg
       className="sticky left-0 top-0 z-[1] block"
@@ -469,7 +566,7 @@ const LocalLabels = memo(function LocalLabels({ layout }: { layout: LobLayout })
       <rect width={left} height={height} fill={CHART.surface} />
       <text
         x={left - 8}
-        y={top - GEOMETRY.band / 2 + 3.5}
+        y={stripY - GEOMETRY.band / 2 + 3.5}
         textAnchor="end"
         fontSize={9.5}
         fontWeight={700}
@@ -478,6 +575,12 @@ const LocalLabels = memo(function LocalLabels({ layout }: { layout: LobLayout })
       >
         LOCAL
       </text>
+      {/* A faixa dos marcos da obra inteira (16/12/2026) leva o nome que a Tabela e a medição usam. */}
+      {stripH > 0 && (
+        <text x={left - 8} y={stripY + stripH / 2 + 3.5} textAnchor="end" fontSize={10} fontWeight={600} fill={CHART.inkMuted}>
+          {WHOLE_WORK_NAME}
+        </text>
+      )}
       {rows.map(r => {
         const label = clip(r.local.name, 16);
         return (
@@ -568,10 +671,33 @@ const RowBlocks = memo(function RowBlocks({
     : packageMode
       ? '. Arraste ou use as setas para mover o pacote inteiro; Alt + arrastar move só o bloco'
       : '. Arraste ou use as setas para mover';
+  // Os losangos dos marcos (16/12/2026) vêm por cima das barras da linha: ficam no meio dela, sobre a barra da
+  // predecessora que termina no mesmo dia.
+  const ordered = blocks.some(b => b.shape !== 'bar')
+    ? [...blocks.filter(b => b.shape === 'bar'), ...blocks.filter(b => b.shape !== 'bar')]
+    : blocks;
   return (
     <>
-      {blocks.map(b => {
+      {ordered.map(b => {
         const a = b.activity;
+        if (b.shape !== 'bar')
+          return (
+            <MilestoneMark
+              key={a.id}
+              block={b}
+              measured={Math.min(100, percents[a.id] ?? 0)}
+              today={today}
+              calendar={calendar}
+              selected={a.id === selectedId}
+              critical={!!critical?.has(a.id)}
+              criticalMode={criticalMode}
+              shift={shifts?.get(a.id)}
+              readOnly={readOnly}
+              hint={hint}
+              focusServiceId={focusServiceId}
+              marked={!!marked?.has(a.id)}
+            />
+          );
         const measured = Math.min(100, percents[a.id] ?? 0);
         const planned = plannedPercent(a, today, calendar);
         const late = isLate(a, measured, today, calendar);
@@ -729,6 +855,288 @@ const RowBlocks = memo(function RowBlocks({
   );
 }, sameRow);
 
+/** O texto lido de um marco (16/12/2026): o dia, cumprido ou não, o prazo e o atraso. */
+function milestoneAria(b: LobBlock, measured: number, late: boolean, today: LocalDate, calendar?: LobCalendar) {
+  const a = b.activity;
+  const where = b.shape === 'line' ? 'obra inteira' : b.local.name;
+  return (
+    `Marco ${b.service.name}, ${where}: ${formatDate(b.start)}` +
+    (measured >= 100
+      ? `, cumprido${a.actualFinish ? ` em ${formatDate(a.actualFinish)}` : ''}`
+      : late
+        ? `, não cumprido, atrasado ${plural(delayDays(a, measured, today, calendar), 'dia útil', 'dias úteis')}`
+        : ', a cumprir') +
+    (a.deadline
+      ? `, prazo ${formatDate(a.deadline)}${b.overdue ? `, passou ${plural(b.overdue, 'dia útil', 'dias úteis')} do prazo` : ''}`
+      : '') +
+    (b.deviation?.status === 'compared'
+      ? `, linha de base ${formatDate(b.deviation.baselineStart)}, desvio ${deviationText(b.deviation)}`
+      : b.deviation
+        ? `, ${deviationText(b.deviation)}`
+        : '')
+  );
+}
+
+/** Contornos do marco, de dentro para fora como na barra: atraso, caminho crítico, marcado e seleção. `cy` é o
+ * centro do losango dentro do grupo. */
+function MilestoneRings({
+  cy,
+  late,
+  criticalRing,
+  marked,
+  selected,
+}: {
+  cy: number;
+  late: boolean;
+  criticalRing: boolean;
+  marked: boolean;
+  selected: boolean;
+}) {
+  const r = GEOMETRY.milestone;
+  const criticalR = r + (late ? 5 : 3);
+  const selectedR = criticalRing ? criticalR + 2.5 : r + 3;
+  return (
+    <>
+      {late && <path d={diamondPath(0, cy, r + 2.5)} fill="none" stroke={CHART.late} strokeWidth={1.75} />}
+      {criticalRing && <path d={diamondPath(0, cy, criticalR)} fill="none" stroke={CRITICAL_COLOR} strokeWidth={2} />}
+      {marked && (
+        <path
+          d={diamondPath(0, cy, selected ? selectedR + 3 : selectedR)}
+          fill="none"
+          stroke={CHART.late}
+          strokeWidth={2}
+          strokeDasharray="4 2.5"
+        />
+      )}
+      {selected && <path d={diamondPath(0, cy, selectedR)} fill="none" stroke={CHART.ink} strokeWidth={2} />}
+    </>
+  );
+}
+
+/** Marco num local (16/12/2026, pedido da Giovanna, regras 17 a 19 do modelo): losango na cor do serviço, no fim
+ * do dia dele e no meio da linha. Cumprido fica transparente, como a parte medida da barra; passou do prazo fica
+ * vermelho, com "+N d.u." ao lado. Seleciona, abre e arrasta como o bloco (`data-aid`). */
+function MilestoneMark({
+  block: b,
+  measured,
+  today,
+  calendar,
+  selected,
+  critical,
+  criticalMode,
+  shift,
+  readOnly,
+  hint,
+  focusServiceId,
+  marked,
+}: {
+  block: LobBlock;
+  measured: number;
+  today: LocalDate;
+  calendar?: LobCalendar;
+  selected: boolean;
+  critical: boolean;
+  criticalMode: boolean;
+  shift?: LobShift;
+  readOnly: boolean;
+  hint: string;
+  focusServiceId?: string;
+  marked: boolean;
+}) {
+  const a = b.activity;
+  const late = isLate(a, measured, today, calendar);
+  const inFocus = !!focusServiceId && b.service.id === focusServiceId;
+  const off = ((criticalMode && !critical) || (!!focusServiceId && !inFocus && !shift)) && !selected;
+  const r = GEOMETRY.milestone;
+  const met = measured >= 100;
+  return (
+    <g
+      data-aid={a.id}
+      className={`lob-block${off ? ' lob-off' : ''}${shift ? ' lob-dragging' : ''}`}
+      style={{
+        transform: `translate(${b.startX + (shift?.dx ?? 0)}px, ${b.cy}px)`,
+        cursor: readOnly ? 'pointer' : 'grab',
+        touchAction: readOnly ? undefined : 'pan-y',
+      }}
+      role="button"
+      tabIndex={selected ? 0 : -1}
+      aria-label={
+        milestoneAria(b, measured, late, today, calendar) +
+        (critical ? ', caminho crítico' : '') +
+        (selected ? ', selecionado' : inFocus ? ', mesmo pacote do selecionado' : '') +
+        (marked ? ', marcado para excluir' : '') +
+        hint
+      }
+    >
+      <rect x={-b.w / 2} y={-b.h / 2} width={b.w} height={b.h} fill="transparent" />
+      <path
+        className={met ? 'lob-base' : 'lob-todo'}
+        d={diamondPath(0, 0, r)}
+        fill={b.overdue ? CHART.late : b.service.color}
+        fillOpacity={met ? 0.42 : 1}
+        stroke="#ffffff"
+        strokeWidth={1}
+      />
+      <MilestoneRings cy={0} late={late} criticalRing={criticalMode && critical} marked={marked} selected={selected} />
+      {b.overdue > 0 && (
+        <text
+          x={r + 5}
+          y={3.5}
+          fontSize={9.5}
+          fontWeight={800}
+          fill={CHART.late}
+          stroke="#ffffff"
+          strokeWidth={3}
+          strokeLinejoin="round"
+          paintOrder="stroke"
+          pointerEvents="none"
+          style={{ fontVariantNumeric: 'tabular-nums' }}
+        >
+          +{b.overdue} d.u.
+        </text>
+      )}
+    </g>
+  );
+}
+
+/** A área do mouse do traço do marco da obra inteira, POR BAIXO das barras: no vão entre os blocos o traço
+ * seleciona e arrasta; onde passa por cima de um bloco, o clique é do bloco. Sem `role`: o foco vai para a
+ * cabeça do traço, na faixa de cima. */
+function WholeWorkHits({ blocks, layout, shifts }: { blocks: LobBlock[]; layout: LobLayout; shifts?: ReadonlyMap<string, LobShift> }) {
+  return (
+    <g aria-hidden="true">
+      {blocks.map(b => (
+        <rect
+          key={b.activity.id}
+          data-aid={b.activity.id}
+          x={b.startX + (shifts?.get(b.activity.id)?.dx ?? 0) - 4}
+          y={layout.top}
+          width={8}
+          height={layout.innerH}
+          fill="transparent"
+          pointerEvents="all"
+        />
+      ))}
+    </g>
+  );
+}
+
+/** Marco da obra inteira (16/12/2026, regra 17): linha vertical tracejada por todos os locais, na cor do serviço
+ * (vermelha quando passou do prazo, regra 19), com a cabeça em losango e o nome na faixa de cima. O traço não
+ * tem eventos de ponteiro (não rouba o clique dos blocos por onde passa); a cabeça e o nome, sim. */
+function WholeWorkMarks({
+  blocks,
+  layout,
+  percents,
+  today,
+  calendar,
+  selectedId,
+  critical,
+  criticalMode,
+  shifts,
+  readOnly,
+  hint,
+  focusServiceId,
+  marked,
+}: {
+  blocks: LobBlock[];
+  layout: LobLayout;
+  percents: Record<string, number>;
+  today: LocalDate;
+  calendar?: LobCalendar;
+  selectedId?: string;
+  critical?: ReadonlySet<string>;
+  criticalMode: boolean;
+  shifts?: ReadonlyMap<string, LobShift>;
+  readOnly: boolean;
+  hint: string;
+  focusServiceId?: string;
+  marked?: ReadonlySet<string>;
+}) {
+  const r = GEOMETRY.milestone;
+  return (
+    <g>
+      {blocks.map(b => {
+        const a = b.activity;
+        const measured = Math.min(100, percents[a.id] ?? 0);
+        const late = isLate(a, measured, today, calendar);
+        const selected = a.id === selectedId;
+        const isCritical = !!critical?.has(a.id);
+        const isMarked = !!marked?.has(a.id);
+        const shift = shifts?.get(a.id);
+        const inFocus = !!focusServiceId && b.service.id === focusServiceId;
+        const off = ((criticalMode && !isCritical) || (!!focusServiceId && !inFocus && !shift)) && !selected;
+        const color = b.overdue ? CHART.late : b.service.color;
+        const label = b.label ?? '';
+        const labelW = label.length * 6.2;
+        const start = b.labelAnchor !== 'end';
+        return (
+          <g
+            key={a.id}
+            data-aid={a.id}
+            className={`lob-block${off ? ' lob-off' : ''}${shift ? ' lob-dragging' : ''}`}
+            style={{
+              transform: `translate(${b.startX + (shift?.dx ?? 0)}px, 0px)`,
+              cursor: readOnly ? 'pointer' : 'grab',
+              touchAction: readOnly ? undefined : 'pan-y',
+            }}
+            role="button"
+            tabIndex={selected ? 0 : -1}
+            aria-label={
+              milestoneAria(b, measured, late, today, calendar) +
+              (isCritical ? ', caminho crítico' : '') +
+              (selected ? ', selecionado' : inFocus ? ', mesmo pacote do selecionado' : '') +
+              (isMarked ? ', marcado para excluir' : '') +
+              hint
+            }
+          >
+            <line
+              x1={0}
+              x2={0}
+              y1={b.cy + r}
+              y2={layout.top + layout.innerH}
+              stroke={color}
+              strokeWidth={selected ? 2.25 : 1.5}
+              strokeDasharray="5 3"
+              strokeOpacity={measured >= 100 ? 0.55 : 1}
+              pointerEvents="none"
+            />
+            <rect
+              x={start ? -r - 3 : -r - 9 - labelW}
+              y={layout.stripY}
+              width={2 * r + 12 + labelW}
+              height={layout.stripH}
+              fill="transparent"
+            />
+            <path
+              className={measured >= 100 ? 'lob-base' : 'lob-todo'}
+              d={diamondPath(0, b.cy, r)}
+              fill={color}
+              fillOpacity={measured >= 100 ? 0.42 : 1}
+              stroke="#ffffff"
+              strokeWidth={1}
+            />
+            <MilestoneRings cy={b.cy} late={late} criticalRing={criticalMode && isCritical} marked={isMarked} selected={selected} />
+            {label && (
+              <text
+                x={start ? r + 4 : -r - 4}
+                y={b.cy + 3.75}
+                textAnchor={start ? 'start' : 'end'}
+                fontSize={10.5}
+                fontWeight={700}
+                fill={b.overdue || late ? CHART.late : CHART.ink}
+                pointerEvents="none"
+              >
+                {label}
+              </text>
+            )}
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
 // ─── Componente ─────────────────────────────────────────────────────────────────
 
 interface Drag {
@@ -874,12 +1282,17 @@ export function LobChart(props: LobChartProps) {
     setPin({ key: fitKey, start: layout.start, end: layout.end, pxPerDay: layout.pxPerDay });
   const rowBlocks = useMemo(() => {
     const map = new Map<string, LobBlock[]>(layout.rows.map(r => [r.local.id, []]));
-    for (const b of layout.blocks) map.get(b.local.id)?.push(b);
+    // O marco da obra inteira não tem linha: vai em `layout.wholeWork`, desenhado à parte.
+    for (const b of layout.blocks) if (b.row) map.get(b.local.id)?.push(b);
     return map;
   }, [layout]);
   const ghostById = useMemo(() => new Map(layout.ghosts.map(g => [g.activityId, g])), [layout]);
-  /** serviço × posição da linha → bloco, para as setas para cima e para baixo. */
-  const neighbors = useMemo(() => new Map(layout.blocks.map(b => [`${b.service.id}|${b.row.index}`, b])), [layout]);
+  /** serviço × posição da linha → bloco, para as setas para cima e para baixo (o marco da obra inteira fica fora). */
+  const neighbors = useMemo(() => {
+    const map = new Map<string, LobBlock>();
+    for (const b of layout.blocks) if (b.row) map.set(`${b.service.id}|${b.row.index}`, b);
+    return map;
+  }, [layout]);
   const summary = useMemo(() => {
     if (!layout.blocks.length) return 'Linha de Balanço sem blocos para mostrar.';
     let start = layout.blocks[0].start,
@@ -914,6 +1327,34 @@ export function LobChart(props: LobChartProps) {
   const badges = !!baseline && layout.pxPerDay >= DEVIATION_BADGE_MIN_PX;
   /** Pacote em destaque: o que está sendo arrastado inteiro ou, fora do arrasto, o do bloco selecionado. */
   const focusServiceId = packageMode ? (drag?.moved && drag.pack ? drag.pack.serviceId : selectedBlock?.service.id) : undefined;
+  /** O fim do texto lido do marco da obra inteira (o dos blocos sai de `RowBlocks`, igual). */
+  const blockHint = readOnly
+    ? ''
+    : packageMode
+      ? '. Arraste ou use as setas para mover o pacote inteiro; Alt + arrastar move só o bloco'
+      : '. Arraste ou use as setas para mover';
+  /** Legenda dos marcos e das ligações (16/12/2026): só o que está no gráfico. */
+  const legend = useMemo(() => {
+    let diamond = false,
+      overdue = false;
+    for (const b of layout.blocks) {
+      if (b.shape === 'diamond') diamond = true;
+      if (b.overdue) overdue = true;
+    }
+    return { diamond, line: layout.wholeWork.length > 0, overdue };
+  }, [layout]);
+  const selectedLinks = useMemo(
+    () =>
+      selectedBlock
+        ? dependencies.filter(
+            d =>
+              (d.predecessorId === selectedBlock.activity.id || d.successorId === selectedBlock.activity.id) &&
+              layout.blockById.has(d.predecessorId) &&
+              layout.blockById.has(d.successorId),
+          )
+        : [],
+    [selectedBlock, dependencies, layout],
+  );
 
   // Largura disponível: o zoom 'obra' encaixa o plano nela.
   useEffect(() => {
@@ -1026,7 +1467,8 @@ export function LobChart(props: LobChartProps) {
     const block = current?.blockById.get(selectedId);
     if (focusNextRef.current === selectedId) {
       focusNextRef.current = undefined;
-      svgRef.current?.querySelector<SVGGElement>(`[data-aid="${escapeId(selectedId)}"]`)?.focus({ preventScroll: true });
+      // `[role]`: o marco da obra inteira tem também a área do traço, sem foco, com o mesmo `data-aid`.
+      svgRef.current?.querySelector<SVGGElement>(`[data-aid="${escapeId(selectedId)}"][role]`)?.focus({ preventScroll: true });
       return;
     }
     if (!block || !box || !current) return;
@@ -1075,8 +1517,9 @@ export function LobChart(props: LobChartProps) {
     if (!block) return;
     const dx = (e.clientX - drag.x0) * drag.scale;
     const moved = drag.moved || Math.abs(dx) >= 4;
-    // O bloco encaixa no dia útil sob o ponteiro: fim de semana nunca é destino.
-    const date = moved ? layout.dateAtX(block.x + dx) : block.start;
+    // O bloco encaixa no dia útil sob o ponteiro: fim de semana nunca é destino. A conta parte do início do bloco
+    // (no marco, a caixa começa antes do dia dele).
+    const date = moved ? layout.dateAtX(layout.xOf(block.start) + dx) : block.start;
     if (moved === drag.moved && date === drag.date) return;
     if (drag.pack) {
       // Pacote: o deslocamento em dias úteis do bloco arrastado vale para todos os blocos não iniciados
@@ -1206,7 +1649,8 @@ export function LobChart(props: LobChartProps) {
       if (packageMode) onMovePackage?.(block.service.id, days);
       else onMove(id, addWorkdays(block.activity.start, days, calendar));
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-      // Mesmo serviço no local de cima ou de baixo.
+      // Mesmo serviço no local de cima ou de baixo (o marco da obra inteira não tem vizinhos).
+      if (!block.row) return;
       const next = neighbors.get(`${block.service.id}|${block.row.index + (e.key === 'ArrowUp' ? 1 : -1)}`);
       if (!next) return;
       e.preventDefault();
@@ -1257,7 +1701,7 @@ export function LobChart(props: LobChartProps) {
             (pack.limited ? ' · parou numa predecessora' : '') +
             (pack.kept ? ` · ${plural(pack.kept, 'iniciado fica', 'iniciados ficam')}` : '')
       : // Alt + arrastar no modo Pacote: a dica confirma que vai só o bloco.
-        `${packageMode ? 'Só o bloco · ' : ''}Início ${weekdayDate(drag.start)}` +
+        `${packageMode ? 'Só o bloco · ' : ''}${block.shape === 'bar' ? 'Início' : 'Marco em'} ${weekdayDate(drag.start)}` +
         (limited ? ' · limite das predecessoras' : '') +
         (drag.followers ? ` · ${plural(drag.followers, 'bloco acompanha', 'blocos acompanham')}` : '');
     const w = text.length * 6.3 + 18;
@@ -1290,12 +1734,50 @@ export function LobChart(props: LobChartProps) {
           }
         : undefined;
     const rows: Row[] = [];
+    const milestone = activeBlock.shape !== 'bar';
+    const float = floatDays?.get(a.id);
+    const floatRow = (): Row | undefined =>
+      critical?.has(a.id)
+        ? { label: 'Folga', value: 'crítico · sem folga' }
+        : float !== undefined
+          ? { label: 'Folga', value: plural(float, 'dia útil', 'dias úteis') }
+          : undefined;
     if (ghostTip && deviation?.status === 'compared') {
       // Dica do tracejado: o que a linha de base previa para este bloco, e onde ele está hoje.
-      rows.push({ label: 'Na linha de base', value: `${weekdayDate(ghostTip.start)} → ${weekdayDate(ghostTip.finish)}` });
-      rows.push({ label: 'Duração na linha de base', value: plural(ghostTip.durationDays, 'dia útil', 'dias úteis') });
-      rows.push({ label: 'Hoje', value: `${weekdayDate(activeBlock.start)} → ${weekdayDate(activeBlock.finish)}` });
+      if (milestone) {
+        rows.push({ label: 'Na linha de base', value: weekdayDate(ghostTip.start) });
+        rows.push({ label: 'Hoje', value: weekdayDate(activeBlock.start) });
+      } else {
+        rows.push({ label: 'Na linha de base', value: `${weekdayDate(ghostTip.start)} → ${weekdayDate(ghostTip.finish)}` });
+        rows.push({ label: 'Duração na linha de base', value: plural(ghostTip.durationDays, 'dia útil', 'dias úteis') });
+        rows.push({ label: 'Hoje', value: `${weekdayDate(activeBlock.start)} → ${weekdayDate(activeBlock.finish)}` });
+      }
       rows.push(deviationRow()!);
+    } else if (milestone) {
+      // Marco (16/12/2026, regras 17 a 20): o dia, o prazo, se foi cumprido e quando, o atraso e a folga.
+      rows.push({ label: 'Data', value: weekdayDate(activeBlock.start) });
+      if (a.deadline)
+        rows.push({
+          label: 'Prazo',
+          value: activeBlock.overdue
+            ? `${weekdayDate(a.deadline)} · passou ${plural(activeBlock.overdue, 'dia útil', 'dias úteis')}`
+            : `${weekdayDate(a.deadline)} · no prazo`,
+          tone: activeBlock.overdue ? 'danger' : undefined,
+        });
+      if (deviation?.status === 'compared') {
+        rows.push({ label: 'Linha de base', value: weekdayDate(deviation.baselineStart) });
+        rows.push(deviationRow()!);
+      } else if (deviation) rows.push({ label: 'Linha de base', value: deviationText(deviation) });
+      rows.push({
+        label: 'Situação',
+        value:
+          measured >= 100 ? `cumprido${a.actualFinish ? ` em ${shortDate(a.actualFinish)}` : ''}` : late ? 'não cumprido' : 'a cumprir',
+        tone: late ? 'danger' : measured >= 100 ? 'success' : undefined,
+      });
+      if (late)
+        rows.push({ label: 'Atraso', value: plural(delayDays(a, measured, today, calendar), 'dia útil', 'dias úteis'), tone: 'danger' });
+      const slack = floatRow();
+      if (slack) rows.push(slack);
     } else {
       rows.push({ label: 'Início → término', value: `${weekdayDate(activeBlock.start)} → ${weekdayDate(activeBlock.finish)}` });
       rows.push({ label: 'Duração', value: plural(a.durationDays, 'dia útil', 'dias úteis') });
@@ -1312,9 +1794,8 @@ export function LobChart(props: LobChartProps) {
       });
       if (late)
         rows.push({ label: 'Atraso', value: plural(delayDays(a, measured, today, calendar), 'dia útil', 'dias úteis'), tone: 'danger' });
-      const float = floatDays?.get(a.id);
-      if (critical?.has(a.id)) rows.push({ label: 'Folga', value: 'crítico · sem folga' });
-      else if (float !== undefined) rows.push({ label: 'Folga', value: plural(float, 'dia útil', 'dias úteis') });
+      const slack = floatRow();
+      if (slack) rows.push(slack);
       if (a.actualStart || a.actualFinish)
         rows.push({
           label: 'Real',
@@ -1329,8 +1810,15 @@ export function LobChart(props: LobChartProps) {
         className="pointer-events-none absolute left-0 top-0 z-20 w-[300px] rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-xs shadow-card-hover"
       >
         <h4 className="flex items-center gap-2 text-[13px] font-bold text-slate-900">
-          <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: activeBlock.service.color }} />
+          {milestone ? (
+            <svg width={12} height={12} aria-hidden="true" className="shrink-0">
+              <path d={diamondPath(6, 6, 5.5)} fill={activeBlock.overdue ? CHART.late : activeBlock.service.color} />
+            </svg>
+          ) : (
+            <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: activeBlock.service.color }} />
+          )}
           <span className="min-w-0 truncate">
+            {milestone ? 'Marco ' : ''}
             {activeBlock.service.name} · {activeBlock.local.name}
           </span>
           {late && !ghostTip && (
@@ -1413,13 +1901,18 @@ export function LobChart(props: LobChartProps) {
           >
             <style>{STYLE}</style>
             <defs>
+              {/* O recorte começa na faixa dos marcos da obra inteira (sem ela, `stripY` é o `top`): as ligações e a
+                  cabeça do traço do marco ficam ali. */}
               <clipPath id={clipId}>
-                <rect x={layout.left - 3} y={layout.top - 3} width={layout.innerW + 6} height={layout.innerH + 6} />
+                <rect x={layout.left - 3} y={layout.stripY - 3} width={layout.innerW + 6} height={layout.innerH + layout.stripH + 6} />
               </clipPath>
             </defs>
             <Axes layout={layout} />
             <g clipPath={`url(#${clipId})`}>
               {layout.ghosts.length > 0 && <Ghosts ghosts={layout.ghosts} />}
+              {layout.wholeWork.length > 0 && (
+                <WholeWorkHits blocks={layout.wholeWork} layout={layout} shifts={shifts?.get(WHOLE_WORK_KEY)} />
+              )}
               {/* A chave remonta os blocos quando a escala muda: sem isso, 5 mil blocos animariam ao trocar o zoom. */}
               <g key={`${layout.pxPerDay}|${layout.start}`}>
                 {layout.rows.map(row => (
@@ -1440,6 +1933,23 @@ export function LobChart(props: LobChartProps) {
                     marked={marked}
                   />
                 ))}
+                {layout.wholeWork.length > 0 && (
+                  <WholeWorkMarks
+                    blocks={layout.wholeWork}
+                    layout={layout}
+                    percents={percents}
+                    today={today}
+                    calendar={calendar}
+                    selectedId={selectedId}
+                    critical={critical}
+                    criticalMode={!!criticalIds}
+                    shifts={shifts?.get(WHOLE_WORK_KEY)}
+                    readOnly={readOnly}
+                    hint={blockHint}
+                    focusServiceId={focusServiceId}
+                    marked={marked}
+                  />
+                )}
               </g>
               {activeBlock && activeGhost && <PairLink block={activeBlock} ghost={activeGhost} />}
               {selectedBlock && !drag && (
@@ -1473,6 +1983,42 @@ export function LobChart(props: LobChartProps) {
           )}
           <span aria-hidden="true">·</span>
           <span>passe o mouse no bloco ou no tracejado para ver as datas e o desvio</span>
+        </p>
+      )}
+      {!empty && (legend.diamond || legend.line || selectedLinks.length > 0) && (
+        // Marcos e tipos de ligação (16/12/2026, regras 17, 19 e 22): o desenho de cada um e o que o rótulo das
+        // linhas vermelhas quer dizer.
+        <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500" data-tour="longo-lob-legenda-marcos">
+          {legend.diamond && (
+            <span className="inline-flex items-center gap-1.5">
+              <svg width={12} height={12} aria-hidden="true" className="shrink-0">
+                <path d={diamondPath(6, 6, 5)} fill={CHART.inkMuted} />
+              </svg>
+              marco no local
+            </span>
+          )}
+          {legend.line && (
+            <span className="inline-flex items-center gap-1.5">
+              <svg width={12} height={14} aria-hidden="true" className="shrink-0">
+                <line x1={6} x2={6} y1={0} y2={14} stroke={CHART.inkMuted} strokeWidth={1.5} strokeDasharray="3 2" />
+              </svg>
+              marco da obra inteira
+            </span>
+          )}
+          {legend.overdue && (
+            <span>
+              <b style={{ color: CHART.late }}>vermelho com “+N d.u.”</b> = passou do prazo, em dias úteis
+            </span>
+          )}
+          {selectedLinks.length > 0 && (
+            <span className="inline-flex flex-wrap items-center gap-1.5">
+              <svg width={18} height={10} aria-hidden="true" className="shrink-0">
+                <line x1={0} x2={18} y1={5} y2={5} stroke={CHART.late} strokeWidth={1.5} />
+              </svg>
+              ligações do selecionado: {LOB_LINK_TYPES.map(t => `${t} ${LOB_LINK_TYPE_LABEL[t].toLowerCase()}`).join(', ')}; “+4” = espera
+              em dias úteis (sem rótulo = TI sem espera)
+            </span>
+          )}
         </p>
       )}
       {empty && <p className="callout callout-info mt-3">{empty}</p>}

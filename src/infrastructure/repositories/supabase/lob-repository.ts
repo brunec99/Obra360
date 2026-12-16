@@ -1,3 +1,4 @@
+import { isLobLinkType, linkTypeOf } from '../../../domain/lob';
 import type {
   LobActivity,
   LobBaseline,
@@ -101,19 +102,23 @@ export const lobFromRow: { [T in LobTable]: (r: Row) => LobData[T][number] } = {
     team: opt(r.team as string | null),
     unit: opt(r.unit as string | null),
     orderIndex: n(r.order_index),
+    // Marco (migração 0079); sem a coluna, nenhum serviço é marco.
+    ...(r.milestone ? { milestone: true } : {}),
     ...stamps(r),
   }),
   activities: r => ({
     id: s(r.id),
     workId: s(r.work_id),
     serviceId: s(r.service_id),
-    localId: s(r.local_id),
+    // Nulo só no marco da obra inteira (migração 0079).
+    localId: r.local_id === null || r.local_id === undefined ? null : s(r.local_id),
     start: s(r.start_on).slice(0, 10),
     durationDays: n(r.duration_days),
     actualStart: r.actual_start ? s(r.actual_start).slice(0, 10) : undefined,
     actualFinish: r.actual_finish ? s(r.actual_finish).slice(0, 10) : undefined,
     notes: opt(r.notes as string | null),
     launchId: opt(r.launch_id as string | null),
+    deadline: r.deadline ? s(r.deadline).slice(0, 10) : undefined,
     ...stamps(r),
   }),
   dependencies: r => ({
@@ -123,6 +128,8 @@ export const lobFromRow: { [T in LobTable]: (r: Row) => LobData[T][number] } = {
     successorId: s(r.successor_id),
     lagDays: n(r.lag_days),
     kind: r.kind === 'crew' ? 'crew' : 'fs',
+    // Tipo da ligação (migração 0079); sem a coluna, TI, como eram todas.
+    type: isLobLinkType(r.link_type) ? r.link_type : 'TI',
     createdAt: s(r.created_at),
   }),
   baselines: r => ({
@@ -214,6 +221,7 @@ export const lobToRow = {
     team: nul(x.team),
     unit: nul(x.unit),
     order_index: x.orderIndex,
+    milestone: !!x.milestone,
     created_at: x.createdAt,
     updated_at: x.updatedAt,
   }),
@@ -228,6 +236,7 @@ export const lobToRow = {
     actual_finish: nul(a.actualFinish),
     notes: nul(a.notes),
     launch_id: nul(a.launchId),
+    deadline: nul(a.deadline),
     created_at: a.createdAt,
     updated_at: a.updatedAt,
   }),
@@ -238,6 +247,7 @@ export const lobToRow = {
     successor_id: d.successorId,
     lag_days: d.lagDays,
     kind: d.kind,
+    link_type: linkTypeOf(d),
     created_at: d.createdAt,
   }),
   baselines: (b: LobBaseline): Row => ({

@@ -12,6 +12,9 @@ import {
   type LobRhythm,
   type LobService,
   type LocalDate,
+  isLobLinkType,
+  linkTypeOf,
+  type LobLinkType,
 } from '../../domain/lob';
 import { formatDate } from '../../shared/format';
 import type { LobMutation } from './lob-commands';
@@ -62,7 +65,8 @@ export interface LobHistoryChanges {
   /** Alvo do comando, quando houver. */
   serviceId?: string;
   activityId?: string;
-  localId?: string;
+  /** Nulo no marco da obra inteira. */
+  localId?: string | null;
   dependencyId?: string;
   baselineId?: string;
   /** Nome no momento da alteração (pacote, local ou linha de base), quando a rota o tinha. */
@@ -77,13 +81,19 @@ export interface LobHistoryChanges {
   count?: number;
   /** Pacote e local de cada bloco citado (o do comando, a predecessora e a sucessora da ligação), para
    * o nome sair mesmo depois de o bloco ser excluído. */
-  refs?: Record<string, [serviceId: string, localId: string]>;
+  refs?: Record<string, [serviceId: string, localId: string | null]>;
   /** Ligação (add/update/remove_dependency). */
   predecessorId?: string;
   successorId?: string;
   lagDays?: number;
   previousLagDays?: number;
   kind?: LobDependencyKind;
+  /** Tipo da ligação (16/12/2026) e o de antes, ao trocar. */
+  linkType?: LobLinkType;
+  previousLinkType?: LobLinkType;
+  /** Marco criado (duração zero) e o prazo dele (16/12/2026). */
+  milestone?: boolean;
+  deadline?: string | null;
   /** Deslocamento pedido (`move_service`) e o aplicado (`move_service` e `update_activity`), em dias
    * úteis com sinal: positivo = para a frente. */
   deltaDays?: number;
@@ -271,7 +281,7 @@ export function buildLobHistoryEntry(
     if (a) changes.refs = { ...changes.refs, [a.id]: [a.serviceId, a.localId] };
   };
   const serviceName = (id: string) => before.services?.find(s => s.id === id)?.name;
-  const localName = (id: string) => before.locals?.find(l => l.id === id)?.name;
+  const localName = (id: string | null) => (id === null ? 'obra inteira' : before.locals?.find(l => l.id === id)?.name);
   const baselineName = (id: string) => before.baselines?.find(b => b.id === id)?.name;
   const set = <K extends keyof LobHistoryChanges>(key: K, value: LobHistoryChanges[K] | undefined) => {
     if (value !== undefined) changes[key] = value as LobHistoryChanges[K];
@@ -326,6 +336,8 @@ export function buildLobHistoryEntry(
         changes.activityId = created.id;
         changes.start = created.start;
         changes.durationDays = created.durationDays;
+        if (created.durationDays === 0) changes.milestone = true;
+        if (created.deadline) changes.deadline = created.deadline;
         ref(created.id);
       }
       break;
@@ -380,6 +392,7 @@ export function buildLobHistoryEntry(
       changes.successorId = command.successorId;
       changes.lagDays = command.lagDays;
       changes.kind = command.kind ?? 'fs';
+      if (command.linkType && command.linkType !== 'TI') changes.linkType = command.linkType;
       ref(command.predecessorId);
       ref(command.successorId);
       break;
@@ -396,7 +409,12 @@ export function buildLobHistoryEntry(
       }
       if (command.type === 'update_dependency') {
         set('previousLagDays', old?.lagDays);
-        changes.lagDays = command.lagDays;
+        changes.lagDays = command.lagDays ?? old?.lagDays;
+        const previousType = old ? linkTypeOf(old) : undefined;
+        if (command.linkType && command.linkType !== previousType) {
+          changes.linkType = command.linkType;
+          set('previousLinkType', previousType);
+        }
       } else set('lagDays', old?.lagDays);
       break;
     }
@@ -454,7 +472,12 @@ export function buildLobHistoryEntry(
         ...(command.durationDays !== undefined ? { durationDays: command.durationDays } : {}),
         rhythm: command.rhythm,
         lagDays: command.lagDays,
-        rules: command.rules.map(r => ({ serviceId: r.serviceId, localOffset: r.localOffset, lagDays: r.lagDays })),
+        rules: command.rules.map(r => ({
+          serviceId: r.serviceId,
+          localOffset: r.localOffset,
+          lagDays: r.lagDays,
+          ...(r.type && r.type !== 'TI' ? { type: r.type } : {}),
+        })),
         mode: command.mode,
       };
       break;
@@ -481,7 +504,7 @@ export function buildLobHistoryEntry(
 export interface LobHistoryNames {
   services: Map<string, string>;
   locals: Map<string, string>;
-  activities: Map<string, { serviceId: string; localId: string }>;
+  activities: Map<string, { serviceId: string; localId: string | null }>;
   authors: Map<string, string>;
 }
 
@@ -546,7 +569,7 @@ export function describeLobHistory(record: LobHistoryRecord, names: LobHistoryNa
     const ref = names.activities.get(id) ?? (Array.isArray(stored) ? { serviceId: stored[0], localId: stored[1] } : undefined);
     if (!ref) return undefined;
     const s = names.services.get(ref.serviceId);
-    const l = names.locals.get(ref.localId);
+    const l = ref.localId === null ? 'obra inteira' : names.locals.get(ref.localId);
     if (!s && !l) return undefined;
     return `${s ?? 'pacote excluído'} · ${l ?? 'local excluído'}`;
   };
@@ -600,6 +623,11 @@ export function describeLobHistory(record: LobHistoryRecord, names: LobHistoryNa
       case 'create_activity': {
         const start = str(c.start);
         const duration = num(c.durationDays);
+        if (c.milestone)
+          return `Criou o marco ${blockLabel(c.activityId)}${details([
+            start && `em ${formatDate(start)}`,
+            str(c.deadline) && `prazo ${formatDate(str(c.deadline)!)}`,
+          ])}.`;
         return `Criou ${theBlock(c.activityId)}${details([start && `início ${formatDate(start)}`, duration ? workdays(duration) : undefined])}.`;
       }
       case 'update_activity': {
@@ -646,11 +674,19 @@ export function describeLobHistory(record: LobHistoryRecord, names: LobHistoryNa
       }
       case 'add_dependency':
         return `Ligou ${blockLabel(c.predecessorId)} → ${blockLabel(c.successorId)}${details([
+          isLobLinkType(c.linkType) ? `tipo ${c.linkType}` : undefined,
           num(c.lagDays) ? `espera ${signed(num(c.lagDays))}` : undefined,
           c.kind === 'crew' ? 'equipe segue' : undefined,
           pushedPart(blocks),
         ])}.`;
       case 'update_dependency':
+        if (isLobLinkType(c.linkType))
+          return `Mudou o tipo da ligação ${blockLabel(c.predecessorId)} → ${blockLabel(c.successorId)}${
+            isLobLinkType(c.previousLinkType) ? ` de ${c.previousLinkType}` : ''
+          } para ${c.linkType}${details([
+            typeof c.previousLagDays === 'number' && c.previousLagDays !== num(c.lagDays) ? `espera ${signed(num(c.lagDays))}` : undefined,
+            pushedPart(blocks),
+          ])}.`;
         return `Mudou a espera da ligação ${blockLabel(c.predecessorId)} → ${blockLabel(c.successorId)}${
           typeof c.previousLagDays === 'number' ? ` de ${signed(c.previousLagDays)}` : ''
         } para ${signed(num(c.lagDays))} ${Math.abs(num(c.lagDays)) === 1 ? 'dia útil' : 'dias úteis'}${details([pushedPart(blocks)])}.`;
@@ -764,7 +800,9 @@ export function describeLobHistory(record: LobHistoryRecord, names: LobHistoryNa
               `${rules.length === 1 ? 'predecessora' : 'predecessoras'} ${joinList(
                 rules.map(
                   r =>
-                    `${serviceName(r.serviceId) ?? 'de um pacote excluído'} ${offsetLabel(num(r.localOffset))}${num(r.lagDays) ? ` com espera ${signed(num(r.lagDays))}` : ''}`,
+                    `${serviceName(r.serviceId) ?? 'de um pacote excluído'} ${offsetLabel(num(r.localOffset))}${
+                      isLobLinkType(r.type) && r.type !== 'TI' ? ` (${r.type})` : ''
+                    }${num(r.lagDays) ? ` com espera ${signed(num(r.lagDays))}` : ''}`,
                 ),
               )}${e.mode === 'add' ? (rules.length === 1 ? ', somada às atuais' : ', somadas às atuais') : ''}`,
             );

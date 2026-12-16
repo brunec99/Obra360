@@ -27,10 +27,17 @@
  * 11. A atividade padrão do serviço (`standardActivityId`, cronograma de suprimentos, 15/12/2026) não é mudança do
  *     fluxo para a obra: a conta não a lê, a mudança só dela dá plano vazio e a pergunta não aparece; o editor do
  *     fluxo só oferece "Atualizar a Linha de Balanço" quando a gravação mudou outra coisa (`flowChangeTouchesLob`).
- *     A foto do lançamento leva a atividade junto com o resto, sem efeito na conta. */
+ *     A foto do lançamento leva a atividade junto com o resto, sem efeito na conta.
+ * 12. Tipo da ligação (16/12/2026, pedido da Giovanna, regras 21 e 22 do modelo): trocar o tipo de uma predecessora
+ *     no fluxo (TI, II, TT, IT) é mudança, como a espera (regra 5): a ligação dos blocos do mesmo local troca de
+ *     tipo, e a cascata (`cascade`, pela regra única `linkMinimumStart`) acerta o mínimo. Com a foto, o tipo e a
+ *     espera contam cada um por si: só vai o que mudou no fluxo, e só onde a ligação ainda estava como o fluxo
+ *     era (o tipo trocado à mão fica). Fluxo e foto de antes da migração 0079 não têm o tipo, que vale TI: nada
+ *     muda por eles. O marco (serviço de marco da obra) fica com duração zero mesmo que o fluxo traga outra. */
 import {
   cascade,
   LobError,
+  linkTypeOf,
   normalizeName,
   planLaunch,
   wouldCycle,
@@ -40,6 +47,7 @@ import {
   type LobDependency,
   type LobId,
   type LobLaunch,
+  type LobLinkType,
   type LobService,
   type LocalDate,
   type ServiceFlow,
@@ -71,7 +79,8 @@ export interface FlowSyncReport {
   restyled: string[];
   /** Regra 4: duração nova, blocos alterados e blocos iniciados que ficaram. */
   durations: { name: string; to: number; blocks: number; keptStarted: number }[];
-  links: { added: number; updated: number; removed: number; cycles: number };
+  /** `updated`: ligações acertadas (espera e/ou tipo); `retyped`: delas, as que trocaram de tipo (regra 12). */
+  links: { added: number; updated: number; retyped: number; removed: number; cycles: number };
   /** Regra 9: blocos que já existiam e mudam de início pela cascata. */
   pushed: number;
   /** Regra 8: serviços fora do fluxo com blocos deste fluxo; `removable` = não iniciados e não medidos. */
@@ -112,8 +121,17 @@ export function withoutStandardActivity(services: readonly FlowService[]): FlowS
   });
 }
 
+/** Os serviços como contam para a obra: sem a atividade padrão (regra 11) e com o tipo TI igual a nenhum tipo
+ * (regra 12: o fluxo gravado só leva o tipo quando não é TI; o rascunho do editor pode trazê-lo por extenso). */
+function lobRelevant(services: readonly FlowService[]) {
+  return withoutStandardActivity(services).map(s => ({
+    ...s,
+    predecessors: s.predecessors.map(p => (linkTypeOf(p) === 'TI' ? { serviceId: p.serviceId, lagDays: p.lagDays } : p)),
+  }));
+}
+
 /** A gravação do fluxo mudou algo que vai para a obra? Mudar só a atividade padrão de serviços não muda (regra 11).
- * Nome e sentido do fluxo contam, como sempre contaram para o aviso do editor. */
+ * Nome e sentido do fluxo contam, como sempre contaram para o aviso do editor; o tipo da ligação conta (regra 12). */
 export function flowChangeTouchesLob(
   before: Pick<ServiceFlowDocument, 'name' | 'direction' | 'services'>,
   after: Pick<ServiceFlowDocument, 'name' | 'direction' | 'services'>,
@@ -121,7 +139,7 @@ export function flowChangeTouchesLob(
   return (
     before.name !== after.name ||
     before.direction !== after.direction ||
-    JSON.stringify(withoutStandardActivity(before.services)) !== JSON.stringify(withoutStandardActivity(after.services))
+    JSON.stringify(lobRelevant(before.services)) !== JSON.stringify(lobRelevant(after.services))
   );
 }
 
@@ -137,7 +155,7 @@ export function planFlowSync(input: FlowSyncInput): FlowSyncPlan {
     renamed: [],
     restyled: [],
     durations: [],
-    links: { added: 0, updated: 0, removed: 0, cycles: 0 },
+    links: { added: 0, updated: 0, retyped: 0, removed: 0, cycles: 0 },
     pushed: 0,
     dropped: [],
     removedBlocks: 0,
@@ -205,6 +223,7 @@ export function planFlowSync(input: FlowSyncInput): FlowSyncPlan {
   let dependencies = data.dependencies.map(d => ({ ...d }));
   let serviceByName = new Map(services.map(s => [normalizeName(s.name), s]));
   const serviceOfFlow = (fs: FlowService) => serviceByName.get(normalizeName(fs.name));
+  // O marco da obra inteira (local nulo) não é de lançamento nenhum: a chave dele nunca casa com um local.
   let blockAt = new Map(activities.map(a => [`${a.serviceId}|${a.localId}`, a]));
   const at = (serviceId: LobId, localId: LobId) => blockAt.get(`${serviceId}|${localId}`);
   const touched = new Set<LobId>();
@@ -215,7 +234,8 @@ export function planFlowSync(input: FlowSyncInput): FlowSyncPlan {
     const snapshot = snapshotOf(launch);
     for (const fs of flow.services) {
       const service = serviceOfFlow(fs);
-      if (!service) continue;
+      // O marco fica com duração zero (regra 12): o fluxo não leva duração para ele.
+      if (!service || service.milestone) continue;
       const old = snapshot?.get(fs.id);
       // Com a foto, só quando a duração mudou no fluxo; o bloco ajustado à mão (diferente da antiga) fica.
       if (snapshot && (!old || old.durationDays === fs.durationDays)) continue;
@@ -290,20 +310,33 @@ export function planFlowSync(input: FlowSyncInput): FlowSyncPlan {
         const predService = predFlow && serviceOfFlow(predFlow);
         if (!predService) continue;
         const oldLink = snapshot?.get(fs.id)?.predecessors.find(o => o.serviceId === p.serviceId);
+        const type: LobLinkType = linkTypeOf(p);
         for (const localId of launch.params.localIds) {
           const pred = at(predService.id, localId);
           const succ = at(succService.id, localId);
           if (!pred || !succ) continue;
           const existing = pairs.get(pairKey(pred.id, succ.id));
           if (existing) {
-            if (existing.kind !== 'fs' || existing.lagDays === p.lagDays || deletedDeps.has(existing.id)) continue;
-            // Com a foto, só quando a espera mudou no fluxo e a ligação ainda estava como era.
-            if (snapshot && (!oldLink || oldLink.lagDays === p.lagDays || existing.lagDays !== oldLink.lagDays)) continue;
-            const next = { ...existing, lagDays: p.lagDays };
+            if (existing.kind !== 'fs' || deletedDeps.has(existing.id)) continue;
+            // Espera e tipo, cada um por si (regras 5 e 12). Com a foto, só o que mudou no fluxo e só onde a ligação
+            // ainda estava como o fluxo era; sem ela, a ligação se alinha ao fluxo.
+            const lagWanted =
+              existing.lagDays !== p.lagDays &&
+              (!snapshot || (!!oldLink && oldLink.lagDays !== p.lagDays && existing.lagDays === oldLink.lagDays));
+            const typeWanted =
+              linkTypeOf(existing) !== type &&
+              (!snapshot || (!!oldLink && linkTypeOf(oldLink) !== type && linkTypeOf(existing) === linkTypeOf(oldLink)));
+            if (!lagWanted && !typeWanted) continue;
+            const next: LobDependency = {
+              ...existing,
+              lagDays: lagWanted ? p.lagDays : existing.lagDays,
+              type: typeWanted ? type : linkTypeOf(existing),
+            };
             dependencies = dependencies.map(d => (d.id === next.id ? next : d));
             pairs.set(pairKey(pred.id, succ.id), next);
             updatedDeps.set(next.id, next);
             report.links.updated++;
+            if (typeWanted) report.links.retyped++;
             continue;
           }
           // Com a foto, a ligação que já era do fluxo e não está na obra foi tirada à mão: fica de fora.
@@ -319,6 +352,7 @@ export function planFlowSync(input: FlowSyncInput): FlowSyncPlan {
             successorId: succ.id,
             lagDays: p.lagDays,
             kind: 'fs',
+            type,
             createdAt: now,
           };
           dependencies.push(dependency);
@@ -373,7 +407,8 @@ export function planFlowSync(input: FlowSyncInput): FlowSyncPlan {
       if (d.kind !== 'fs' || deletedDeps.has(d.id)) continue;
       const pred = activityById.get(d.predecessorId);
       const succ = activityById.get(d.successorId);
-      if (!pred || !succ || pred.localId !== succ.localId || !chosen.has(pred.localId)) continue;
+      // O marco da obra inteira (local nulo) não é de lançamento: as ligações dele ficam.
+      if (!pred || !succ || pred.localId === null || pred.localId !== succ.localId || !chosen.has(pred.localId)) continue;
       const servicePair = pairKey(pred.serviceId, succ.serviceId);
       if (gone) {
         if (!gone.has(servicePair)) continue;
@@ -471,10 +506,13 @@ export function flowSyncLines(report: FlowSyncReport): string[] {
     if (d.keptStarted) parts.push(`${n(d.keptStarted, 'bloco iniciado fica', 'blocos iniciados ficam')} como está`);
     lines.push(`${d.name}: ${parts.filter(Boolean).join('; ')}`);
   }
-  const { added, updated, removed, cycles } = report.links;
+  const { added, updated, retyped, removed, cycles } = report.links;
+  // Regra 12: a ligação que trocou de tipo aparece à parte ("tipo trocado"); as demais acertadas mudaram a espera.
+  const lagOnly = updated - retyped;
   const links = [
     added ? n(added, 'ligação nova', 'ligações novas') : '',
-    updated ? n(updated, 'espera acertada', 'esperas acertadas') : '',
+    lagOnly ? n(lagOnly, 'espera acertada', 'esperas acertadas') : '',
+    retyped ? n(retyped, 'ligação com tipo trocado', 'ligações com tipo trocado') : '',
     removed ? n(removed, 'ligação removida', 'ligações removidas') : '',
   ].filter(Boolean);
   if (links.length) lines.push(`Predecessoras: ${links.join(', ')}`);

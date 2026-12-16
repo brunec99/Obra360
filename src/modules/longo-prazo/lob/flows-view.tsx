@@ -120,9 +120,10 @@ export function FlowsView({ workId }: { workId: string }) {
               Cada serviço tem nome, cor, <strong>duração por local em dias úteis</strong> (segunda a sexta), equipe e unidade de medição.
             </p>
             <p>
-              A coluna <strong>"Depois de"</strong> diz de quais serviços cada um depende, sempre{' '}
-              <strong>término → início no mesmo local</strong>, com uma espera em dias úteis que pode ser negativa (antecipação). A rede
-              acima da tabela é desenhada sozinha a partir dessas ligações: não há caixas para arrastar.
+              A coluna <strong>"Depois de"</strong> diz de quais serviços cada um depende, <strong>no mesmo local</strong>, com o tipo da
+              ligação e uma espera em dias úteis que pode ser negativa (antecipação). O tipo é o do médio prazo: <strong>TI</strong> término
+              → início (o de sempre), <strong>II</strong> início → início, <strong>TT</strong> término → término e <strong>IT</strong>{' '}
+              início → término. A rede acima da tabela é desenhada sozinha a partir dessas ligações: não há caixas para arrastar.
             </p>
             <p>
               O fluxo é <strong>salvo sozinho</strong> um segundo depois de cada alteração. Para ser lançado precisa de ao menos dois
@@ -131,7 +132,8 @@ export function FlowsView({ workId }: { workId: string }) {
             <p>
               <strong>Lançar na Linha de Balanço</strong> leva o fluxo para os locais da obra, com data de início, sentido e ritmo. Mudar o
               fluxo depois não mexe sozinho nos blocos já lançados: ao abrir a Linha de Balanço de uma obra em que ele foi lançado, o
-              sistema mostra o que mudou e <strong>pergunta se atualiza</strong> (blocos novos, durações, predecessoras e nomes).
+              sistema mostra o que mudou e <strong>pergunta se atualiza</strong> (blocos novos, durações, predecessoras, tipos de ligação e
+              nomes).
             </p>
           </HelpNote>
         </div>

@@ -1,6 +1,7 @@
 import {
   activityEnd,
   addWorkdays,
+  linkOffset,
   workdaysBetween,
   type LobActivity,
   type LobCalendar,
@@ -11,7 +12,8 @@ import {
 
 /** Caminho crítico da Linha de Balanço (16/11/2026, retorno do Atmos): folga total de cada bloco em
  * dias úteis, pela passagem de volta do CPM sobre as dependências entre blocos (as duas espécies,
- * "depois de" e "equipe segue", com a espera de cada uma).
+ * "depois de" e "equipe segue", com a espera de cada uma). Desde 16/12/2026 conta o tipo da ligação (TI, II, TT,
+ * IT) e o marco (duração zero), pela mesma conta da cascata (`linkOffset`, em `lob.ts`).
  *
  * A Linha de Balanço não reagenda para o mais cedo: cada bloco fica onde foi posto, e a cascata só
  * empurra quem ficaria antes do mínimo. Por isso a folga sai da data ATUAL do bloco: é quantos dias
@@ -59,13 +61,16 @@ export function lobCriticalPath(activities: LobActivity[], dependencies: LobDepe
     const next: LobId[] = [];
     for (const id of ready) {
       const a = byId.get(id)!;
-      let lateEnd = end;
+      // O fim da obra: o término deste bloco não passa do último dia trabalhado da obra.
+      let late = addWorkdays(end, -Math.max(a.durationDays, 1), calendar);
       for (const d of successors.get(id) ?? []) {
-        // A sucessora começa, no mínimo, `lagDays` dias úteis depois do fim deste bloco.
-        const limit = addWorkdays(lateStart.get(d.successorId)!, -d.lagDays, calendar);
-        if (limit < lateEnd) lateEnd = limit;
+        // A ligação deixa a sucessora começar `linkOffset` dias úteis depois do início deste bloco; logo, este
+        // bloco começa no máximo esse tanto antes do início tardio dela. Na TI entre blocos comuns é a conta de
+        // antes: fim tardio = início tardio da sucessora − espera.
+        const s = byId.get(d.successorId)!;
+        const limit = addWorkdays(lateStart.get(d.successorId)!, -linkOffset(d, a.durationDays, s.durationDays), calendar);
+        if (limit < late) late = limit;
       }
-      const late = addWorkdays(lateEnd, -a.durationDays, calendar);
       lateStart.set(id, late);
       const slack = late >= a.start ? workdaysBetween(a.start, late, calendar) : -workdaysBetween(late, a.start, calendar);
       floatDays.set(id, slack);

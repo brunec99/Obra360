@@ -123,7 +123,8 @@ async function main() {
     const service = new Map(current.services.map(s => [s.id, s.name]));
     const local = new Map(current.locals.map(l => [l.id, l.name]));
     console.log(`\nBlocos da obra sem par no Agilean (${plan.leftoverActivities.length}):`);
-    for (const a of plan.leftoverActivities) console.log(`  ${service.get(a.serviceId)} › ${local.get(a.localId)} (${br(a.start)})`);
+    for (const a of plan.leftoverActivities)
+      console.log(`  ${service.get(a.serviceId)} › ${a.localId === null ? 'Obra inteira' : local.get(a.localId)} (${br(a.start)})`);
   }
 
   const service = new Map(current.services.map(s => [s.id, s.name]));
@@ -152,7 +153,7 @@ async function main() {
   if (sample.length) console.log('Maiores mudanças de início:');
   for (const { activity, before } of sample)
     console.log(
-      `  ${service.get(activity.serviceId)} › ${local.get(activity.localId)}: ${br(before.start)}–${br(activityFinish(before, current.calendar))} → ${br(activity.start)}–${br(activityFinish(activity, plan.calendar))}${measured.has(activity.id) ? ` (medido ${measured.get(activity.id)}%)` : ''}`,
+      `  ${service.get(activity.serviceId)} › ${activity.localId === null ? 'Obra inteira' : local.get(activity.localId)}: ${br(before.start)}–${br(activityFinish(before, current.calendar))} → ${br(activity.start)}–${br(activityFinish(activity, plan.calendar))}${measured.has(activity.id) ? ` (medido ${measured.get(activity.id)}%)` : ''}`,
     );
   const doneMoved = plan.changed.filter(c => c.activity.actualFinish).length;
   if (doneMoved) console.log(`Blocos já concluídos (com término real) que mudam de data planejada: ${doneMoved}`);

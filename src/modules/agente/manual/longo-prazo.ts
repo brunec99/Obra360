@@ -402,7 +402,7 @@ No alto (desde 02/12/2026, no lugar de "Serviços" e "Locais"): Duração da lin
 - "Linha de base" compara com uma linha de base salva (as automáticas aparecem marcadas): cada bloco que saiu do lugar ganha um tracejado cinza onde estava, e a legenda abaixo do gráfico diz qual linha de base é. Passe o mouse no bloco ou no tracejado: a dica mostra as datas da linha de base e o desvio em dias úteis do calendário da obra, pelo término ("+5 dias úteis (atrasado)", "−3 dias úteis (adiantado)" ou "no prazo"; cita o início quando ele difere), e uma linha liga o tracejado ao bloco dele. Bloco criado depois da foto aparece como "não estava na linha de base". Nos zooms "Semana" e "Mês" o bloco leva um selo com o desvio ("+12d" em vermelho, "−3d" em verde); no "Trimestre" e na "Obra inteira" de obra longa o selo some para não poluir. Clicar no tracejado seleciona o bloco.
 - Zoom: "Semana" (uma coluna por semana, com o número de cada dia), "Mês", "Trimestre" (T1 a T4 de cada ano) e "Obra inteira" (a obra toda na largura da tela); "−", "+" e Ctrl + roda do mouse no gráfico fazem o ajuste fino.
 - Os dias sem trabalho (fins de semana, feriados e recessos do calendário da obra) aparecem como faixas cinza-claras atrás dos blocos na "Semana", no "Mês" e nos ajustes em que cabem; mais afastado, somem para não virar um listrado.
-- "Caminho crítico" destaca os blocos sem folga, isto é, os que, se atrasarem, empurram o término da obra; os outros ficam esmaecidos e o selo do botão diz quantos são críticos. A folga sai das dependências entre os blocos ("depois de" e "equipe segue", com a espera) e da data atual de cada bloco; a dica do bloco mostra a folga em dias úteis. Sem dependências cadastradas, só os blocos que terminam no último dia aparecem como críticos.
+- "Caminho crítico" destaca os blocos sem folga, isto é, os que, se atrasarem, empurram o término da obra; os outros ficam esmaecidos e o selo do botão diz quantos são críticos. A folga sai das dependências entre os blocos ("depois de" e "equipe segue", com o tipo e a espera) e da data atual de cada bloco; a dica do bloco mostra a folga em dias úteis. Sem dependências cadastradas, só os blocos que terminam no último dia aparecem como críticos.
 - "Tabela" troca o gráfico por uma lista com local, serviço, início, término, duração, início e término na linha de base, desvio, previsto, medido, situação e datas reais, ordenável pelos cabeçalhos.
 - "Atrasos" abre a lista dos blocos atrasados (previsto, medido e atraso em dias úteis); clicar num deles seleciona o bloco no gráfico.
 
@@ -504,7 +504,7 @@ Um fluxo de serviços é o molde da empresa: a sequência padrão de serviços d
 ## O editor
 - O nome do fluxo é editado direto no título. A pill ao lado alterna o sentido padrão do lançamento ("Base → topo" ou "Topo → base").
 - A rede acima da tabela é desenhada sozinha a partir da coluna "Depois de": cada cartão é um serviço (cor, duração por local e equipe), as setas são as dependências com a espera escrita no meio, e o serviço inicial tem contorno azul. Não há o que arrastar nela.
-- Na tabela, cada linha é um serviço: setas para reordenar, nome, cor (clique no quadrado para escolher uma das oito cores), duração por local em dias úteis (os do calendário da obra em que o fluxo for lançado), equipe (com sugestões das equipes cadastradas na obra), unidade e "Depois de": as predecessoras, cada uma com a espera em dias úteis ("+5 d"; pode ser negativa, para antecipar). O "+" na coluna adiciona uma predecessora; só aparecem os serviços que não fechariam um ciclo. Toda dependência é término → início no mesmo local.
+- Na tabela, cada linha é um serviço: setas para reordenar, nome, cor (clique no quadrado para escolher uma das oito cores), duração por local em dias úteis (os do calendário da obra em que o fluxo for lançado), equipe (com sugestões das equipes cadastradas na obra), unidade e "Depois de": as predecessoras, cada uma com a espera em dias úteis ("+5 d"; pode ser negativa, para antecipar). O "+" na coluna adiciona uma predecessora; só aparecem os serviços que não fechariam um ciclo. Toda dependência é no mesmo local; desde 16/12/2026 a janela da predecessora escolhe também o tipo (TI, de partida, II, TT ou IT; veja "Marcos e tipos de ligação"), que vai junto no lançamento.
 - Coluna **"Atividade padrão"** (desde 15/12/2026, cronograma de suprimentos; aparece para quem lê o macrofluxo padrão): liga cada serviço do fluxo a uma atividade do macrofluxo padrão. A obra lançada por esse fluxo já nasce com o de-para feito para o cronograma de suprimentos (seção "Cronograma de suprimentos na Linha de Balanço").
 - "Adicionar serviço" cria uma linha nova; as ações da linha duplicam ou excluem o serviço.
 - "Duplicar" copia o fluxo inteiro ("(cópia)" no nome); "Excluir" apaga o fluxo (as obras onde ele foi lançado não mudam).
@@ -995,7 +995,7 @@ A aba **"Suprimentos"** da janela "Informações da tarefa" substituiu a seção
 
 Um clique num bloco do gráfico (sem arrastar), Enter com o bloco em foco, dois cliques ou um clique numa linha da **Tabela** abrem a janela **"Informações da tarefa"**, no molde da do médio prazo. Pedido do usuário em 10/12/2026; antes, o clique preenchia o painel "Atividade selecionada" acima do gráfico (que ficava fora da vista com o gráfico rolado) e só os dois cliques abriam uma janela. Abas:
 - **Geral**: Início, Duração (dias úteis) e Término. Mudar o término refaz a duração pelos dias úteis do calendário da obra; mudar o início mantém a duração. Se as predecessoras não deixam começar tão cedo, um aviso diz a data mínima (o bloco vai para ela ao aplicar). Embaixo, a linha de base (início, término, desvio) e Equipe e Unidade, que valem para o serviço inteiro.
-- **Predecessoras (N)**: tabela com tarefa (serviço · local), tipo (Término-a-início ou "Equipe segue"), término da predecessora e espera em dias úteis (negativa antecipa), editável, e a lixeira para retirar. Para acrescentar, o campo "buscar predecessora…", a espera e "Adicionar" (a linha nova leva a marca "nova"). Embaixo, as sucessoras e quantos blocos acompanham. Clicar no nome de uma predecessora ou sucessora abre a janela dela (só sem alteração pendente).
+- **Predecessoras (N)**: tabela com tarefa (serviço · local), tipo da ligação (TI, II, TT ou IT desde 16/12/2026; a "equipe segue" fica em TI, travada; veja "Marcos e tipos de ligação"), o que ela impõe, término da predecessora e espera em dias úteis (negativa antecipa), editável, e a lixeira para retirar. Para acrescentar, o campo "buscar predecessora…", a espera e "Adicionar" (a linha nova leva a marca "nova"). Embaixo, as sucessoras e quantos blocos acompanham. Clicar no nome de uma predecessora ou sucessora abre a janela dela (só sem alteração pendente).
 - **Medição**: situação (previsto até hoje × medido, atraso e motivo informado), Início real e Término real (corrigir ou limpar) e as fotos da última medição.
 - **Restrições** (para quem tem o Quadro de Restrições): as restrições do serviço.
 - **Suprimentos** (desde 15/12/2026, nas obras com o cronograma de suprimentos): a atividade padrão do serviço, os insumos e as contratações. Grava na hora, fora do OK.
@@ -1004,6 +1004,71 @@ Um clique num bloco do gráfico (sem arrastar), Enter com o bloco em foco, dois 
 **OK** aplica tudo de uma vez, nesta ordem: ligações retiradas, esperas mudadas, ligações novas, o bloco (início, duração, datas reais e observação) e o serviço (equipe e unidade). As sucessoras são empurradas só se o novo término chegar nelas. Vira **um passo só no Ctrl+Z**, que volta as datas de todos os blocos que andaram e as ligações. Um aviso "Tarefa atualizada" diz quantos blocos mudaram de data. **Cancelar**, Esc ou o "X" fecham; com algo mexido, perguntam "Descartar as alterações?". Clique fora não fecha. No rodapé: "Criar pendência" (quem tem o Quadro), "Editar o pacote" (datas liberadas no cadeado) e "Excluir bloco"; os dois primeiros esperam o OK ou o Cancelar se houver alteração. Em consulta, tudo aparece sem edição e o botão é "Fechar".
 
 **Datas travadas na janela** (desde 10/12/2026, V1.28.2): com o cadeado do gráfico fechado, início, duração, término, esperas e predecessoras aparecem apagados, só para ver, com o aviso "Datas travadas" nas abas Geral e Predecessoras e o botão **"Liberar datas"**, que abre o cadeado ali mesmo (vale para o gráfico também). Datas reais, anotações, equipe, unidade, pacotes de compra e "Excluir bloco" não dependem da trava.`,
+  },
+  {
+    // Marcos e tipos de ligação (16/12/2026, pedido da Giovanna, regras 17 a 24 do modelo): uma seção só, para o
+    // índice do manual (que vai em todo prompt) crescer pouco; as telas citadas são as da aba 1.1.
+    id: 'longo-prazo-lob-marcos-tipos-ligacao',
+    title: 'Linha de Balanço: marcos (losango ou obra inteira, prazo, cumprido) e tipos de ligação TI, II, TT e IT',
+    summary: 'Marco (losango ou linha da obra inteira, prazo, cumprido, sem peso) e os tipos de ligação TI, II, TT e IT com a espera.',
+    keywords: [
+      'marco',
+      'marcos',
+      'criar marco',
+      'marco da obra inteira',
+      'losango',
+      'linha vertical tracejada',
+      'prazo do marco',
+      'marco cumprido',
+      'marco atrasado',
+      'próximos marcos',
+      'tipo de ligação',
+      'tipos de ligação',
+      'início a início',
+      'término a término',
+      'início a término',
+      'ii tt it',
+      'espera negativa',
+      'ligações reais do prevision',
+    ],
+    screen: 'longo-prazo',
+    body: `## O que é um marco
+Desde 16/12/2026 (pedido da Giovanna), a Linha de Balanço tem marcos. Marco é um bloco de duração zero, com nome, data e ligações: um evento de um dia só, como habite-se, vistoria ou entrega. Num local, ele aparece como um **losango** na linha do local, na cor do serviço. O **marco da obra inteira** não tem local: vira uma **linha vertical tracejada** que corta todos os locais, com o nome no alto. Um mesmo marco pode ir para vários locais, como a "Vistoria de liberação" (um losango em cada um).
+
+## Como criar
+Em **"Nova tarefa"**, escolha o Tipo **"Marco"** (o "Bloco" é o de sempre). Preencha o nome (um marco que a obra já tem ou um novo), os locais (marque vários para pôr o mesmo marco em cada um, ou "Obra inteira (linha vertical)", que vale sozinha; cada marco tem uma "Obra inteira" só), a data, o **prazo** (opcional) e, se quiser, a predecessora com o tipo da ligação. O pacote de um marco tem sempre duração zero, também no "Editar o pacote". Arrasta-se como um bloco.
+
+## A data pelas ligações
+Como no Project: ligado por TI, o marco cai no **último dia** da predecessora, e a sucessora de um marco começa no dia útil seguinte. Com predecessora, a data sai da ligação e o campo mostra a conta; sem predecessora, o marco fica na data digitada e pode ser arrastado.
+
+## Prazo e atraso
+O prazo é opcional. Se a data do marco passar do prazo, ele fica **vermelho** com os dias úteis além do prazo ("+3 d.u."), e entra na lista **"Atrasos"** da aba 1.1, que também traz o marco cujo dia passou sem ser cumprido. Na **Tabela**, o marco da obra inteira aparece como o local "Obra inteira", acima do local mais alto, e entra a coluna "Prazo" quando algum marco tem prazo. A janela "Informações da tarefa" de um marco diz "Marco", mostra uma data só, o prazo e, em vermelho, quanto passou dele.
+
+## Medição e peso
+Na medição, o marco é só **"Cumprido"** ou não, sem percentual no meio: marcar a caixa grava 100% e a data real é uma só, "Cumprido em". Como todo avanço, pede foto. O marco **não pesa** no avanço físico, no previsto até hoje, no IDP nem na Curva S: o peso dele é zero.
+
+## Onde os marcos aparecem fora da aba 1.1
+- **"Próximos marcos"** no quadro da Linha de Balanço da aba 0 (Dashboard da obra), no Dashboard geral e nos dois PDFs: até cinco por obra, com dia, nome, local ou "Obra inteira", prazo e situação ("sem prazo", "dentro do prazo", "N d.u. além do prazo", "atrasado N d.u." ou "cumprido em dd/mm"), e "e mais N" quando há mais.
+- **Resumo de sábado por e-mail**: os marcos cumpridos na semana e os que estão além do prazo.
+- **Claudia**: ela lista os marcos, os próximos e os atrasados de cada obra, e as ligações que não são TI.
+
+## Os quatro tipos de ligação
+Os mesmos nomes do médio prazo:
+- **TI · término → início** (o padrão): a sucessora só começa depois que a predecessora termina.
+- **II · início → início**: a sucessora começa N dias úteis depois de a predecessora começar, sem esperar ela acabar.
+- **TT · término → término**: a sucessora termina N dias úteis depois de a predecessora terminar.
+- **IT · início → término**: a sucessora termina N dias úteis depois de a predecessora começar. É raro.
+
+A **espera** conta em dias úteis do calendário da obra; negativa antecipa (sobrepõe). O rótulo curto junta os dois: "II+4", "TT−2"; a TI sem espera não leva rótulo. As ligações de antes de 16/12/2026 viraram TI **sem mudar nenhuma data**, e a **"equipe segue"** (o ritmo entre os locais do mesmo serviço) é sempre TI.
+
+## Onde se escolhe o tipo
+Na coluna **"Tipo"** da aba Predecessoras da janela "Informações da tarefa" (com a coluna "O que ela impõe"), nas predecessoras do **"Editar o pacote"**, na predecessora da **"Nova tarefa"** e na janela da predecessora do **editor de fluxos** da empresa (o tipo vai junto no lançamento). As **linhas vermelhas** do bloco selecionado saem do início ou do término, conforme o tipo, com o rótulo ("II+4").
+
+## Empurrar, folgas e caminho crítico
+A regra de empurrar é a mesma de antes: quando a predecessora anda, a sucessora só é empurrada se ficar antes do mínimo que a ligação pede, e a folga dada à mão fica. O caminho crítico, as folgas e o "Remover folgas" contam o tipo de cada ligação.
+
+## Ligações do Prevision
+Desde 16/12/2026, a importação do Prevision grava o **tipo real** de cada ligação (TI, II, TT ou IT), com a espera do Prevision em dias úteis. Antes, toda ligação virava TI com uma espera calculada, que só batia com as datas do dia da importação. Nas obras já importadas (Atmos, Brizz, Essenza e Tauá) **nada muda sem pedido**: o administrador pode refazer as ligações de uma obra com o tipo real; antes de gravar, sai a lista dos conflitos (ligações cuja espera do Prevision empurraria algum bloco, gravadas com a espera que cabe hoje) e dos blocos que andariam. Nenhuma data muda nessa troca. Blentt e Mozine vêm do Agilean, que não traz ligações: as deduzidas continuam TI.`,
   },
   {
     id: 'longo-prazo-lob-pacote',
@@ -1068,7 +1133,7 @@ Fica no rodapé da janela "Informações da tarefa" (clique no bloco). Só apare
 Outros avisos: "Marque ao menos um local", "Os locais marcados só têm blocos já iniciados, que não entram na edição em massa", "A predecessora precisa ser de outro pacote. A ordem entre os locais do próprio pacote é o ritmo" e "Nada a mudar: o pacote já está assim".
 
 ## Atmos: ligações da importação
-No Atmos, as ligações entre os blocos foram deduzidas na importação do Prevision. Elas vão ser trocadas pelas ligações reais do Prevision depois que o Jorge Lucas conferir a lista de conflitos, o que ainda não foi feito. Até lá, mover e editar o pacote usam as ligações deduzidas.
+No Atmos, as ligações entre os blocos foram deduzidas na importação do Prevision. Elas vão ser trocadas pelas ligações reais do Prevision depois que o Jorge Lucas conferir a lista de conflitos, o que ainda não foi feito. Até lá, mover e editar o pacote usam as ligações deduzidas. Desde 16/12/2026 a troca pode gravar também o tipo real de cada ligação (II, TT, IT), quando o administrador pedir (veja "Marcos e tipos de ligação").
 
 ## A assistente não move nem edita pacotes
 A assistente de IA não move pacotes, não muda datas e não edita o pacote pelo chat; isso fica para uma próxima etapa. Ela também não propõe mudanças no cronograma. Quem pedir deve usar a tela: a chave "Arrastar: Pacote | Bloco" e o botão "Editar o pacote", na visão "Linha de Balanço".`,

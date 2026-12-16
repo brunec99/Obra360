@@ -372,9 +372,9 @@ test('parse launch_flow: locais obrigatórios e sem repetição, sentido e ritmo
 
 test('parse dos demais comandos: datas, inteiros, textos opcionais e cores só passam adiante', () => {
   assert.throws(
-    () => parseLobCommand({ type: 'create_activity', workId: W, serviceId: 's1', localId: 'l1', start: '2026-10-05', durationDays: 0 }),
+    () => parseLobCommand({ type: 'create_activity', workId: W, serviceId: 's1', localId: 'l1', start: '2026-10-05', durationDays: -1 }),
     {
-      message: 'Duração inválida: informe de 1 a 730 dias úteis.',
+      message: 'Duração inválida: informe de 1 a 730 dias úteis (0 só no marco).',
     },
   );
   assert.throws(
@@ -954,7 +954,7 @@ test('import_planner: com blocos ou plano vazio recusado; numa obra vazia cria l
   const localIds = new Set(m.insert.locals.map(l => l.id)),
     serviceIds = new Set(m.insert.services.map(s => s.id)),
     activityIds = new Set(m.insert.activities.map(a => a.id));
-  assert.ok(m.insert.activities.every(a => localIds.has(a.localId) && serviceIds.has(a.serviceId) && a.workId === W));
+  assert.ok(m.insert.activities.every(a => a.localId !== null && localIds.has(a.localId) && serviceIds.has(a.serviceId) && a.workId === W));
   assert.ok(m.insert.dependencies.every(d => activityIds.has(d.predecessorId) && activityIds.has(d.successorId)));
   assert.deepEqual(
     touched(m).filter(t => t.startsWith('+locals') || t.startsWith('+services')),
@@ -1802,7 +1802,7 @@ test('parse set_activity_dates: obra, lista não vazia, sem bloco repetido, data
   assert.throws(() => parseLobCommand({ type: 'set_activity_dates', workId: W, items: [item, item] }), /duas vezes/);
   assert.throws(() => parseLobCommand({ type: 'set_activity_dates', workId: W, items: [{ ...item, start: '02/11/2026' }] }), /inválida/);
   assert.throws(
-    () => parseLobCommand({ type: 'set_activity_dates', workId: W, items: [{ ...item, durationDays: 0 }] }),
+    () => parseLobCommand({ type: 'set_activity_dates', workId: W, items: [{ ...item, durationDays: -1 }] }),
     /Duração inválida/,
   );
   assert.deepEqual(lobCommandTarget({ type: 'set_activity_dates', workId: W, items: [item] }), { workId: W });

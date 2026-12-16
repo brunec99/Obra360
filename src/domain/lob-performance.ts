@@ -31,7 +31,10 @@
  * cronograma de cada data), então nas medições antigas, já reprogramadas, o segundo índice tende a 1.
  *
  * O previsto conta dias úteis pelo calendário da obra (`data.calendar`, 23/11/2026); sem ele, segunda
- * a sexta. */
+ * a sexta.
+ *
+ * Marco (16/12/2026, pedido da Giovanna, regra 20 do modelo): bloco de duração zero, peso zero no avanço físico,
+ * no previsto, no IDP e na Curva S, nos dois modos de peso (`lobWeights`). */
 import {
   closedMeasurements,
   measuredPercents,
@@ -117,7 +120,7 @@ export interface LobWeights {
   fallback?: 'missing' | 'zero';
   /** Peso de cada bloco: custo do pacote × duração do bloco ÷ duração somada do pacote, ou a duração. */
   weight: Map<LobId, number>;
-  /** Pacotes com ao menos um bloco, na ordem da obra. */
+  /** Pacotes com ao menos um bloco, na ordem da obra (marco não conta como bloco, 16/12/2026). */
   servicesWithBlocks: LobId[];
   /** Pacotes com blocos e sem item de custo (regra 6), na ordem da obra. */
   missingServiceIds: LobId[];
@@ -142,10 +145,14 @@ export function indirectCostOf(services: readonly Pick<LobService, 'id'>[], cost
 
 /** O peso dos blocos (regras 5 e 6): por custo quando todo pacote com blocos tem custo e a soma passa
  * de zero; senão, pela duração, que é o peso de antes do IDP. No peso por custo, cada pacote com blocos
- * pesa o custo próprio mais a parte igual do indireto (15/12/2026). */
+ * pesa o custo próprio mais a parte igual do indireto (15/12/2026).
+ *
+ * Marco (16/12/2026, pedido da Giovanna, regra 20 do modelo): peso ZERO nos dois modos. Ele não conta como
+ * "bloco" do pacote: um serviço só de marcos não entra em `servicesWithBlocks` (não pede custo, então não
+ * derruba o peso por custo para a duração) e não recebe parte do indireto. */
 export function lobWeights(services: readonly LobService[], activities: readonly LobActivity[], costs: readonly LobCostItem[]): LobWeights {
   const days = new Map<LobId, number>();
-  for (const a of activities) days.set(a.serviceId, (days.get(a.serviceId) ?? 0) + a.durationDays);
+  for (const a of activities) if (a.durationDays > 0) days.set(a.serviceId, (days.get(a.serviceId) ?? 0) + a.durationDays);
   const ordered = [...services].sort(byOrder);
   const known = new Set(ordered.map(s => s.id));
   // Bloco de um pacote que não está na lista (não deveria acontecer) entra no fim, para não sumir do peso.
@@ -160,10 +167,13 @@ export function lobWeights(services: readonly LobService[], activities: readonly
   const weight = new Map<LobId, number>();
   if (servicesWithBlocks.length && !missingServiceIds.length && weightedCost > 0) {
     for (const a of activities)
-      weight.set(a.id, (((costOf.get(a.serviceId) ?? 0) + indirectShare) * a.durationDays) / days.get(a.serviceId)!);
+      weight.set(
+        a.id,
+        a.durationDays > 0 ? (((costOf.get(a.serviceId) ?? 0) + indirectShare) * a.durationDays) / days.get(a.serviceId)! : 0,
+      );
     return { mode: 'cost', weight, servicesWithBlocks, missingServiceIds, ...costTotals };
   }
-  for (const a of activities) weight.set(a.id, a.durationDays);
+  for (const a of activities) weight.set(a.id, Math.max(0, a.durationDays));
   return {
     mode: 'duration',
     ...(servicesWithBlocks.length ? { fallback: missingServiceIds.length ? ('missing' as const) : ('zero' as const) } : {}),
@@ -323,6 +333,7 @@ export function weightedProgress(
 
 export interface LobServicePerformance {
   serviceId: LobId;
+  /** Blocos com duração (o marco fica de fora, 16/12/2026). */
   blocks: number;
   /** Dias úteis somados dos blocos. */
   days: number;
@@ -356,7 +367,9 @@ export function servicePerformance(data: PerformanceData, performance: LobPerfor
   const chosen = performance.baseline ? data.baselines.find(b => b.id === performance.baseline!.id) : undefined;
   const planned = point ? plannedPercents(data.activities, point.date, chosen, data.calendar) : {};
   return [...data.services].sort(byOrder).map(service => {
-    const blocks = data.activities.filter(a => a.serviceId === service.id);
+    // Marco (16/12/2026, regra 20) não é bloco do pacote no peso: um serviço só de marcos aparece como "sem
+    // blocos" (o custo dele não entra no IDP), sem fatia, sem indireto e sem IDP próprio.
+    const blocks = data.activities.filter(a => a.serviceId === service.id && a.durationDays > 0);
     const days = blocks.reduce((sum, a) => sum + a.durationDays, 0);
     const weight = blocks.reduce((sum, a) => sum + (performance.weights.weight.get(a.id) ?? 0), 0);
     const row: LobServicePerformance = {

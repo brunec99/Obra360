@@ -9,6 +9,8 @@ import {
   editableMeasurement,
   fromLongTermPlan,
   isLobError,
+  isLobLinkType,
+  linkTypeOf,
   LOB_COLORS,
   LOB_LIMITS,
   lobPhotoPaths,
@@ -30,6 +32,7 @@ import {
   type LobDependency,
   type LobLaunch,
   type LobLinkRevert,
+  type LobLinkType,
   type LobLocal,
   type LobPackageEdit,
   type LobMeasurement,
@@ -173,6 +176,15 @@ const integer = (value: unknown, min: number, max: number, message: string) => {
   const n = typeof value === 'string' ? Number(value) : value;
   return Number.isInteger(n) && (n as number) >= min && (n as number) <= max ? (n as number) : fail(message);
 };
+/** Duração de um bloco: de 0 (marco, 16/12/2026) a `LOB_LIMITS.durationDays`. Se o zero vale para o serviço (só no
+ * de marco) e se o marco fica em zero, quem confere é o planejador (`checkDuration`), que conhece o serviço. */
+const duration = (value: unknown) =>
+  integer(value, 0, LOB_LIMITS.durationDays, `Duração inválida: informe de 1 a ${LOB_LIMITS.durationDays} dias úteis (0 só no marco).`);
+/** Tipo de ligação vindo do navegador: ausente = TI; qualquer outro texto é recusado. */
+const linkType = (value: unknown): LobLinkType | undefined => {
+  if (value === undefined || value === null || value === '') return undefined;
+  return isLobLinkType(value) ? value : fail('Tipo de ligação inválido: use TI, II, TT ou IT.');
+};
 const color = (value: unknown, fallback: string) =>
   typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : fallback;
 function validName(value: unknown, label: string) {
@@ -269,12 +281,7 @@ function parseDateItems(value: unknown) {
     return {
       activityId,
       start: date(i.start, 'Data de início'),
-      durationDays: integer(
-        i.durationDays,
-        1,
-        LOB_LIMITS.durationDays,
-        `Duração inválida: informe de 1 a ${LOB_LIMITS.durationDays} dias úteis.`,
-      ),
+      durationDays: duration(i.durationDays),
     };
   });
 }
@@ -301,6 +308,7 @@ function parsePackageEdit(c: Record<string, unknown>): LobPackageEdit {
   if (rawRules.length > PACKAGE_LIMITS.rules) fail(`Use no máximo ${PACKAGE_LIMITS.rules} predecessoras por vez.`);
   const rules = rawRules.map(raw => {
     const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const ruleType = linkType(r.type);
     return {
       serviceId: requiredId(r.serviceId, 'Pacote da predecessora não informado.'),
       localOffset: integer(
@@ -310,6 +318,7 @@ function parsePackageEdit(c: Record<string, unknown>): LobPackageEdit {
         `Local da predecessora inválido: use até ${PACKAGE_LIMITS.localOffset} locais abaixo ou acima.`,
       ),
       lagDays: lag(r.lagDays),
+      ...(ruleType && ruleType !== 'TI' ? { type: ruleType } : {}),
     };
   });
   if (new Set(rules.map(r => `${r.serviceId}|${r.localOffset}`)).size !== rules.length)
@@ -341,12 +350,13 @@ function parseLinkRevert(value: unknown): LobLinkRevert {
         successorId: requiredId(d.successorId, 'Sucessora não informada.'),
         lagDays: lag(d.lagDays),
         kind: d.kind === 'crew' ? ('crew' as const) : ('fs' as const),
+        type: linkType(d.type),
         createdAt: typeof d.createdAt === 'string' && !Number.isNaN(Date.parse(d.createdAt)) ? d.createdAt : undefined,
       };
     }),
     update: (v.update as unknown[]).map(raw => {
       const d = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-      return { dependencyId: requiredId(d.dependencyId, 'Ligação inválida.'), lagDays: lag(d.lagDays) };
+      return { dependencyId: requiredId(d.dependencyId, 'Ligação inválida.'), lagDays: lag(d.lagDays), type: linkType(d.type) };
     }),
   };
 }
@@ -382,6 +392,7 @@ export function parseLobCommand(input: unknown): LobCommand {
         color: typeof c.color === 'string' ? c.color : undefined,
         team: optionalText(c.team, LOB_LIMITS.name, 'Equipe') ?? undefined,
         unit: optionalText(c.unit, 40, 'Unidade') ?? undefined,
+        ...(c.milestone === true ? { milestone: true } : {}),
       };
     case 'update_service':
       return {
@@ -399,32 +410,22 @@ export function parseLobCommand(input: unknown): LobCommand {
         type,
         workId: workId(),
         serviceId: requiredId(c.serviceId, 'Serviço não informado.'),
-        localId: requiredId(c.localId, 'Local não informado.'),
+        // Nulo = obra inteira (só o marco; o planejador confere).
+        localId: c.localId === null ? null : requiredId(c.localId, 'Local não informado.'),
         start: date(c.start, 'Data de início'),
-        durationDays: integer(
-          c.durationDays,
-          1,
-          LOB_LIMITS.durationDays,
-          `Duração inválida: informe de 1 a ${LOB_LIMITS.durationDays} dias úteis.`,
-        ),
+        durationDays: duration(c.durationDays),
+        ...(c.deadline === undefined || c.deadline === null || c.deadline === '' ? {} : { deadline: date(c.deadline, 'Data do prazo') }),
       };
     case 'update_activity':
       return {
         type,
         activityId: requiredId(c.activityId, 'Bloco não informado.'),
         start: c.start === undefined ? undefined : date(c.start, 'Data de início'),
-        durationDays:
-          c.durationDays === undefined
-            ? undefined
-            : integer(
-                c.durationDays,
-                1,
-                LOB_LIMITS.durationDays,
-                `Duração inválida: informe de 1 a ${LOB_LIMITS.durationDays} dias úteis.`,
-              ),
+        durationDays: c.durationDays === undefined ? undefined : duration(c.durationDays),
         notes: optionalText(c.notes, LOB_LIMITS.notes, 'Observação'),
         actualStart: optionalDate(c.actualStart, 'Data de início real'),
         actualFinish: optionalDate(c.actualFinish, 'Data de término real'),
+        ...(c.deadline !== undefined ? { deadline: optionalDate(c.deadline, 'Data do prazo') } : {}),
       };
     case 'delete_activity':
       return { type, activityId: requiredId(c.activityId, 'Bloco não informado.') };
@@ -458,18 +459,20 @@ export function parseLobCommand(input: unknown): LobCommand {
           `Espera inválida: use de −${LOB_LIMITS.lagDays} a ${LOB_LIMITS.lagDays} dias úteis.`,
         ),
         kind: c.kind === 'crew' ? 'crew' : 'fs',
+        // Só quando vem: sem tipo, o comando fica como era antes da 0079 (TI).
+        ...(c.linkType !== undefined ? { linkType: linkType(c.linkType) } : {}),
       };
-    case 'update_dependency':
+    case 'update_dependency': {
+      const lagDays = c.lagDays === undefined ? undefined : lag(c.lagDays);
+      const nextType = linkType(c.linkType);
+      if (lagDays === undefined && nextType === undefined) fail('Informe a espera ou o tipo da ligação.');
       return {
         type,
         dependencyId: requiredId(c.dependencyId, 'Dependência não informada.'),
-        lagDays: integer(
-          c.lagDays ?? 0,
-          -LOB_LIMITS.lagDays,
-          LOB_LIMITS.lagDays,
-          `Espera inválida: use de −${LOB_LIMITS.lagDays} a ${LOB_LIMITS.lagDays} dias úteis.`,
-        ),
+        ...(lagDays !== undefined ? { lagDays } : {}),
+        ...(nextType !== undefined ? { linkType: nextType } : {}),
       };
+    }
     case 'remove_dependency':
       return { type, dependencyId: requiredId(c.dependencyId, 'Dependência não informada.') };
     case 'launch_flow': {
@@ -657,7 +660,17 @@ const emptyMutation = (workId: string): LobMutation => ({
 });
 const byId = <T extends { id: string }>(list: T[]) => new Map(list.map(item => [item.id, item]));
 const label = (data: LobData, a: LobActivity) =>
-  `${data.services.find(s => s.id === a.serviceId)?.name ?? 'Serviço'} · ${data.locals.find(l => l.id === a.localId)?.name ?? 'local'}`;
+  `${data.services.find(s => s.id === a.serviceId)?.name ?? 'Serviço'} · ${
+    a.localId === null ? 'obra inteira' : (data.locals.find(l => l.id === a.localId)?.name ?? 'local')
+  }`;
+/** Duração de acordo com o serviço (16/12/2026): o serviço de marco só tem blocos de duração 0, e os demais, de 1 dia
+ * útil para cima. Vale em todo comando que grava duração. */
+function checkDuration(data: LobData, serviceId: string, durationDays: number) {
+  const service = data.services.find(s => s.id === serviceId);
+  if (service?.milestone && durationDays !== 0) fail(`"${service.name}" é um marco: a duração fica em zero.`);
+  if (!service?.milestone && durationDays < 1)
+    fail(`Duração inválida: informe de 1 a ${LOB_LIMITS.durationDays} dias úteis. Só o marco tem duração zero.`);
+}
 /** Até três nomes numa mensagem: "A", "A e B", "A, B e C", "A, B, C e mais 4". */
 function someLabels(labels: string[]) {
   if (labels.length > 3) return `${labels.slice(0, 3).join(', ')} e mais ${labels.length - 3}`;
@@ -813,6 +826,7 @@ export function planLobCommand(data: LobData, command: LobCommand, context: LobC
         team: command.team,
         unit: command.unit,
         orderIndex: data.services.reduce((max, s) => Math.max(max, s.orderIndex), -1) + 1,
+        ...(command.milestone ? { milestone: true } : {}),
         ...stamp,
       });
       return mutation;
@@ -844,10 +858,14 @@ export function planLobCommand(data: LobData, command: LobCommand, context: LobC
     }
     // ─── Blocos e dependências ────────────────────────────────────────────────
     case 'create_activity': {
-      if (!data.services.some(s => s.id === command.serviceId)) fail('Serviço não encontrado. Recarregue a página.');
-      if (!data.locals.some(l => l.id === command.localId)) fail('Local não encontrado. Recarregue a página.');
+      const service = data.services.find(s => s.id === command.serviceId) ?? fail('Serviço não encontrado. Recarregue a página.');
+      // Obra inteira (local nulo) só para marco (regra 17 do modelo de 16/12/2026).
+      if (command.localId === null) {
+        if (!service.milestone) fail('Só o marco pode valer para a obra inteira. Escolha um local.');
+      } else if (!data.locals.some(l => l.id === command.localId)) fail('Local não encontrado. Recarregue a página.');
       if (data.activities.some(a => a.serviceId === command.serviceId && a.localId === command.localId))
-        fail('Este serviço já tem um bloco neste local.');
+        fail(command.localId === null ? `O marco "${service.name}" já está na obra inteira.` : 'Este serviço já tem um bloco neste local.');
+      checkDuration(data, service.id, command.durationDays);
       if (data.activities.length >= LOB_LIMITS.activities) fail(`A obra aceita no máximo ${LOB_LIMITS.activities} blocos.`);
       mutation.insert.activities.push({
         id: context.newId(),
@@ -856,12 +874,14 @@ export function planLobCommand(data: LobData, command: LobCommand, context: LobC
         localId: command.localId,
         start: nextWorkday(command.start, calendar),
         durationDays: command.durationDays,
+        ...(command.deadline ? { deadline: command.deadline } : {}),
         ...stamp,
       });
       return mutation;
     }
     case 'update_activity': {
       const activity = data.activities.find(a => a.id === command.activityId) ?? fail('Bloco não encontrado. Recarregue a página.');
+      if (command.durationDays !== undefined) checkDuration(data, activity.serviceId, command.durationDays);
       if (command.start !== undefined || command.durationDays !== undefined) {
         const changed = moveActivity(
           data.activities,
@@ -877,6 +897,7 @@ export function planLobCommand(data: LobData, command: LobCommand, context: LobC
       if (command.notes !== undefined) current.notes = command.notes ?? undefined;
       if (command.actualStart !== undefined) current.actualStart = command.actualStart ?? undefined;
       if (command.actualFinish !== undefined) current.actualFinish = command.actualFinish ?? undefined;
+      if (command.deadline !== undefined) current.deadline = command.deadline ?? undefined;
       if (current.actualStart && current.actualStart > today) fail('A data de início real não pode estar no futuro.');
       if (current.actualFinish && current.actualFinish > today) fail('A data de término real não pode estar no futuro.');
       if (current.actualStart && current.actualFinish && current.actualFinish < current.actualStart)
@@ -944,13 +965,17 @@ export function planLobCommand(data: LobData, command: LobCommand, context: LobC
       const succ = data.activities.find(a => a.id === command.successorId) ?? fail('Sucessora não encontrada. Recarregue a página.');
       if (data.dependencies.some(d => d.predecessorId === pred.id && d.successorId === succ.id)) fail('Essa dependência já existe.');
       if (wouldCycle(data.dependencies, pred.id, succ.id)) fail(`Ligar ${label(data, pred)} → ${label(data, succ)} fecharia um ciclo.`);
+      const kind = command.kind ?? 'fs';
+      // "Equipe segue" é sempre término → início (regra 21).
+      if (kind === 'crew' && command.linkType && command.linkType !== 'TI') fail('A ligação "equipe segue" é sempre término → início.');
       const dependency: LobDependency = {
         id: context.newId(),
         workId,
         predecessorId: pred.id,
         successorId: succ.id,
         lagDays: command.lagDays,
-        kind: command.kind ?? 'fs',
+        kind,
+        type: command.linkType ?? 'TI',
         createdAt: now,
       };
       mutation.insert.dependencies.push(dependency);
@@ -960,7 +985,9 @@ export function planLobCommand(data: LobData, command: LobCommand, context: LobC
     case 'update_dependency': {
       const dependency =
         data.dependencies.find(d => d.id === command.dependencyId) ?? fail('Dependência não encontrada. Recarregue a página.');
-      const next = { ...dependency, lagDays: command.lagDays };
+      const nextType = command.linkType ?? linkTypeOf(dependency);
+      if (dependency.kind === 'crew' && nextType !== 'TI') fail('A ligação "equipe segue" é sempre término → início.');
+      const next: LobDependency = { ...dependency, lagDays: command.lagDays ?? dependency.lagDays, type: nextType };
       mutation.update.dependencies.push(next);
       pushChanged(
         mutation,
@@ -1088,7 +1115,11 @@ export function planLobCommand(data: LobData, command: LobCommand, context: LobC
         }
       }
       mutation.insert.activities.push(
-        ...imported.activities.map(a => ({ ...a, serviceId: serviceMap.get(a.serviceId)!, localId: localMap.get(a.localId)! })),
+        ...imported.activities.map(a => ({
+          ...a,
+          serviceId: serviceMap.get(a.serviceId)!,
+          localId: a.localId === null ? null : localMap.get(a.localId)!,
+        })),
       );
       mutation.insert.dependencies.push(...imported.dependencies);
       if (data.locals.length + mutation.insert.locals.length > LOB_LIMITS.locals) fail(`A obra passaria de ${LOB_LIMITS.locals} locais.`);
@@ -1384,6 +1415,7 @@ export function planLobCommand(data: LobData, command: LobCommand, context: LobC
       const wanted = byId(command.items.map(i => ({ id: i.activityId, ...i })));
       const known = byId(data.activities);
       for (const id of wanted.keys()) if (!known.has(id)) fail('Um dos blocos não existe mais. Recarregue a página.');
+      for (const [id, w] of wanted) checkDuration(data, known.get(id)!.serviceId, w.durationDays);
       // Como ao restaurar uma linha de base: cada bloco volta à data pedida (no dia útil) e a rede é
       // recalculada, para ninguém ficar antes do fim das predecessoras.
       const restored = data.activities.map(a => {
@@ -1452,6 +1484,7 @@ export function planLobCommand(data: LobData, command: LobCommand, context: LobC
       const known = byId(data.activities);
       const deps = byId(data.dependencies);
       for (const item of command.items) if (!known.has(item.activityId)) fail('Um dos blocos não existe mais. Recarregue a página.');
+      for (const item of command.items) checkDuration(data, known.get(item.activityId)!.serviceId, item.durationDays);
       for (const id of [...command.links.remove, ...command.links.update.map(u => u.dependencyId)])
         if (!deps.has(id)) fail('Uma das ligações mudou desde a edição. Recarregue a página e use a linha de base automática.');
       for (const d of command.links.restore) {
@@ -1459,7 +1492,7 @@ export function planLobCommand(data: LobData, command: LobCommand, context: LobC
         if (!known.has(d.predecessorId) || !known.has(d.successorId)) fail('Um dos blocos não existe mais. Recarregue a página.');
       }
       const removed = new Set(command.links.remove);
-      const lags = new Map(command.links.update.map(u => [u.dependencyId, u.lagDays]));
+      const lags = new Map(command.links.update.map(u => [u.dependencyId, u]));
       // As ligações que voltam passam pelas mesmas regras de add_dependency (27/11/2026): entre a edição e o
       // Desfazer outra pessoa pode ter ligado os mesmos blocos, e devolver às cegas gravaria ciclo ou par
       // repetido em silêncio. A data original vale (o script do Prevision separa as ligações por ela), mas
@@ -1480,11 +1513,14 @@ export function planLobCommand(data: LobData, command: LobCommand, context: LobC
           );
         const original = d.createdAt ? Date.parse(d.createdAt) : NaN;
         const createdAt = Number.isFinite(original) && original <= Date.parse(now) ? new Date(original).toISOString() : now;
-        const dependency: LobDependency = { ...d, workId, createdAt };
+        const dependency: LobDependency = { ...d, workId, type: linkTypeOf(d), createdAt };
         restored.push(dependency);
         current = [...current, dependency];
       }
-      const finalDeps = current.map(d => (lags.has(d.id) ? { ...d, lagDays: lags.get(d.id)! } : d));
+      const finalDeps = current.map(d => {
+        const u = lags.get(d.id);
+        return u ? { ...d, lagDays: u.lagDays, type: u.type ?? linkTypeOf(d) } : d;
+      });
       mutation.delete.dependencies.push(...command.links.remove);
       mutation.insert.dependencies.push(...restored);
       mutation.update.dependencies.push(...finalDeps.filter(d => lags.has(d.id)));

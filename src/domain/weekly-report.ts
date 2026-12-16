@@ -1,5 +1,6 @@
 import type { LocalDate } from './entities';
 import { planDurationText } from './lob-agent-summary';
+import { milestonePlace, milestoneStatusText, type LobMilestoneLine } from './lob-milestone-report';
 import { formatIdp, IDP_CURRENT_LABEL } from './lob-performance';
 import { fvsNcTallyText } from './fvs-ncs-week';
 import { NO_TAG_LABEL, PENDING_TAG_LABELS, PENDING_TAGS, type PendingTag } from './pending-board';
@@ -73,6 +74,9 @@ import type { PortfolioRow, PortfolioShort } from '../modules/dashboard/portfoli
  *   11/12/2026 o detalhe de "Lançadas" diz as lançadas com insumo fora do estoque do Sienge (em âmbar; também entram
  *   no 9º ponto de atenção, para conferir com o Suprimentos) e as excluídas (a nota de compra excluída no Sienge e a
  *   exclusão conferida; não contam como lançadas nem somam valor), e a nota do total também.
+ * - Marcos da Linha de Balanço (16/12/2026, regra 20 do modelo da Giovanna): nota curta no fim do Prazo, depois da
+ *   legalização, com os marcos cumpridos na semana e os em aberto atrasados de cada obra (`lobMilestonesNote`). Marco
+ *   não pesa: o físico e o IDP não mudam por ele.
  * - NCs da FVS (10/12/2026, pendência C2 da etapa 1): o detalhe da célula "Curto prazo" ganha "NCs da FVS: 3
  *   programadas · 2 Sim · 1 Não" quando a obra programou alguma NC na semana (linhas levadas pelo painel "NCs da
  *   FVS"); sem NC programada, nada muda.
@@ -536,6 +540,47 @@ function legalizationNote(list: readonly WorkContext[]): string | undefined {
   return items.length ? `Legalização: ${items.join('; ')}.` : undefined;
 }
 
+const WEEKLY_MILESTONES = 3;
+/** Até três marcos em texto; passando, "e mais N" (o total vem de fora quando a lista já veio cortada). */
+const fewMilestones = (lines: readonly LobMilestoneLine[], text: (line: LobMilestoneLine) => string, total = lines.length) =>
+  `${lines.slice(0, WEEKLY_MILESTONES).map(text).join('; ')}${total > WEEKLY_MILESTONES ? ` e mais ${total - WEEKLY_MILESTONES}` : ''}`;
+
+/** Marcos da Linha de Balanço (16/12/2026, pedido da Giovanna, regra 20 do modelo "Cenários e mais na Linha de
+ * Balanço"): nota curta no Prazo, só com obra que cumpriu marco na semana ou tem marco em aberto atrasado (além do
+ * prazo ou com o dia passado), até três de cada por obra: "Marcos da Linha de Balanço: Atmos, cumpridos na semana: Fim
+ * da estrutura · Obra inteira (12/12); atrasados: Vistoria de liberação · 3º pavimento (3 d.u. além do prazo)." A obra
+ * sem marco, ou com todos em dia, fica de fora: os próximos marcos estão no Dashboard geral. */
+function lobMilestonesNote(list: readonly WorkContext[]): string | undefined {
+  const items = list.flatMap(work => {
+    const summary = work.row?.balance?.lob?.milestones;
+    if (!summary) return [];
+    const met = summary.metInPeriod ?? [];
+    const parts = [
+      met.length
+        ? `cumpridos na semana: ${fewMilestones(
+            met,
+            line =>
+              `${line.name} · ${milestonePlace(line)} (${[
+                line.metDate ? dayMonth(line.metDate) : '',
+                line.beyondDeadline ? `${line.beyondDeadline} d.u. além do prazo` : '',
+              ]
+                .filter(Boolean)
+                .join(', ')})`,
+          )}`
+        : '',
+      summary.late
+        ? `${summary.late === 1 ? 'atrasado' : 'atrasados'}: ${fewMilestones(
+            summary.lateLines,
+            line => `${line.name} · ${milestonePlace(line)} (${milestoneStatusText(line)})`,
+            summary.late,
+          )}`
+        : '',
+    ].filter(Boolean);
+    return parts.length ? [`${work.name}, ${parts.join('; ')}`] : [];
+  });
+  return items.length ? `Marcos da Linha de Balanço: ${items.join(' · ')}.` : undefined;
+}
+
 const shortColumn: Column = {
   label: 'Curto prazo',
   fill: work => {
@@ -964,13 +1009,14 @@ function sectionsOf(
   supply: SupplyPortfolioResponse | undefined,
 ): ReportSection[] {
   const legalization = legalizationNote(list);
+  const milestones = lobMilestonesNote(list);
   const sections = [
     sectionOf(
       { key: 'prazo', title: '1 · Prazo', note: 'fluxo na semana, retrato no sábado' },
       [shortColumn, physicalColumn, mediumColumn, restrictionsColumn],
       list,
       'Sem dado de prazo',
-      legalization ? [legalization] : [],
+      [legalization, milestones].filter((note): note is string => !!note),
     ),
     sectionOf(
       { key: 'controles', title: '2 · Controles de obra' },

@@ -22,6 +22,11 @@
  * PREVISION_GRAPHQL_TOKEN), sem arquivo: além dos blocos e do avanço, vêm as dependências REAIS (nada
  * é deduzido), a ordem dos locais e as cores dos serviços da tela do Prevision e o calendário dele
  * (dias da semana, feriados e recessos), gravado na obra quando ela ainda não tem calendário próprio.
+ * Desde 16/12/2026 (regra 24 do modelo da Giovanna) cada dependência entra com o TIPO real (TI, II, TT ou IT) e a
+ * defasagem do Prevision em dias úteis como espera (`previsionLinkType`), sem passar da folga de hoje; antes virava
+ * término → início com uma espera calculada pelas datas do dia. Gravar o tipo exige a migração 0079. As obras já
+ * carregadas não mudam: para refazer as ligações de uma delas, `scripts/replace-lob-dependencies-prevision.ts
+ * --tipos-reais`.
  * Com --json <arquivo> lê a resposta guardada por --salvar-json em vez de consultar de novo. Desde 09/12/2026,
  * com PREVISION_API_TOKEN (a chave da API REST, a da tela Integrações) no ambiente, a linha de base gravada é a
  * linha de base ATIVA do Prevision (base_start_at/base_end_at da REST); sem a chave, é o cronograma atual dele.
@@ -145,11 +150,15 @@ function report(result: PrevisionImport, workName: string, calendar?: LobCalenda
   console.log(
     `Blocos: ${result.stats.blocks} (${result.stats.withHolidays} com feriados do Prevision no intervalo: a duração aqui conta esses dias e o término fica igual)`,
   );
-  if (result.stats.links)
+  if (result.stats.links) {
+    const types = Object.entries(result.stats.links.types)
+      .filter(([, n]) => n)
+      .map(([type, n]) => `${n} ${type}`)
+      .join(', ');
     console.log(
-      `Dependências: ${result.dependencies.length} reais do Prevision (${result.stats.crew} "equipe segue" + ${result.stats.sequence} entre serviços), de ${result.stats.links.total} vínculos lidos; ${result.stats.links.merged} par(es) repetido(s) unidos; ${result.stats.links.relaxed} com a espera reduzida à folga real`,
+      `Dependências: ${result.dependencies.length} reais do Prevision (${result.stats.crew} "equipe segue" + ${result.stats.sequence} entre serviços; por tipo: ${types || 'nenhuma'}), de ${result.stats.links.total} vínculos lidos; ${result.stats.links.merged} par(es) repetido(s) unidos; ${result.stats.links.relaxed} com a espera reduzida à folga real`,
     );
-  else console.log(`Dependências: ${result.stats.crew} "equipe segue" + ${result.stats.sequence} de sequência no local`);
+  } else console.log(`Dependências: ${result.stats.crew} "equipe segue" + ${result.stats.sequence} de sequência no local`);
   console.log(`Linha de base: "${result.baseline.name}" com ${result.baseline.snapshot.length} blocos`);
   if (result.measurement) {
     console.log(

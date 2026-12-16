@@ -3328,3 +3328,43 @@ Peso do indireto e IDP da linha de base antes → depois: Atmos 3,4% (0,92 → 0
 
 - Uso real do "Ratear" pelas equipes (Gabriel e Jorge no Atmos e no Blentt).
 
+
+## Linha de Balanço: tipos de ligação (TI, II, TT, IT) e marcos (16/12/2026, pedido da Giovanna)
+
+Pedido da Giovanna (e-mail de 15/12/2026, cinco pontos; modelo publicado e aprovado em 16/12/2026). Esta é a **etapa b**, com dois dos cinco pontos: os tipos de ligação do Project e o marco (regras 17 a 24 do modelo). Antes, toda ligação da Linha de Balanço era término → início com espera, e não havia como marcar um evento sem duração ("Fim da estrutura", "Vistoria de liberação").
+
+### Comportamento entregue (migração 0079 criada, **não aplicada**; não publicado)
+
+1. **Uma regra só para o mínimo de cada ligação** (`linkMinimumStart` e `linkOffset` em `src/domain/lob.ts`): TI = término → início, II = início → início, TT = término → término, IT = início → término, com a espera em dias úteis do calendário da obra (negativa = antecipação). Ligação sem tipo é TI; TI entre blocos comuns dá exatamente a conta de antes (`addWorkdays(activityEnd(p), espera)`), então nenhuma data muda na virada. "Equipe segue" é sempre TI (o planejador recusa outro tipo). A cascata, o mover e esticar, o "Remover folgas", o lançamento, "Editar o pacote", a atualização pelo fluxo e o caminho crítico (`lob-critical.ts`, ida e volta) passaram a usar essa regra (regra 23: a sucessora só é empurrada se ficar antes do mínimo; a folga dada à mão fica).
+2. **Marco** (regras 17 a 20): bloco de duração zero de um pacote marcado como marco (`lob_services.milestone`). O término é o próprio dia e o fim exclusivo é o dia útil seguinte, então ligado por TI o marco cai no último dia da predecessora e a sucessora de um marco começa no dia útil seguinte (regra 18). Marco num local vira losango; na **"Obra inteira"** (`local_id` nulo, só para marco, um por pacote) vira uma linha vertical tracejada com o nome no alto. **Prazo** opcional (`lob_activities.deadline`): marco que passa do prazo fica vermelho com "+N d.u." e entra em "Atrasos". O planejador garante: pacote de marco ⇔ duração zero ("Só o marco tem duração zero"), local nulo só no marco.
+3. **Onde se escolhe o tipo** (regra 22): coluna "Tipo" nas Predecessoras e Sucessoras da janela "Informações da tarefa" ("equipe segue" fica TI travado), no "Editar o pacote" (cada regra de predecessora), no editor de fluxos da empresa (gravado no fluxo só quando não é TI, para os fluxos antigos não mudarem) e na "Nova tarefa". As linhas vermelhas do bloco selecionado saem do início ou do término conforme o tipo e levam o rótulo ("II+4"; o TI puro fica sem rótulo). Na atualização pelo fluxo, a troca de tipo de uma predecessora conta como mudança e atualiza a ligação.
+4. **"Nova tarefa"**: Tipo **Bloco** ou **Marco**. Marco: nome (um pacote de marco que já existe ou um novo), locais (vários) ou "Obra inteira" (sozinha), data, prazo opcional e a predecessora com tipo, como no bloco.
+5. **Janela da tarefa do marco**: diz "Marco", mostra só "Data" e "Prazo" (vazio = sem prazo) e, passado o prazo, "N dias úteis depois do prazo" em vermelho. O local da obra inteira aparece como "Obra inteira". O cadeado "Datas travadas" vale igual.
+6. **Tabela, impressão e medição**: o marco aparece como "Marco" (duração "—"), com a linha "Obra inteira" e o prazo; a impressão em A3 desenha losango e linha tracejada como na tela. Na **medição** o marco é "Cumprido" ou "não cumprido" (sem outros valores), com a data real; o relatório e o PDF da medição mostram "Cumprido em dd/mm".
+7. **Indicadores** (regra 20): o marco pesa **zero** no avanço físico, no IDP (pela duração e pelo custo) e na Curva S; a previsão dele é 100% a partir do dia dele.
+8. **Dashboards, PDF, Claudia e sábado** (regra 20): quadro **"Próximos marcos da Linha de Balanço"** no Dashboard geral, na aba 0 e nos dois PDFs (nome, local ou "Obra inteira", data, prazo e situação: sem prazo, dentro do prazo, N d.u. além do prazo, cumprido em dd/mm; até cinco por obra e "e mais N"); o resumo de sábado diz os marcos cumpridos na semana e os atrasados. A Claudia lê os marcos e os tipos de ligação no resumo da Linha de Balanço e no dossiê (`lob-agent-summary.ts`, `listar_servicos_macro`), e o manual ganhou a seção `longo-prazo-lob-marcos-tipos-ligacao`, mais o que mudou nas seções dos dashboards e do resumo semanal.
+9. **Prevision com os tipos reais** (regra 24): a importação nova grava o tipo da ligação do Prevision (início/término de cada ponta) com a espera em dias úteis, em vez de TI com uma espera calculada que só batia com as datas do dia. Nas obras já importadas (Atmos, Brizz, Essenza e Tauá) nada muda sem pedido: `scripts/replace-lob-dependencies-prevision.ts --tipos-reais` refaz as ligações de uma obra, lista antes os blocos que mudariam de data e só grava com `--apply` e o código de confirmação.
+
+### Migração 0079 (`supabase/migrations/0079_lob_link_types_milestones.sql`, não aplicada)
+
+`lob_dependencies.link_type` (`TI` por padrão, com a trava "equipe segue ⇒ TI"), `lob_services.milestone` (falso por padrão), `lob_activities.deadline` (data, nula), `lob_activities.local_id` passa a aceitar nulo (só com duração zero, um por pacote: índice único parcial `lob_activities_whole_work_idx`) e a duração passa a aceitar zero. Ela só acrescenta colunas com padrão e afrouxa travas: o código que está no ar continua funcionando com ela aplicada, então ela é aplicada **antes** de publicar esta etapa (a gravação dos blocos manda a coluna `deadline`).
+
+**Leitores de fora** (a FVS do Thiago lê `lob_activities` e `lob_services` direto): passam a existir bloco com `duration_days = 0`, bloco com `local_id` nulo (marco da obra inteira), `lob_services.milestone`, `lob_activities.deadline` e `lob_dependencies.link_type`. Avisar o Thiago antes de aplicar.
+
+### Decisões
+
+- **`type` ausente = TI**, no banco (padrão da coluna), no domínio e nos fluxos: nenhuma linha existente precisou ser regravada, e o fluxo antigo continua byte a byte igual.
+- **O comando usa `linkType`**, porque `type` é o nome do comando.
+- **O fim exclusivo do marco é o dia útil seguinte**, como o de um bloco de um dia: toda conta que usa "fim" continua valendo, e o TI de um marco dá a mesma data que o Project.
+- **Marco da obra inteira é um por pacote**; para "Vistoria de liberação" em cada local, um marco por local no mesmo pacote.
+- **O lançamento depois de um serviço continua término → início** nesta etapa; o tipo nele (regra 14) entra junto com a fusão das etapas.
+
+### Validação
+
+- Testes novos: `tests/lob-link-types.test.ts` (14: os quatro tipos com e sem espera, marco como predecessora e sucessora, TI igual à conta antiga em calendários diferentes, cascata, "Remover folgas", caminho crítico, previsto e atraso do marco, fluxo, comandos e Histórico), `tests/lob-a-new-milestone.test.ts`, `tests/lob-b-marcos-desenho.test.ts`, `tests/lob-b-marcos-indicadores.test.ts`, `tests/lob-b-marcos-medicao.test.ts`, `tests/lob-c-claudia.test.ts`, `tests/lob-c-milestones.test.ts`, `tests/lob-c-dashboard.test.ts`; ampliados os de pacote, fluxo, janela da tarefa, importação e troca de ligações do Prevision, comandos e gravação em lote.
+- CI local: typecheck, lint (35 avisos, os mesmos de antes), Prettier, 2.830+ testes.
+
+### Pendências
+
+- Aplicar a 0079 (com o aviso ao Thiago antes), publicar e conferir logado.
+- Refazer as ligações do Prevision com `--tipos-reais` só se a equipe de uma obra pedir.

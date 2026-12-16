@@ -28,7 +28,8 @@ export type WorkLocalsResponse = ({ available: true } & WorkLocalsView) | { avai
 
 export function workLocalsView(data: Pick<LobData, 'locals' | 'activities'>): WorkLocalsView {
   const blocks: Record<string, number> = {};
-  for (const activity of data.activities) blocks[activity.localId] = (blocks[activity.localId] ?? 0) + 1;
+  // O marco da obra inteira (16/12/2026, local nulo) não é de local nenhum: não segura a exclusão de nenhum.
+  for (const activity of data.activities) if (activity.localId !== null) blocks[activity.localId] = (blocks[activity.localId] ?? 0) + 1;
   const locals = [...data.locals].sort((a, b) => a.orderIndex - b.orderIndex || a.id.localeCompare(b.id));
   return { locals, blocks };
 }

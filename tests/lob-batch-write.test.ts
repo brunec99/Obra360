@@ -120,6 +120,8 @@ test('blocos alterados: 606 blocos vão numa requisição só, por upsert no id,
     actual_finish: null,
     notes: 'obs',
     launch_id: null,
+    // Prazo do marco (0079): vai sempre, nulo no bloco comum, para o upsert apagar um prazo retirado.
+    deadline: null,
     updated_at: NOW,
   });
   // `created_at` não vai na gravação: na linha que existe ele fica como está; todas as outras colunas

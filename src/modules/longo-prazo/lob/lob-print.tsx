@@ -10,6 +10,7 @@ import {
   HEAD_H,
   LABEL_W,
   META_H,
+  MILESTONE_STRIP_H,
   PACKAGES_W,
   PLOT_W,
   PRINT_MARGIN_MM,
@@ -27,7 +28,10 @@ import { inkOn } from './lob-model';
 /** As folhas do botão "Imprimir" da Linha de Balanço (modelo aprovado em 03/12/2026, A3 deitada). A tela
  * (`lob-view.tsx`) monta tudo com o que está nela (filtros, período, linha de base, "Caminho crítico") e põe
  * este componente direto no <body> enquanto imprime. Na impressão o resto da página some e só as folhas
- * saem; na tela, elas nunca aparecem. As contas ficam em `lob-print-layout.ts`. */
+ * saem; na tela, elas nunca aparecem. As contas ficam em `lob-print-layout.ts`.
+ *
+ * Marcos (16/12/2026, pedido da Giovanna): losango no local e linha tracejada na obra inteira, como na tela, com a
+ * legenda deles no rodapé quando a folha tem algum. */
 
 export const LOB_PRINT_LOGOS = ['/logo-atr.png', '/logo-takt.png'];
 
@@ -101,12 +105,15 @@ const CSS = `
 /** "01/06/26": o quadro de pacotes tem 300 px e a data por extenso cortava. */
 const shortDay = (date: string) => `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(2, 4)}`;
 const pct = (value: number) => `${Math.round(value)}%`;
+/** Losango de meia diagonal `r` com centro em (cx, cy). */
+const diamond = (cx: number, cy: number, r: number) => `M${cx} ${cy - r}L${cx + r} ${cy}L${cx} ${cy + r}L${cx - r} ${cy}Z`;
 
 function Chart({ chart, rows, sheet }: { chart: PrintChart; rows: PrintRow[]; sheet: number }) {
   const width = CHART_W - 2;
   const height = BODY_H - 2;
   const plotLeft = LABEL_W;
-  const rowsBottom = HEAD_H + rows.length * chart.rowHeight;
+  const rowsTop = HEAD_H + chart.stripH;
+  const rowsBottom = rowsTop + rows.length * chart.rowHeight;
   const clipId = `lob-print-plot-${sheet}`;
   return (
     <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Linha de Balanço">
@@ -145,6 +152,15 @@ function Chart({ chart, rows, sheet }: { chart: PrintChart; rows: PrintRow[]; sh
           </text>
         </g>
       ))}
+      {/* Faixa dos marcos da obra inteira (16/12/2026), logo abaixo da régua. */}
+      {chart.stripH > 0 && (
+        <>
+          <line x1={0} y1={rowsTop} x2={width} y2={rowsTop} stroke="#e6edf3" />
+          <text x={plotLeft - 8} y={HEAD_H + chart.stripH / 2 + 3} fontSize={8.5} textAnchor="end" fill={MUTED}>
+            Obra inteira
+          </text>
+        </>
+      )}
       {chart.ruler.lines.map(l => (
         <line
           key={`g${l.x}`}
@@ -161,6 +177,30 @@ function Chart({ chart, rows, sheet }: { chart: PrintChart; rows: PrintRow[]; sh
           row.blocks.map(b => {
             const top = HEAD_H + row.y + b.y;
             const x = plotLeft + b.x;
+            if (b.shape === 'diamond') {
+              // Marco no local: cumprido sai claro, passou do prazo sai vermelho com "+N d.u.".
+              const cx = x + b.width / 2,
+                cy = top + b.height / 2,
+                r = b.width / 2;
+              return (
+                <g key={b.id}>
+                  {b.baseline && <rect x={plotLeft + b.baseline.x} y={cy + r + 1} width={b.baseline.width} height={2} fill={BASELINE} />}
+                  <path
+                    d={diamond(cx, cy, r)}
+                    fill={b.overdue ? ALERT : b.color}
+                    fillOpacity={b.measured >= 100 ? MEASURED_OPACITY : 1}
+                    stroke="#fff"
+                    strokeWidth={0.8}
+                  />
+                  {(b.late || b.critical) && <path d={diamond(cx, cy, r + 2)} fill="none" stroke={ALERT} strokeWidth={1.2} />}
+                  {b.overdue > 0 && (
+                    <text x={cx + r + 3} y={cy + 3} fontSize={8} fontWeight={700} fill={ALERT}>
+                      +{b.overdue} d.u.
+                    </text>
+                  )}
+                </g>
+              );
+            }
             const done = (b.width * b.measured) / 100;
             // O nome começa na ponta esquerda, que é a parte já medida (clara): ali a letra branca some, então
             // escurece quando metade do nome ou mais cai na parte medida.
@@ -194,27 +234,58 @@ function Chart({ chart, rows, sheet }: { chart: PrintChart; rows: PrintRow[]; sh
             );
           }),
         )}
+        {/* Marcos da obra inteira: a linha tracejada por todos os locais da folha e o nome na faixa de cima. */}
+        {chart.wholeWork.map(w => {
+          const x = plotLeft + w.x;
+          const color = w.overdue ? ALERT : w.color;
+          return (
+            <g key={w.id}>
+              <line
+                x1={x}
+                y1={HEAD_H + 4}
+                x2={x}
+                y2={rowsBottom}
+                stroke={color}
+                strokeWidth={1.3}
+                strokeDasharray="4 2.5"
+                strokeOpacity={w.measured >= 100 ? 0.55 : 1}
+              />
+              <path d={diamond(x, HEAD_H + MILESTONE_STRIP_H / 2, 4)} fill={color} stroke="#fff" strokeWidth={0.8} />
+              {w.label && (
+                <text
+                  x={x + 6}
+                  y={HEAD_H + MILESTONE_STRIP_H / 2 + 3}
+                  fontSize={8.5}
+                  fontWeight={700}
+                  fill={w.overdue || w.late ? ALERT : INK}
+                >
+                  {w.label}
+                </text>
+              )}
+            </g>
+          );
+        })}
         {chart.measurements.map(m => (
           <g key={m.label}>
             <line
               x1={plotLeft + m.x}
-              y1={HEAD_H}
+              y1={rowsTop}
               x2={plotLeft + m.x}
               y2={rowsBottom}
               stroke={MEASUREMENT}
               strokeWidth={1}
               strokeDasharray="3 3"
             />
-            <rect x={plotLeft + m.x - 11} y={HEAD_H + 2} width={22} height={12} rx={2} fill={MEASUREMENT} />
-            <text x={plotLeft + m.x} y={HEAD_H + 11} fontSize={8} fontWeight={700} textAnchor="middle" fill="#fff">
+            <rect x={plotLeft + m.x - 11} y={rowsTop + 2} width={22} height={12} rx={2} fill={MEASUREMENT} />
+            <text x={plotLeft + m.x} y={rowsTop + 11} fontSize={8} fontWeight={700} textAnchor="middle" fill="#fff">
               {m.label}
             </text>
           </g>
         ))}
         {chart.todayX !== undefined && (
           <g>
-            <line x1={plotLeft + chart.todayX} y1={HEAD_H} x2={plotLeft + chart.todayX} y2={rowsBottom} stroke={TODAY} strokeWidth={1.6} />
-            <text x={plotLeft + chart.todayX + 4} y={HEAD_H + 26} fontSize={8.5} fontWeight={700} fill={TODAY}>
+            <line x1={plotLeft + chart.todayX} y1={rowsTop} x2={plotLeft + chart.todayX} y2={rowsBottom} stroke={TODAY} strokeWidth={1.6} />
+            <text x={plotLeft + chart.todayX + 4} y={rowsTop + 26} fontSize={8.5} fontWeight={700} fill={TODAY}>
               Hoje
             </text>
           </g>
@@ -284,6 +355,9 @@ function Packages({ packages }: { packages: PrintPackage[] }) {
 
 export function LobPrint(props: LobPrintProps) {
   const sheets = props.chart.sheets;
+  // A legenda dos marcos só entra quando a folha tem algum.
+  const localMilestones = sheets.some(rows => rows.some(r => r.blocks.some(b => b.shape === 'diamond')));
+  const wholeWork = props.chart.wholeWork.length > 0;
   return (
     <div className="lob-print-root" data-testid="impressao-linha-de-balanco">
       <style>{CSS}</style>
@@ -362,6 +436,22 @@ export function LobPrint(props: LobPrintProps) {
                 <i className="lp-lg" style={{ width: 2, height: 12, background: MEASUREMENT }} />
                 Medição
               </span>
+              {localMilestones && (
+                <span>
+                  <svg width={10} height={10} aria-hidden="true">
+                    <path d={diamond(5, 5, 4.5)} fill={MUTED} />
+                  </svg>
+                  Marco
+                </span>
+              )}
+              {wholeWork && (
+                <span>
+                  <svg width={6} height={12} aria-hidden="true">
+                    <line x1={3} x2={3} y1={0} y2={12} stroke={MUTED} strokeWidth={1.3} strokeDasharray="3 2" />
+                  </svg>
+                  Marco da obra inteira
+                </span>
+              )}
             </span>
             <span>
               Obra 360 · Linha de Balanço · Folha {index + 1} de {sheets.length}

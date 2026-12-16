@@ -411,6 +411,14 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
     critical: false,
   },
   {
+    migration: '0079_lob_link_types_milestones',
+    label: 'Linha de Balanço: tipos de ligação (TI, II, TT, IT), marcos (duração zero, num local ou na obra inteira) e prazo do marco',
+    probe: { kind: 'column', table: 'lob_dependencies', column: 'link_type' },
+    effect:
+      'Gravar qualquer ligação ou bloco da Linha de Balanço falha (a versão nova grava o tipo da ligação e o prazo). A leitura segue, com todas as ligações como término → início.',
+    critical: false,
+  },
+  {
     migration: '0078_supply_schedule',
     label:
       'Cronograma de suprimentos: macrofluxo padrão, de-para dos serviços da Linha de Balanço, insumos e lead times, insumos por atividade e contratações',

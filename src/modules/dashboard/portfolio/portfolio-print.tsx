@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatDate } from '@/shared/format';
 import { DASHBOARD_STYLE } from '../styles';
+import { MilestoneMarks, MilestonesLegend, milestoneCountsText, milestonesLegendParts, NoOpenMilestones } from '../extras/lob-milestones';
 import { CREW_SCOPE } from '../extras/extras-summary';
 import { KpiCards, Text } from '../dashboard-overview';
 import { dayMonth, pct, plural, PORTFOLIO_MODULES, type PortfolioModule } from '../model';
@@ -527,6 +528,18 @@ export function PortfolioSheets({
         ),
       });
   }
+  // Próximos marcos da Linha de Balanço (16/12/2026, pedido da Giovanna, regra 20 do modelo): folha própria logo depois
+  // da Linha de Balanço, só com alguma obra com marco, um quadro por obra, três por faixa, em quantas folhas precisar.
+  // Fora da folha da Linha de Balanço porque ela já se divide pelo número de obras (`BALANCE_SIDE_MAX`).
+  const milestoneItems = shown('balanco') ? milestoneFlowItems(data) : [];
+  if (milestoneItems.length)
+    flowSheets(milestoneItems).forEach((bands, index) =>
+      sheets.push({
+        title: index === 0 ? 'LINHA DE BALANÇO · PRÓXIMOS MARCOS' : 'LINHA DE BALANÇO · PRÓXIMOS MARCOS (CONTINUAÇÃO)',
+        aside: `retrato em ${end} · cumpridos no período`,
+        body: <FlowBody bands={bands} />,
+      }),
+    );
   // Suprimentos (cronograma de suprimentos, 15/12/2026, regra 15 do modelo): logo depois do Quadro de Restrições e da
   // Linha de Balanço, de onde a contratação nasce, no lugar das "Compras previstas" de 09/12. Só para quem tem o módulo
   // Suprimentos (a rota responde 403 aos demais e `supply` não vem), com a migração 0078 (`available`) e com alguma
@@ -1221,6 +1234,40 @@ export function controlFlowItems(
 function pillarRow(cells: readonly ({ main: string; details: string[] } | undefined)[]): number {
   const lines = Math.max(1, ...cells.map(cell => (cell?.details.length ? linesOf(cell.details.join(' · '), 50) : 0)));
   return 34 + 11 * (lines - 1) + (cells.some(cell => cell && cell.main.length > 26) ? 12 : 0);
+}
+
+/** Altura (px) de uma linha de marco no papel (`.dsh-marks` a 10,5 px, com o selo, a borda e o espaço), de cada linha
+ * da legenda (o "e mais N" e os cumpridos, que quebram na coluna estreita, uns 55 caracteres por linha) e do aviso de
+ * todos cumpridos. Estimativas com folga. */
+const MARK_ROW = 26;
+const MARK_LEGEND_LINE = 16;
+const MARK_EMPTY = 24;
+
+/** Os quadros da folha "Linha de Balanço · próximos marcos" (16/12/2026): um por obra com marco, de largura de uma
+ * coluna, com os próximos marcos em aberto (até cinco), o "e mais N" e os cumpridos no período. */
+export function milestoneFlowItems(data: PortfolioData): FlowItem[] {
+  return data.rows.flatMap((row, index): FlowItem[] => {
+    const summary = row.balance?.lob?.milestones;
+    if (!summary) return [];
+    const legend = milestonesLegendParts(summary, 'no período').reduce((sum, part) => sum + MARK_LEGEND_LINE * linesOf(part, 55), 0);
+    return [
+      {
+        key: `marcos-${row.work.id}`,
+        span: 1,
+        title: row.work.code ? `${row.work.name} (${row.work.code})` : row.work.name,
+        desc: milestoneCountsText(summary),
+        base: 6 + (summary.next.length ? 0 : MARK_EMPTY) + (legend ? legend + 6 : 0),
+        rows: summary.next.map(() => MARK_ROW),
+        render: (from, to, last) => (
+          <>
+            {summary.next.length ? <MilestoneMarks lines={summary.next.slice(from, to)} /> : <NoOpenMilestones summary={summary} />}
+            {last && <MilestonesLegend summary={summary} periodIn="no período" />}
+          </>
+        ),
+        ...(index === 0 ? { newBand: true } : {}),
+      },
+    ];
+  });
 }
 
 /** Os painéis da folha "Prazo · Custo · Qualidade · SST": o quadro dos pilares e o custo por obra. */

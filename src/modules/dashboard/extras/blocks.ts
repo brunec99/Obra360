@@ -22,6 +22,7 @@ import {
 import { workdaysIn } from '@/domain/holidays';
 import type { LobData } from '@/domain/lob';
 import { lobDurations } from '@/domain/lob-agent-summary';
+import { lobMilestones, lobMilestoneSummary } from '@/domain/lob-milestone-report';
 import { lobPerformance } from '@/domain/lob-performance';
 import {
   isClosed,
@@ -509,8 +510,10 @@ export function buildRestrictionsBlock(
 
 // ─── Linha de Balanço (1.1), regra 7 ─────────────────────────────────────────────────────────────────
 
-// `calendar` (dias úteis da obra) segue junto no `...data`: o planejado do IDP conta por ele.
-type LobBlockData = Pick<LobData, 'services' | 'activities' | 'baselines' | 'measurements' | 'items' | 'costs' | 'calendar'>;
+// `calendar` (dias úteis da obra) segue junto no `...data`: o planejado do IDP conta por ele. `locals` (16/12/2026)
+// dá o nome do local de cada marco; sem eles, o marco de um local sai com "?" (os testes antigos não os passam).
+type LobBlockData = Pick<LobData, 'services' | 'activities' | 'baselines' | 'measurements' | 'items' | 'costs' | 'calendar'> &
+  Partial<Pick<LobData, 'locals'>>;
 
 /** O desempenho da Linha de Balanço só com as medições até o fim do período (a última fechada até lá é o ponto). */
 const performanceUntil = (data: LobBlockData, range: ExtrasRange) => {
@@ -528,12 +531,18 @@ const performanceUntil = (data: LobBlockData, range: ExtrasRange) => {
  *
  * Desde 12/12/2026 (IDP sobre o previsto): com linha de base manual, também o previsto pelo cronograma atual na mesma
  * data e o real ÷ ele (`current`, `idpCurrent`). Sem linha de base os dois seriam o planejado e o IDP de novo, e
- * ficam de fora. */
+ * ficam de fora.
+ *
+ * Desde 16/12/2026 (pedido da Giovanna, regra 20 do modelo): os marcos, para o "Próximos marcos" da aba 0, do Dashboard
+ * geral e dos PDFs, e os cumpridos no período, para o resumo de sábado. A referência é o fim do período ou, se ele
+ * ainda não chegou, hoje: medição e data real depois dela não dão o marco por cumprido, como no IDP. */
 export function buildLobBlock(data: LobBlockData, range: ExtrasRange): LobBlock | undefined {
   if (!data.activities.length) return undefined;
   const performance = performanceUntil(data, range);
   const point = performance.point;
   const durations = lobDurations(data, performance.baseline?.id);
+  const asOf = range.end < range.today ? range.end : range.today;
+  const milestones = lobMilestoneSummary(lobMilestones(data, asOf), { period: { start: range.start, end: asOf } });
   return {
     status: performance.status,
     ...(point?.idp !== undefined ? { idp: point.idp } : {}),
@@ -545,6 +554,7 @@ export function buildLobBlock(data: LobBlockData, range: ExtrasRange): LobBlock 
       : {}),
     ...(durations.plan ? { planDuration: durations.plan } : {}),
     ...(durations.baseline ? { baselineDuration: durations.baseline } : {}),
+    ...(milestones ? { milestones } : {}),
   };
 }
 

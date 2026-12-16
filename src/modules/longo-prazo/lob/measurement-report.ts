@@ -30,7 +30,11 @@ import { buildSheet, type SheetRow } from './measurement-sheet';
  *    mesma data e no mesmo peso sai como dado secundário no cartão do IDP e numa coluna da evolução; a cor e a
  *    faixa continuam sendo só as do IDP da linha de base. Sem linha de base manual o planejado já é o cronograma
  *    atual (seria o mesmo número) e o segundo índice não aparece. Com linha de base, o cartão do previsto passa a
- *    se chamar "Linha de base até", porque "previsto" fica sendo o cronograma atual, como na tela. */
+ *    se chamar "Linha de base até", porque "previsto" fica sendo o cronograma atual, como na tela.
+ * 7. Marco (16/12/2026, pedido da Giovanna, regra 20 do modelo): sem percentual. A linha sai como "Cumprido em
+ *    dd/mm" (data real; sem ela, a da medição em que foi marcado), "não cumprido" (dia passou) ou "a cumprir",
+ *    e a legenda da foto diz o mesmo. Não pesa no avanço nem no IDP, mas conta entre os lançados e os atrasados.
+ *    O marco da obra inteira fica no grupo "Obra inteira", no topo. */
 
 export type ReportTone = 'good' | 'warn' | 'bad';
 export interface ReportCard {
@@ -79,6 +83,12 @@ export interface ReportRow {
   late: boolean;
   remark: string;
   photos: number;
+  /** Marco (regra 7): a tabela mostra `status` no lugar dos percentuais. */
+  milestone?: true;
+  /** Data em que o marco foi cumprido: a real ou, sem ela, a da medição que o marcou. */
+  metOn?: LocalDate;
+  /** "Cumprido em 12/03", "não cumprido" ou "a cumprir" (só marcos). */
+  status?: string;
 }
 export interface ReportGroup {
   local: string;
@@ -125,6 +135,10 @@ export const signedPp = (value: number, fixed = false) => {
   return `${rounded > 0 ? '+' : '−'}${Math.abs(rounded).toLocaleString('pt-BR', digits)} pp`;
 };
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const dayMonth = (date: LocalDate) => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
+/** Situação de um marco no relatório (regra 7). */
+export const milestoneStatus = (metOn: LocalDate | undefined, late: boolean) =>
+  metOn ? `Cumprido em ${dayMonth(metOn)}` : late ? 'não cumprido' : 'a cumprir';
 const TONE: Record<IdpTone, ReportTone> = { good: 'good', warn: 'warn', bad: 'bad' };
 
 /** "Medicao 05 ATM 10-12-2026": o título da aba vira o nome sugerido do PDF. */
@@ -188,10 +202,14 @@ export function measurementReport(input: {
   const photoGroups: ReportPhotoGroup[] = [];
   for (const row of rows) {
     const launched = row.item?.value;
+    // Regra 7: o marco cumprido leva a data real; sem ela, a da medição (o servidor grava essa ao salvar).
+    const metOn =
+      row.milestone && row.value >= 100 ? (row.activity.actualFinish ?? row.activity.actualStart ?? measurement.date) : undefined;
+    const status = row.milestone ? milestoneStatus(metOn, row.late) : undefined;
     const remark = [
       row.item?.delayCause ? `Atraso: ${row.item.delayCause}` : '',
       row.item?.note ?? '',
-      launched === undefined ? 'não lançado' : '',
+      launched === undefined && !metOn ? 'não lançado' : '',
     ]
       .filter(Boolean)
       .join(' · ');
@@ -207,6 +225,7 @@ export function measurementReport(input: {
       late: row.late,
       remark,
       photos: row.photos.length,
+      ...(row.milestone ? { milestone: true as const, ...(metOn ? { metOn } : {}), status } : {}),
     };
     const last = groups.at(-1);
     if (last && last.local === row.local.name) last.rows.push(reportRow);
@@ -216,8 +235,9 @@ export function measurementReport(input: {
       photoGroups.push({
         id: row.activity.id,
         title: `${row.service.name} · ${row.local.name}`,
-        caption:
-          launched !== undefined
+        caption: status
+          ? `Marco · ${status}`
+          : launched !== undefined
             ? `Realizado ${blockPct(launched)} (${signedPp(launched - row.previous)} nesta medição) · previsto ${blockPct(row.planned)}`
             : `Previsto ${blockPct(row.planned)}`,
         photos: photos.map(p => ({ id: p.id, src: p.url ?? p.thumbUrl, takenAt: p.createdAt })),

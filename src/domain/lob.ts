@@ -45,14 +45,23 @@ export interface LobService extends Stamped {
   team?: string;
   unit?: string;
   orderIndex: number;
+  /** Serviço de MARCO (16/12/2026, pedido da Giovanna, regra 17 do modelo): os blocos dele têm duração zero e
+   * aparecem como losango (num local) ou linha vertical tracejada (na obra inteira). Ausente = serviço comum. */
+  milestone?: boolean;
 }
-/** Um bloco: o serviço num local, com início (dia útil) e duração em dias úteis. */
+/** Um bloco: o serviço num local, com início (dia útil) e duração em dias úteis.
+ *
+ * Marco (16/12/2026): `durationDays` 0, num local ou na OBRA INTEIRA (`localId` nulo, só para marco). O marco
+ * ocupa um dia só: término = início, e a sucessora "término → início" começa no dia útil seguinte (regra 18). */
 export interface LobActivity extends Stamped {
   workId: LobId;
   serviceId: LobId;
-  localId: LobId;
+  /** Nulo só no marco da obra inteira (migração 0079). */
+  localId: LobId | null;
   start: LocalDate;
   durationDays: number;
+  /** Prazo do marco (regra 19): término depois dele deixa o marco vermelho e o põe no aviso de atrasados. */
+  deadline?: LocalDate;
   /** Datas reais (regra 22): preenchidas pela medição, corrigíveis à mão. */
   actualStart?: LocalDate;
   actualFinish?: LocalDate;
@@ -60,9 +69,13 @@ export interface LobActivity extends Stamped {
   /** Lançamento que criou o bloco, quando veio de um fluxo. */
   launchId?: LobId;
 }
-/** Dependência término → início, com espera em dias úteis (negativa = antecipação). `crew` é a
- * ligação "equipe segue": o mesmo serviço no local seguinte, criada pelo ritmo do lançamento. */
+/** Dependência com espera em dias úteis (negativa = antecipação). `crew` é a ligação "equipe segue": o mesmo
+ * serviço no local seguinte, criada pelo ritmo do lançamento; `fs` é a ligação comum. */
 export type LobDependencyKind = 'fs' | 'crew';
+/** Tipo da ligação (16/12/2026, pedido da Giovanna, regras 21 a 24 do modelo), como no Project: TI = término →
+ * início (o de sempre), II = início → início, TT = término → término, IT = início → término. A espera conta em dias
+ * úteis do calendário da obra. As ligações gravadas antes da migração 0079 são TI, e a "equipe segue" é sempre TI. */
+export type LobLinkType = 'TI' | 'II' | 'TT' | 'IT';
 export interface LobDependency {
   id: LobId;
   workId: LobId;
@@ -70,12 +83,15 @@ export interface LobDependency {
   successorId: LobId;
   lagDays: number;
   kind: LobDependencyKind;
+  /** Ausente = TI (leia sempre por `linkTypeOf`). */
+  type?: LobLinkType;
   createdAt: string;
 }
 export interface LobBaselineEntry {
   activityId: LobId;
   serviceId: LobId;
-  localId: LobId;
+  /** Nulo no marco da obra inteira. */
+  localId: LobId | null;
   start: LocalDate;
   durationDays: number;
   /** Último dia trabalhado na hora da foto (23/11/2026). Gravado porque o calendário da obra pode
@@ -219,7 +235,8 @@ export interface FlowService {
   durationDays: number;
   team?: string;
   unit?: string;
-  predecessors: { serviceId: string; lagDays: number }[];
+  /** `type` ausente = TI (16/12/2026: o editor de fluxos escolhe o tipo, regra 22). */
+  predecessors: { serviceId: string; lagDays: number; type?: LobLinkType }[];
   /** Atividade do macrofluxo padrão (cronograma de suprimentos, 15/12/2026, regra 4): a obra lançada por este fluxo
    * nasce com o serviço ligado a ela. Ausente = sem ligação. Não muda a Linha de Balanço nem conta como mudança do
    * fluxo para "Atualizar pelo fluxo". */
@@ -314,12 +331,97 @@ export function workdaysBetween(from: LocalDate, to: LocalDate, calendar?: LobCa
   for (let d = from; d < to; d = addDays(d, 1)) if (isWorkingDay(d, calendar)) n++;
   return n;
 }
-/** Primeiro dia útil livre depois do bloco (fim exclusivo): é onde a sucessora encaixa. */
+/** Primeiro dia útil livre depois do bloco (fim exclusivo): é onde a sucessora "término → início" encaixa. O marco
+ * (duração 0) ocupa o próprio dia, então o fim exclusivo dele é o dia útil seguinte, como o de um bloco de um dia:
+ * assim `activityEnd` continua sendo sempre o dia útil depois de `activityFinish`. */
 export const activityEnd = (a: Pick<LobActivity, 'start' | 'durationDays'>, calendar?: LobCalendar): LocalDate =>
-  addWorkdays(a.start, a.durationDays, calendar);
-/** Último dia trabalhado, o que se mostra como término. */
+  addWorkdays(a.start, Math.max(a.durationDays, 1), calendar);
+/** Último dia trabalhado, o que se mostra como término; no marco, o próprio dia dele. */
 export const activityFinish = (a: Pick<LobActivity, 'start' | 'durationDays'>, calendar?: LobCalendar): LocalDate =>
-  addWorkdays(a.start, a.durationDays - 1, calendar);
+  addWorkdays(a.start, Math.max(a.durationDays - 1, 0), calendar);
+/** Marco (16/12/2026): bloco de duração zero. */
+export const isMilestone = (a: Pick<LobActivity, 'durationDays'>) => a.durationDays === 0;
+/** Marco da obra inteira: sem local. É o único bloco sem local (a tela o desenha como linha vertical). */
+export const isWholeWork = (a: Pick<LobActivity, 'localId'>): a is Pick<LobActivity, 'localId'> & { localId: null } => a.localId === null;
+/** O bloco com local: a maior parte das visões (linhas por local, medição por local, pacotes) trabalha só com eles. */
+export type LocatedActivity = LobActivity & { localId: LobId };
+export const hasLocal = (a: LobActivity): a is LocatedActivity => a.localId !== null;
+
+// ─── Tipos de ligação (16/12/2026, regras 18, 21 a 23 do modelo da Giovanna) ───
+
+export const LOB_LINK_TYPES: readonly LobLinkType[] = ['TI', 'II', 'TT', 'IT'];
+export const LOB_LINK_TYPE_LABEL: Record<LobLinkType, string> = {
+  TI: 'Término → início',
+  II: 'Início → início',
+  TT: 'Término → término',
+  IT: 'Início → término',
+};
+export const isLobLinkType = (value: unknown): value is LobLinkType =>
+  typeof value === 'string' && (LOB_LINK_TYPES as readonly string[]).includes(value);
+/** O tipo da ligação; as gravadas antes da migração 0079 (e as de quem não manda o tipo) são TI. */
+export const linkTypeOf = (link: { type?: LobLinkType | null }): LobLinkType => link.type ?? 'TI';
+/** Rótulo curto da ligação, como no Project: "TI", "II+4", "TT−2" (espera em dias úteis). */
+export function linkLabel(link: { type?: LobLinkType | null; lagDays: number }): string {
+  const type = linkTypeOf(link);
+  if (!link.lagDays) return type;
+  return `${type}${link.lagDays > 0 ? '+' : '−'}${Math.abs(link.lagDays)}`;
+}
+/** Dias úteis do início ao término do bloco: 0 no marco e no bloco de um dia. */
+const tailDays = (durationDays: number) => Math.max(durationDays - 1, 0);
+/** Quantos dias úteis depois do INÍCIO da predecessora a ligação deixa a sucessora começar, no mínimo: a mesma conta
+ * de `linkMinimumStart`, em forma de deslocamento, para a passagem de volta do caminho crítico. */
+export function linkOffset(link: { type?: LobLinkType | null; lagDays: number }, predecessorDays: number, successorDays: number): number {
+  const lag = link.lagDays;
+  const predEnd = Math.max(predecessorDays, 1);
+  switch (linkTypeOf(link)) {
+    case 'II':
+      return lag;
+    case 'IT':
+      return lag - tailDays(successorDays);
+    case 'TT':
+      return predEnd + lag - 1 - tailDays(successorDays);
+    default:
+      return predEnd + (successorDays > 0 ? lag : lag - 1);
+  }
+}
+/** Menor início que UMA ligação permite à sucessora, em dias úteis do calendário da obra:
+ * - TI: a sucessora começa depois do término da predecessora (+ espera); se a sucessora é marco, ele cai no próprio
+ *   último dia da predecessora (regra 18), e a sucessora de um marco começa no dia útil seguinte a ele;
+ * - II: começa quando a predecessora começa (+ espera);
+ * - TT: termina quando a predecessora termina (+ espera);
+ * - IT: termina quando a predecessora começa (+ espera).
+ * A TI entre blocos comuns é exatamente a conta de antes da migração 0079 (fim exclusivo + espera): as ligações de
+ * hoje viram TI sem mudar nenhuma data (regra 21). `predEnd` é o fim exclusivo da predecessora já calculado (o
+ * planejador de movimentos guarda essa conta); sem ele, sai de `activityEnd`. */
+export function linkMinimumStart(
+  link: { type?: LobLinkType | null; lagDays: number },
+  pred: Pick<LobActivity, 'start' | 'durationDays'>,
+  successorDays: number,
+  calendar?: LobCalendar,
+  predEnd?: LocalDate,
+): LocalDate {
+  const lag = link.lagDays;
+  switch (linkTypeOf(link)) {
+    case 'II':
+      return addWorkdays(pred.start, lag, calendar);
+    case 'IT':
+      return addWorkdays(pred.start, lag - tailDays(successorDays), calendar);
+    case 'TT':
+      return addWorkdays(predEnd ?? activityEnd(pred, calendar), lag - 1 - tailDays(successorDays), calendar);
+    default:
+      return addWorkdays(predEnd ?? activityEnd(pred, calendar), successorDays > 0 ? lag : lag - 1, calendar);
+  }
+}
+/** Dias úteis que o término do bloco passou do prazo (regra 19): 0 sem prazo ou dentro dele. Vale a data real,
+ * quando há. */
+export function deadlineDelay(
+  a: Pick<LobActivity, 'start' | 'durationDays' | 'deadline' | 'actualFinish'>,
+  calendar?: LobCalendar,
+): number {
+  if (!a.deadline) return 0;
+  const finish = a.actualFinish ?? activityFinish(a, calendar);
+  return Math.max(0, workdayDelta(a.deadline, finish, calendar));
+}
 
 /** Término (último dia trabalhado) de um bloco numa linha de base: o gravado na foto ou, nas linhas
  * de base antigas, o calculado pelo calendário atual. */
@@ -489,18 +591,21 @@ export function wouldCycle(dependencies: LobDependency[], predecessorId: LobId, 
   }
   return false;
 }
-/** Início mínimo imposto pelas predecessoras; indefinido sem predecessora. */
+/** Início mínimo imposto pelas predecessoras, pelo tipo de cada ligação (`linkMinimumStart`); indefinido sem
+ * predecessora. `durationDays` troca a duração do próprio bloco na conta (TT e IT dependem dela). */
 export function minimumStart(
   activityId: LobId,
   activities: Map<LobId, LobActivity>,
   preds: Map<LobId, LobDependency[]>,
   calendar?: LobCalendar,
+  durationDays?: number,
 ): LocalDate | undefined {
   let best: LocalDate | undefined;
+  const days = durationDays ?? activities.get(activityId)?.durationDays ?? 1;
   for (const d of preds.get(activityId) ?? []) {
     const p = activities.get(d.predecessorId);
     if (!p) continue;
-    const candidate = addWorkdays(activityEnd(p, calendar), d.lagDays, calendar);
+    const candidate = linkMinimumStart(d, p, days, calendar);
     if (!best || candidate > best) best = candidate;
   }
   return best;
@@ -643,7 +748,14 @@ export function createMovePlanner(activities: LobActivity[], dependencies: LobDe
     for (const d of preds.get(a.id) ?? []) {
       const p = original.get(d.predecessorId);
       if (!p) continue;
-      const candidate = addWorkdays(settledEnd.get(p.id) ?? endOf(p), d.lagDays, calendar);
+      const pStart = settledStart.get(p.id) ?? p.start;
+      const candidate = linkMinimumStart(
+        d,
+        { start: pStart, durationDays: p.durationDays },
+        a.durationDays,
+        calendar,
+        settledEnd.get(p.id) ?? endOf(p),
+      );
       if (candidate > start) start = candidate;
     }
     if (start !== a.start) settledStart.set(a.id, start);
@@ -676,7 +788,7 @@ export function createMovePlanner(activities: LobActivity[], dependencies: LobDe
       const source = original.get(id);
       if (!source) return [];
       // O pedido: nunca antes do mínimo das predecessoras (pelas datas da foto) nem em dia sem trabalho.
-      const minimum = minimumStart(id, original, preds, calendar);
+      const minimum = minimumStart(id, original, preds, calendar, durationDays);
       const wanted = nextWorkday(start, calendar);
       const target: LobActivity = { ...source, start: minimum && minimum > wanted ? minimum : wanted };
       if (durationDays !== undefined) target.durationDays = durationDays;
@@ -692,7 +804,7 @@ export function createMovePlanner(activities: LobActivity[], dependencies: LobDe
           const p = original.get(d.predecessorId);
           if (!p) continue;
           // Predecessora presa num ciclo não entra na ordem: vale a data da foto (ou a do pedido).
-          const candidate = addWorkdays(endAt(p), d.lagDays, calendar);
+          const candidate = linkMinimumStart(d, { start: startOf(p), durationDays: p.durationDays }, duration, calendar, endAt(p));
           if (candidate > next) next = candidate;
         }
         movedStart.set(a.id, next);
@@ -839,7 +951,11 @@ export function validateFlowDocument(input: unknown): ServiceFlowDocument {
           const lagDays = link.lagDays === undefined || link.lagDays === null || link.lagDays === '' ? 0 : Number(link.lagDays);
           if (!Number.isInteger(lagDays) || Math.abs(lagDays) > LOB_LIMITS.lagDays)
             fail(`Espera inválida em "${sName}": use de −${LOB_LIMITS.lagDays} a ${LOB_LIMITS.lagDays} dias.`);
-          return { serviceId, lagDays };
+          // Tipo da ligação (16/12/2026): só grava quando não é TI, para os fluxos de antes ficarem iguais (e
+          // "Atualizar pelo fluxo" não ver mudança onde não houve).
+          if (link.type !== undefined && link.type !== null && !isLobLinkType(link.type)) fail(`Tipo de ligação inválido em "${sName}".`);
+          const type = isLobLinkType(link.type) ? link.type : 'TI';
+          return type === 'TI' ? { serviceId, lagDays } : { serviceId, lagDays, type };
         })
       : [];
     return { id, name: sName, color, durationDays, team, unit, predecessors, ...(standardActivityId ? { standardActivityId } : {}) };
@@ -942,8 +1058,8 @@ export function planLaunch(input: LaunchInput): LaunchPlan {
   const activities: LobActivity[] = [];
   const dependencies: LobDependency[] = [];
   const skipped: LaunchPlan['skipped'] = [];
-  const dep = (predecessorId: LobId, successorId: LobId, lagDays: number, kind: LobDependencyKind) =>
-    dependencies.push({ id: newId(), workId, predecessorId, successorId, lagDays, kind, createdAt: now });
+  const dep = (predecessorId: LobId, successorId: LobId, lagDays: number, kind: LobDependencyKind, type: LobLinkType) =>
+    dependencies.push({ id: newId(), workId, predecessorId, successorId, lagDays, kind, type, createdAt: now });
   let first: LocalDate | undefined, last: LocalDate | undefined;
   for (const fs of flowOrder(flow.services)) {
     const service = serviceOf.get(fs.id)!;
@@ -956,18 +1072,20 @@ export function planLaunch(input: LaunchInput): LaunchPlan {
         continue;
       }
       let st = start;
-      const links: { predecessorId: LobId; lagDays: number; kind: LobDependencyKind }[] = [];
+      const links: { predecessorId: LobId; lagDays: number; kind: LobDependencyKind; type: LobLinkType }[] = [];
       if (previous && params.rhythm.kind !== 'together') {
+        // "Equipe segue": sempre término → início (regra 21).
         const lag = params.rhythm.kind === 'continuous' ? 0 : params.rhythm.days - previous.durationDays;
-        st = maxDate(st, addWorkdays(activityEnd(previous, calendar), lag, calendar));
-        links.push({ predecessorId: previous.id, lagDays: lag, kind: 'crew' });
+        st = maxDate(st, linkMinimumStart({ lagDays: lag }, previous, fs.durationDays, calendar));
+        links.push({ predecessorId: previous.id, lagDays: lag, kind: 'crew', type: 'TI' });
       }
       for (const p of fs.predecessors) {
         const predService = serviceOf.get(p.serviceId);
         const predBlock = predService && at(predService.id, local.id);
         if (!predBlock) continue;
-        st = maxDate(st, addWorkdays(activityEnd(predBlock, calendar), p.lagDays, calendar));
-        links.push({ predecessorId: predBlock.id, lagDays: p.lagDays, kind: 'fs' });
+        const type = linkTypeOf(p);
+        st = maxDate(st, linkMinimumStart({ type, lagDays: p.lagDays }, predBlock, fs.durationDays, calendar));
+        links.push({ predecessorId: predBlock.id, lagDays: p.lagDays, kind: 'fs', type });
       }
       const block: LobActivity = {
         id: newId(),
@@ -982,7 +1100,7 @@ export function planLaunch(input: LaunchInput): LaunchPlan {
       };
       activities.push(block);
       created.set(`${service.id}|${local.id}`, block);
-      for (const l of links) dep(l.predecessorId, block.id, l.lagDays, l.kind);
+      for (const l of links) dep(l.predecessorId, block.id, l.lagDays, l.kind, l.type);
       previous = block;
       if (!first || st < first) first = st;
       const end = activityEnd(block, calendar);
@@ -998,6 +1116,8 @@ export function planLaunch(input: LaunchInput): LaunchPlan {
 /** Previsto acumulado (%) do bloco até `date`, inclusive: proporção dos dias úteis decorridos. */
 export function plannedPercent(a: Pick<LobActivity, 'start' | 'durationDays'>, date: LocalDate, calendar?: LobCalendar): number {
   if (date < a.start) return 0;
+  // Marco: cumprido no dia dele (não pesa no avanço: o peso pela duração é zero, regra 20).
+  if (a.durationDays <= 0) return 100;
   const end = activityEnd(a, calendar);
   if (date >= end) return 100;
   return Math.round((100 * workdaysBetween(a.start, addDays(date, 1), calendar)) / a.durationDays);
@@ -1061,12 +1181,21 @@ export function plannedProgress(
   return weight ? done / weight : undefined;
 }
 /** Bloco atrasado (regra 14): previsto até hoje acima do medido, com folga de `lateThreshold` pontos
- * para a semana entre medições não marcar tudo em vermelho. */
-export const isLate = (a: LobActivity, measured: number | undefined, today: LocalDate, calendar?: LobCalendar) =>
-  plannedPercent(a, today, calendar) - (measured ?? 0) >= LOB_LIMITS.lateThreshold && (measured ?? 0) < 100;
-/** Atraso em dias úteis: quanto do bloco falta em relação ao previsto, em dias. */
-export const delayDays = (a: LobActivity, measured: number | undefined, today: LocalDate, calendar?: LobCalendar) =>
-  Math.max(0, Math.round(((plannedPercent(a, today, calendar) - (measured ?? 0)) / 100) * a.durationDays));
+ * para a semana entre medições não marcar tudo em vermelho. Marco (16/12/2026): atrasado se o dia dele passou sem
+ * ser cumprido, ou se a data dele passou do prazo (regra 19). */
+export const isLate = (a: LobActivity, measured: number | undefined, today: LocalDate, calendar?: LobCalendar) => {
+  if (deadlineDelay(a, calendar) > 0 && (measured ?? 0) < 100) return true;
+  if (isMilestone(a)) return (measured ?? 0) < 100 && today > a.start;
+  return plannedPercent(a, today, calendar) - (measured ?? 0) >= LOB_LIMITS.lateThreshold && (measured ?? 0) < 100;
+};
+/** Atraso em dias úteis: quanto do bloco falta em relação ao previsto, em dias. No marco, os dias úteis desde o dia
+ * dele sem ser cumprido; com prazo estourado, ao menos os dias além do prazo. */
+export const delayDays = (a: LobActivity, measured: number | undefined, today: LocalDate, calendar?: LobCalendar) => {
+  if ((measured ?? 0) >= 100) return 0;
+  const overdue = deadlineDelay(a, calendar);
+  if (isMilestone(a)) return Math.max(overdue, today > a.start ? workdayDelta(a.start, today, calendar) : 0);
+  return Math.max(overdue, Math.round(((plannedPercent(a, today, calendar) - (measured ?? 0)) / 100) * a.durationDays));
+};
 /** Começo e fim do cronograma. */
 export function lobSpan(activities: LobActivity[], calendar?: LobCalendar) {
   if (!activities.length) return undefined;
@@ -1245,10 +1374,19 @@ export type LobCommand =
   | { type: 'rename_local'; localId: LobId; name: string }
   | { type: 'reorder_locals'; workId: LobId; localIds: LobId[] }
   | { type: 'delete_local'; localId: LobId }
-  | { type: 'create_service'; workId: LobId; name: string; color?: string; team?: string; unit?: string }
+  | { type: 'create_service'; workId: LobId; name: string; color?: string; team?: string; unit?: string; milestone?: boolean }
   | { type: 'update_service'; serviceId: LobId; name?: string; color?: string; team?: string | null; unit?: string | null }
   | { type: 'delete_service'; serviceId: LobId }
-  | { type: 'create_activity'; workId: LobId; serviceId: LobId; localId: LobId; start: LocalDate; durationDays: number }
+  /** Bloco novo; marco (16/12/2026) = serviço de marco, `durationDays` 0 e `localId` nulo para a obra inteira. */
+  | {
+      type: 'create_activity';
+      workId: LobId;
+      serviceId: LobId;
+      localId: LobId | null;
+      start: LocalDate;
+      durationDays: number;
+      deadline?: LocalDate;
+    }
   | {
       type: 'update_activity';
       activityId: LobId;
@@ -1257,6 +1395,8 @@ export type LobCommand =
       notes?: string | null;
       actualStart?: LocalDate | null;
       actualFinish?: LocalDate | null;
+      /** Prazo do marco (regra 19); nulo apaga. */
+      deadline?: LocalDate | null;
     }
   | { type: 'delete_activity'; activityId: LobId }
   /** Exclui vários blocos de uma vez (02/12/2026, pedido do usuário), com as ligações deles, numa gravação só.
@@ -1265,8 +1405,18 @@ export type LobCommand =
   /** "Remover folgas" (02/12/2026): leva cada bloco não iniciado com predecessora para o mínimo que elas
    * permitem (`removeSlack`), com a linha de base automática "Antes de remover folgas <data>" antes. */
   | { type: 'remove_slack'; workId: LobId }
-  | { type: 'add_dependency'; workId: LobId; predecessorId: LobId; successorId: LobId; lagDays: number; kind?: LobDependencyKind }
-  | { type: 'update_dependency'; dependencyId: LobId; lagDays: number }
+  | {
+      type: 'add_dependency';
+      workId: LobId;
+      predecessorId: LobId;
+      successorId: LobId;
+      lagDays: number;
+      kind?: LobDependencyKind;
+      /** Ausente = TI. */
+      linkType?: LobLinkType;
+    }
+  /** Muda a espera e/ou o tipo da ligação (16/12/2026); o que não vier fica como está. */
+  | { type: 'update_dependency'; dependencyId: LobId; lagDays?: number; linkType?: LobLinkType }
   | { type: 'remove_dependency'; dependencyId: LobId }
   /** Lança um fluxo da empresa; a rota carrega o fluxo e passa ao planejador. */
   | { type: 'launch_flow'; workId: LobId; flowId: LobId; params: LobLaunchParams }
@@ -1329,6 +1479,8 @@ export interface LobPackageRule {
   serviceId: LobId;
   localOffset: number;
   lagDays: number;
+  /** Tipo da ligação (16/12/2026); ausente = TI. */
+  type?: LobLinkType;
 }
 /** O que a janela "Editar o pacote" manda. `durationDays` ausente mantém a duração de cada bloco;
  * `rhythm: 'chain'` encadeia os locais (ordem de hoje, pela data de início) com `lagDays` de espera;
@@ -1347,8 +1499,16 @@ export interface LobPackageEdit {
 export interface LobLinkRevert {
   remove: LobId[];
   /** `createdAt` volta o original: o script das ligações do Prevision separa as da importação pela data. */
-  restore: { id: LobId; predecessorId: LobId; successorId: LobId; lagDays: number; kind: LobDependencyKind; createdAt?: string }[];
-  update: { dependencyId: LobId; lagDays: number }[];
+  restore: {
+    id: LobId;
+    predecessorId: LobId;
+    successorId: LobId;
+    lagDays: number;
+    kind: LobDependencyKind;
+    type?: LobLinkType;
+    createdAt?: string;
+  }[];
+  update: { dependencyId: LobId; lagDays: number; type?: LobLinkType }[];
 }
 /** Um item de custo como a tela manda: `serviceId` nulo = não apropriado; `amount` em reais. */
 export interface LobCostInput {

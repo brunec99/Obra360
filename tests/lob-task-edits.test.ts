@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { LobActivity, LobDependency } from '../src/domain/lob';
+import type { LobActivity, LobDependency, LobLinkType } from '../src/domain/lob';
 import {
   durationToFinish,
   earliestStart,
@@ -28,7 +28,7 @@ const block = (id: string, start: string, durationDays: number, extra: Partial<L
   updatedAt: NOW,
   ...extra,
 });
-const link = (id: string, predecessorId: string, successorId: string, lagDays = 0): LobDependency => ({
+const link = (id: string, predecessorId: string, successorId: string, lagDays = 0, extra: Partial<LobDependency> = {}): LobDependency => ({
   id,
   workId: W,
   predecessorId,
@@ -36,6 +36,7 @@ const link = (id: string, predecessorId: string, successorId: string, lagDays = 
   lagDays,
   kind: 'fs',
   createdAt: NOW,
+  ...extra,
 });
 
 const target = block('b', '2026-12-14', 5, { notes: 'antes' });
@@ -75,7 +76,7 @@ test('ordem dos comandos: retiradas, esperas, novas, o bloco e o serviço', () =
     ...before,
     predecessors: [
       { ...before.predecessors[1], lag: '-1' },
-      { predecessorId: 'e', kind: 'fs', lag: '3' },
+      { predecessorId: 'e', kind: 'fs', type: 'TI', lag: '3' },
     ],
     duration: '4',
     notes: '   ',
@@ -117,13 +118,13 @@ test('recusas: duração fora do limite, espera inválida, predecessora repetida
       lobTaskCommands(
         target,
         before,
-        { ...before, predecessors: [...before.predecessors, { predecessorId: 'a', kind: 'fs', lag: '0' }] },
+        { ...before, predecessors: [...before.predecessors, { predecessorId: 'a', kind: 'fs', type: 'TI', lag: '0' }] },
         TODAY,
       ),
     /duas vezes/,
   );
   assert.throws(
-    () => lobTaskCommands(target, before, { ...before, predecessors: [{ predecessorId: '', kind: 'fs', lag: '0' }] }, TODAY),
+    () => lobTaskCommands(target, before, { ...before, predecessors: [{ predecessorId: '', kind: 'fs', type: 'TI', lag: '0' }] }, TODAY),
     /escolha a tarefa/,
   );
   assert.throws(() => lobTaskCommands(target, before, { ...before, start: '' }, TODAY), /data de início/);
@@ -157,12 +158,86 @@ test('início mínimo pelas predecessoras: fim da mais tardia mais a espera, em 
   assert.equal(
     earliestStart(
       [
-        { predecessorId: 'a', kind: 'fs', lag: '2' },
-        { predecessorId: 'c', kind: 'fs', lag: '0' },
+        { predecessorId: 'a', kind: 'fs', type: 'TI', lag: '2' },
+        { predecessorId: 'c', kind: 'fs', type: 'TI', lag: '0' },
       ],
       activities,
     ),
     '2026-12-16',
   );
-  assert.equal(earliestStart([{ predecessorId: 'x', kind: 'fs', lag: '0' }], activities), undefined);
+  assert.equal(earliestStart([{ predecessorId: 'x', kind: 'fs', type: 'TI', lag: '0' }], activities), undefined);
+});
+
+// ─── Tipos de ligação e marcos (16/12/2026, pedido da Giovanna, regras 17 a 23 do modelo) ─────────────
+
+test('ao abrir, cada predecessora traz o tipo (sem tipo gravado = TI; equipe segue = TI)', () => {
+  const values = lobTaskValues(
+    target,
+    [link('d1', 'a', 'b', 0, { type: 'II' }), link('d2', 'c', 'b', 2), link('d4', 'y', 'b', 0, { kind: 'crew' })],
+    undefined,
+  );
+  assert.deepEqual(
+    values.predecessors.map(r => [r.dependencyId, r.type]),
+    [
+      ['d1', 'II'],
+      ['d2', 'TI'],
+      ['d4', 'TI'],
+    ],
+  );
+  assert.equal(values.milestone, false);
+  assert.equal(values.deadline, '');
+});
+
+test('tipo mudado vai no update_dependency (com a espera só se ela mudou); ligação nova leva o tipo quando não é TI', () => {
+  const before = initial();
+  const after: LobTaskValues = {
+    ...before,
+    predecessors: [
+      { ...before.predecessors[0], type: 'II' },
+      { ...before.predecessors[1], type: 'TT', lag: '-1' },
+      { predecessorId: 'e', kind: 'fs', type: 'IT', lag: '0' },
+      { predecessorId: 'f', kind: 'fs', type: 'TI', lag: '1' },
+    ],
+  };
+  assert.deepEqual(lobTaskCommands(target, before, after, TODAY), [
+    { type: 'update_dependency', dependencyId: 'd1', linkType: 'II' },
+    { type: 'update_dependency', dependencyId: 'd2', lagDays: -1, linkType: 'TT' },
+    { type: 'add_dependency', workId: W, predecessorId: 'e', successorId: 'b', lagDays: 0, kind: 'fs', linkType: 'IT' },
+    { type: 'add_dependency', workId: W, predecessorId: 'f', successorId: 'b', lagDays: 1, kind: 'fs' },
+  ]);
+  // "Equipe segue" é sempre TI (regra 21).
+  const crew = { ...before, predecessors: [{ predecessorId: 'y', kind: 'crew' as const, type: 'II' as LobLinkType, lag: '0' }] };
+  assert.throws(() => lobTaskCommands(target, before, crew, TODAY), /equipe segue/);
+});
+
+test('início mínimo pelo tipo: II conta do início, TT e IT pela duração do bloco, TI para o marco cai no último dia', () => {
+  const activities = new Map([['a', block('a', '2026-12-07', 5)]]); // seg 07/12 a sex 11/12
+  const row = (type: LobLinkType, lag = '0') => [{ predecessorId: 'a', kind: 'fs' as const, type, lag }];
+  assert.equal(earliestStart(row('TI'), activities, undefined, 3), '2026-12-14');
+  assert.equal(earliestStart(row('II', '2'), activities, undefined, 3), '2026-12-09');
+  // TT: o bloco de 3 dias termina na sexta 11/12, junto com a predecessora; começa na quarta 09/12.
+  assert.equal(earliestStart(row('TT'), activities, undefined, 3), '2026-12-09');
+  // IT: termina no dia em que a predecessora começa (seg 07/12): bloco de 3 dias começa qui 03/12.
+  assert.equal(earliestStart(row('IT'), activities, undefined, 3), '2026-12-03');
+  // Marco (duração 0) ligado por TI: o último dia da predecessora (regra 18).
+  assert.equal(earliestStart(row('TI'), activities, undefined, 0), '2026-12-11');
+});
+
+test('marco: a duração fica em zero e não vai; a data e o prazo (vazio = nulo) vão no update_activity', () => {
+  const marco = block('m', '2026-12-11', 0, { deadline: '2026-12-15' });
+  const before = lobTaskValues(marco, [], { milestone: true });
+  assert.equal(before.milestone, true);
+  assert.equal(before.duration, '0');
+  assert.equal(before.deadline, '2026-12-15');
+  assert.deepEqual(lobTaskCommands(marco, before, before, TODAY), []);
+  assert.deepEqual(lobTaskCommands(marco, before, { ...before, start: '2026-12-14', duration: '5', deadline: '' }, TODAY), [
+    { type: 'update_activity', activityId: 'm', start: '2026-12-14', deadline: null },
+  ]);
+  assert.deepEqual(lobTaskCommands(marco, before, { ...before, deadline: '2026-12-18' }, TODAY), [
+    { type: 'update_activity', activityId: 'm', deadline: '2026-12-18' },
+  ]);
+  assert.throws(() => lobTaskCommands(marco, before, { ...before, start: '' }, TODAY), /data do marco/);
+  assert.throws(() => lobTaskCommands(marco, before, { ...before, deadline: '2026-13-40' }, TODAY), /prazo inválida/);
+  // Bloco comum não manda prazo, mesmo que o campo venha preenchido.
+  assert.deepEqual(lobTaskCommands(target, initial(), { ...initial(), deadline: '2026-12-20' }, TODAY), []);
 });

@@ -37,6 +37,7 @@ import {
   HeadcountRows,
   IdpRows,
   LegalizationRows,
+  LobMilestoneRows,
   PillarsTable,
   ProductionRows,
   RestrictionRows,
@@ -660,6 +661,18 @@ function Ready({
                     <LegalizationRows rows={data.rows} />
                     <NoDataNote module="balanco" data={data} />
                   </div>
+                  {/* Próximos marcos da Linha de Balanço (16/12/2026, pedido da Giovanna, regra 20 do modelo): só aparece
+                      com alguma obra com marco, para o quadro não ganhar uma linha vazia nas obras de hoje. */}
+                  {data.rows.some(row => row.balance?.lob?.milestones) && (
+                    <div className="dsh-blk">
+                      <h5>Próximos marcos da Linha de Balanço</h5>
+                      <p className="dsh-d">
+                        Até cinco marcos em aberto por obra em {end}, do mais cedo, com o local (ou a obra inteira), o prazo e a situação, e
+                        os cumpridos no período. Marco não pesa no avanço nem no IDP.
+                      </p>
+                      <LobMilestoneRows rows={data.rows} periodIn="no período" />
+                    </div>
+                  )}
                 </div>
               </Board>
             )}

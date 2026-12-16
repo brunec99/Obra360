@@ -11,7 +11,12 @@ import {
   activityEnd,
   activityFinish,
   addWorkdays,
+  hasLocal,
+  isMilestone,
+  isWholeWork,
   LobError,
+  linkMinimumStart,
+  linkTypeOf,
   minimumStart,
   predecessorsOf,
   successorsOf,
@@ -21,9 +26,12 @@ import {
   type LobCalendar,
   type LobDependency,
   type LobId,
+  type LobLinkType,
   type LobLocal,
   type LobPackageEdit,
+  type LobService,
   type LocalDate,
+  type LocatedActivity,
 } from './lob';
 
 const fail = (message: string): never => {
@@ -31,8 +39,10 @@ const fail = (message: string): never => {
 };
 
 /** Regra 3: bloco iniciado (com início real, que a medição preenche no primeiro avanço acima de 0%)
- * não se move nem entra na edição em massa. */
-export const isStartedActivity = (a: Pick<LobActivity, 'actualStart'>) => !!a.actualStart;
+ * não se move nem entra na edição em massa. Marco (16/12/2026, regra 20): a medição o dá por "cumprido"
+ * preenchendo as duas datas reais; o que tiver só o término real (corrigido à mão) também conta como cumprido. */
+export const isStartedActivity = (a: Pick<LobActivity, 'actualStart'> & Partial<Pick<LobActivity, 'actualFinish' | 'durationDays'>>) =>
+  !!a.actualStart || (a.durationDays === 0 && !!a.actualFinish);
 
 /** Limites dos comandos do pacote. */
 export const PACKAGE_LIMITS = {
@@ -82,6 +92,11 @@ export function createPackageMovePlanner(
   const order = topologicalActivities(activities, dependencies);
   const inOrder = new Set(order.map(a => a.id));
   const endOf = (a: Pick<LobActivity, 'start' | 'durationDays'>) => activityEnd(a, calendar);
+  /** O mínimo que a ligação `d` deixa ao bloco `a`, com a predecessora `p` começando em `pStart` e terminando
+   * (fim exclusivo) em `pEnd`: a regra única do tipo da ligação (`linkMinimumStart`, 16/12/2026, regras 18 e 21
+   * a 23 do modelo da Giovanna), nunca mais "fim + espera" direto. */
+  const minimumBy = (d: LobDependency, p: LobActivity, pStart: LocalDate, pEnd: LocalDate, a: Pick<LobActivity, 'durationDays'>) =>
+    linkMinimumStart(d, { start: pStart, durationDays: p.durationDays }, a.durationDays, calendar, pEnd);
 
   // A cascata da foto sem movimento nenhum (o que `cascade` faria): quem já estava antes do mínimo vai
   // para o lugar. Igual a `createMovePlanner`, para o resultado bater com o do bloco sozinho.
@@ -92,7 +107,7 @@ export function createPackageMovePlanner(
     for (const d of preds.get(a.id) ?? []) {
       const p = original.get(d.predecessorId);
       if (!p) continue;
-      const candidate = addWorkdays(settledEnd.get(p.id) ?? endOf(p), d.lagDays, calendar);
+      const candidate = minimumBy(d, p, settledStart.get(p.id) ?? p.start, settledEnd.get(p.id) ?? endOf(p), a);
       if (candidate > start) start = candidate;
     }
     if (start !== a.start) settledStart.set(a.id, start);
@@ -148,7 +163,7 @@ export function createPackageMovePlanner(
             if (inPackage.has(d.predecessorId)) continue;
             const p = original.get(d.predecessorId);
             if (!p) continue;
-            const candidate = addWorkdays(endOf0(p), d.lagDays, calendar);
+            const candidate = minimumBy(d, p, startOf0(p), endOf0(p), a);
             if (!minimum || candidate > minimum) {
               minimum = candidate;
               by = p.id;
@@ -169,12 +184,13 @@ export function createPackageMovePlanner(
       const movedStart = new Map<LobId, LocalDate>();
       const movedEnd = new Map<LobId, LocalDate>();
       const endAt = (a: LobActivity) => movedEnd.get(a.id) ?? endOf0(a);
+      const startAt = (a: LobActivity) => movedStart.get(a.id) ?? startOf0(a);
       for (const a of regionOf(serviceId, members)) {
         let start = inPackage.has(a.id) ? addWorkdays(startOf0(a), applied, calendar) : startOf0(a);
         for (const d of preds.get(a.id) ?? []) {
           const p = original.get(d.predecessorId);
           if (!p) continue;
-          const candidate = addWorkdays(endAt(p), d.lagDays, calendar);
+          const candidate = minimumBy(d, p, startAt(p), endAt(p), a);
           if (candidate > start) start = candidate;
         }
         movedStart.set(a.id, start);
@@ -193,14 +209,15 @@ export function createPackageMovePlanner(
       const moved = changed.filter(a => inPackage.has(a.id)).map(a => a.id);
       // Folga nova nas sucessoras diretas de fora do pacote: a distância (em dias úteis) entre o
       // mínimo das predecessoras e o início, antes e depois.
-      const startAfter = (a: LobActivity) => movedStart.get(a.id) ?? startOf0(a);
+      const startAfter = startAt;
+      // A mesma foto (antes ou depois) para a predecessora e a sucessora: II e IT contam do início dela.
       const gap = (id: LobId, endFn: (a: LobActivity) => LocalDate, startFn: (a: LobActivity) => LocalDate) => {
         const a = original.get(id)!;
         let minimum: LocalDate | undefined;
         for (const d of preds.get(id) ?? []) {
           const p = original.get(d.predecessorId);
           if (!p) continue;
-          const candidate = addWorkdays(endFn(p), d.lagDays, calendar);
+          const candidate = minimumBy(d, p, startFn(p), endFn(p), a);
           if (!minimum || candidate > minimum) minimum = candidate;
         }
         return minimum ? workdaysBetween(minimum, startFn(a), calendar) : 0;
@@ -265,6 +282,9 @@ export interface PackageEditInput {
   dependencies: LobDependency[];
   locals: LobLocal[];
   calendar?: LobCalendar;
+  /** Os pacotes da obra (16/12/2026): diz se o pacote editado é de marco. Ausente (chamada antiga), vale a
+   * duração dos blocos: pacote só com blocos de duração zero é de marco. */
+  services?: Pick<LobService, 'id' | 'name' | 'milestone'>[];
 }
 export interface PackageEditContext {
   workId: LobId;
@@ -278,16 +298,37 @@ const lastFinish = (list: LobActivity[], calendar?: LobCalendar) =>
     return f > max ? f : max;
   }, '');
 
+/** Pacote de marco (16/12/2026, regra 17 do modelo da Giovanna): o serviço marcado como marco ou, sem a lista
+ * de serviços, o que só tem blocos de duração zero. A duração dele fica sempre em zero. */
+export function isMilestonePackage(input: Pick<PackageEditInput, 'activities' | 'services'>, serviceId: LobId): boolean {
+  const service = input.services?.find(s => s.id === serviceId);
+  if (service) return !!service.milestone;
+  const blocks = input.activities.filter(a => a.serviceId === serviceId);
+  return blocks.length > 0 && blocks.every(isMilestone);
+}
+
 /** "Editar o pacote" (regras 7 a 11): monta, sem gravar, o que muda nos blocos e nas ligações.
  * Recusa com mensagem pronta (`LobError`) o que não dá para aplicar: pacote sem bloco, nenhum local
- * marcado com bloco não iniciado, regra apontando para o próprio pacote, ciclo e "nada a mudar". */
+ * marcado com bloco não iniciado, regra apontando para o próprio pacote, ciclo e "nada a mudar".
+ *
+ * Tipos de ligação e marcos (16/12/2026, pedido da Giovanna, regras 17 a 23): cada regra leva o tipo (TI, II,
+ * TT ou IT; ausente = TI) para as ligações que cria ou acerta; o encadeamento entre os locais ("equipe segue")
+ * é sempre TI; todos os mínimos saem de `linkMinimumStart` (por `minimumStart`). O marco da obra inteira não
+ * tem local, então não tem posição na ordem dos locais: fica fora da edição (não há local para marcar) e não
+ * entra na conta de "N locais abaixo/acima"; como predecessora, vale para todos os locais (ver a regra 10 abaixo).
+ * O pacote de marco tem duração fixa em zero: pedir outra é recusado. */
 export function planPackageEdit(input: PackageEditInput, edit: LobPackageEdit, context: PackageEditContext): PackageEditPlan {
   const { activities, dependencies, locals, calendar } = input;
   const all = activities.filter(a => a.serviceId === edit.serviceId);
   if (!all.length) fail('Este pacote não tem blocos na Linha de Balanço.');
+  const milestone = isMilestonePackage(input, edit.serviceId);
+  if (milestone && edit.durationDays !== undefined && edit.durationDays !== 0)
+    fail('Este pacote é de marco: a duração fica em zero. Deixe o campo da duração vazio.');
   const marked = new Set(edit.localIds);
-  const members = all.filter(a => marked.has(a.localId) && !isStartedActivity(a));
-  const kept = all.filter(a => marked.has(a.localId) && isStartedActivity(a)).map(a => a.id);
+  // Só os blocos com local entram (o marco da obra inteira não tem local para marcar).
+  const located = all.filter(hasLocal);
+  const members: LocatedActivity[] = located.filter(a => marked.has(a.localId) && !isStartedActivity(a));
+  const kept = located.filter(a => marked.has(a.localId) && isStartedActivity(a)).map(a => a.id);
   if (!members.length)
     fail(kept.length ? 'Os locais marcados só têm blocos já iniciados, que não entram na edição em massa.' : 'Marque ao menos um local.');
   const inPackage = new Set(members.map(a => a.id));
@@ -299,10 +340,10 @@ export function planPackageEdit(input: PackageEditInput, edit: LobPackageEdit, c
   for (const r of edit.rules)
     if (!activities.some(a => a.serviceId === r.serviceId)) fail('O pacote de uma das predecessoras não tem blocos. Recarregue a página.');
 
-  // Ligações de trabalho: as atuais, com as retiradas marcadas e as esperas novas por cima.
+  // Ligações de trabalho: as atuais, com as retiradas marcadas e as esperas e tipos novos por cima.
   const current = new Map(dependencies.map(d => [d.id, d]));
   const removed = new Set<LobId>();
-  const lagChanges = new Map<LobId, number>();
+  const changes = new Map<LobId, { lagDays: number; type: LobLinkType }>();
   const inserted: LobDependency[] = [];
   const liveBetween = (predecessorId: LobId, successorId: LobId) =>
     dependencies.find(d => d.predecessorId === predecessorId && d.successorId === successorId && !removed.has(d.id));
@@ -310,12 +351,12 @@ export function planPackageEdit(input: PackageEditInput, edit: LobPackageEdit, c
     dependencies.find(d => d.predecessorId === predecessorId && d.successorId === successorId && removed.has(d.id));
   /** Liga `predecessorId` → `successorId` com a espera e o tipo pedidos, reaproveitando a ligação que já
    * existe (ou que acabou de ser retirada) em vez de apagar e criar de novo a mesma coisa. */
-  const link = (predecessorId: LobId, successorId: LobId, lagDays: number, kind: LobDependency['kind']) => {
+  const link = (predecessorId: LobId, successorId: LobId, lagDays: number, kind: LobDependency['kind'], type: LobLinkType) => {
     const same = liveBetween(predecessorId, successorId) ?? removedBetween(predecessorId, successorId);
     if (same && same.kind === kind) {
       removed.delete(same.id);
-      if (same.lagDays !== lagDays) lagChanges.set(same.id, lagDays);
-      else lagChanges.delete(same.id);
+      if (same.lagDays !== lagDays || linkTypeOf(same) !== type) changes.set(same.id, { lagDays, type });
+      else changes.delete(same.id);
       return;
     }
     if (same) removed.add(same.id);
@@ -323,9 +364,19 @@ export function planPackageEdit(input: PackageEditInput, edit: LobPackageEdit, c
     if (twin) {
       twin.lagDays = lagDays;
       twin.kind = kind;
+      twin.type = type;
       return;
     }
-    inserted.push({ id: context.newId(), workId: context.workId, predecessorId, successorId, lagDays, kind, createdAt: context.now });
+    inserted.push({
+      id: context.newId(),
+      workId: context.workId,
+      predecessorId,
+      successorId,
+      lagDays,
+      kind,
+      type,
+      createdAt: context.now,
+    });
   };
 
   // Regra 10: predecessoras de outros pacotes.
@@ -338,24 +389,30 @@ export function planPackageEdit(input: PackageEditInput, edit: LobPackageEdit, c
   const position = new Map(sortedLocals.map((l, i) => [l.id, i]));
   const skipped: PackageEditPlan['skipped'] = [];
   for (const rule of edit.rules) {
+    const type = linkTypeOf(rule);
+    const ofRule = activities.filter(x => x.serviceId === rule.serviceId);
     const atLocal = new Map<LobId, LobActivity>();
-    for (const a of activities.filter(x => x.serviceId === rule.serviceId).sort((x, y) => x.start.localeCompare(y.start)))
+    for (const a of ofRule.filter(hasLocal).sort((x, y) => x.start.localeCompare(y.start)))
       if (!atLocal.has(a.localId)) atLocal.set(a.localId, a);
+    // Pacote da regra que é só o marco da obra inteira: sem local, ele não tem "mesmo local" nem "N abaixo";
+    // é a predecessora de todos os blocos marcados, qualquer que seja o local escolhido na regra.
+    const whole = atLocal.size ? undefined : ofRule.find(isWholeWork);
     const missing: LobId[] = [];
     for (const b of members) {
       const at = position.get(b.localId);
       const target = at === undefined ? undefined : sortedLocals[at + rule.localOffset];
-      const pred = target ? atLocal.get(target.id) : undefined;
+      const pred = whole ?? (target ? atLocal.get(target.id) : undefined);
       if (!pred) {
         missing.push(b.localId);
         continue;
       }
-      link(pred.id, b.id, rule.lagDays, 'fs');
+      link(pred.id, b.id, rule.lagDays, 'fs', type);
     }
     if (missing.length) skipped.push({ serviceId: rule.serviceId, localIds: missing });
   }
 
-  // Regra 9: ritmo. Encadear refaz a ordem entre os locais marcados pela data de início de hoje.
+  // Regra 9: ritmo. Encadear refaz a ordem entre os locais marcados pela data de início de hoje. A "equipe
+  // segue" é sempre término → início (regra 21).
   const chainOrder =
     edit.rhythm === 'chain'
       ? [...members].sort(
@@ -369,19 +426,24 @@ export function planPackageEdit(input: PackageEditInput, edit: LobPackageEdit, c
     for (const d of dependencies)
       if (inPackage.has(d.predecessorId) && inPackage.has(d.successorId) && !chained.has(`${d.predecessorId}>${d.successorId}`))
         removed.add(d.id);
-    for (let k = 1; k < chainOrder.length; k++) link(chainOrder[k - 1].id, chainOrder[k].id, edit.lagDays, 'crew');
+    for (let k = 1; k < chainOrder.length; k++) link(chainOrder[k - 1].id, chainOrder[k].id, edit.lagDays, 'crew', 'TI');
   }
 
   const finalDeps: LobDependency[] = [
-    ...dependencies.filter(d => !removed.has(d.id)).map(d => (lagChanges.has(d.id) ? { ...d, lagDays: lagChanges.get(d.id)! } : d)),
+    ...dependencies
+      .filter(d => !removed.has(d.id))
+      .map(d => {
+        const change = changes.get(d.id);
+        return change ? { ...d, lagDays: change.lagDays, type: change.type } : d;
+      }),
     ...inserted,
   ];
   if (topologicalActivities(activities, finalDeps).length < topologicalActivities(activities, dependencies).length)
     fail('Essa lógica fecha um ciclo entre os pacotes. Troque o pacote ou o local da predecessora.');
 
-  // Regra 8: duração. Depois, as posições.
+  // Regra 8: duração (nunca no pacote de marco, que fica em zero). Depois, as posições.
   const next = new Map(activities.map(a => [a.id, a]));
-  if (edit.durationDays !== undefined)
+  if (edit.durationDays !== undefined && !milestone)
     for (const a of members) if (a.durationDays !== edit.durationDays) next.set(a.id, { ...a, durationDays: edit.durationDays });
   const finalPreds = predecessorsOf(finalDeps);
   if (edit.rhythm === 'chain')
@@ -406,7 +468,7 @@ export function planPackageEdit(input: PackageEditInput, edit: LobPackageEdit, c
       const before = byId.get(a.id)!;
       return a.start !== before.start || a.durationDays !== before.durationDays;
     });
-  const update = finalDeps.filter(d => lagChanges.has(d.id));
+  const update = finalDeps.filter(d => changes.has(d.id));
   const remove = [...removed].filter(id => current.has(id));
   if (!changed.length && !inserted.length && !update.length && !remove.length) fail('Nada a mudar: o pacote já está assim.');
 
@@ -452,10 +514,12 @@ export function planPackageEdit(input: PackageEditInput, edit: LobPackageEdit, c
 }
 
 /** A lógica que o pacote tem hoje, para a janela mostrar ("Hoje neste pacote: …") e sugerir a regra
- * inicial: ligações vindas de outros pacotes agrupadas por pacote, posição do local e espera, e as
- * ligações entre os próprios locais agrupadas por espera. */
+ * inicial: ligações vindas de outros pacotes agrupadas por pacote, posição do local, tipo e espera, e as
+ * ligações entre os próprios locais agrupadas por espera. O marco da obra inteira não tem posição: como
+ * sucessora fica de fora (não entra na edição), e como predecessora conta no "mesmo local" (é assim que a
+ * regra o usa, em todos os locais). */
 export interface PackageLogic {
-  external: { serviceId: LobId; localOffset: number; lagDays: number; count: number }[];
+  external: { serviceId: LobId; localOffset: number; lagDays: number; type: LobLinkType; count: number }[];
   internal: { lagDays: number; count: number }[];
 }
 export function packageLogic(input: Pick<PackageEditInput, 'activities' | 'dependencies' | 'locals'>, serviceId: LobId): PackageLogic {
@@ -466,14 +530,15 @@ export function packageLogic(input: Pick<PackageEditInput, 'activities' | 'depen
   for (const d of input.dependencies) {
     const s = byId.get(d.successorId);
     const p = byId.get(d.predecessorId);
-    if (!s || !p || s.serviceId !== serviceId) continue;
+    if (!s || !p || s.serviceId !== serviceId || !hasLocal(s)) continue;
     if (p.serviceId === serviceId) {
       internal.set(d.lagDays, (internal.get(d.lagDays) ?? 0) + 1);
       continue;
     }
-    const localOffset = (position.get(p.localId) ?? 0) - (position.get(s.localId) ?? 0);
-    const key = `${p.serviceId}|${localOffset}|${d.lagDays}`;
-    const entry = external.get(key) ?? { serviceId: p.serviceId, localOffset, lagDays: d.lagDays, count: 0 };
+    const localOffset = hasLocal(p) ? (position.get(p.localId) ?? 0) - (position.get(s.localId) ?? 0) : 0;
+    const type = linkTypeOf(d);
+    const key = `${p.serviceId}|${localOffset}|${type}|${d.lagDays}`;
+    const entry = external.get(key) ?? { serviceId: p.serviceId, localOffset, lagDays: d.lagDays, type, count: 0 };
     entry.count++;
     external.set(key, entry);
   }

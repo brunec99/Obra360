@@ -28,22 +28,40 @@
  *   diferente, a deduzida sai e entra a real (o banco não aceita duas ligações no mesmo par, e a
  *   gravação apaga antes de inserir).
  * - Par real que bate com uma deduzida apagada à mão não volta. Sem a reconstrução validada (todas
- *   as deduzidas que restam precisam estar nela), o par que não dá para saber fica "a conferir". */
+ *   as deduzidas que restam precisam estar nela), o par que não dá para saber fica "a conferir".
+ *
+ * Tipos reais (16/12/2026, pedido da Giovanna, regra 24 do modelo): com `realTypes`, o vínculo do Prevision entra
+ * com o TIPO dele (TI, II, TT ou IT, `previsionLinkType`) e a defasagem dele como espera, em vez de virar término →
+ * início com uma espera que só bate com as datas do dia. Sem `realTypes`, tudo como antes (a simulação do Atmos de
+ * 25/11/2026 continua dando o mesmo plano). Com `realTypes`:
+ * - a espera continua sem passar da folga de hoje, agora contada no tipo da ligação (`fitLinkLag`), e o que o
+ *   Prevision pede além dela é CONFLITO; `wouldMove` lista os blocos que andariam se valessem as esperas inteiras;
+ * - a ligação da importação no mesmo par com outro tipo ou outra espera é trocada (sai e entra no mesmo par) e a
+ *   nova guarda o `createdAt` da antiga: continua reconhecida como "da importação" numa próxima rodada;
+ * - nas obras carregadas pela API (Brizz, Essenza, Tauá), as ligações da importação já são as do Prevision, e a
+ *   reconstrução do conjunto deduzido não bate: aí só se reescrevem, no lugar, as ligações que existem num par do
+ *   Prevision. Nenhuma sai e nenhuma entra (`rewriteOnly`), porque não dá para saber se a que falta foi apagada à
+ *   mão nem se a que sobrou saiu do Prevision depois;
+ * - "equipe segue" é sempre TI: o mesmo serviço de um local ao outro com outro tipo vira ligação comum. */
 import {
   activityEnd,
   activityFinish,
   addWorkdays,
   cascade,
+  hasLocal,
+  linkTypeOf,
   LOB_LIMITS,
   normalizeName,
   topologicalActivities,
   workdaysBetween,
   type LobActivity,
   type LobBaseline,
+  type LobBaselineEntry,
   type LobCalendar,
   type LobDependency,
   type LobDependencyKind,
   type LobId,
+  type LobLinkType,
   type LobLocal,
   type LobService,
   type LocalDate,
@@ -51,7 +69,9 @@ import {
 import { addDays } from './long-term-plan';
 import {
   buildPrevisionImport,
+  fitLinkLag,
   localGroup,
+  previsionLinkType,
   readPrevisionApiSchedule,
   type PrevisionApiProject,
   type PrevisionSchedule,
@@ -78,8 +98,8 @@ export interface RealLink {
   successorId: LobId;
   from: 'start' | 'finish';
   to: 'start' | 'finish';
-  /** O `delay` do Prevision com o sinal de `timeOperation` (o leitor da importação chama de
-   * `lagCalendarDays`, mas as datas do Prevision mostram que são dias úteis). */
+  /** O `delay` do Prevision com o sinal de `timeOperation`, em dias úteis (as datas do Prevision mostram que são
+   * dias úteis; desde 16/12/2026 a importação também conta assim). */
   delayDays: number;
   /** Datas dos dois blocos no Prevision, para saber se o próprio Prevision cumpre o vínculo. */
   prevision?: { predecessor: { start: LocalDate; finish: LocalDate }; successor: { start: LocalDate; finish: LocalDate } };
@@ -113,7 +133,8 @@ export function translatePrevisionLinks(
   const schedule = readPrevisionApiSchedule(project, calendar);
   const services = new Map(work.services.map(s => [normalizeName(s.name), s]));
   const locals = new Map(work.locals.map(l => [normalizeName(l.name), l]));
-  const activities = new Map(work.activities.map(a => [pairKey(a.serviceId, a.localId), a]));
+  // O marco da obra inteira (sem local) nasce no Obra 360: nenhum vínculo do Prevision chega a ele.
+  const activities = new Map(work.activities.filter(hasLocal).map(a => [pairKey(a.serviceId, a.localId), a]));
   const label = (index: number) => `${schedule.blocks[index].serviceName} › ${schedule.blocks[index].localName}`;
   const missingBlocks: string[] = [];
   const matched = schedule.blocks.map((b, index) => {
@@ -141,7 +162,7 @@ export function translatePrevisionLinks(
       successorId: s.id,
       from: l.from,
       to: l.to,
-      delayDays: l.lagCalendarDays,
+      delayDays: l.delayDays,
       prevision: { predecessor: { start: pb.start, finish: pb.finish }, successor: { start: sb.start, finish: sb.finish } },
     });
   }
@@ -210,7 +231,11 @@ export function reconstructDeducedDependencies(input: {
   const serviceName = new Map(input.services.map(s => [s.id, s.name]));
   const localById = new Map(input.locals.map(l => [l.id, l]));
   const alive = new Set(input.activities.map(a => a.id));
-  const entries = input.baseline.snapshot.filter(e => serviceName.has(e.serviceId) && localById.has(e.localId) && alive.has(e.activityId));
+  // O marco da obra inteira (local nulo, 16/12/2026) não vem da importação: fica fora da reconstrução.
+  const entries = input.baseline.snapshot.filter(
+    (e): e is LobBaselineEntry & { localId: LobId } =>
+      e.localId !== null && serviceName.has(e.serviceId) && localById.has(e.localId) && alive.has(e.activityId),
+  );
   const missingActivities = input.baseline.snapshot.length - entries.length;
   if (!entries.length)
     return { dependencies: [], missingActivities, error: 'A linha de base não tem nenhum bloco que ainda exista na obra.' };
@@ -278,6 +303,9 @@ export interface DependencyReplacementInput {
   deduced?: DeducedDependency[];
   newId: () => LobId;
   now: string;
+  /** Grava o tipo real de cada vínculo (16/12/2026, regra 24; `--tipos-reais` do script). Ausente = como antes: todo
+   * vínculo vira término → início com a espera calculada pelas datas de hoje. */
+  realTypes?: boolean;
 }
 
 /** Os vínculos do Prevision de um mesmo par, juntos: vale o mais exigente (como na importação). */
@@ -285,10 +313,13 @@ export interface MergedRealLink {
   predecessorId: LobId;
   successorId: LobId;
   kind: LobDependencyKind;
+  /** Tipo da ligação a gravar: o do Prevision com `realTypes`; senão, TI. */
+  type: LobLinkType;
   links: RealLink[];
-  /** Espera que o Prevision pede, com as datas e durações atuais dos blocos. */
+  /** Espera que o Prevision pede: com `realTypes`, a defasagem dele no tipo dele; senão, a espera término → início
+   * equivalente com as datas e durações atuais dos blocos. */
   wantedLag: number;
-  /** Folga atual entre os dois blocos. */
+  /** Folga atual entre os dois blocos: a espera com que a ligação fica justa nas datas de hoje (no tipo dela). */
   gap: number;
   /** Espera a gravar: a pedida, sem passar da folga atual (nada se move). */
   lagDays: number;
@@ -299,8 +330,10 @@ export interface MergedRealLink {
   /** O mesmo conflito, nas datas do próprio Prevision (ausente sem as datas dele). */
   previsionConflictDays?: number;
 }
-export type KeptReason = 'manual' | 'manual-tambem-no-prevision' | 'deduzida-igual-ao-prevision';
-export type IgnoredReason = 'apagada-a-mao' | 'a-conferir' | 'sem-bloco';
+/** `fora-do-prevision`: ligação da importação que não está no Prevision, mantida na reescrita só de tipos. */
+export type KeptReason = 'manual' | 'manual-tambem-no-prevision' | 'deduzida-igual-ao-prevision' | 'fora-do-prevision';
+/** `so-reescrita`: par do Prevision sem ligação na obra, que a reescrita só de tipos não cria. */
+export type IgnoredReason = 'apagada-a-mao' | 'a-conferir' | 'sem-bloco' | 'so-reescrita';
 export interface DependencyConflict {
   link: MergedRealLink;
   /** `nova`: a ligação entra; `mantida`: a deduzida igual à real fica. */
@@ -335,6 +368,12 @@ export interface DependencyReplacementPlan {
   cycles: DependencyCycle[];
   /** Blocos que a rede final moveria (deve ficar vazio: a espera não passa da folga). */
   moved: LobActivity[];
+  /** Blocos que andariam se valessem as esperas inteiras do Prevision (os conflitos e o que eles empurram, em
+   * cadeia), com as datas novas; vazio com ciclo. A gravação não move nenhum: é a lista para conferir antes. */
+  wouldMove: LobActivity[];
+  /** Reescrita só de tipos (`realTypes` sem a reconstrução validada): só trocam as ligações da importação que estão
+   * num par do Prevision; nenhuma sai e nenhuma entra. */
+  rewriteOnly: boolean;
   /** As ligações da obra depois da troca. */
   finalDependencies: LobDependency[];
 }
@@ -383,12 +422,17 @@ export function planDependencyReplacement(input: DependencyReplacementInput): De
     reconstruction.status = reconstruction.unexplained.length ? 'falhou' : 'ok';
   }
 
-  // Vínculos reais por par, convertidos para término → início com as datas atuais.
+  // Vínculos reais por par: com `realTypes`, no tipo do Prevision; senão, convertidos para término → início com as
+  // datas atuais.
+  const realTypes = !!input.realTypes;
+  const rewriteOnly = realTypes && reconstruction.status !== 'ok';
   const ignored: DependencyReplacementPlan['ignored'] = (input.unmatchedLinks ?? []).map(unmatched => ({
     reason: 'sem-bloco' as const,
     unmatched,
   }));
   const merged = new Map<string, MergedRealLink>();
+  /** Início que o vínculo mais exigente de cada par pede à sucessora (com `realTypes`, decide o tipo do par). */
+  const demand = new Map<string, LocalDate>();
   for (const l of input.realLinks) {
     const p = byId.get(l.predecessorId);
     const s = byId.get(l.successorId);
@@ -403,7 +447,9 @@ export function planDependencyReplacement(input: DependencyReplacementInput): De
       });
       continue;
     }
-    const wanted = previsionLinkLag(l, p, s, calendar);
+    const real = realTypes ? previsionLinkType(l) : undefined;
+    const type: LobLinkType = real?.type ?? 'TI';
+    const wanted = real ? real.lagDays : previsionLinkLag(l, p, s, calendar);
     let previsionDays: number | undefined;
     if (l.prevision) {
       const theirs = input.previsionCalendar ?? calendar;
@@ -413,19 +459,31 @@ export function planDependencyReplacement(input: DependencyReplacementInput): De
       });
       const pp = toDates(l.prevision.predecessor);
       const ps = toDates(l.prevision.successor);
-      previsionDays = shortfall(pp, ps, previsionLinkLag(l, pp, ps, theirs), theirs).days;
+      previsionDays = real
+        ? fitLinkLag(real, pp, ps, theirs).shortfall
+        : shortfall(pp, ps, previsionLinkLag(l, pp, ps, theirs), theirs).days;
     }
     const key = pairKey(p.id, s.id);
+    const minimum = real ? fitLinkLag(real, p, s, calendar).minimumStart : undefined;
     const same = merged.get(key);
     if (same) {
       same.links.push(l);
-      same.wantedLag = Math.max(same.wantedLag, wanted);
+      if (real) {
+        // Tipos diferentes no mesmo par: vale o vínculo que pede o início mais tarde (no empate, o primeiro).
+        if (minimum! > demand.get(key)!) {
+          demand.set(key, minimum!);
+          same.type = type;
+          same.wantedLag = wanted;
+        }
+      } else same.wantedLag = Math.max(same.wantedLag, wanted);
       if (previsionDays !== undefined) same.previsionConflictDays = Math.max(same.previsionConflictDays ?? 0, previsionDays);
-    } else
+    } else {
+      if (minimum) demand.set(key, minimum);
       merged.set(key, {
         predecessorId: p.id,
         successorId: s.id,
-        kind: p.serviceId === s.serviceId ? 'crew' : 'fs',
+        kind: 'fs',
+        type,
         links: [l],
         wantedLag: wanted,
         gap: 0,
@@ -434,10 +492,21 @@ export function planDependencyReplacement(input: DependencyReplacementInput): De
         minimumStart: s.start,
         previsionConflictDays: previsionDays,
       });
+    }
   }
   for (const m of merged.values()) {
     const p = byId.get(m.predecessorId)!;
     const s = byId.get(m.successorId)!;
+    // "Equipe segue" só término → início (regra 21): sem `realTypes`, o mesmo serviço é sempre "equipe segue".
+    m.kind = p.serviceId === s.serviceId && m.type === 'TI' ? 'crew' : 'fs';
+    if (realTypes) {
+      const fit = fitLinkLag({ type: m.type, lagDays: m.wantedLag }, p, s, calendar);
+      m.gap = fit.slack;
+      m.lagDays = clampLag(fit.lagDays);
+      m.minimumStart = fit.minimumStart;
+      m.conflictDays = fit.shortfall;
+      continue;
+    }
     m.gap = signedGap(p, s, calendar);
     m.lagDays = clampLag(Math.min(m.wantedLag, m.gap));
     const { minimum, days } = shortfall(p, s, m.wantedLag, calendar);
@@ -450,14 +519,16 @@ export function planDependencyReplacement(input: DependencyReplacementInput): De
   const insert: DependencyReplacementPlan['insert'] = [];
   const kept: DependencyReplacementPlan['kept'] = [];
   const handled = new Set<LobId>();
-  const newDependency = (m: MergedRealLink): LobDependency => ({
+  /** `createdAt` da ligação trocada, com `realTypes`: a nova continua reconhecida como da importação. */
+  const newDependency = (m: MergedRealLink, createdAt = input.now): LobDependency => ({
     id: input.newId(),
     workId: input.workId,
     predecessorId: m.predecessorId,
     successorId: m.successorId,
     lagDays: m.lagDays,
     kind: m.kind,
-    createdAt: input.now,
+    ...(realTypes ? { type: m.type } : {}),
+    createdAt,
   });
   for (const [key, m] of merged) {
     const own = manualByPair.get(key);
@@ -468,20 +539,25 @@ export function planDependencyReplacement(input: DependencyReplacementInput): De
     const deduced = importedByPair.get(key);
     if (deduced) {
       handled.add(deduced.id);
-      if (deduced.lagDays === m.lagDays && deduced.kind === m.kind)
+      if (deduced.lagDays === m.lagDays && deduced.kind === m.kind && linkTypeOf(deduced) === m.type)
         kept.push({ dependency: deduced, reason: 'deduzida-igual-ao-prevision', link: m });
       else {
         remove.push({ dependency: deduced, reason: 'troca-de-espera' });
-        insert.push({ dependency: newDependency(m), link: m, replaces: deduced.id });
+        insert.push({ dependency: newDependency(m, realTypes ? deduced.createdAt : input.now), link: m, replaces: deduced.id });
       }
       continue;
     }
-    if (deletedPairs.has(key)) ignored.push({ reason: 'apagada-a-mao', link: m });
+    if (rewriteOnly) ignored.push({ reason: 'so-reescrita', link: m });
+    else if (deletedPairs.has(key)) ignored.push({ reason: 'apagada-a-mao', link: m });
     else if (reconstruction.status === 'ausente' || uncertain.has(m.predecessorId) || uncertain.has(m.successorId))
       ignored.push({ reason: 'a-conferir', link: m });
     else insert.push({ dependency: newDependency(m), link: m });
   }
-  for (const d of imported) if (!handled.has(d.id)) remove.push({ dependency: d, reason: 'deduzida' });
+  for (const d of imported)
+    if (!handled.has(d.id)) {
+      if (rewriteOnly) kept.push({ dependency: d, reason: 'fora-do-prevision' });
+      else remove.push({ dependency: d, reason: 'deduzida' });
+    }
   const keptManual = new Set(kept.map(k => k.dependency.id));
   for (const d of manual) if (!keptManual.has(d.id)) kept.push({ dependency: d, reason: 'manual' });
 
@@ -511,6 +587,13 @@ export function planDependencyReplacement(input: DependencyReplacementInput): De
       .map(k => ({ link: k.link!, status: 'mantida' as const })),
   ].sort((a, b) => b.link.conflictDays - a.link.conflictDays);
 
+  // O que andaria com as esperas inteiras do Prevision nas ligações que vêm dele (as à mão ficam como estão).
+  const wanted = new Map<LobId, number>([
+    ...insert.map(i => [i.dependency.id, clampLag(i.link.wantedLag)] as const),
+    ...kept.filter(k => k.reason === 'deduzida-igual-ao-prevision').map(k => [k.dependency.id, clampLag(k.link!.wantedLag)] as const),
+  ]);
+  const fullDependencies = finalDependencies.map(d => (wanted.has(d.id) ? { ...d, lagDays: wanted.get(d.id)! } : d));
+
   return {
     imported,
     manual,
@@ -522,6 +605,8 @@ export function planDependencyReplacement(input: DependencyReplacementInput): De
     conflicts,
     cycles,
     moved: cycles.length ? [] : cascade(input.activities, finalDependencies, calendar),
+    wouldMove: cycles.length || !conflicts.length ? [] : cascade(input.activities, fullDependencies, calendar),
+    rewriteOnly,
     finalDependencies,
   };
 }

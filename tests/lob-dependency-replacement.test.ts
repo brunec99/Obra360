@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { LobActivity, LobDependency } from '../src/domain/lob';
+import { linkLabel, type LobActivity, type LobDependency } from '../src/domain/lob';
 import { buildPrevisionImport, type PrevisionApiProject, type PrevisionSchedule } from '../src/domain/lob-prevision-import';
 import {
   planDependencyReplacement,
@@ -396,4 +396,116 @@ test('linha de base automática antes da troca, com o nome livre e o término gr
     durationDays: 5,
     finish: '2026-11-09',
   });
+});
+
+// ─── Tipos reais (16/12/2026, regra 24 do modelo da Giovanna, `--tipos-reais`) ──────────────────
+
+test('tipos reais: a troca grava o tipo do Prevision e a ligação trocada guarda a data de criação da importação', () => {
+  const result = plan({
+    realTypes: true,
+    activities: [A, B, C, D, E],
+    dependencies: [
+      dep('d1', 'A', 'B', 0), // deduzida igual ao Prevision (TI)
+      dep('d3', 'A', 'D', 0, IMPORTED_AT, 'crew'), // no Prevision é início → início + 2
+      dep('m1', 'B', 'E', 0, MANUAL_AT), // à mão: fica, mesmo com outro tipo no Prevision
+    ],
+    realLinks: [real('A', 'B', 1), real('A', 'D', 2, 'start', 'start'), real('B', 'E', 0, 'finish', 'finish'), real('D', 'C', 1)],
+    deduced: [deduced('A', 'B', 0), deduced('A', 'D', 0, 'crew')],
+  });
+  assert.equal(result.rewriteOnly, false);
+  assert.deepEqual(
+    result.kept.map(k => [k.dependency.id, k.reason]),
+    [
+      ['d1', 'deduzida-igual-ao-prevision'],
+      ['m1', 'manual-tambem-no-prevision'],
+    ],
+  );
+  assert.deepEqual(
+    result.insert.map(i => [pair(i.dependency), linkLabel(i.dependency), i.dependency.kind, i.replaces, i.dependency.createdAt]),
+    [
+      // O mesmo serviço (S1) de um local ao outro, início → início: ligação comum, não "equipe segue".
+      ['A→D', 'II+2', 'fs', 'd3', IMPORTED_AT],
+      ['D→C', 'TI', 'fs', undefined, NOW],
+    ],
+  );
+  assert.deepEqual(
+    result.remove.map(r => [r.dependency.id, r.reason]),
+    [['d3', 'troca-de-espera']],
+  );
+  assert.equal(result.kept.find(k => k.dependency.id === 'm1')!.link!.type, 'TT');
+  assert.deepEqual(result.moved, []);
+  assert.deepEqual(result.wouldMove, []);
+});
+
+test('tipos reais: o que o Prevision pede além da folga é conflito, a espera fica na folga e a lista diz quem andaria', () => {
+  // Término → término + 8: a C (16 a 20/11) teria de terminar na quarta 25/11 (sexta 13/11 + 8 dias úteis), três
+  // dias úteis depois.
+  const result = plan({
+    realTypes: true,
+    activities: [B, C, E],
+    dependencies: [dep('m1', 'C', 'E', -5, MANUAL_AT)],
+    realLinks: [real('B', 'C', 8, 'finish', 'finish')],
+    deduced: [],
+  });
+  const [conflict] = result.conflicts;
+  assert.equal(conflict.status, 'nova');
+  assert.equal(conflict.link.type, 'TT');
+  assert.equal(conflict.link.wantedLag, 8);
+  assert.equal(conflict.link.gap, 5);
+  assert.equal(conflict.link.lagDays, 5);
+  assert.equal(conflict.link.conflictDays, 3);
+  assert.equal(conflict.link.minimumStart, '2026-11-19');
+  assert.equal(linkLabel(result.insert[0].dependency), 'TT+5');
+  assert.deepEqual(result.moved, []);
+  // Com a espera inteira, a C anda três dias úteis e empurra a E (ligada à mão por TI−5, que hoje fica justa).
+  assert.deepEqual(
+    result.wouldMove.map(a => [a.id, a.start]),
+    [
+      ['C', '2026-11-19'],
+      ['E', '2026-11-19'],
+    ],
+  );
+});
+
+test('tipos reais sem a reconstrução (obra carregada pela API): só reescreve no lugar, nada sai e nada entra', () => {
+  const result = plan({
+    realTypes: true,
+    activities: [A, B, C, D, E],
+    // Ligações da importação pela API: já são as do Prevision, convertidas para término → início.
+    dependencies: [dep('d1', 'A', 'B', -5), dep('d2', 'B', 'C', 0), dep('d3', 'D', 'E', 0)],
+    realLinks: [real('A', 'B', 0, 'start', 'start'), real('B', 'C', 1), real('C', 'E', 1)],
+    // A reconstrução por dedução não reproduz o que a API gravou.
+    deduced: [deduced('A', 'B', 0)],
+  });
+  assert.equal(result.reconstruction.status, 'falhou');
+  assert.equal(result.rewriteOnly, true);
+  assert.deepEqual(
+    result.insert.map(i => [pair(i.dependency), linkLabel(i.dependency), i.replaces, i.dependency.createdAt]),
+    [['A→B', 'II', 'd1', IMPORTED_AT]],
+  );
+  assert.deepEqual(
+    result.remove.map(r => [r.dependency.id, r.reason]),
+    [['d1', 'troca-de-espera']],
+  );
+  assert.deepEqual(
+    result.kept.map(k => [k.dependency.id, k.reason]),
+    [
+      ['d2', 'deduzida-igual-ao-prevision'],
+      ['d3', 'fora-do-prevision'],
+    ],
+  );
+  assert.deepEqual(
+    result.ignored.map(i => [i.reason, pair(i.link!)]),
+    [['so-reescrita', 'C→E']],
+  );
+  assert.deepEqual(result.finalDependencies.map(pair).sort(), ['A→B', 'B→C', 'D→E']);
+  assert.deepEqual(result.moved, []);
+});
+
+test('sem tipos reais, nada muda: o vínculo vira término → início e a ligação nova não leva tipo', () => {
+  const result = plan({ activities: [A, D], dependencies: [], realLinks: [real('A', 'D', 2, 'start', 'start')], deduced: [] });
+  assert.equal(result.insert[0].dependency.type, undefined);
+  assert.deepEqual([result.insert[0].dependency.lagDays, result.insert[0].dependency.kind], [-3, 'crew']);
+  assert.equal(result.insert[0].link.type, 'TI');
+  assert.equal(result.rewriteOnly, false);
 });

@@ -138,7 +138,8 @@ export function LobLaunchDialog({
   const plan = preview?.plan;
   const serviceNames = new Map([...data.services, ...(plan?.services ?? [])].map(s => [s.id, s.name]));
   const localNames = new Map(data.locals.map(l => [l.id, l.name]));
-  const blockLabel = (a: LobActivity) => `${serviceNames.get(a.serviceId) ?? 'Serviço'} · ${localNames.get(a.localId) ?? 'local'}`;
+  const blockLabel = (a: LobActivity) =>
+    `${serviceNames.get(a.serviceId) ?? 'Serviço'} · ${a.localId === null ? 'obra inteira' : (localNames.get(a.localId) ?? 'local')}`;
   const first = plan?.activities.reduce<LobActivity | undefined>((best, a) => (!best || a.start < best.start ? a : best), undefined);
   const last = plan?.activities.reduce<LobActivity | undefined>(
     (best, a) => (!best || activityEnd(a, data.calendar) > activityEnd(best, data.calendar) ? a : best),
