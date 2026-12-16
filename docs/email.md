@@ -8,14 +8,14 @@ SGI)", com o guia `n8n-ATR-acesso-Bruno.md` em anexo.
 
 | Parte                                                                                     | Estado                                                    |
 | ----------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Código (fila própria, oito avisos trocados, dois modelos trazidos do Takt Hub)            | no ramo `email-aplicativo-atr`, versão **V1.37.2** (rebaseado em 16/12/2026 sobre a V1.37.1) |
+| Código (fila própria, oito avisos trocados, dois modelos trazidos do Takt Hub)            | **V1.37.2**, no `main` em `a97ad88b188a` (ramo `email-aplicativo-atr` rebaseado em 16/12/2026 sobre a V1.37.1) |
 | Migração `0076_outbound_emails.sql`                                                       | **aplicada no `takt-hub` em 14/12/2026**                  |
 | Senha e LOGIN do papel `obra360_mailer`                                                   | definidos em 14/12/2026 (senha só no `.env.local` e no n8n) |
 | Conta do usuário no n8n da ATR e chave da API                                             | feitas em 14/12/2026 (chave "Claudia", 90 dias)           |
 | Credencial "Obra 360 · banco (obra360_mailer)" no n8n                                     | criada em 14/12/2026 (`wrLxU3Iul0g96W67`)                 |
 | Fluxo "Obra 360 · fila de e-mail" no n8n (`8s1WGDXSZz8wddQO`)                             | **ligado em 14/12/2026 18h55** (subfluxo publicado pelo Thiago às 18h17) |
 | Teste de ponta a ponta (e-mail real chegando pela caixa aplicativo@)                      | **feito em 14/12/2026**: 09h43 (execução manual) e 18h56 (o fluxo sozinho, pelo agendamento) |
-| Publicação em produção                                                                    | V1.37.2, pronta em 16/12/2026; falta o push no main e o `publicar` |
+| Publicação em produção                                                                    | **V1.37.2 publicada em 16/12/2026 em `a97ad88b188a`** (anterior `de4e15f5b9d6`), CI e Imagem verdes |
 
 Atualize esta tabela a cada passo.
 
@@ -63,6 +63,19 @@ Atualize esta tabela a cada passo.
   todos `sent`. O fluxo do n8n segue ligado, sem execução com erro desde 14/12. **O Takt Hub também usa essa fila e
   essa caixa** para os e-mails dele (`rh.pulso_semanal`, `rh.avaliacao_*`, `admin.resumo_semanal`): desligar a
   nao-responda@taktengenharia depende de o Takt Hub também sair dela, e não só do Obra 360.
+
+### 16/12/2026: publicação e o Takt Hub
+
+- **V1.37.2 publicada** com o OK do usuário: push em fast-forward sobre `b8bad5b`, CI e Imagem `success`, `ver` com
+  `de4e15f5b9d6` no ar (ancestral do novo), `publicar a97ad88b188a` terminou com "OK: prod-obra360", e o `ver` de
+  depois mostrou `NO_AR_COMMIT=a97ad88b188a`. Sem migração nova (a 0076 já estava aplicada).
+- **Takt Hub:** o usuário pediu para mudar também. A conta nao-responda@taktengenharia segue em uso por dois
+  caminhos do Takt Hub: a Edge Function `email-dispatch` (SMTP; o commit `5869902` do Takt Hub, de 14/12, mudou só o
+  texto) e o SMTP do login do Supabase (convite e "esqueci a senha"; o projeto `takt-hub` é o mesmo banco do Obra
+  360, mas o Obra 360 entra pelo Portal). No repositório `takt-hub`, ramo `email-n8n`: a `email-dispatch` ganhou a
+  entrega pelo n8n (fluxo "Takt Hub · envio de e-mail", `eafzsWpKvyueUdly`, webhook com cabeçalho secreto, ligado e
+  testado em 16/12/2026). Falta decidir o remetente: o subfluxo do Thiago só aceita `setor` `obra360` ou `sgi`. Ver o
+  README do Takt Hub, seção "E-mail automático".
 
 ## Antes e depois
 
@@ -209,11 +222,11 @@ saindo, olhe a tabela (`sent_at` das últimas linhas).
 
 ## Pendências
 
-- Publicar o código (passo 5 de "Como publicar"): V1.37.2.
 - Desligar a caixa nao-responda@taktengenharia só depois da publicação e de uns dias sem linha nova em
   `takt.email_outbox` com `obra360.*`. **Conferido em 16/12/2026: o Takt Hub usa a mesma fila e a mesma caixa**
   (`rh.pulso_semanal`, 67 na última semana; `rh.avaliacao_*`; `admin.resumo_semanal`). Desligar a caixa sem mudar o
   Takt Hub para os e-mails dele (pelo mesmo subfluxo do n8n, por exemplo) corta os avisos do RH e do admin do Hub.
+  O SMTP do login do Supabase do projeto também usa essa conta (convite e "esqueci a senha" do Takt Hub).
 - Conferir no primeiro envio real: o que o subfluxo faz com o HTML completo (onde entra o rodapé da ATR) e se o
   `retido_teste` aparece (modo de teste do subfluxo).
 - Linhas antigas: a tabela guarda o HTML de cada e-mail. Se crescer demais, limpar `html` e `text_body` das linhas
