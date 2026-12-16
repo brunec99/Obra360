@@ -393,7 +393,7 @@ No alto (desde 02/12/2026, no lugar de "Serviços" e "Locais"): Duração da lin
 - A tela abre com as **datas travadas** (botão do cadeado, "Datas travadas", no cabeçalho do gráfico), para ninguém reprogramar sem querer: travada, arrastar e as setas não mudam nada. Clique no cadeado para liberar ("Datas liberadas") e de novo para travar; a escolha fica guardada no navegador. Desde 10/12/2026 a trava vale também na janela "Informações da tarefa": início, duração, término e predecessoras ficam só para ver, com o botão "Liberar datas"; datas reais, anotações, equipe e unidade seguem editáveis.
 - Com as datas liberadas, arraste um bloco para mudar o início. A chave "Arrastar: Pacote | Bloco" decide o que anda: em Pacote (padrão), os blocos não iniciados do serviço; em Bloco, ou com Alt + arrastar, só ele. As sucessoras empurradas aparecem já na posição final, e a dica diz o novo início e quantos blocos andam. Nenhum bloco entra antes do fim das predecessoras mais a espera ("limite das predecessoras").
 - Ao soltar, a mudança aparece na hora e é gravada em segundo plano ("Salvando…" e depois "Salvo", ao lado de "Desfazer"). Dá para seguir arrastando: as gravações vão em fila. Se a gravação falhar ou for recusada, a tela volta ao que estava, mostra o motivo e indica "Não salvou".
-- "Desfazer" (ou Ctrl+Z fora de um campo) volta a última mudança de datas, com as sucessoras.
+- "Desfazer" (Ctrl+Z) e "Refazer" (Ctrl+Shift+Z ou Ctrl+Y) voltam até 50 passos (veja "Desfazer e refazer na Linha de Balanço").
 - Com um bloco selecionado, ← e → movem um dia útil e Shift + seta, uma semana (no modo Pacote, o pacote). A tecla H (ou o botão "Hoje") leva o gráfico para hoje.
 - Perfil de consulta vê o gráfico e não arrasta.
 
@@ -417,6 +417,42 @@ Desde 10/12/2026 o clique no bloco abre a janela "Informações da tarefa" (deta
 - "Nova medição" leva à visão "Medições".
 - "Custos" leva à visão Custos, com o selo de quantos pacotes com blocos já têm custo (por exemplo, "38/50").
 - A tela avisa quando o banco ainda não tem a migração da Linha de Balanço ("indisponível"): avise o administrador.`,
+  },
+  {
+    id: 'longo-prazo-lob-desfazer-refazer',
+    title: 'Desfazer e refazer na Linha de Balanço: o que entra, teclas, limite e recusas',
+    summary:
+      'Botões "Desfazer" e "Refazer", Ctrl+Z e Ctrl+Shift+Z ou Ctrl+Y: lançamentos, exclusões, ligações, calendário e pacotes; 50 passos; recusas.',
+    keywords: [
+      'desfazer',
+      'refazer',
+      'ctrl+z',
+      'ctrl+y',
+      'ctrl+shift+z',
+      'voltar atrás',
+      'desfazer lançamento',
+      'desfazer exclusão',
+      'desfazer calendário',
+      'não deu para desfazer',
+      'histórico do desfazer',
+    ],
+    screen: 'longo-prazo',
+    body: `## Onde fica
+Desde 16/12/2026 (pedido da Giovanna), o cabeçalho da Linha de Balanço tem os botões "Desfazer" e "Refazer". Passe o mouse para ver o que cada um volta ("Desfazer: lançamento do fluxo Acabamento", "Desfazer: exclusão de 4 blocos", "Refazer: movimento de Alvenaria · 3º pavimento"); em tela larga o nome aparece no próprio botão. Teclas, fora de um campo e sem janela aberta: Ctrl+Z (⌘+Z no Mac) desfaz; Ctrl+Shift+Z (⌘+Shift+Z) ou Ctrl+Y refazem. Quem só consulta não vê os botões.
+
+## O que entra
+- Arrastar e as setas (bloco ou pacote), o OK da janela "Informações da tarefa", "Nova tarefa", excluir um bloco ou vários, "Remover folgas", ligar, mudar a espera ou retirar uma ligação, "Lançar fluxo" (o lançamento inteiro de uma vez: blocos, ligações e os pacotes novos), "Atualizar a Linha de Balanço" pelo fluxo, "Editar o pacote", restaurar uma linha de base e a mudança de calendário. Cada ação é um passo só, com as sucessoras que andaram junto.
+
+## Limites
+- Guarda até 50 passos de cada lado, enquanto a visão "Linha de Balanço" estiver aberta: recarregar a página ou trocar de visão começa do zero. Uma ação nova depois de desfazer apaga o que havia para refazer.
+- Cadastrar, renomear ou reordenar locais e salvar ou excluir linha de base não entram e não apagam os passos. Importar do Planejador, excluir um local ou um pacote, salvar custos, medições e fotos apagam os passos guardados, porque mexem no que o Desfazer não cobre.
+
+## Quando não dá
+- O servidor confere cada passo contra a obra de agora e recusa, com o motivo, sem gravar nada: quando outra pessoa (ou outra aba) mudou os mesmos blocos depois ("a Linha de Balanço mudou depois… Recarregue a página"); quando o bloco a tirar já foi medido ("já foi medido e não pode ser excluído (regra 13)"); quando a ligação a recolocar fecharia um ciclo; quando o pacote a tirar ganhou blocos ou custo depois. O passo recusado sai da lista. Bloco medido que volta de data mantém as datas reais.
+- Desfazer não grava linha de base automática; o Histórico registra "Desfez: …" e "Refez: …" com quem fez.
+
+## Depois de recarregar
+O que estava para desfazer se perde. Para voltar datas, restaure uma linha de base (as automáticas "Antes do lançamento…", "Antes de remover folgas…", "Antes da edição do pacote…" e "Antes da mudança de calendário…" continuam sendo gravadas); para tirar blocos, exclua-os.`,
   },
   {
     id: 'longo-prazo-calendario-linha-de-balanco',
@@ -456,7 +492,7 @@ Botão "Calendário", na barra de ações da Linha de Balanço (ao lado de "Atra
 - Um bloco com um feriado no meio termina mais tarde, mesmo sem mudar de início.
 - Antes de gravar, "Revisar e aplicar" mostra a prévia: "N blocos mudam de data; o término da obra passa de dd/mm/aaaa para dd/mm/aaaa". Só "Confirmar e aplicar" grava.
 - Quando algum bloco muda de data, o sistema guarda sozinho a linha de base "Antes da mudança de calendário <data>", para comparar no gráfico ou restaurar. As linhas de base guardam o término de cada bloco na hora da foto, então a comparação mostra o efeito da mudança.
-- "Desfazer" não desfaz a mudança de calendário. Para voltar, ajuste o calendário de novo e, se quiser as datas de antes, restaure a linha de base automática.
+- Desde 16/12/2026, "Desfazer" (Ctrl+Z) volta a mudança de calendário inteira: o calendário de antes e as datas que ele mudou, sem gravar outra linha de base. Depois de recarregar a página, ajuste o calendário de novo e, se quiser as datas de antes, restaure a linha de base automática.
 
 ## Limites
 - O calendário é da obra inteira: não há calendário por serviço nem por equipe.
@@ -521,9 +557,9 @@ Planejador, gestor e admin criam, editam e lançam fluxos; o perfil de consulta 
   },
   {
     id: 'longo-prazo-lancar-fluxo',
-    title: 'Lançar um fluxo na Linha de Balanço: locais, data de início, sentido, ritmo e a prévia',
+    title: 'Lançar um fluxo na Linha de Balanço: locais, início (numa data ou depois de um serviço), sentido, ritmo e a prévia',
     summary:
-      'Diálogo "Lançar fluxo": locais, início, sentido, ritmo (contínuo, takt, todos juntos), prévia, blocos mantidos e linha de base automática.',
+      'Diálogo "Lançar fluxo": locais, início numa data ou depois de um serviço da obra, sentido, ritmo, prévia por local, blocos mantidos e linha de base automática.',
     keywords: [
       'lançar fluxo',
       'lançar na linha de balanço',
@@ -542,23 +578,40 @@ Planejador, gestor e admin criam, editam e lançam fluxos; o perfil de consulta 
       'não duplica',
       'linha de base automática',
       'antes do lançamento',
+      'depois de um serviço',
+      'lançar depois de',
+      'lançar com predecessora',
+      'não antes de',
+      'serviço que o fluxo segue',
+      'local do serviço',
+      'desfazer lançamento',
     ],
     screen: 'longo-prazo',
     body: `## Como lançar
 Na visão "Linha de Balanço", clique em "Lançar fluxo" (ou, na visão "Fluxos de serviços", em "Lançar na Linha de Balanço"). O diálogo pede:
 - **Fluxo**: um dos fluxos da empresa ("Editar fluxos" leva à outra visão).
 - **Locais**: marque, na ordem do cadastro de locais da obra, onde o fluxo entra ("Marcar todos" e "Desmarcar" ajudam). Sem locais cadastrados, cadastre-os antes em "⋯ → Locais da obra".
-- **Início**: a data do primeiro serviço no primeiro local (um sábado ou domingo vira a segunda-feira seguinte).
+- **Início**: "Numa data" (a data do primeiro serviço no primeiro local; um sábado ou domingo vira a segunda-feira seguinte) ou, desde 16/12/2026 (pedido da Giovanna), "Depois de um serviço da obra" (abaixo).
 - **Sentido**: "Base → topo" começa pelo local mais baixo; "Topo → base", pelo mais alto.
 - **Ritmo**: "Contínuo" (a equipe passa ao próximo local quando termina o anterior, e o serviço vira uma linha reta no gráfico), "Takt fixo de N dias úteis" (cada local começa N dias úteis depois do anterior, como o vagão) ou "Todos os locais juntos".
 
+## Início "Depois de um serviço da obra"
+Para o fluxo começar, em cada local, quando um serviço que já está na obra termina (por exemplo, o acabamento depois da alvenaria lançada antes). Campos:
+- **Serviço que o fluxo segue**: os serviços da obra com blocos, menos os que fazem parte do próprio fluxo (esses entram pela ordem do fluxo). Sem nenhum, o diálogo pede para lançar numa data ou criar antes os blocos do serviço que vem primeiro.
+- **Local do serviço**: "mesmo local" (padrão) ou de 1 a 3 locais abaixo ou acima, as mesmas opções de "Editar o pacote". "1 local abaixo" faz o 3º pavimento esperar o serviço do 2º.
+- **Ligação**: TI (término → início, o padrão), II (início → início), TT (término → término) ou IT (início → término), como nas demais ligações.
+- **Espera (dias úteis)**: somada ao ponto da ligação (no TI, ao término do serviço); negativa antecipa (de −365 a 365).
+- **Não antes de** (opcional): uma data mínima; "Limpar" tira.
+Em cada local, o primeiro serviço do fluxo começa na data mais tarde entre: o mínimo da ligação com o bloco seguido (no TI, o término mais a espera), o ritmo escolhido e o "Não antes de". Cada bloco fica ligado ao que segue ("Depois de", com o tipo escolhido), então anda junto quando ele atrasar. Um marco da "Obra inteira" (por exemplo, "Fim da estrutura") vale para todos os locais. Local sem o bloco correspondente segue o ritmo; se for o primeiro local do lançamento, é preciso informar o "Não antes de" (a tela diz qual local falta). Os demais serviços do fluxo vêm depois, como sempre. Ao atualizar a Linha de Balanço pelo fluxo, os blocos novos continuam seguindo esse serviço.
+
 ## A prévia
-Antes de confirmar, o diálogo calcula no navegador quantos blocos entram, o primeiro e o último bloco com as datas e a duração em semanas. Dois avisos podem aparecer:
+Antes de confirmar, o diálogo calcula no navegador quantos blocos entram, o primeiro e o último bloco com as datas e a duração em semanas. No início "Depois de um serviço da obra", uma tabela mostra cada local na ordem do lançamento: o bloco que ele segue, quando o primeiro serviço começa, quando o fluxo termina ali e quem definiu o início (a predecessora, o ritmo, a data ou "já existia"). Dois avisos podem aparecer:
 - amarelo: quantos blocos já existiam (o mesmo serviço no mesmo local) e serão mantidos, não duplicados; as sucessoras encaixam neles;
-- azul: a obra já tem blocos, então uma linha de base automática "Antes do lançamento <data>" será gravada antes. Desfazer um lançamento é restaurá-la na gaveta de linhas de base.
+- azul: a obra já tem blocos, então uma linha de base automática "Antes do lançamento <data>" será gravada antes.
+Para tirar um lançamento, "Desfazer" (Ctrl+Z) volta tudo de uma vez enquanto a tela estiver aberta: blocos, ligações e pacotes novos. Depois de recarregar, o caminho é restaurar a linha de base automática (datas) e excluir os blocos novos.
 
 ## Como as datas saem
-Para cada serviço, em ordem de precedência, e cada local, no sentido escolhido, o bloco começa na data mais tardia entre: o início pedido, o fim das predecessoras no mesmo local mais a espera, e o ritmo (o fim do mesmo serviço no local anterior, no contínuo). Cada dependência fica gravada no bloco ("Depois de", no painel), inclusive a ligação "equipe segue" do ritmo.
+Para cada serviço, em ordem de precedência, e cada local, no sentido escolhido, o bloco começa na data mais tardia entre: o início pedido (ou o "Não antes de"), o fim das predecessoras no mesmo local mais a espera (no primeiro serviço, o bloco do serviço seguido, quando o início é "Depois de um serviço da obra"), e o ritmo (o fim do mesmo serviço no local anterior, no contínuo). Cada dependência fica gravada no bloco ("Depois de", no painel), inclusive a ligação "equipe segue" do ritmo.
 
 ## Depois
 "Lançar N blocos" grava tudo e o gráfico mostra os blocos novos. Ajuste as datas arrastando os blocos ou pelo painel. Se o fluxo mudar depois, a obra só muda quando você aceitar a atualização (veja "Atualizar a Linha de Balanço pelo fluxo"). Serviço com o mesmo nome já existente na obra é reaproveitado (mesma cor); os demais entram como serviços novos.`,
@@ -602,7 +655,7 @@ A lista diz o que muda, pela mesma conta que grava:
 Só vai para a obra o que mudou no fluxo desde o lançamento (ou a última atualização): o que foi ajustado à mão na Linha de Balanço fica. Lançamento feito antes de 03/12/2026 não guardava o fluxo de então; na primeira atualização a obra é alinhada ao fluxo de hoje, e a pergunta mostra cada mudança antes.
 
 ## Responder
-- "Atualizar a Linha de Balanço" guarda antes a linha de base automática "Antes de atualizar pelo fluxo <nome> <data>" e grava tudo de uma vez; o aviso diz o que mudou. Para desfazer, restaure essa linha de base (datas) ou exclua os blocos novos.
+- "Atualizar a Linha de Balanço" guarda antes a linha de base automática "Antes de atualizar pelo fluxo <nome> <data>" e grava tudo de uma vez; o aviso diz o que mudou. "Desfazer" (Ctrl+Z) volta a atualização inteira enquanto a tela estiver aberta; depois, restaure essa linha de base (datas) ou exclua os blocos novos.
 - "Agora não" fecha. A pergunta volta quando o fluxo mudar de novo, ou pelo atalho do editor do fluxo. A dispensa vale para este navegador.
 - O Histórico registra "Atualizou a Linha de Balanço pelo fluxo X" com os números.
 
@@ -1117,7 +1170,7 @@ Fica no cabeçalho do gráfico, ao lado do cadeado. Abre em **Pacote**, e a esco
 - **Para trás**: o pacote inteiro para quando o primeiro bloco encosta numa predecessora de fora (o fim dela mais a espera). O aviso diz qual.
 - As sucessoras nunca são puxadas para trás. A folga que se abre aparece no aviso.
 - **Teclado**: com um bloco selecionado no modo Pacote, as setas ← e → movem o pacote 1 dia útil, e Shift + seta, 1 semana.
-- Um arrasto é uma gravação só e um Ctrl+Z só: "Desfazer" volta o pacote e as sucessoras empurradas de uma vez.
+- Um arrasto é uma gravação só e um Ctrl+Z só: "Desfazer" volta o pacote e as sucessoras empurradas de uma vez, e "Refazer" (Ctrl+Shift+Z ou Ctrl+Y) o leva de novo.
 
 ## O botão "Editar o pacote"
 Fica no rodapé da janela "Informações da tarefa" (clique no bloco). Só aparece com as datas liberadas no cadeado; quem só consulta não vê o botão. A janela tem:
@@ -1128,7 +1181,7 @@ Fica no rodapé da janela "Informações da tarefa" (clique no bloco). Só apare
 - **Predecessoras de outros pacotes**: cada linha tem o pacote, o local (o mesmo local, de 1 a 3 abaixo ou de 1 a 3 acima) e a espera em dias úteis. Escolha "Substituir as ligações que vêm desses pacotes" (padrão) ou "Somar às ligações atuais". Local sem bloco correspondente é pulado e aparece listado; regra que fecha ciclo é recusada ("Essa lógica fecha um ciclo entre os pacotes").
 - **Prévia**: os blocos que mudam, as ligações que entram (+) e saem (−), as sucessoras empurradas, as folgas novas e o término do pacote e da obra.
 - **"Aplicar"** grava tudo ou nada. Antes, o sistema guarda a linha de base automática "Antes da edição do pacote dd/mm/aaaa".
-- **Desfazer**: Ctrl+Z desfaz as datas e as ligações enquanto a tela estiver aberta. Depois, a linha de base automática devolve as datas, mas não as ligações.
+- **Desfazer**: Ctrl+Z desfaz a edição inteira (datas e ligações) enquanto a tela estiver aberta, e Ctrl+Shift+Z refaz. Depois, a linha de base automática devolve as datas, mas não as ligações.
 
 Outros avisos: "Marque ao menos um local", "Os locais marcados só têm blocos já iniciados, que não entram na edição em massa", "A predecessora precisa ser de outro pacote. A ordem entre os locais do próprio pacote é o ritmo" e "Nada a mudar: o pacote já está assim".
 
@@ -1178,7 +1231,7 @@ O botão "Remover folgas", no cabeçalho do gráfico (ao lado de "Caminho críti
 
 ## Excluir vários blocos
 Marque os blocos com **Ctrl+clique** (⌘+clique no Mac) ou **Shift+clique** no gráfico (contorno vermelho tracejado; clicar de novo desmarca), ou pelas caixas de marcar da **Tabela** (a do cabeçalho marca ou desmarca todos os blocos à vista, isto é, dos filtros de serviço e local). Aparece a barra "N blocos marcados" com "Excluir N blocos" e "Desmarcar"; a tecla Delete faz o mesmo que "Excluir".
-- A pergunta lista os blocos e avisa que as dependências deles também saem e que não dá para desfazer.
+- A pergunta lista os blocos e avisa que as dependências deles também saem. Desde 16/12/2026, Ctrl+Z ("Desfazer") traz de volta, de uma vez, os blocos e as ligações enquanto a tela estiver aberta.
 - Bloco já medido não se exclui: fica de fora e a barra diz quantos.
 - Vale com as datas travadas.
 
@@ -1217,7 +1270,7 @@ Botão **"Histórico"**, na barra de ações da Linha de Balanço, ao lado de "C
 - Os valores de custo: as mudanças na visão Custos entram só como contagem, sem valores.
 
 ## Para voltar atrás
-O histórico só mostra; ele não desfaz. Para voltar datas, use "Desfazer" (Ctrl+Z) enquanto a tela estiver aberta ou restaure uma linha de base, como as automáticas "Antes do lançamento…", "Antes da edição do pacote…" e "Antes da mudança de calendário…".
+O histórico só mostra; ele não desfaz. Para voltar atrás, use "Desfazer" (Ctrl+Z) enquanto a tela estiver aberta (desde 16/12/2026 vale para lançamentos, exclusões, ligações, calendário e pacotes, além das datas; entra no histórico como "Desfez: …" ou "Refez: …") ou restaure uma linha de base, como as automáticas "Antes do lançamento…", "Antes da edição do pacote…" e "Antes da mudança de calendário…".
 
 ## Pela assistente
 A assistente geral dos administradores, ao consultar a Linha de Balanço de uma obra, traz também as 10 alterações mais recentes: quando, quem, o que mudou e quantos blocos. A assistente do painel da obra não lê a Linha de Balanço; para ela, o caminho é o botão "Histórico".`,

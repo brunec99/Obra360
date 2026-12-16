@@ -15,8 +15,14 @@ const AT = '2026-12-01T12:00:00.000Z';
 const stamp = { workId: 'w', createdAt: AT, updatedAt: AT };
 const WEEK: ExtrasRange = { start: '2026-12-14', end: '2026-12-19', today: '2026-12-19' };
 
-const block = (id: string, serviceId: string, localId: string | null, start: string, durationDays: number, extra: Partial<LobActivity> = {}) =>
-  ({ id, serviceId, localId, start, durationDays, ...stamp, ...extra }) as LobActivity;
+const block = (
+  id: string,
+  serviceId: string,
+  localId: string | null,
+  start: string,
+  durationDays: number,
+  extra: Partial<LobActivity> = {},
+) => ({ id, serviceId, localId, start, durationDays, ...stamp, ...extra }) as LobActivity;
 const measurement = (id: string, number: number, date: string): LobMeasurement => ({
   id,
   workId: 'w',
@@ -125,7 +131,10 @@ test('legenda dos marcos: "e mais N" e os cumpridos no período, até cinco com 
   const many = { ...summary, more: 2, metInPeriod: Array.from({ length: 7 }, () => summary.metInPeriod![0]) };
   const parts = milestonesLegendParts(many, 'no período');
   assert.equal(parts[0], 'e mais 2 marcos em aberto');
-  assert.match(parts[1], /^Cumpridos no período: (Vistoria de liberação · 1º pav \(16\/12\); ){4}Vistoria de liberação · 1º pav \(16\/12\) e mais 2\.$/);
+  assert.match(
+    parts[1],
+    /^Cumpridos no período: (Vistoria de liberação · 1º pav \(16\/12\); ){4}Vistoria de liberação · 1º pav \(16\/12\) e mais 2\.$/,
+  );
 });
 
 const portfolioOf = (rows: PortfolioRow[]) => ({ rows }) as unknown as PortfolioData;

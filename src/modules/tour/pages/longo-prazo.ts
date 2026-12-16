@@ -104,8 +104,8 @@ export const steps: TourStep[] = [
   },
   {
     target: 'longo-lob-desfazer',
-    title: 'Desfazer',
-    body: 'Volta a última mudança de datas (arraste do bloco ou do pacote, duração, dependência ou restauração); depois de "Editar o pacote", volta também as ligações. Ctrl+Z também funciona fora de um campo.',
+    title: 'Desfazer e Refazer',
+    body: 'Desfazer volta o último passo e diz qual é: arraste do bloco ou do pacote, lançamento de fluxo, nova tarefa, exclusão de blocos, ligação ou espera, edição da tarefa ou do pacote, remoção das folgas, mudança do calendário, atualização pelo fluxo ou restauração de linha de base. Refazer, ao lado, repete o que foi desfeito. Ctrl+Z desfaz e Ctrl+Shift+Z (ou Ctrl+Y) refaz, fora de um campo; até 50 passos de cada lado, enquanto a tela estiver aberta. Bloco já medido não sai, e o que outra pessoa mudou depois é recusado com o motivo. Medições, custos, importar do Planejador e excluir local ou pacote esvaziam as duas listas.',
   },
   {
     target: 'longo-lob-tabela',
@@ -145,7 +145,7 @@ export const steps: TourStep[] = [
   {
     target: 'longo-lob-lancar',
     title: 'Lançar fluxo',
-    body: 'Escolha um fluxo de serviços, os locais, a data de início, o sentido e o ritmo. A prévia mostra quantos blocos entram e quais já existiam e são mantidos.',
+    body: 'Escolha um fluxo de serviços, os locais, o início, o sentido e o ritmo. O início é uma data ou "Depois de um serviço da obra": em cada local, o primeiro serviço do fluxo começa quando aquele serviço termina no mesmo local (ou até 3 locais abaixo ou acima), com a espera informada e, se quiser, uma data "Não antes de". A prévia mostra quantos blocos entram, quais já existiam e são mantidos e, local a local, quem define o início. Ctrl+Z desfaz o lançamento.',
   },
   {
     target: 'longo-lob-nova-tarefa',

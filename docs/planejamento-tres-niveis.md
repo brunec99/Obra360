@@ -340,7 +340,6 @@ O usuário pediu que a aba 3 ficasse mais parecida com o MS Project, que é onde
 - Não pedidos e não feitos: caminho crítico e folga, arrastar barras no Gantt, importar ou exportar XML do Project, e "rolar até a tarefa".
 - O resumo de marcos conta com peso 1 no % ponderado.
 
-
 ## Semana 1 de cada obra (25/09/2026)
 
 A pedido do usuário, **Configurações da obra** ganhou o campo **Numeração das semanas**, que define a semana 1 da obra. É dela que sai o número de cada semana no curto prazo, para bater com a planilha da obra (que estava na semana 113). A semana 1 pode ser informada de dois jeitos: pelo **número da semana atual** (113 → semana 1 = 29/07/2024) ou pela **data**. Qualquer dia vale pela segunda-feira da semana. Há também um botão para voltar à numeração automática, que conta a partir da primeira semana com linha na planilha. No curto prazo, ao lado de "Semana atual", o link "definir/alterar semana 1" leva ao campo. A lista de semanas passa a começar na semana 1.
@@ -1111,7 +1110,6 @@ Desde 04/11 a área de trabalho inteira (título, comandos, Exibir, filtros, avi
 - Página de prévia temporária com o cronograma importado da Atmos (372 tarefas) e as APIs respondidas pelo Playwright, rolada até a Linha do Tempo: em 1470×815 (o notebook do print), a mesa vai do topo da janela até 16 px do pé, com **24 linhas** visíveis na tabela (eram cerca de 10); em 1920×1080, **34 linhas**. Sem erro de console.
 - Typecheck, ESLint (sem aviso novo), Prettier e `npm test` (1200 testes).
 - **Não foi aberta no app logado.**
-
 
 ## Longo prazo: Linha de Balanço do Atmos importada do Prevision e fluxos de pavimentos (11/11/2026)
 
@@ -1915,7 +1913,6 @@ Isso **reverte a decisão de 25/09/2026** ("Rascunho + Revisar e salvar com moti
 
 A pedido do usuário, o botão "Criar pendência" do cronograma (barra e "Informações da tarefa") deixou de ser escondido no Gantt de legalização da aba 1.1: a linha selecionada vira card do Quadro de Restrições (aba 1.4), com a entrega no dia útil anterior ao início e acompanhando a reprogramação, como já acontecia no médio prazo e na Linha de Balanço. O quadro mostra a origem como "Gantt de legalização · nome da linha". Sem migração. Comportamento, decisões, validação e pendências em [Lista de pendência](lista-pendencia.md#gantt-de-legalização-como-origem-19112026).
 
-
 ## Retorno do Jorge (Atmos): nove pontos de curto, médio e longo prazo (23/11/2026)
 
 ### Pedido
@@ -2017,8 +2014,6 @@ Sequência do `ci.yml` rodada local, toda verde: `verify:portal-kit`, `typecheck
 ### Próximas etapas (não implementado)
 
 - Atalhos de período ("este mês", "próximos 30 dias", ano) e filtro de data nas visões Planejador de Equipe e Uso dos Recursos.
-
-
 
 ## Longo prazo: busca ao adicionar predecessora na Linha de Balanço (23/11/2026)
 
@@ -2292,7 +2287,6 @@ Pedidos do usuário, na mesma sessão: "ao clicar na tarefa do longo prazo, deve
 - **Decisão (interpretação):** "restrições por linhas" foi lido como o que prende o bloco no cronograma, isto é, as dependências; as restrições do Quadro entram como lista no painel e na janela. Se a intenção era marcar no gráfico as datas das restrições do Quadro, é ajuste a fazer.
 - **Validação:** gráfico renderizado com dependências e bloco selecionado, conferido por imagem; sequência do CI verde. **Não verificado:** duplo clique, janela e lista de restrições na tela logada (dependem do navegador e do banco).
 
-
 ## Linha de Balanço: mover e editar o pacote inteiro, e histórico de alterações (25/11/2026)
 
 Pedido do Jorge Lucas (Atmos), em resposta no fio "Feedback Obra 360": "as tarefas do mesmo pacote não estão se deslocando todas juntas, preciso fazer para cada pavimento. Além disso, no Prevision existe a possibilidade de fazer uma configuração em massa, onde eu consigo fazer com que todas as atividades daquele pacote tenham a mesma duração ou então que tenha a mesma lógica de predecessoras, estou tendo que fazer uma a uma." No mesmo e-mail ele confirmou que os arrastos de 16/11 e 23/11 no Atmos (277 e 102 blocos) foram replanejamento dele: o Obra 360 é o cronograma vigente e o Prevision ficou desatualizado; nada foi restaurado.
@@ -2511,7 +2505,6 @@ Pedido do usuário, com a tela Custos do Atmos aberta ("0 de 50" pacotes com cus
 - Conferir a tela Custos logado no Atmos e no Essenza.
 - Brizz: alinhar a EAP do orçamento no Prevision com a do Sienge, ou montar um de-para, e rodar o script.
 
-
 ## Médio prazo: arrastar linhas, subir e descer e ordenar por início (02/12/2026)
 
 Pedido do Daniel (Blentt) em 02/12/2026, por WhatsApp, com um vídeo da tela e um print do Gantt do Project: "as linhas não podem ser arrastadas, dessa forma não consigo organizar o gráfico e a tabela de forma cronológica para facilitar a visualização da sequência de tarefas e equipes". Até aqui a ordem das linhas só mudava excluindo e inserindo de novo; as colunas já se arrastavam pelo cabeçalho, as linhas não.
@@ -2545,7 +2538,6 @@ Pedido do Daniel (Blentt) em 02/12/2026, por WhatsApp, com um vídeo da tela e u
 
 - Uso real logado pelo Daniel no cronograma do Blentt.
 - No dia 01/12 ele pediu, também por WhatsApp, para definir a data de início do projeto como nas "Informações sobre o projeto" do Project (todas as tarefas sem predecessora começando em 01/12/2026). Tratado na seção seguinte ([data de início do projeto](#médio-prazo-data-de-início-do-projeto-e-longo-prazo-duração-em-meses-02122026)).
-
 
 ## Médio prazo: data de início do projeto, e longo prazo: duração em meses (02/12/2026)
 
@@ -2603,7 +2595,6 @@ Dois pedidos no mesmo trabalho. O primeiro é do Daniel (Blentt), por WhatsApp e
 
 - Uso real logado pelo Daniel no Blentt (data de início 01/12/2026).
 - Conferir no Project real (VM) uma tarefa com NIAD anterior ao início do projeto aberta do .xml exportado.
-
 
 ## Linha de Balanço: nova tarefa, remover folgas e excluir vários blocos (02/12/2026)
 
@@ -2841,7 +2832,6 @@ Pedido do Jorge (e-mail "Feedback Obra 360", 03/12/2026): "Na coluna de predeces
 
 - Uso real logado pelo Jorge no Atmos.
 
-
 ## Longo prazo: custos do Tauá pelo orçamento do Sienge da Dreamis (06/12/2026)
 
 Pedido do usuário: "quero ligar as tarefas do longo prazo do tau ao orçamento do sienge". O Tauá não tinha nenhum item na visão Custos (0 de 58 pacotes, IDP pelo peso por duração), e o Prevision do Tauá não tem pesos de orçamento (conferido de novo em 06/12), então o caminho dos [pesos do Prevision](#longo-prazo-custos-pelos-pesos-do-prevision-02122026) não servia.
@@ -2974,7 +2964,6 @@ Atmos, Brizz, Essenza, Tauá, Blentt e Mozine têm uma linha de base manual cada
 
 - `next dev` local com o Supabase falso e a resposta de `/api/lob` montada com os dados reais lidos (só leitura) do Atmos e da Bioma, no Chromium do Playwright. Atmos: a Tabela abre com as três colunas preenchidas (EQP - GRUA: linha de base 18/05/2026 a 04/08/2027, +10 dias úteis atrasado), o painel do bloco mostra "Início (base)", "Término (base)", "Desvio" e o nome "Prevision — Atmos.xml (11/11/2026)", e o seletor diz "IDP e datas". Bioma: colunas e painel com "—" e a orientação, sem erro.
 - Sequência da CI (typecheck, lint, Prettier, testes, migrações, build e e2e) verde no worktree antes do commit.
-
 
 ## Curto prazo: NCs da FVS na semana (09/12/2026)
 
@@ -3328,6 +3317,40 @@ Peso do indireto e IDP da linha de base antes → depois: Atmos 3,4% (0,92 → 0
 
 - Uso real do "Ratear" pelas equipes (Gabriel e Jorge no Atmos e no Blentt).
 
+## Linha de Balanço: desfazer e refazer tudo, e lançar depois de um serviço (16/12/2026, pedido da Giovanna)
+
+Pedido da Giovanna (e-mail de 15/12/2026, cinco pontos; modelo publicado e aprovado em 16/12/2026). Esta é a **etapa a**, com dois dos cinco pontos: o Ctrl+Z para tudo, com Refazer, e o lançamento do fluxo depois de um serviço que já está na obra. Cenários, marco e tipos de ligação no lançamento vêm nas etapas seguintes. Antes, o Desfazer da Linha de Balanço só voltava datas (arrasto, setas, janela da tarefa) e o caminho para tirar um lançamento, uma exclusão ou uma mudança de calendário era a linha de base automática, que devolve as datas mas não os blocos nem as ligações; e o lançamento só começava numa data.
+
+### Comportamento entregue (sem migração, não publicado)
+
+1. **Um comando genérico de volta** (`revert_changes`, em `src/domain/lob.ts` e `planRevertChanges` em `src/application/use-cases/lob-commands.ts`): `{ type: 'revert_changes', workId, direction: 'undo' | 'redo', label, activities, dependencies, services, launches, calendar? }`, em que cada tabela é `{ insert: [...linhas inteiras], update: [...linhas inteiras], remove: [ids] }`. O servidor confere contra a obra de agora antes de gravar: o id a inserir não pode existir e o id a mudar ou tirar tem de existir ("Não dá para desfazer "<passo>": a Linha de Balanço mudou depois (outra pessoa ou outra aba). Recarregue a página."); tudo da mesma obra; bloco já medido não sai (regra 13, com o nome do bloco); serviço × local único; nomes de pacote únicos; pacote que ganhou blocos ou custo depois não sai; ligação com as duas pontas, sem repetir o par e sem fechar ciclo (diz qual ligação); lançamento só sai quando nenhum bloco aponta para ele. As ligações dos blocos que saem saem junto. O bloco medido que volta de data mantém as datas reais de agora. `createdAt` e `launchedAt` voltam os originais; `updatedAt` é o de agora. Depois aplica o calendário (se o passo muda o calendário) ou a cascata, e grava tudo de uma vez pelo mesmo `applyLobMutation`. Nada a gravar: "Nada a desfazer: a obra já está assim.". A mudança de calendário desfeita não grava linha de base automática. O Histórico registra "Desfez: <passo> (N blocos; +a −b ligações; N pacotes recriados)." ou "Refez: …" (`lob-history.ts`). O `revert_service_edit` antigo continua aceito, mas a tela não o manda mais.
+2. **O que a tela grava** (`src/domain/lob-undo.ts`, puro): depois de cada comando, `lobUndoEntry` compara a obra de antes com a de depois (`diffLob`) **só nas linhas que o comando gravou**: a rota passou a devolver `touched` (ids de blocos, ligações, pacotes e lançamentos gravados, e se o calendário mudou; `lobMutationTouched`), e o `dispatch` do caminho rápido também. Assim o passo nunca devolve o que outra pessoa mudou depois que a tela carregou. Passo que só muda início e duração de blocos que já existiam vira passo de **datas** e volta pelo `set_activity_dates` de sempre (na hora, em segundo plano); os demais viram passo de **mudanças** e voltam pelo `revert_changes` (a tela espera e relê a obra).
+3. **O que entra, não mexe ou limpa** (`lobUndoEffect`): entram `create_service`, `update_service`, `create_activity`, `update_activity`, `delete_activity`, `delete_activities`, `remove_slack`, `add_dependency`, `update_dependency`, `remove_dependency`, `launch_flow`, `sync_flow`, `restore_baseline`, `set_calendar`, `set_activity_dates`, `move_service` e `edit_service`. Não entram e não limpam: `create_locals`, `rename_local`, `reorder_locals`, `create_baseline`, `delete_baseline` e o próprio `revert_changes`. Limpam as duas pilhas os que mexem no que o desfazer não cobre: medições e fotos (datas reais), `save_costs`, `import_planner`, `delete_local`, `delete_service` (leva os custos apropriados) e o `revert_service_edit` antigo.
+4. **Tela** (`lob-view.tsx` e o gancho `use-lob-undo.ts`): botões **"Desfazer"** e **"Refazer"** no cabeçalho, com o passo no título e no leitor de tela ("Desfazer: lançamento do fluxo Acabamento") e, a partir de 2xl, o nome curto no próprio botão; Ctrl+Z (⌘+Z) desfaz, Ctrl+Shift+Z (⌘+Shift+Z) e Ctrl+Y refazem, fora de campos e sem diálogo aberto. Até **50 passos** em cada pilha; ação nova apaga o Refazer. Cada ação é um passo: a janela "Informações da tarefa" (vários comandos), a "Nova tarefa" (pacote novo, bloco e ligação) e o "Excluir N blocos" viram um passo só. Recusa vira aviso "Não deu para desfazer: <passo>" com o motivo, e o passo sai da pilha. O gancho guarda as pilhas por chave (`useLobUndo(scope)`, hoje sempre `'oficial'`), para os cenários da próxima etapa terem pilhas próprias. As pilhas valem enquanto a visão Linha de Balanço está aberta.
+5. **Lançar depois de um serviço** (`LobLaunchParams.after`): `{ serviceId, localOffset, lagDays }`, com `start` opcional quando há `after` (vira o "Não antes de"). No `planLaunch`, o primeiro serviço do fluxo, em cada local, começa na data mais tarde entre o "Não antes de", o ritmo e o término do bloco do serviço escolhido no mesmo local ou até 3 locais abaixo ou acima (pela ordem dos locais da obra, `LOCAL_OFFSETS` e `localOffsetLabel`, os mesmos de "Editar o pacote", que passou a usá-los) mais a espera, e fica ligado a ele (término-início com a espera). Local sem o bloco segue o ritmo; o primeiro local do lançamento sem bloco e sem data é recusado com o nome do local. O serviço seguido tem de existir e não pode ser do próprio fluxo. O plano devolve `locals`, local a local, com o bloco seguido, o início, o término do fluxo ali e quem definiu o início (`predecessor`, `rhythm`, `date`, `existing`). A atualização pelo fluxo (`lob-flow-sync.ts`) mantém o `after` guardado (se o serviço ainda existe e não entrou no fluxo) e usa a data guardada quando ainda é futura e, senão, hoje, como antes.
+6. **Diálogo "Lançar fluxo"** (`lob-launch-dialog.tsx`): "Início" com "Numa data" ou "Depois de um serviço da obra" (serviço que o fluxo segue, entre os da obra com blocos e fora do fluxo; local do serviço; espera; "Não antes de", opcional, com "Limpar"), a explicação abaixo e, na prévia, a tabela local a local (Local, Segue, "<serviço> começa", Fluxo termina, Quem define). O aviso azul diz que o Ctrl+Z tira o lançamento inteiro.
+7. **Ajuda e Claudia:** "Como funciona" da Linha de Balanço, o passo "Desfazer e Refazer" e o de "Lançar fluxo" do tour, e o manual da Claudia: seção nova `longo-prazo-lob-desfazer-refazer`, e as seções da Linha de Balanço, do calendário, do lançamento (com o início "Depois de um serviço da obra"), da atualização pelo fluxo, do pacote, de excluir vários e do histórico passaram a dizer o que o Desfazer volta. A Claudia não lança fluxo pelo chat, então nenhuma ferramenta mudou.
+
+### Decisões
+
+- **Inserir, mudar e tirar em vez de "gravar por cima"**: o passo diz o que espera encontrar. Se outra pessoa mexeu nas mesmas linhas, o servidor recusa em vez de apagar o trabalho dela.
+- **Só as linhas que o comando gravou entram no passo**: a tela pode ficar horas sem reler a obra (a releitura automática é aos 45 min, no foco); comparar a obra inteira levaria junto o que outros mudaram nesse tempo.
+- **Passo de datas continua no caminho rápido**: arrasto e setas voltam na hora, como antes, numa gravação só com as sucessoras; como antes, ele regrava as datas guardadas sem conferir se outra pessoa mexeu nesses blocos depois.
+- **Bloco medido não sai pelo desfazer** (regra 13) e mantém as datas reais quando volta de data: medição só se desfaz na visão Medições.
+- **Locais e linhas de base ficam de fora sem limpar**: não mudam o que o passo guarda. Medições, custos, importar do Planejador e excluir local ou pacote limpam, porque deixariam um passo pela metade.
+- **Desfazer o calendário não grava linha de base automática**: é voltar ao que já estava, e a automática da mudança continua na gaveta.
+- **A prévia local a local só aparece no início "Depois de um serviço"**, onde cada local pode ter um motivo diferente; no início por data a prévia de sempre basta.
+- **O tipo de ligação no lançamento** (sempre término-início, como as demais ligações da Linha de Balanço hoje) fica para a etapa b.
+
+### Validação
+
+- Testes novos: `tests/lob-undo.test.ts` (diferença só nas linhas gravadas, passo de datas × passo de mudanças, o que entra, não mexe ou limpa, `revert_changes` conferido contra a obra de agora: id que já existe, linha que sumiu, bloco medido, pacote com blocos novos, ciclo, ligação repetida, calendário, Histórico "Desfez:" e "Refez:") e `tests/lob-launch-after.test.ts` (o fluxo depois de um serviço no mesmo local e com locais abaixo e acima, espera negativa, "Não antes de", local sem o bloco seguindo o ritmo, primeiro local sem bloco e sem data recusado, serviço do próprio fluxo recusado, a prévia local a local); ampliados `tests/lob-flow-sync.test.ts` (o `after` guardado na atualização pelo fluxo) e `tests/lob-sync.test.ts` (o `touched` do caminho rápido).
+- CI local: typecheck, lint (35 avisos, os mesmos de antes), Prettier, 2.783 testes, `verify:portal-kit`, `validate:migrations`, build e e2e (12).
+
+### Pendências
+
+- Publicar e conferir logado: desfazer um lançamento, uma exclusão e uma mudança de calendário, e lançar um fluxo depois de um serviço numa obra real.
+- O tipo de ligação no lançamento depois de um serviço (regra 14) entrou na fusão com a etapa b (seção seguinte).
 
 ## Linha de Balanço: tipos de ligação (TI, II, TT, IT) e marcos (16/12/2026, pedido da Giovanna)
 
@@ -3357,7 +3380,7 @@ Pedido da Giovanna (e-mail de 15/12/2026, cinco pontos; modelo publicado e aprov
 - **O comando usa `linkType`**, porque `type` é o nome do comando.
 - **O fim exclusivo do marco é o dia útil seguinte**, como o de um bloco de um dia: toda conta que usa "fim" continua valendo, e o TI de um marco dá a mesma data que o Project.
 - **Marco da obra inteira é um por pacote**; para "Vistoria de liberação" em cada local, um marco por local no mesmo pacote.
-- **O lançamento depois de um serviço continua término → início** nesta etapa; o tipo nele (regra 14) entra junto com a fusão das etapas.
+- **Na fusão com a etapa a** (16/12/2026), o lançamento "Depois de um serviço da obra" ganhou o campo "Ligação" (regra 14; gravado só quando não é TI) e passou a aceitar um marco da obra inteira como o serviço seguido, que vale em todos os locais. O desfazer (`revert_changes`) lê e devolve o tipo da ligação, o prazo e o marco, e recusa bloco comum com duração zero ou pacote de marco com duração.
 
 ### Validação
 

@@ -123,7 +123,7 @@ test('mover: o bloco e as sucessoras mudam na tela na hora, antes de o servidor 
   server.holdSends(true);
   const before = activities(session.snapshot);
   const emitted = snapshots.length;
-  const { previous, done } = session.dispatch({ type: 'update_activity', activityId: 'b', start: '2026-11-11' });
+  const { previous, next, touched, done } = session.dispatch({ type: 'update_activity', activityId: 'b', start: '2026-11-11' });
   // Já na tela, com a gravação ainda parada no servidor.
   assert.deepEqual(starts(session.snapshot), { a: '2026-11-02', b: '2026-11-11', c: '2026-11-18', d: '2026-11-02' });
   assert.equal(session.snapshot.sync, 'saving');
@@ -136,6 +136,15 @@ test('mover: o bloco e as sucessoras mudam na tela na hora, antes de o servidor 
       { id: 'c', start: '2026-11-16', durationDays: 5 },
     ],
   );
+  // E as de depois, para o "Refazer" (16/12/2026), com os blocos que a gravação muda.
+  assert.deepEqual(
+    next.sort((x, y) => x.id.localeCompare(y.id)),
+    [
+      { id: 'b', start: '2026-11-11', durationDays: 5 },
+      { id: 'c', start: '2026-11-18', durationDays: 5 },
+    ],
+  );
+  assert.deepEqual([...touched.activities].sort(), ['b', 'c']);
   // Quem não mudou continua o MESMO objeto: o gráfico só redesenha as linhas afetadas.
   const now = activities(session.snapshot);
   assert.equal(now[0], before[0]);

@@ -21,16 +21,21 @@ import {
   openMeasurement,
   planLaunch,
   removeSlackPreview,
+  topologicalActivities,
   validateMeasurementValue,
   wouldCycle,
+  type FlowService,
   type LobActivity,
   type LobBaseline,
   type LobCalendar,
+  type LobChangeSet,
   type LobCommand,
   type LobCostItem,
   type LobData,
   type LobDependency,
   type LobLaunch,
+  type LobLaunchAfter,
+  type LobLaunchParams,
   type LobLinkRevert,
   type LobLinkType,
   type LobLocal,
@@ -38,6 +43,7 @@ import {
   type LobMeasurement,
   type LobMeasurementItem,
   type LobPhoto,
+  type LobRowChanges,
   type LobService,
   type LobDirection,
   type LobRhythm,
@@ -47,6 +53,7 @@ import {
 import { normalizeLobCalendar, sameLobCalendar } from '../../domain/lob-calendar';
 import { isStartedActivity, PACKAGE_LIMITS, planPackageEdit, planPackageMove } from '../../domain/lob-package';
 import { planFlowSync } from '../../domain/lob-flow-sync';
+import type { LobTouched } from '../../domain/lob-undo';
 import { isLocalDate, type LongTermPlanDocument } from '../../domain/long-term-plan';
 import { formatDate } from '../../shared/format';
 
@@ -145,6 +152,7 @@ export const LOB_COMMAND_TYPES = [
   'move_service',
   'edit_service',
   'revert_service_edit',
+  'revert_changes',
 ] as const satisfies readonly LobCommand['type'][];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -361,6 +369,190 @@ function parseLinkRevert(value: unknown): LobLinkRevert {
   };
 }
 
+/** "Depois de um serviço da obra" do lançamento (16/12/2026): só forma e tipos; o serviço é conferido em `planLaunch`. */
+function parseLaunchAfter(value: unknown): LobLaunchAfter {
+  const a = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  return {
+    serviceId: requiredId(a.serviceId, 'Escolha o serviço que o fluxo segue.'),
+    localOffset: integer(
+      a.localOffset ?? 0,
+      -LOB_LIMITS.localOffset,
+      LOB_LIMITS.localOffset,
+      `Local da predecessora inválido: use até ${LOB_LIMITS.localOffset} locais abaixo ou acima.`,
+    ),
+    lagDays: lag(a.lagDays),
+    // O tipo só fica quando não é TI, como nos fluxos (regra 14 do modelo, 16/12/2026).
+    ...(a.type !== undefined && linkType(a.type) !== 'TI' ? { type: linkType(a.type) } : {}),
+  };
+}
+/** Os serviços do fluxo guardados no lançamento (`flowServices`), reconstruídos campo a campo: voltam do navegador
+ * no desfazer e não podem levar outra coisa para a tabela. */
+function parseStoredFlowServices(value: unknown): FlowService[] {
+  if (!Array.isArray(value) || value.length > LOB_LIMITS.flowServices) return fail('Serviços do fluxo do lançamento inválidos.');
+  return value.map(raw => {
+    const s = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const name =
+      typeof s.name === 'string' && s.name.trim() && s.name.length <= LOB_LIMITS.name ? s.name : fail('Serviço do fluxo inválido.');
+    const service: FlowService = {
+      id: requiredId(s.id, 'Serviço do fluxo inválido.'),
+      name,
+      color: color(s.color, LOB_COLORS[0]),
+      durationDays: integer(s.durationDays, 1, LOB_LIMITS.durationDays, 'Duração do serviço do fluxo inválida.'),
+      predecessors: (Array.isArray(s.predecessors) ? s.predecessors : []).map(rawLink => {
+        const link = (rawLink && typeof rawLink === 'object' ? rawLink : {}) as Record<string, unknown>;
+        return { serviceId: requiredId(link.serviceId, 'Predecessora do fluxo inválida.'), lagDays: lag(link.lagDays) };
+      }),
+    };
+    const team = optionalText(s.team, LOB_LIMITS.name, 'Equipe');
+    const unit = optionalText(s.unit, 40, 'Unidade');
+    if (team) service.team = team;
+    if (unit) service.unit = unit;
+    if (typeof s.standardActivityId === 'string' && s.standardActivityId && s.standardActivityId.length <= 80)
+      service.standardActivityId = s.standardActivityId;
+    return service;
+  });
+}
+/** Parâmetros do lançamento: os do comando `launch_flow` e, com `stored`, os guardados na linha do lançamento (com a
+ * revisão e a foto do fluxo), que voltam no desfazer. Sem `after`, a data de início é obrigatória, como sempre; com
+ * `after`, ela é o "Não antes de" e pode faltar. Chave sem valor não entra (o lançamento antigo continua igual). */
+function parseLaunchParams(value: unknown, stored = false): LobLaunchParams {
+  const p = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  if (!Array.isArray(p.localIds) || !p.localIds.every(id => typeof id === 'string' && id)) fail('Marque os locais do lançamento.');
+  const after = p.after === undefined || p.after === null ? undefined : parseLaunchAfter(p.after);
+  const start =
+    after && (p.start === undefined || p.start === null || p.start === '')
+      ? undefined
+      : date(p.start, after ? 'Data "Não antes de"' : 'Data de início');
+  const params: LobLaunchParams = {
+    localIds: [...new Set(p.localIds as string[])],
+    direction: parseDirection(p.direction),
+    rhythm: parseRhythm(p.rhythm),
+  };
+  if (start) params.start = start;
+  if (after) params.after = after;
+  if (stored) {
+    if (p.flowRevision !== undefined && p.flowRevision !== null)
+      params.flowRevision = integer(p.flowRevision, 0, Number.MAX_SAFE_INTEGER, 'Revisão do fluxo do lançamento inválida.');
+    if (p.flowServices !== undefined && p.flowServices !== null) params.flowServices = parseStoredFlowServices(p.flowServices);
+  }
+  return params;
+}
+
+// ─── Desfazer e refazer de tudo (16/12/2026) ─────────────────────────────────────
+
+/** Todos os campos de `T` obrigatórios na montagem, ainda que indefinidos: um campo novo nos blocos ou nas
+ * ligações (a etapa seguinte acrescenta) quebra a compilação aqui até ser lido, em vez de passar sem conferência. */
+type Fields<T> = { [K in keyof Required<T>]: T[K] | undefined };
+/** Tira as chaves indefinidas: a linha lida fica igual à que a tela mandou (`{ notes: undefined }` não é `{}`). */
+function compact<T>(fields: Fields<T>): T {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields)) if (value !== undefined) out[key] = value;
+  return out as T;
+}
+const record = (value: unknown) => (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+/** Carimbo de hora como veio (o planejador decide se vale): texto que é data, senão vazio. */
+const stampText = (value: unknown) => (typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : '');
+const optionalId = (value: unknown, message: string) =>
+  value === undefined || value === null || value === '' ? undefined : requiredId(value, message);
+
+function parseActivityRow(raw: unknown): LobActivity {
+  const a = record(raw);
+  return compact<LobActivity>({
+    id: requiredId(a.id, 'Bloco sem identificador.'),
+    workId: requiredId(a.workId, 'Obra não informada.'),
+    serviceId: requiredId(a.serviceId, 'Serviço não informado.'),
+    // Nulo só no marco da obra inteira (0079); o planejador confere com o pacote.
+    localId: a.localId === null ? null : requiredId(a.localId, 'Local não informado.'),
+    start: date(a.start, 'Data de início'),
+    durationDays: duration(a.durationDays),
+    deadline: optionalDate(a.deadline, 'Data do prazo') ?? undefined,
+    actualStart: optionalDate(a.actualStart, 'Data de início real') ?? undefined,
+    actualFinish: optionalDate(a.actualFinish, 'Data de término real') ?? undefined,
+    notes: optionalText(a.notes, LOB_LIMITS.notes, 'Observação') || undefined,
+    launchId: optionalId(a.launchId, 'Lançamento do bloco inválido.'),
+    createdAt: stampText(a.createdAt),
+    updatedAt: stampText(a.updatedAt),
+  });
+}
+function parseDependencyRow(raw: unknown): LobDependency {
+  const d = record(raw);
+  if (d.kind !== undefined && d.kind !== 'fs' && d.kind !== 'crew') fail('Tipo de ligação inválido.');
+  return compact<LobDependency>({
+    id: requiredId(d.id, 'Ligação sem identificador.'),
+    workId: requiredId(d.workId, 'Obra não informada.'),
+    predecessorId: requiredId(d.predecessorId, 'Predecessora não informada.'),
+    successorId: requiredId(d.successorId, 'Sucessora não informada.'),
+    lagDays: lag(d.lagDays),
+    kind: d.kind === 'crew' ? 'crew' : 'fs',
+    type: linkType(d.type),
+    createdAt: stampText(d.createdAt),
+  });
+}
+function parseServiceRow(raw: unknown): LobService {
+  const s = record(raw);
+  if (typeof s.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(s.color)) fail('Cor do pacote inválida.');
+  return compact<LobService>({
+    id: requiredId(s.id, 'Pacote sem identificador.'),
+    workId: requiredId(s.workId, 'Obra não informada.'),
+    name: validName(s.name, 'do serviço'),
+    color: (s.color as string).toLowerCase(),
+    team: optionalText(s.team, LOB_LIMITS.name, 'Equipe') || undefined,
+    unit: optionalText(s.unit, 40, 'Unidade') || undefined,
+    orderIndex: integer(s.orderIndex ?? 0, 0, 1_000_000, 'Ordem do pacote inválida.'),
+    milestone: s.milestone === true ? true : undefined,
+    createdAt: stampText(s.createdAt),
+    updatedAt: stampText(s.updatedAt),
+  });
+}
+function parseLaunchRow(raw: unknown): LobLaunch {
+  const l = record(raw);
+  const flowName = typeof l.flowName === 'string' ? l.flowName.trim() : '';
+  if (!flowName || flowName.length > LOB_LIMITS.name) fail('Nome do fluxo do lançamento inválido.');
+  return compact<LobLaunch>({
+    id: requiredId(l.id, 'Lançamento sem identificador.'),
+    workId: requiredId(l.workId, 'Obra não informada.'),
+    flowId: optionalId(l.flowId, 'Fluxo do lançamento inválido.'),
+    flowName,
+    params: parseLaunchParams(l.params, true),
+    activityCount: integer(l.activityCount ?? 0, 0, LOB_LIMITS.activities, 'Contagem de blocos do lançamento inválida.'),
+    launchedBy: requiredId(l.launchedBy, 'Autor do lançamento não informado.'),
+    launchedAt: stampText(l.launchedAt),
+  });
+}
+/** Uma tabela do desfazer: as três listas (ausentes = vazias), cada id uma vez só. */
+function parseRowChanges<T extends { id: string }>(value: unknown, parseRow: (raw: unknown) => T, what: string): LobRowChanges<T> {
+  const v = record(value);
+  const list = (x: unknown) => (x === undefined ? [] : Array.isArray(x) ? (x as unknown[]) : fail(`Lista de ${what} inválida.`));
+  const rawInsert = list(v.insert);
+  const rawUpdate = list(v.update);
+  const rawRemove = list(v.remove);
+  if (rawInsert.length + rawUpdate.length + rawRemove.length > LOB_LIMITS.activities * 2) fail(`Alterações demais em ${what} de uma vez.`);
+  const changes: LobRowChanges<T> = {
+    insert: rawInsert.map(parseRow),
+    update: rawUpdate.map(parseRow),
+    remove: rawRemove.map(id => requiredId(id, `Identificador inválido em ${what}.`)),
+  };
+  const ids = [...changes.insert.map(r => r.id), ...changes.update.map(r => r.id), ...changes.remove];
+  if (new Set(ids).size !== ids.length) fail(`Um registro aparece duas vezes em ${what}.`);
+  return changes;
+}
+function parseChangeSet(c: Record<string, unknown>): LobChangeSet {
+  const set: LobChangeSet = {
+    activities: parseRowChanges(c.activities, parseActivityRow, 'blocos'),
+    dependencies: parseRowChanges(c.dependencies, parseDependencyRow, 'ligações'),
+    services: parseRowChanges(c.services, parseServiceRow, 'pacotes'),
+    launches: parseRowChanges(c.launches, parseLaunchRow, 'lançamentos'),
+  };
+  if (c.calendar !== undefined && c.calendar !== null) {
+    try {
+      set.calendar = normalizeLobCalendar(c.calendar);
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : 'Calendário inválido.');
+    }
+  }
+  return set;
+}
+
 /** Confere forma e tipos de um comando vindo do navegador. Regras de negócio ficam no planejador. */
 export function parseLobCommand(input: unknown): LobCommand {
   if (!input || typeof input !== 'object') fail('Comando inválido.');
@@ -475,21 +667,8 @@ export function parseLobCommand(input: unknown): LobCommand {
     }
     case 'remove_dependency':
       return { type, dependencyId: requiredId(c.dependencyId, 'Dependência não informada.') };
-    case 'launch_flow': {
-      const p = (c.params && typeof c.params === 'object' ? c.params : {}) as Record<string, unknown>;
-      if (!Array.isArray(p.localIds) || !p.localIds.every(id => typeof id === 'string' && id)) fail('Marque os locais do lançamento.');
-      return {
-        type,
-        workId: workId(),
-        flowId: requiredId(c.flowId, 'Fluxo não informado.'),
-        params: {
-          localIds: [...new Set(p.localIds as string[])],
-          start: date(p.start, 'Data de início'),
-          direction: parseDirection(p.direction),
-          rhythm: parseRhythm(p.rhythm),
-        },
-      };
-    }
+    case 'launch_flow':
+      return { type, workId: workId(), flowId: requiredId(c.flowId, 'Fluxo não informado.'), params: parseLaunchParams(c.params) };
     case 'sync_flow':
       return { type, workId: workId(), flowId: requiredId(c.flowId, 'Fluxo não informado.'), removeDropped: c.removeDropped === true };
     case 'import_planner':
@@ -587,6 +766,11 @@ export function parseLobCommand(input: unknown): LobCommand {
       return { type, workId: workId(), ...parsePackageEdit(c) };
     case 'revert_service_edit':
       return { type, workId: workId(), items: parseDateItems(c.items), links: parseLinkRevert(c.links) };
+    case 'revert_changes': {
+      const work = workId();
+      const label = text(c.label).replace(/\s+/g, ' ').slice(0, 160) || 'alteração';
+      return { type, workId: work, direction: c.direction === 'redo' ? 'redo' : 'undo', label, ...parseChangeSet(c) };
+    }
   }
   return fail('Comando desconhecido.');
 }
@@ -1542,8 +1726,269 @@ export function planLobCommand(data: LobData, command: LobCommand, context: LobC
       if (!mutation.update.activities.length && !removed.size && !restored.length && !lags.size) fail('Nada a desfazer.');
       return mutation;
     }
+    case 'revert_changes':
+      return planRevertChanges(data, command, mutation, context);
   }
   return fail('Comando desconhecido.');
+}
+
+// ─── Desfazer e refazer de tudo (16/12/2026) ─────────────────────────────────────
+
+/** Carimbo original quando é uma data válida e não está no futuro (vem do navegador); senão, agora. O script das
+ * ligações do Prevision separa as da importação pela data de criação: devolver a original mantém isso. */
+function keptStamp(value: string, now: string) {
+  const original = Date.parse(value);
+  return Number.isFinite(original) && original <= Date.parse(now) ? new Date(original).toISOString() : now;
+}
+/** Igualdade de duas linhas fora do carimbo de alteração, para não gravar o que já está igual. */
+function sameRow<T extends object>(a: T, b: T, ignore: string[] = ['updatedAt']) {
+  const clean = (row: T) =>
+    JSON.stringify(
+      Object.entries(row)
+        .filter(([key, value]) => value !== undefined && !ignore.includes(key))
+        .sort(([x], [y]) => x.localeCompare(y)),
+    );
+  return clean(a) === clean(b);
+}
+
+/** O desfazer ou o refazer de um comando (`revert_changes`): confere cada linha contra a obra de agora e grava tudo
+ * numa operação só, ou recusa inteiro com o motivo. Regras (modelo aprovado de 16/12/2026):
+ * - toda linha é desta obra; a que volta a existir ainda não existe, a que muda ou sai ainda existe;
+ * - bloco já medido não sai (regra 13), com o pacote e o local na mensagem; as datas reais que a medição preencheu
+ *   não se apagam;
+ * - pacote só sai sem blocos e sem custo apropriado; lançamento só sai sem blocos ligados a ele;
+ * - bloco que volta ou muda aponta para pacote e local que existem (ou voltam no mesmo comando), sem repetir
+ *   pacote × local, e para um lançamento que existe;
+ * - ligação com as duas pontas presentes, sem par repetido e sem fechar ciclo;
+ * - os limites de sempre (blocos e pacotes por obra) e nome de pacote único;
+ * - depois, a rede é recalculada só para a frente (`cascade`, ou `applyCalendar` se o calendário muda). O calendário
+ *   volta sem linha de base automática: a do `set_calendar` original já guardou o cronograma de antes. */
+function planRevertChanges(
+  data: LobData,
+  command: Extract<LobCommand, { type: 'revert_changes' }>,
+  mutation: LobMutation,
+  context: LobContext,
+): LobMutation {
+  const { workId } = command;
+  const now = context.now;
+  const prefix = `Não dá para ${command.direction === 'undo' ? 'desfazer' : 'refazer'} "${command.label}"`;
+  const stale = `${prefix}: a Linha de Balanço mudou depois (outra pessoa ou outra aba). Recarregue a página.`;
+
+  // 1. Cada linha é desta obra; as que voltam não existem, as que mudam ou saem existem.
+  const tables = [
+    ['services', command.services, data.services],
+    ['launches', command.launches, data.launches],
+    ['activities', command.activities, data.activities],
+    ['dependencies', command.dependencies, data.dependencies],
+  ] as const;
+  for (const [, changes, current] of tables) {
+    const known = new Set<string>(current.map(r => r.id));
+    for (const row of [...changes.insert, ...changes.update]) if (row.workId !== workId) fail('Um dos registros é de outra obra.');
+    if (changes.insert.some(r => known.has(r.id))) fail(stale);
+    if (changes.update.some(r => !known.has(r.id)) || changes.remove.some(id => !known.has(id))) fail(stale);
+  }
+
+  // 2. O estado final, aplicado na memória.
+  const final = <T extends { id: string }>(current: T[], changes: LobRowChanges<T>, adjust: (row: T, before?: T) => T = row => row) => {
+    const removed = new Set(changes.remove);
+    const updates = new Map(changes.update.map(r => [r.id, r]));
+    return [
+      ...current.filter(r => !removed.has(r.id)).map(r => (updates.has(r.id) ? adjust(updates.get(r.id)!, r) : r)),
+      ...changes.insert.map(r => adjust(r)),
+    ];
+  };
+  const measured = new Set(data.items.map(i => i.activityId));
+  const calendarChanges = !!command.calendar && !sameLobCalendar(data.calendar, command.calendar);
+  const calendar = calendarChanges ? command.calendar : data.calendar;
+  const services = final(data.services, command.services, (row, before) => ({
+    ...row,
+    createdAt: before ? before.createdAt : keptStamp(row.createdAt, now),
+    updatedAt: now,
+  }));
+  const launches = final(data.launches, command.launches, (row, before) => ({
+    ...row,
+    launchedAt: before ? before.launchedAt : keptStamp(row.launchedAt, now),
+  }));
+  const activities = final(data.activities, command.activities, (row, before) => {
+    const next: LobActivity = {
+      ...row,
+      start: nextWorkday(row.start, calendar),
+      createdAt: before ? before.createdAt : keptStamp(row.createdAt, now),
+      updatedAt: now,
+    };
+    // As datas reais que a medição preencheu ficam (regra 22): o desfazer não apaga o que foi medido.
+    if (before && measured.has(before.id)) {
+      if (!next.actualStart && before.actualStart) next.actualStart = before.actualStart;
+      if (!next.actualFinish && before.actualFinish) next.actualFinish = before.actualFinish;
+    }
+    return next;
+  });
+  const dependencies = final(data.dependencies, command.dependencies, (row, before) => ({
+    ...row,
+    createdAt: before ? before.createdAt : keptStamp(row.createdAt, now),
+  }));
+  const serviceById = byId(services);
+  const localById = byId(data.locals);
+  const activityById = byId(activities);
+  const blockName = (a: Pick<LobActivity, 'serviceId' | 'localId'>) =>
+    `${serviceById.get(a.serviceId)?.name ?? data.services.find(s => s.id === a.serviceId)?.name ?? 'Serviço'} · ${
+      a.localId === null ? 'obra inteira' : (localById.get(a.localId)?.name ?? 'local')
+    }`;
+
+  // 3. Blocos: medido não sai; quem volta ou muda aponta para pacote, local e lançamento que existem.
+  const lockedNames = command.activities.remove
+    .filter(id => measured.has(id))
+    .map(id => blockName(data.activities.find(a => a.id === id)!));
+  if (lockedNames.length)
+    fail(
+      `${prefix}: ${someLabels(lockedNames)} ${lockedNames.length === 1 ? 'já foi medido e não pode' : 'já foram medidos e não podem'} ser ${
+        lockedNames.length === 1 ? 'excluído' : 'excluídos'
+      } (regra 13). Exclua a medição antes, ou deixe como está.`,
+    );
+  if (activities.length > LOB_LIMITS.activities) fail(`A obra passaria de ${LOB_LIMITS.activities} blocos.`);
+  const launchIds = new Set(launches.map(l => l.id));
+  const pairs = new Set<string>();
+  for (const a of activities) {
+    const key = `${a.serviceId}|${a.localId}`;
+    if (pairs.has(key)) fail(`${prefix}: ${blockName(a)} já existe de novo. Recarregue a página.`);
+    pairs.add(key);
+  }
+  for (const a of [...command.activities.insert, ...command.activities.update]) {
+    if (!serviceById.has(a.serviceId) || (a.localId !== null && !localById.has(a.localId)) || (a.launchId && !launchIds.has(a.launchId)))
+      fail(stale);
+    // As mesmas travas do marco que os outros comandos (0079): pacote de marco ⇔ duração zero; obra inteira só no marco.
+    const service = serviceById.get(a.serviceId)!;
+    if (!!service.milestone !== (a.durationDays === 0) || (a.localId === null && !service.milestone)) fail(stale);
+  }
+
+  // 4. Pacotes: nome único; o que sai não tem blocos nem custo apropriado.
+  if (services.length > LOB_LIMITS.services) fail(`A obra aceita no máximo ${LOB_LIMITS.services} serviços.`);
+  const names = new Set<string>();
+  for (const service of services) {
+    const key = normalizeName(service.name);
+    if (names.has(key)) fail(`${prefix}: já existe outro pacote chamado "${service.name}". Recarregue a página.`);
+    names.add(key);
+  }
+  for (const id of command.services.remove) {
+    const service = data.services.find(s => s.id === id)!;
+    if (activities.some(a => a.serviceId === id))
+      fail(`${prefix}: o pacote "${service.name}" ganhou blocos depois. Exclua-os antes, ou deixe como está.`);
+    if (data.costs.some(c => c.serviceId === id))
+      fail(`${prefix}: o pacote "${service.name}" já tem custo apropriado. Tire o custo dele na visão Custos antes.`);
+  }
+  // Lançamento só sai sem blocos ligados a ele.
+  for (const id of command.launches.remove) if (activities.some(a => a.launchId === id)) fail(stale);
+
+  // 5. Ligações: as dos blocos que saem saem junto (como ao excluir um bloco); as que voltam ou mudam têm as duas
+  // pontas, não repetem par e não fecham ciclo.
+  const removedActivities = new Set(command.activities.remove);
+  const orphan = dependencies.filter(d => removedActivities.has(d.predecessorId) || removedActivities.has(d.successorId));
+  const touched = new Set([...command.dependencies.insert, ...command.dependencies.update].map(d => d.id));
+  if (orphan.some(d => touched.has(d.id))) fail(stale);
+  const orphanIds = new Set(orphan.map(d => d.id));
+  const links = dependencies.filter(d => !orphanIds.has(d.id));
+  const linkPairs = new Set<string>();
+  for (const d of links) {
+    const pred = activityById.get(d.predecessorId);
+    const succ = activityById.get(d.successorId);
+    if (!pred || !succ) fail(stale);
+    if (d.predecessorId === d.successorId) fail(`${prefix}: uma das ligações liga o bloco a ele mesmo. Recarregue a página.`);
+    const key = `${d.predecessorId}|${d.successorId}`;
+    if (linkPairs.has(key)) fail(`${prefix}: a ligação ${blockName(pred!)} → ${blockName(succ!)} já existe de novo. Recarregue a página.`);
+    linkPairs.add(key);
+  }
+  const remaining = activities.filter(a => !removedActivities.has(a.id));
+  if (topologicalActivities(remaining, links).length !== remaining.length) {
+    // Há ciclo: acha a ligação do comando que o fecha, para a mensagem dizer qual.
+    let base = links.filter(d => !touched.has(d.id));
+    for (const d of links.filter(x => touched.has(x.id))) {
+      if (wouldCycle(base, d.predecessorId, d.successorId))
+        fail(
+          `${prefix}: a ligação ${blockName(activityById.get(d.predecessorId)!)} → ${blockName(activityById.get(d.successorId)!)} fecharia um ciclo. Recarregue a página.`,
+        );
+      base = [...base, d];
+    }
+    fail(`${prefix}: as ligações fechariam um ciclo. Recarregue a página.`);
+  }
+
+  // 6. O calendário, sem linha de base automática; as linhas de base antigas ganham o término pelo calendário de
+  // antes, como no `set_calendar`.
+  if (calendarChanges) {
+    mutation.calendar = { value: command.calendar!, updatedBy: context.actorId, updatedAt: now };
+    for (const baseline of data.baselines) {
+      if (baseline.snapshot.every(e => e.finish)) continue;
+      mutation.update.baselines.push({
+        ...baseline,
+        snapshot: baseline.snapshot.map(e => (e.finish ? e : { ...e, finish: activityFinish(e, data.calendar) })),
+      });
+    }
+  }
+
+  // 7. A rede só para a frente, como em todo comando; quem a cascata mexe entra na gravação.
+  const moved = new Map(
+    (calendarChanges ? applyCalendar(remaining, links, calendar) : cascade(remaining, links, calendar)).map(a => [a.id, a]),
+  );
+  const scheduled = (a: LobActivity): LobActivity => {
+    const m = moved.get(a.id);
+    return m ? { ...a, start: m.start, updatedAt: now } : a;
+  };
+  const currentActivity = byId(data.activities);
+  const inserted = new Set(command.activities.insert.map(a => a.id));
+  const updated = new Set(command.activities.update.map(a => a.id));
+  for (const a of remaining) {
+    const next = scheduled(a);
+    if (inserted.has(a.id)) mutation.insert.activities.push(next);
+    else if (updated.has(a.id) || moved.has(a.id)) {
+      const before = currentActivity.get(a.id)!;
+      if (!sameRow(before, next)) mutation.update.activities.push(next);
+    }
+  }
+  mutation.delete.activities.push(...command.activities.remove);
+
+  const pick = <T extends { id: string }>(rows: T[], changes: LobRowChanges<T>, current: T[]) => {
+    const ids = new Set(changes.insert.map(r => r.id));
+    const updates = new Set(changes.update.map(r => r.id));
+    const was = byId(current);
+    return {
+      insert: rows.filter(r => ids.has(r.id)),
+      update: rows.filter(r => updates.has(r.id) && !sameRow(was.get(r.id)!, r)),
+    };
+  };
+  const svc = pick(services, command.services, data.services);
+  const lch = pick(launches, command.launches, data.launches);
+  const dep = pick(links, command.dependencies, data.dependencies);
+  mutation.insert.services.push(...svc.insert);
+  mutation.update.services.push(...svc.update);
+  mutation.delete.services.push(...command.services.remove);
+  mutation.insert.launches.push(...lch.insert);
+  mutation.update.launches.push(...lch.update);
+  mutation.delete.launches.push(...command.launches.remove);
+  mutation.insert.dependencies.push(...dep.insert);
+  mutation.update.dependencies.push(...dep.update);
+  mutation.delete.dependencies.push(...new Set([...command.dependencies.remove, ...orphanIds]));
+
+  const writes =
+    !!mutation.calendar ||
+    [mutation.insert, mutation.update].some(set => Object.values(set).some(list => list.length > 0)) ||
+    Object.values(mutation.delete).some(list => list.length > 0);
+  if (!writes) fail(command.direction === 'undo' ? 'Nada a desfazer: a obra já está assim.' : 'Nada a refazer: a obra já está assim.');
+  return mutation;
+}
+
+/** As linhas de blocos, ligações, pacotes e lançamentos que a gravação cria, muda ou exclui, e se ela grava o
+ * calendário (16/12/2026): a rota devolve junto da obra, e a tela calcula o desfazer só sobre elas. Sem isso, o
+ * que outra pessoa mudou desde a última leitura da tela entraria na diferença e o desfazer o levaria embora. */
+export function lobMutationTouched(mutation: LobMutation): LobTouched {
+  const ids = (table: 'activities' | 'dependencies' | 'services' | 'launches') => [
+    ...new Set([...mutation.insert[table].map(r => r.id), ...mutation.update[table].map(r => r.id), ...mutation.delete[table]]),
+  ];
+  return {
+    activities: ids('activities'),
+    dependencies: ids('dependencies'),
+    services: ids('services'),
+    launches: ids('launches'),
+    calendar: !!mutation.calendar,
+  };
 }
 
 // ─── A mesma gravação, na memória ───────────────────────────────────────────────

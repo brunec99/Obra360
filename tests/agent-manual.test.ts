@@ -95,7 +95,8 @@ test('toda tela do sistema tem ao menos uma seção do manual, e o índice lista
   // 23000 para 23500 em 12/12/2026: a seção do IDP sobre o previsto na Linha de Balanço.
   // 15/12/2026: a central de compras virou o cronograma de suprimentos (quatro seções, tela "compras") e entrou a seção
   // do quadro "Suprimentos da obra" da aba 0; coube nos 23500.
-  assert.ok(index.length <= 23500, `índice grande demais: ${index.length} caracteres`);
+  // 23500 para 24000 em 16/12/2026: as seções de desfazer e refazer e de marcos e tipos de ligação da Linha de Balanço.
+  assert.ok(index.length <= 24000, `índice grande demais: ${index.length} caracteres`);
 });
 
 test('busca pelo id exato e pelo id dentro da frase devolve só aquela seção', () => {
