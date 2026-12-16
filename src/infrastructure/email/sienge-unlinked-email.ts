@@ -2,27 +2,33 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { SiengeDailyMode } from '../../domain/sienge-account';
 import { SIENGE_UNLINKED_NOTICE_PERMISSION } from '../../domain/sienge-crew-match';
 import { workPath } from '../../shared/format';
+import {
+  OUTBOUND_MAX_HTML as MAX_HTML,
+  OUTBOUND_MAX_SUBJECT as MAX_SUBJECT,
+  OUTBOUND_MAX_TEXT as MAX_TEXT,
+  enqueueOutboundEmail,
+} from './outbound-email';
 
 /** E-mail "Aviso de empresa sem ligação com o Sienge" (14/12/2026, regra 9 do modelo "sugerir, avisar e confirmar"):
  * quando a lista de presença de uma obra que envia o Diário de Obra (2.4) ao Sienge traz uma empresa (ou, na obra por
  * função, uma função) sem tipo de equipe (ou insumo) no Sienge, quem tem a permissão "Aviso de empresa sem ligação com o
  * Sienge" e a obra recebe um e-mail com as empresas novas, no máximo um por dia: o agendador
  * (`sienge-unlinked-scheduler.ts`) junta as empresas novas de todas as obras da pessoa num e-mail só, e a chave de
- * idempotência leva o dia de Brasília e a pessoa, então a própria fila do Takt Hub recusa um segundo no mesmo dia.
+ * idempotência leva o dia de Brasília e a pessoa, então a própria fila recusa um segundo no mesmo dia.
  *
- * Mesmo desenho do e-mail da lista de presença (`presence-email.ts`): o Obra 360 monta o e-mail inteiro e o Takt Hub só
- * entrega, pelo modelo `obra360.html` (payload `{ html, text }`); o tipo próprio `obra360.sienge-sem-ligacao` fica na
- * chave. O endereço vem do Supabase Auth; nenhum endereço nem nome vai a log. Caso que motivou: no Blentt, de 02 a
- * 14/12/2026, os diários foram ao Sienge com 18 a 25 pessoas a menos por dia. */
+ * Mesmo desenho do e-mail da lista de presença (`presence-email.ts`): o Obra 360 monta o e-mail inteiro e o grava na
+ * fila própria (`outbound_emails`, migração 0076, por `enqueueOutboundEmail`), com o tipo `obra360.sienge_sem_ligacao`;
+ * quem entrega é o fluxo do n8n da ATR, pela caixa aplicativo@atrincorporadora.com.br ("ATR · Obra 360 (não
+ * responda)"). Até a V1.37.2 (16/12/2026) saía pela fila do Takt Hub, com o modelo `obra360.html` e a chave
+ * `obra360.sienge-sem-ligacao:<dia>:<pessoa>` (a fila própria só aceita letras, números e `_` no tipo, por isso o
+ * hífen virou `_`). Detalhes em `docs/email.md`. O endereço vem do Supabase Auth; nenhum endereço nem nome vai a log.
+ * Caso que motivou: no Blentt, de 02 a 14/12/2026, os diários foram ao Sienge com 18 a 25 pessoas a menos por dia. */
 
-export const SIENGE_UNLINKED_EMAIL_KIND = 'obra360.sienge-sem-ligacao';
-export const SIENGE_UNLINKED_EMAIL_TEMPLATE = 'obra360.html';
+export const SIENGE_UNLINKED_EMAIL_KIND = 'obra360.sienge_sem_ligacao';
 /** O rótulo da permissão na grade de acessos (`MODULES` em `application/module-access.ts`), repetido no rodapé. */
 export const SIENGE_UNLINKED_NOTICE_LABEL = 'Aviso de empresa sem ligação com o Sienge';
+/** Teto do JSON `{ html, text }`, em bytes: o mesmo do e-mail da lista de presença e do relatório semanal. */
 const BUDGET = 60_000;
-const MAX_HTML = 65_000;
-const MAX_TEXT = 20_000;
-const MAX_SUBJECT = 200;
 const MAX_WORKS = 20;
 const MAX_COMPANIES = 40;
 
@@ -277,27 +283,23 @@ export async function loadUnlinkedRecipients(client: SupabaseClient): Promise<Un
 }
 
 /** Põe o e-mail do dia de uma pessoa na fila. `created: false` = a fila já tinha o e-mail desse dia para ela (chave
- * repetida). Lança só com o código: a mensagem do Postgres ou do Auth pode citar o endereço, e ele não vai a log. */
+ * repetida). O endereço é lido do Supabase Auth dentro de `enqueueOutboundEmail`, e a falha sai só com o código: a
+ * mensagem do Postgres ou do Auth pode citar o endereço, e ele não vai a log. */
 export async function enqueueSiengeUnlinkedEmail(
   client: SupabaseClient,
   email: SiengeUnlinkedEmail,
   day: string,
   recipientId: string,
 ): Promise<{ created: boolean }> {
-  const user = await client.auth.admin.getUserById(recipientId);
-  const address = user.data?.user?.email;
-  if (user.error || !address) throw new Error(`Destinatário sem e-mail no Supabase Auth (${user.error?.code ?? 'sem endereço'}).`);
-  const { data, error } = await client.schema('takt').rpc('email_enqueue', {
-    p_kind: SIENGE_UNLINKED_EMAIL_TEMPLATE,
-    p_to_email: address,
-    p_subject: email.subject,
-    p_idempotency_key: siengeUnlinkedEmailKey(day, recipientId),
-    p_payload: { html: email.html, text: email.text },
-    p_template: SIENGE_UNLINKED_EMAIL_TEMPLATE,
-    p_to_user_id: recipientId,
-    p_available_at: null,
-  });
-  if (error) throw new Error(`Falha ao enfileirar e-mail (${error.code ?? 'sem código'}).`);
-  const row = (Array.isArray(data) ? data[0] : data) as { created?: boolean } | null | undefined;
-  return { created: row?.created === true };
+  return enqueueOutboundEmail(
+    {
+      kind: SIENGE_UNLINKED_EMAIL_KIND,
+      toUserId: recipientId,
+      subject: email.subject,
+      html: email.html,
+      text: email.text,
+      idempotencyKey: siengeUnlinkedEmailKey(day, recipientId),
+    },
+    client,
+  );
 }

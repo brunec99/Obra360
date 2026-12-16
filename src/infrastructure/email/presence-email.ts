@@ -29,7 +29,7 @@ import {
  * não tem cópia: cada pessoa recebe uma linha, e o corpo diz para quem mais foi. Mesma entrega e mesmas regras do
  * e-mail de embargo: o Obra 360 monta o e-mail inteiro e o grava na fila própria (`outbound_emails`, por
  * `enqueueOutboundEmail`); quem entrega é o fluxo do n8n da ATR, pela caixa aplicativo@atrincorporadora.com.br
- * ("ATR · Obra 360 (não responda)"; até 11/12/2026, o Takt Hub, com o modelo `obra360.html`; detalhes em
+ * ("ATR · Obra 360 (não responda)"; até a V1.37.2 (16/12/2026), o Takt Hub, com o modelo `obra360.html`; detalhes em
  * `docs/email.md`). Endereço do Supabase Auth, nenhum endereço nem nome de funcionário em log, e o aviso nunca derruba
  * a gravação. */
 

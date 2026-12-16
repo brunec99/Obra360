@@ -97,7 +97,7 @@ export interface OutboundRow {
   created_at: string;
 }
 
-/** Linhas das duas filas (a do Obra 360 e, para o histórico de antes da V1.34.2 (14/12/2026), a do Takt Hub) para as pessoas,
+/** Linhas das duas filas (a do Obra 360 e, para o histórico de antes da V1.37.2 (16/12/2026), a do Takt Hub) para as pessoas,
  * cuja chave começa por `keyPrefix`, criadas desde `sinceIso`. Só leitura. A fila do Takt é lida só para o histórico:
  * se a leitura falhar lá, vale só a do Obra 360. Mais nova primeiro. */
 export async function loadOutboundRows(

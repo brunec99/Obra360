@@ -8,14 +8,14 @@ SGI)", com o guia `n8n-ATR-acesso-Bruno.md` em anexo.
 
 | Parte                                                                                     | Estado                                                    |
 | ----------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Código (fila própria, sete avisos trocados, dois modelos trazidos do Takt Hub)            | no ramo `email-aplicativo-atr`, versão **V1.34.2**        |
+| Código (fila própria, oito avisos trocados, dois modelos trazidos do Takt Hub)            | no ramo `email-aplicativo-atr`, versão **V1.37.2** (rebaseado em 16/12/2026 sobre a V1.37.1) |
 | Migração `0076_outbound_emails.sql`                                                       | **aplicada no `takt-hub` em 14/12/2026**                  |
 | Senha e LOGIN do papel `obra360_mailer`                                                   | definidos em 14/12/2026 (senha só no `.env.local` e no n8n) |
 | Conta do usuário no n8n da ATR e chave da API                                             | feitas em 14/12/2026 (chave "Claudia", 90 dias)           |
 | Credencial "Obra 360 · banco (obra360_mailer)" no n8n                                     | criada em 14/12/2026 (`wrLxU3Iul0g96W67`)                 |
 | Fluxo "Obra 360 · fila de e-mail" no n8n (`8s1WGDXSZz8wddQO`)                             | **ligado em 14/12/2026 18h55** (subfluxo publicado pelo Thiago às 18h17) |
 | Teste de ponta a ponta (e-mail real chegando pela caixa aplicativo@)                      | **feito em 14/12/2026**: 09h43 (execução manual) e 18h56 (o fluxo sozinho, pelo agendamento) |
-| Publicação em produção                                                                    | V1.34.2, em preparação em 14/12/2026                      |
+| Publicação em produção                                                                    | V1.37.2, pronta em 16/12/2026; falta o push no main e o `publicar` |
 
 Atualize esta tabela a cada passo.
 
@@ -48,9 +48,25 @@ Atualize esta tabela a cada passo.
   `enviado` às 18h56m16s, e o e-mail na caixa de entrada do usuário como "ATR · Obra 360 (não responda)". O fluxo roda
   com a fila vazia até o código ser publicado (a versão no ar ainda grava na fila do Takt).
 
+### 16/12/2026: rebase sobre a V1.37.1
+
+- A V1.34.2 nunca foi ao ar: o main andou (V1.35.1 a V1.37.1) e o ramo foi rebaseado sobre a V1.37.1
+  (`de4e15f5b9d6`), virando a **V1.37.2**. Conflitos só de documentação (tabela de migrações do README, lista de
+  versões) e do import do Quadro de Restrições (a V1.37.1 tirou `loadBoardPackages`).
+- **Oitavo aviso:** a V1.35.1 trouxe o e-mail "empresa sem ligação com o Sienge" (`sienge-unlinked-email.ts`), que
+  ainda gravava direto em `takt.email_enqueue`. Passou para `enqueueOutboundEmail`. O tipo virou
+  `obra360.sienge_sem_ligacao` (a fila própria só aceita letras, números e `_` no tipo), e a chave também
+  (`obra360.sienge_sem_ligacao:{dia}:{pessoa}`). No dia da troca, quem já recebeu o aviso do dia pela fila do Takt
+  só recebe outro se aparecer empresa nova (as empresas avisadas ficam marcadas e não voltam ao e-mail).
+- **Fila do Takt em 16/12/2026** (só leitura): na última semana saíram por ela `obra360.pendencia` (4),
+  `obra360.presenca` (6), `obra360.checklist_nc` (3), `obra360.sienge-sem-ligacao` (2) e `obra360.resumo_semanal` (2),
+  todos `sent`. O fluxo do n8n segue ligado, sem execução com erro desde 14/12. **O Takt Hub também usa essa fila e
+  essa caixa** para os e-mails dele (`rh.pulso_semanal`, `rh.avaliacao_*`, `admin.resumo_semanal`): desligar a
+  nao-responda@taktengenharia depende de o Takt Hub também sair dela, e não só do Obra 360.
+
 ## Antes e depois
 
-**Até 10/12/2026:** o servidor do Obra 360 enfileirava cada e-mail em `takt.email_outbox` pela RPC
+**Até a V1.37.1 (no ar até 16/12/2026):** o servidor do Obra 360 enfileirava cada e-mail em `takt.email_outbox` pela RPC
 `takt.email_enqueue` (mesmo projeto Supabase, schema do Takt Hub). A Edge Function `email-dispatch` do Takt Hub, a
 cada 5 minutos, montava o corpo (modelos `obra360.pendencia` e `obra360.checklist_nc`) ou entregava o HTML pronto
 (modelo `obra360.html`) pelo SMTP do Google Workspace do Takt, como **nao-responda@taktengenharia.com.br**.
@@ -103,11 +119,12 @@ Cada pessoa recebe a sua linha (não usamos `cc`), como já era na fila do Takt.
 
 - `src/infrastructure/email/outbound-email.ts`: `enqueueOutboundEmail` (valida, lê o endereço no Supabase Auth,
   grava com `upsert … ignoreDuplicates` e devolve `{ created }`), `outboundEmailProblem` (as checagens da tabela, puro)
-  e `loadOutboundRows` (lê as duas filas para a situação do resumo semanal; a do Takt só para o histórico de antes de
-  11/12/2026).
-- Os sete avisos: `pending-email.ts` (antigo `takt-outbox.ts`; menção e atribuição no Quadro de Restrições),
-  `checklist-nc.ts`, `checklist-embargo.ts`, `safety-reopen.ts`, `presence-email.ts`, `stock-entry-divergence.ts` e
-  `weekly-summary.ts`, todos em `src/infrastructure/email/`. As chaves de idempotência não mudaram.
+  e `loadOutboundRows` (lê as duas filas para a situação do resumo semanal; a do Takt só para o histórico de antes da
+  V1.37.2, de 16/12/2026).
+- Os oito avisos: `pending-email.ts` (antigo `takt-outbox.ts`; menção e atribuição no Quadro de Restrições),
+  `checklist-nc.ts`, `checklist-embargo.ts`, `safety-reopen.ts`, `presence-email.ts`, `stock-entry-divergence.ts`,
+  `sienge-unlinked-email.ts` (desde a V1.35.1) e `weekly-summary.ts`, todos em `src/infrastructure/email/`. As chaves
+  de idempotência não mudaram, menos a do aviso do Sienge (`sienge-sem-ligacao` virou `sienge_sem_ligacao`).
 - Pendência e não conformidade do checklist eram montadas pelo Takt Hub (`renderObraPendencia` e
   `renderObraChecklistNc` em `App-Takt/supabase/functions/_shared/email-templates.ts`); foram trazidas para o Obra 360
   como `renderPendingEmail` (`pending-email.ts`) e `renderChecklistNcEmail` / `checklistNcMessage` (`checklist-nc.ts`),
@@ -192,9 +209,11 @@ saindo, olhe a tabela (`sent_at` das últimas linhas).
 
 ## Pendências
 
-- Publicar o código (passo 5 de "Como publicar"): V1.34.2.
+- Publicar o código (passo 5 de "Como publicar"): V1.37.2.
 - Desligar a caixa nao-responda@taktengenharia só depois da publicação e de uns dias sem linha nova em
-  `takt.email_outbox` com `obra360.*`; conferir antes se o Takt Hub usa a mesma caixa para os e-mails dele.
+  `takt.email_outbox` com `obra360.*`. **Conferido em 16/12/2026: o Takt Hub usa a mesma fila e a mesma caixa**
+  (`rh.pulso_semanal`, 67 na última semana; `rh.avaliacao_*`; `admin.resumo_semanal`). Desligar a caixa sem mudar o
+  Takt Hub para os e-mails dele (pelo mesmo subfluxo do n8n, por exemplo) corta os avisos do RH e do admin do Hub.
 - Conferir no primeiro envio real: o que o subfluxo faz com o HTML completo (onde entra o rodapé da ATR) e se o
   `retido_teste` aparece (modo de teste do subfluxo).
 - Linhas antigas: a tabela guarda o HTML de cada e-mail. Se crescer demais, limpar `html` e `text_body` das linhas

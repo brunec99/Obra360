@@ -16,7 +16,7 @@ import {
  *
  * O Obra 360 monta o e-mail inteiro (HTML e texto) e o grava na fila própria (`outbound_emails`, migração 0076, por
  * `enqueueOutboundEmail`), como o relatório semanal e o embargo; quem entrega é o fluxo do n8n da ATR, pela caixa
- * aplicativo@atrincorporadora.com.br ("ATR · Obra 360 (não responda)"). Até 11/12/2026 saía pela fila do Takt Hub,
+ * aplicativo@atrincorporadora.com.br ("ATR · Obra 360 (não responda)"). Até a V1.37.2 (16/12/2026) saía pela fila do Takt Hub,
  * com o modelo `obra360.html`. Detalhes em `docs/email.md`. A fila aceita HTML começando por `<!doctype html`, até
  * 65000 caracteres, texto até 20000 e assunto até 200 sem quebra de linha. O endereço vem do Supabase Auth; nenhum
  * endereço nem texto do apontamento vai a log; o aviso nunca derruba a reabertura, que já está gravada quando ele

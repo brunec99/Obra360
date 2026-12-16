@@ -7,7 +7,7 @@ import { emailButton, escapeHtml, httpsLink, isoToBrDate, OBRA360_EMAIL_FOOTER, 
 /** Aviso por e-mail da Lista de pendência (o Kanban do Quadro de Restrições, aba 1.4): alguém foi marcado com @ na
  * conversa de um card ou recebeu o card como responsável.
  *
- * Desde 11/12/2026 o Obra 360 monta o e-mail inteiro (assunto, HTML e texto) e grava na fila própria
+ * Desde a V1.37.2 (16/12/2026) o Obra 360 monta o e-mail inteiro (assunto, HTML e texto) e grava na fila própria
  * (`outbound_emails`, migração 0076, por `enqueueOutboundEmail`); quem entrega é o fluxo do n8n da ATR, pela caixa
  * aplicativo@atrincorporadora.com.br (detalhes em `docs/email.md`). Até então só se enfileirava o conteúdo (o payload
  * `obra360.pendencia`) na fila do Takt Hub, e o desenho era feito lá: ele foi trazido para cá sem mudar nada (moldura,

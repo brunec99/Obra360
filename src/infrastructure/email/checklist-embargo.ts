@@ -28,7 +28,7 @@ import {
  *
  * O Obra 360 monta o e-mail inteiro (HTML e texto) e o grava na fila própria (`outbound_emails`, migração 0076,
  * por `enqueueOutboundEmail`); quem entrega é o fluxo do n8n da ATR, pela caixa aplicativo@atrincorporadora.com.br
- * ("ATR · Obra 360 (não responda)"). Até a V1.34.2 (14/12/2026) saía pela fila do Takt Hub, com o modelo `obra360.html`.
+ * ("ATR · Obra 360 (não responda)"). Até a V1.37.2 (16/12/2026) saía pela fila do Takt Hub, com o modelo `obra360.html`.
  * Detalhes em `docs/email.md`. A fila aceita até 65000 caracteres de HTML começando por `<!doctype html`, 20000 de
  * texto e assunto de até 200 sem quebra de linha. Mesmas regras do aviso de não conformidade (`checklist-nc.ts`): o
  * endereço vem do Supabase Auth, nenhum endereço nem texto da inspeção vai a log, e o aviso nunca derruba a
@@ -78,7 +78,7 @@ export const embargoRecipientLabel = (person: Pick<ChecklistEmbargoRecipient, 'n
 // ─── Montagem (pura) ────────────────────────────────────────────────────────────────────────────────
 
 /** Rodapé padrão dos e-mails do Obra 360 (o mesmo `RODAPE_OBRA360` dos modelos do Takt Hub, que entregava até
- * 11/12/2026). */
+ * a V1.37.2, de 16/12/2026). */
 const OBRA360_FOOTER = 'Obra 360 · ATR Incorporadora — mensagem automática, não responda.';
 const INSTRUCTION =
   'Corrigir o item e manter o equipamento embargado até a correção. O equipamento volta a ser liberado com uma inspeção sem essa não conformidade.';

@@ -16,7 +16,7 @@ import type { PortfolioData } from '../modules/dashboard/portfolio/types';
  * 3. `domain/weekly-report-render.ts` (`renderWeeklyReport`, puro) desenha o HTML e o texto do e-mail.
  *
  * O Obra 360 monta o e-mail inteiro (regra 13) e o grava na fila de e-mail própria (`outbound_emails`); quem entrega
- * é o fluxo do n8n da ATR, pela caixa aplicativo@ (até 11/12/2026, o Takt Hub, com o modelo `obra360.html`; detalhes
+ * é o fluxo do n8n da ATR, pela caixa aplicativo@ (até a V1.37.2, de 16/12/2026, o Takt Hub, com o modelo `obra360.html`; detalhes
  * em `docs/email.md`). Só tipos. */
 
 // ─── Fontes (o que a leitura do banco entrega) ──────────────────────────────────────────────────────

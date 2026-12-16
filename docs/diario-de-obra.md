@@ -125,8 +125,11 @@ precisamos ter uma empresa coringa".
   manda o e-mail com o endereço dele). Publicada em `913435ecdac6`: a produção regravou a lista às 15h28 (81 linhas)
   e ela continuou lá depois da volta da homologação; o e-mail do dia saiu uma vez só. Como a lista foi refeita, as
   linhas perderam a marca de avisadas: o e-mail do dia seguinte repete essas empresas uma vez.
-- **E-mail** (`src/infrastructure/email/sienge-unlinked-email.ts`, molde `obra360.html` do Takt Hub): no máximo um
-  por pessoa e por dia (chave `obra360.sienge-sem-ligacao:{dia}:{pessoa}`), com as empresas novas de todas as obras
+- **E-mail** (`src/infrastructure/email/sienge-unlinked-email.ts`; desde a V1.37.2, de 16/12/2026, pela fila própria
+  `outbound_emails` e a caixa aplicativo@atrincorporadora.com.br, ver [docs/email.md](email.md); antes, pelo molde
+  `obra360.html` do Takt Hub): no máximo um por pessoa e por dia (chave `obra360.sienge_sem_ligacao:{dia}:{pessoa}`;
+  na fila do Takt Hub era `obra360.sienge-sem-ligacao:…`, porque a fila própria só aceita `_` no tipo), com as
+  empresas novas de todas as obras
   dela, para quem tem a permissão `diario-sem-ligacao-aviso` ("Aviso de empresa sem ligação com o Sienge", grupo
   Planejamento, só aviso) **e** a obra. A empresa fica avisada quando pelo menos uma pessoa recebeu: quem ganhar a
   permissão depois, no mesmo dia, não recebe aquela empresa por e-mail (vê no menu e no Diário). Empresa sem

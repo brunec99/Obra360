@@ -15,7 +15,7 @@ import { enqueueOutboundEmail } from './outbound-email';
  * (17/11/2026, pedido da equipe de SST: "quando algum item não conforme é possível ele comunicar o TST da
  * obra?").
  *
- * Desde a V1.34.2 (14/12/2026) o Obra 360 monta o e-mail inteiro (assunto, HTML e texto, um por pessoa, com o primeiro nome na
+ * Desde a V1.37.2 (16/12/2026) o Obra 360 monta o e-mail inteiro (assunto, HTML e texto, um por pessoa, com o primeiro nome na
  * saudação) e grava na fila própria (`outbound_emails`, migração 0076, por `enqueueOutboundEmail`); quem entrega é o
  * fluxo do n8n da ATR, pela caixa aplicativo@atrincorporadora.com.br (detalhes em `docs/email.md`). Até então só se
  * enfileirava o conteúdo (o payload `obra360.checklist_nc`) na fila do Takt Hub, e o desenho era feito lá: ele foi
@@ -70,7 +70,7 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 /** Assunto e conteúdo do aviso, sem o nome de quem recebe. `null` quando a inspeção não tem não conformidade.
  * Puro: a obra, o equipamento e a origem do endereço vêm de fora.
  *
- * Até a V1.34.2 (14/12/2026) os itens também paravam antes dos 10 se o payload passasse de 3.400 bytes (o teto da fila do Takt
+ * Até a V1.37.2 (16/12/2026) os itens também paravam antes dos 10 se o payload passasse de 3.400 bytes (o teto da fila do Takt
  * era 4096 bytes por payload). A fila do Obra 360 aceita o e-mail pronto até 65.000 caracteres de HTML, e 10 itens no
  * limite de tamanho, mesmo com todo caractere escapado, ficam bem abaixo disso: o corte por bytes saiu. */
 export function checklistNcEmail(

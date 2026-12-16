@@ -263,7 +263,7 @@ export function buildWeeklySummary(input: { week: LocalDate; works: readonly Wee
 
 /** Contrato com o modelo antigo do e-mail no Takt Hub (`supabase/functions/_shared/email-templates.ts`,
  * `PayloadObraResumoSemanal`), de 12/11/2026. Nenhum envio usa mais este payload: desde 01/12/2026 o Obra 360 monta o
- * e-mail inteiro (`weekly-report-render.ts`) e, desde 11/12/2026, o grava na fila própria (`outbound_emails`), entregue
+ * e-mail inteiro (`weekly-report-render.ts`) e, desde a V1.37.2 (16/12/2026), o grava na fila própria (`outbound_emails`), entregue
  * pelo n8n da ATR pela caixa aplicativo@. Chaves curtas porque o payload da fila do Takt tinha teto de 4096 bytes e
  * leva uma linha por obra. */
 export interface WeeklySummaryPayload {
@@ -393,7 +393,7 @@ export function lastClosedWeek(today: LocalDate): LocalDate {
 
 // ─── Situação do envio (regra 11 do relatório semanal, 01/12/2026) ──────────────────────────────────
 
-/** Uma linha automática da fila de e-mail para a pessoa (`outbound_emails` ou, até 11/12/2026, `takt.email_outbox`),
+/** Uma linha automática da fila de e-mail para a pessoa (`outbound_emails` ou, até a V1.37.2 (16/12/2026), `takt.email_outbox`),
  * chave `obra360.resumo_semanal:<segunda>:<id>`. */
 export interface WeeklyDeliveryRow {
   week: LocalDate;

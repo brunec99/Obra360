@@ -685,7 +685,7 @@ as linhas com erro (descrição da nota, item do pedido, em aberto, cada erro), 
 "Nada foi lançado no Sienge…" e o link da visão "Entradas". Nota grande é resumida em etapas até caber. Sem destinatário,
 a divergência fica gravada e a tela avisa que ninguém está marcado.
 
-> **Desde a V1.34.2 (14/12/2026)** este e-mail sai pela caixa aplicativo@atrincorporadora.com.br ("ATR · Obra 360 (não responda)"), pela fila própria do Obra 360 (`outbound_emails`, migração 0076) e o n8n da ATR, e não mais pela fila do Takt Hub. Ver [E-mail pela caixa aplicativo@](email.md).
+> **Desde a V1.37.2 (16/12/2026)** este e-mail sai pela caixa aplicativo@atrincorporadora.com.br ("ATR · Obra 360 (não responda)"), pela fila própria do Obra 360 (`outbound_emails`, migração 0076) e o n8n da ATR, e não mais pela fila do Takt Hub. Ver [E-mail pela caixa aplicativo@](email.md).
 
 #### Banco (`0069_stock_entries.sql`, aplicada no `takt-hub` em 07/12/2026)
 

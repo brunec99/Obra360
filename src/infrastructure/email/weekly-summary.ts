@@ -29,7 +29,7 @@ import { readDashboardExtras } from '../repositories/supabase/dashboard-extras';
 /** Resumo semanal por e-mail (12/11/2026, regras 12 a 20 do modelo): lê a semana no servidor, monta o relatório
  * (desde 01/12/2026 o e-mail inteiro, `domain/weekly-report-render.ts`) e o grava na fila de e-mail do próprio Obra
  * 360 (`outbound_emails`, migração 0076, por `enqueueOutboundEmail`). Quem entrega é o fluxo do n8n da ATR, pela
- * caixa aplicativo@atrincorporadora.com.br ("ATR · Obra 360 (não responda)"); até a V1.34.2 (14/12/2026) era a fila do Takt Hub
+ * caixa aplicativo@atrincorporadora.com.br ("ATR · Obra 360 (não responda)"); até a V1.37.2 (16/12/2026) era a fila do Takt Hub
  * (`takt.email_enqueue`, modelo `obra360.html`). Detalhes em `docs/email.md`. A falha ao gravar não derruba nada: no
  * sábado o agendador tenta de novo no ciclo seguinte; no envio avulso a tela diz que não saiu. O endereço de quem
  * recebe vem do Supabase Auth e nunca vai a log. */
@@ -245,7 +245,7 @@ export async function sendWeeklySummaryTo(input: {
 
 /** A situação do envio automático para cada admin pedido (regra 11): as linhas automáticas dos últimos dois meses,
  * lidas pela chave de idempotência (`obra360.resumo_semanal:2…`: a segunda-feira começa por 2, e o avulso, por
- * `avulso`, fica de fora). Lê a fila própria (`outbound_emails`) e, para o histórico de antes da V1.34.2 (14/12/2026), a do
+ * `avulso`, fica de fora). Lê a fila própria (`outbound_emails`) e, para o histórico de antes da V1.37.2 (16/12/2026), a do
  * Takt Hub (`takt.email_outbox`), só leitura, pela chave de serviço (`loadOutboundRows`). `client` existe para os
  * testes trocarem o banco; a rota não o passa. */
 export async function loadWeeklyDelivery(

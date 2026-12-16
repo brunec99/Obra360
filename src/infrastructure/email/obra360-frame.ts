@@ -1,4 +1,4 @@
-/** Moldura e peças dos e-mails do Obra 360 que até 11/12/2026 o Takt Hub desenhava a partir de um payload (o aviso da
+/** Moldura e peças dos e-mails do Obra 360 que até a V1.37.2 (16/12/2026) o Takt Hub desenhava a partir de um payload (o aviso da
  * Lista de pendência, `pending-email.ts`, e o da não conformidade do checklist, `checklist-nc.ts`). Desde então o
  * Obra 360 monta o e-mail inteiro e grava na fila própria (`outbound_emails`, `outbound-email.ts`); quem entrega é o
  * fluxo do n8n da ATR, pela caixa aplicativo@atrincorporadora.com.br (detalhes em `docs/email.md`).
