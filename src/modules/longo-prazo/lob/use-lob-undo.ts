@@ -2,9 +2,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { emptyUndoStacks, pushBounded, recordUndo, type LobUndoEntry, type LobUndoStacks } from '@/domain/lob-undo';
 
-/** As pilhas de "Desfazer" e "Refazer" da Linha de Balanço (16/12/2026, pedido da Giovanna), uma por cenário: hoje só
- * existe o cronograma oficial (`'oficial'`); a etapa dos cenários passa o id do cenário aberto e cada um guarda a
- * própria pilha. Valem enquanto a tela estiver aberta (trocar de visão ou recarregar zera), até 50 passos cada.
+/** As pilhas de "Desfazer" e "Refazer" da Linha de Balanço (16/12/2026, pedido da Giovanna), uma por cronograma: o
+ * oficial (`'oficial'`) e cada cenário pelo id dele, cada um com a própria pilha (regra 12). Valem enquanto a tela estiver aberta (trocar de visão ou recarregar zera), até 50 passos cada.
  *
  * Os comandos leem uma referência, sempre em dia (o atalho de teclado não pode ler um estado velho); o desenho dos
  * botões lê o estado, que anda junto com ela. */
@@ -12,19 +11,20 @@ export function useLobUndo(scope = 'oficial') {
   const [all, setAll] = useState<Record<string, LobUndoStacks>>({});
   const stacksRef = useRef(all);
   const read = useCallback(() => stacksRef.current[scope] ?? emptyUndoStacks(), [scope]);
-  const write = useCallback(
-    (change: (stacks: LobUndoStacks) => LobUndoStacks) => {
-      const next = { ...stacksRef.current, [scope]: change(stacksRef.current[scope] ?? emptyUndoStacks()) };
-      stacksRef.current = next;
-      setAll(next);
-    },
-    [scope],
-  );
+  const writeTo = useCallback((target: string, change: (stacks: LobUndoStacks) => LobUndoStacks) => {
+    const next = { ...stacksRef.current, [target]: change(stacksRef.current[target] ?? emptyUndoStacks()) };
+    stacksRef.current = next;
+    setAll(next);
+  }, []);
+  const write = useCallback((change: (stacks: LobUndoStacks) => LobUndoStacks) => writeTo(scope, change), [scope, writeTo]);
   const current = all[scope] ?? emptyUndoStacks();
   const api = useMemo(
     () => ({
       /** Um comando novo: entra no topo do desfazer e o refazer se esvazia. */
       record: (entry: LobUndoEntry) => write(stacks => recordUndo(stacks, entry)),
+      /** O mesmo, na pilha de outro cronograma: "Adotar como oficial" é feito com o cenário aberto e entra no Desfazer
+       * do oficial (regra 6). */
+      recordIn: (target: string, entry: LobUndoEntry) => writeTo(target, stacks => recordUndo(stacks, entry)),
       /** Tira o passo do topo do desfazer (ou do refazer) para executar; `undefined` com a pilha vazia. */
       takeUndo: (): LobUndoEntry | undefined => {
         const entry = read().undo.at(-1);
@@ -45,7 +45,7 @@ export function useLobUndo(scope = 'oficial') {
       /** Zera as duas (um comando que o desfazer não cobre mexeu no que os passos antigos supunham). */
       clear: () => write(() => emptyUndoStacks()),
     }),
-    [read, write],
+    [read, write, writeTo],
   );
   return {
     ...api,

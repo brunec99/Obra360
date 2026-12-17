@@ -69,6 +69,8 @@ export interface LobHistoryChanges {
   localId?: string | null;
   dependencyId?: string;
   baselineId?: string;
+  /** Cenário adotado como oficial (16/12/2026). */
+  scenarioId?: string;
   /** Nome no momento da alteração (pacote, local ou linha de base), quando a rota o tinha. */
   name?: string;
   /** Nome de antes, ao renomear. */
@@ -470,6 +472,17 @@ export function buildLobHistoryEntry(
       changes.baselineId = command.baselineId;
       set('name', baselineName(command.baselineId));
       break;
+    case 'set_reference_baseline':
+      // Regra 9: a troca da referência fica no Histórico, com a de antes.
+      changes.baselineId = command.baselineId;
+      set('name', baselineName(command.baselineId));
+      set('previousName', before.baselines?.find(b => b.reference)?.name);
+      break;
+    case 'adopt_scenario':
+      // Os números (criados, alterados, excluídos, mantidos) vêm em `summary` e a foto de antes em `automaticBaseline`.
+      changes.scenarioId = command.scenarioId;
+      set('name', command.name);
+      break;
     case 'save_costs':
       // Só contagens: valor, descrição e código dos itens ficam de fora do histórico.
       changes.costs = {
@@ -777,6 +790,21 @@ export function describeLobHistory(record: LobHistoryRecord, names: LobHistoryNa
         return `Restaurou ${baseline(c.name)}${details([blocksPart(blocks)])}.`;
       case 'delete_baseline':
         return `Excluiu ${baseline(c.name)}.`;
+      case 'set_reference_baseline':
+        return `Tornou ${baseline(c.name)} a referência dos indicadores${str(c.previousName) ? ` (antes: "${str(c.previousName)}")` : ''}.`;
+      case 'adopt_scenario': {
+        const created = num(summary.created);
+        const changed = num(summary.changed);
+        const deleted = num(summary.deleted);
+        const kept = num(summary.keptMeasured);
+        return `Adotou o cenário ${str(c.name) ? `"${str(c.name)}"` : 'excluído'} como oficial${details([
+          changed ? plural(changed, 'bloco mudou', 'blocos mudaram') : undefined,
+          created ? plural(created, 'bloco novo', 'blocos novos') : undefined,
+          deleted ? plural(deleted, 'bloco excluído', 'blocos excluídos') : undefined,
+          num(summary.links) ? plural(num(summary.links), 'ligação alterada', 'ligações alteradas') : undefined,
+          kept ? `${plural(kept, 'bloco medido ficou', 'blocos medidos ficaram')}` : undefined,
+        ])}.`;
+      }
       case 'save_costs': {
         const inserted = num(c.costs?.inserted);
         const updated = num(c.costs?.updated);

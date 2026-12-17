@@ -149,6 +149,8 @@ async function seedWork(db: PGlite, required: Map<string, Columns>, p: string, c
   await insert('lob_activities', { id: `${p}-lact2`, ...block, local_id: `${p}-lloc2` });
   await insert('lob_dependencies', { id: `${p}-ldep`, work_id: w, predecessor_id: `${p}-lact1`, successor_id: `${p}-lact2` });
   await insert('lob_baselines', { id: `${p}-lbase`, work_id: w });
+  // Cenário da Linha de Balanço (0080): sai junto pela chave estrangeira com `on delete cascade`.
+  await insert('lob_scenarios', { id: `${p}-cenario`, work_id: w, name: 'Puxado', created_by: 'u1' });
   await insert('lob_measurements', { id: `${p}-meas`, work_id: w, status: 'closed', closed_at: STAMP });
   await insert('lob_measurement_items', {
     id: `${p}-mitem`,

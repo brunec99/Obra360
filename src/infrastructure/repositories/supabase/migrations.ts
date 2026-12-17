@@ -411,6 +411,14 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
     critical: false,
   },
   {
+    migration: '0080_lob_scenarios_reference',
+    label: 'Linha de Balanço: cenários (cópias do cronograma para testar e adotar) e a linha de base de referência dos indicadores',
+    probe: { kind: 'table', table: 'lob_scenarios' },
+    effect:
+      'O seletor "Cronograma" (cenários) não aparece e o IDP segue a linha de base manual mais recente, como antes; trocar a referência e salvar uma linha de base nova falham.',
+    critical: false,
+  },
+  {
     migration: '0079_lob_link_types_milestones',
     label: 'Linha de Balanço: tipos de ligação (TI, II, TT, IT), marcos (duração zero, num local ou na obra inteira) e prazo do marco',
     probe: { kind: 'column', table: 'lob_dependencies', column: 'link_type' },

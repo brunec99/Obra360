@@ -328,9 +328,10 @@ export function MeasurementsView({ workId }: { workId: string }) {
       </p>
       <p>
         O quadro <strong>IDP por medição</strong> divide o avanço real pelo planejado na data de cada medição salva, contra a linha de base
-        manual mais recente (sem ela, o cronograma atual), no mesmo peso do avanço físico: por custo quando todos os pacotes têm custo,
-        senão pela duração. Com linha de base manual, cada medição mostra também o <strong>{IDP_CURRENT_LABEL}</strong>: o real dividido
-        pelo previsto pelo cronograma atual na mesma data. A cor e a faixa seguem só o IDP da linha de base.
+        de referência (a do cadeado; sem ela, a manual mais recente; sem nenhuma, o cronograma atual), no mesmo peso do avanço físico: por
+        custo quando todos os pacotes têm custo, senão pela duração. Com linha de base manual, cada medição mostra também o{' '}
+        <strong>{IDP_CURRENT_LABEL}</strong>: o real dividido pelo previsto pelo cronograma atual na mesma data. A cor e a faixa seguem só o
+        IDP da linha de base.
       </p>
     </HelpNote>
   );

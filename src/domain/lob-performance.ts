@@ -189,13 +189,17 @@ export const weightingLabel = (mode: LobWeighting) => (mode === 'cost' ? 'peso p
 
 // ─── Planejado pela linha de base ───────────────────────────────────────────────
 
-/** A linha de base do IDP (regra 4): a escolhida; sem escolha, a manual mais recente; sem manual,
- * nenhuma (o planejado sai do cronograma atual). */
+/** A linha de base do IDP (regra 4): a escolhida; sem escolha, a **referência dos indicadores** (16/12/2026, regra 9
+ * do modelo da Giovanna, migração 0080: a travada com cadeado); sem referência marcada, a manual mais recente, como
+ * antes; sem manual, nenhuma (o planejado sai do cronograma atual). Na virada a 0080 marca como referência a manual
+ * mais recente de cada obra, então nenhum número muda. */
 export function performanceBaseline(baselines: readonly LobBaseline[], chosenId?: LobId): LobBaseline | undefined {
   if (chosenId) {
     const chosen = baselines.find(b => b.id === chosenId);
     if (chosen) return chosen;
   }
+  const reference = baselines.find(b => b.reference);
+  if (reference) return reference;
   let best: LobBaseline | undefined;
   for (const b of baselines) if (!b.automatic && (!best || b.createdAt > best.createdAt)) best = b;
   return best;
@@ -250,7 +254,7 @@ export interface LobPerformance {
   status: LobPerformanceStatus;
   weights: LobWeights;
   /** A linha de base de onde saiu o planejado; ausente = cronograma atual. */
-  baseline?: Pick<LobBaseline, 'id' | 'name' | 'automatic' | 'createdAt'>;
+  baseline?: Pick<LobBaseline, 'id' | 'name' | 'automatic' | 'createdAt' | 'reference'>;
   /** A última medição fechada (regra 3); ausente sem medição fechada. */
   point?: LobPerformancePoint;
   /** Uma por medição fechada, da mais antiga à mais nova (visão Medições). */
@@ -296,7 +300,15 @@ function pointOf(
 export function lobPerformance(data: PerformanceData, options: { baselineId?: LobId } = {}): LobPerformance {
   const weights = lobWeights(data.services, data.activities, data.costs);
   const chosen = performanceBaseline(data.baselines, options.baselineId);
-  const baseline = chosen ? { id: chosen.id, name: chosen.name, automatic: chosen.automatic, createdAt: chosen.createdAt } : undefined;
+  const baseline = chosen
+    ? {
+        id: chosen.id,
+        name: chosen.name,
+        automatic: chosen.automatic,
+        createdAt: chosen.createdAt,
+        ...(chosen.reference ? { reference: true } : {}),
+      }
+    : undefined;
   const base = { weights, ...(baseline ? { baseline } : {}) };
   if (!data.activities.length) return { status: 'no-blocks', ...base, series: [] };
   const closed = closedMeasurements(data.measurements);

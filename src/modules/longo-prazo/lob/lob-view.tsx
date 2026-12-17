@@ -49,6 +49,7 @@ import {
   removeSlackPreview,
   workdayDelta,
   type LobActivity,
+  type LobBaseline,
   type LobCalendar,
   type LobCommand,
   type LobData,
@@ -82,6 +83,7 @@ import {
   type LobPerformance,
 } from '@/domain/lob-performance';
 import { lobCriticalPath } from '@/domain/lob-critical';
+import { compareScenario } from '@/domain/lob-scenario';
 import { addDays, isLocalDate } from '@/domain/long-term-plan';
 import { isLobScheduleCommand } from '@/application/use-cases/lob-commands';
 import { useDeveloper, useModules, usePlanning } from '@/modules/planejamento/planning-provider';
@@ -94,6 +96,8 @@ import { HelpNote } from '@/modules/layout/help-note';
 import { formatDate, workPath } from '@/shared/format';
 import { useLob, type LobFullResult, type LobSync } from './lob-api';
 import { useLobUndo } from './use-lob-undo';
+import { useLobScenarios } from './lob-scenarios-api';
+import { LobScenarioBar } from './lob-scenario-bar';
 import { LobChart, type LobZoom } from './lob-chart';
 import { CRITICAL_COLOR, WHOLE_WORK_NAME, ZOOM_SCALE_MAX, ZOOM_SCALE_MIN, ZOOM_SCALE_STEP, signedWorkdays } from './lob-model';
 import { LobTable } from './lob-table';
@@ -519,15 +523,23 @@ function IdpCard({
   costsHref,
   readOnly,
   costsUnavailable,
+  referenceNote,
 }: {
   performance: LobPerformance;
   costsHref: string;
   readOnly: boolean;
   costsUnavailable: boolean;
+  /** Regra 10 dos cenários (16/12/2026): a linha de base do seletor não é a referência dos indicadores. */
+  referenceNote?: ReactNode;
 }) {
   const { status, point, weights } = performance;
   const weight = weightingLabel(weights.mode);
-  const note = <IdpWeightNote performance={performance} costsHref={costsHref} readOnly={readOnly} costsUnavailable={costsUnavailable} />;
+  const note = (
+    <>
+      <IdpWeightNote performance={performance} costsHref={costsHref} readOnly={readOnly} costsUnavailable={costsUnavailable} />
+      {referenceNote}
+    </>
+  );
   if (status === 'ok' && point?.idp !== undefined) {
     const tone = idpTone(point.idp);
     return (
@@ -592,7 +604,18 @@ function LobViewInner({ workId }: { workId: string }) {
   const confirm = useConfirm();
   const { toast } = useToast();
   const searchParams = useSearchParams();
-  const { state, sync, reload, execute, dispatch } = useLob(workId);
+  // Cenários (16/12/2026, pedido da Giovanna): a sessão do oficial fica sempre aberta (a comparação e "Adotar como
+  // oficial" leem e gravam nela); a do cenário só existe com um aberto. A tela inteira trabalha na sessão ativa.
+  const [scenarioId, setScenarioId] = useState<string>();
+  const official = useLob(workId);
+  const scenarioSession = useLob(workId, scenarioId, !!scenarioId);
+  const { state, sync, reload, execute, dispatch } = scenarioId ? scenarioSession : official;
+  const scenarios = useLobScenarios(workId);
+  const scenarioList = scenarios.state.status === 'ready' ? scenarios.state.scenarios : [];
+  const activeScenario = scenarioId ? scenarioList.find(s => s.id === scenarioId) : undefined;
+  const officialData = official.state.status === 'ready' ? official.state.data : undefined;
+  /** "Comparar com o oficial" (regra 5): ligado ao abrir o cenário. */
+  const [compare, setCompare] = useState(true);
 
   const [hiddenServiceIds, setHiddenServiceIds] = useState<ReadonlySet<string>>(() => new Set());
   const [localFilter, setLocalFilter] = useState<ReadonlySet<string>>(); // indefinido = todos
@@ -623,8 +646,8 @@ function LobViewInner({ workId }: { workId: string }) {
   // depois de "Agora não"; sai do endereço como o `?lancar=`.
   const syncParam = searchParams.get('atualizar') ?? undefined;
   const [todayToken, setTodayToken] = useState(0);
-  // Desfazer e refazer (16/12/2026): uma pilha de cada lado, hoje só a do cronograma oficial.
-  const undoStacks = useLobUndo();
+  // Desfazer e refazer (16/12/2026): uma pilha de cada lado por cronograma, a do oficial e a de cada cenário (regra 12).
+  const undoStacks = useLobUndo(scenarioId ?? 'oficial');
   const [busy, setBusy] = useState(false);
   /** O que o arrasto move: o pacote inteiro (padrão) ou só o bloco (25/11/2026). */
   const [dragMode, setDragMode] = useState<DragMode>('package');
@@ -647,10 +670,41 @@ function LobViewInner({ workId }: { workId: string }) {
 
   const ready = context.state === 'ready' ? context : undefined;
   const actor = ready?.planning.data.users.find(u => u.id === ready.actorId);
-  const readOnly = !actor || actor.role === 'viewer';
+  const canEditLob = !!actor && actor.role !== 'viewer';
+  // Cenário adotado fica só para leitura (regra 8).
+  const readOnly = !canEditLob || !!activeScenario?.adoptedAt;
+  const inScenario = !!scenarioId;
   const today: LocalDate = ready?.planning.today ?? new Date().toISOString().slice(0, 10);
   const data = state.status === 'ready' ? state.data : undefined;
   const actorId = ready?.actorId;
+  // Cenário contra o oficial (regras 4 e 5): término, blocos mudados e marcos, e o tracejado no gráfico, que usa o
+  // mesmo desenho da linha de base com as datas do oficial de agora.
+  const comparison = useMemo(
+    () => (inScenario && officialData && data ? compareScenario(officialData, data) : undefined),
+    [inScenario, officialData, data],
+  );
+  const officialGhost = useMemo<LobBaseline | undefined>(
+    () =>
+      inScenario && compare && officialData
+        ? {
+            id: 'oficial',
+            workId,
+            name: 'Oficial',
+            automatic: true,
+            createdBy: '',
+            createdAt: '',
+            snapshot: officialData.activities.map(a => ({
+              activityId: a.id,
+              serviceId: a.serviceId,
+              localId: a.localId,
+              start: a.start,
+              durationDays: a.durationDays,
+              finish: activityFinish(a, officialData.calendar),
+            })),
+          }
+        : undefined,
+    [inScenario, compare, officialData, workId],
+  );
   // "Histórico" relê a lista a cada gravação que termina (a fila esvaziou). Estado derivado do render
   // anterior, como em `useStable` no gráfico: sem efeito, sem desenho a mais.
   const [historyToken, setHistoryToken] = useState(0);
@@ -787,7 +841,7 @@ function LobViewInner({ workId }: { workId: string }) {
     workId,
     data,
     today,
-    enabled: !readOnly && !!data,
+    enabled: !readOnly && !!data && !inScenario,
     forcedFlowId: syncParam,
     onNotice: text => toast({ title: text }),
   });
@@ -1022,6 +1076,11 @@ function LobViewInner({ workId }: { workId: string }) {
         <button type="button" className="button-ghost mt-4" onClick={reload}>
           Tentar de novo
         </button>
+        {inScenario && (
+          <button type="button" className="button-ghost ml-2 mt-4" onClick={() => setScenarioId(undefined)}>
+            Voltar ao oficial
+          </button>
+        )}
       </div>
     );
   if (state.status === 'unavailable')
@@ -1068,6 +1127,63 @@ function LobViewInner({ workId }: { workId: string }) {
   const visibleLocals = localFilter ? locals.filter(l => localFilter.has(l.id)).length : locals.length;
   const base = workPath(workId, 'longo-prazo');
   const costsHref = `${base}?visao=custos`;
+
+  // ─── Cenários (16/12/2026, modelo aprovado da Giovanna, regras 1 a 8) ───────────────────────────────────
+  /** Troca de cronograma: o que estava selecionado, marcado ou aberto era do anterior. */
+  const openScenario = (id: string | undefined) => {
+    setSelectedId(undefined);
+    setDetailsOpen(false);
+    setMarked(new Set());
+    setPanel(undefined);
+    setCompare(true);
+    setScenarioId(id);
+  };
+  const createScenario = async (name: string) => {
+    const created = await scenarios.create(name);
+    openScenario(created.id);
+    toast({ title: `Cenário “${created.name}” criado`, description: 'Cópia do oficial de agora. O que mudar aqui não mexe no oficial.' });
+  };
+  const deleteScenario = async (id: string) => {
+    await scenarios.remove(id);
+    if (id === scenarioId) openScenario(undefined);
+    toast({ title: 'Cenário excluído', description: 'O oficial não mudou.' });
+  };
+  /** Regras 6 e 7: grava no oficial numa vez só, com a linha de base automática antes; o passo entra no Desfazer do
+   * oficial, para onde a tela volta. */
+  const adoptScenario = async (id: string) => {
+    const scenario = scenarioList.find(s => s.id === id);
+    if (!officialData || !scenario) throw new Error('O oficial ainda está carregando. Tente de novo.');
+    const command: LobCommand = { type: 'adopt_scenario', workId, scenarioId: id, name: scenario.name };
+    const before = officialData;
+    const response = await official.execute(command);
+    if (response?.available) {
+      const entry = lobUndoEntry(before, response, lobUndoLabel(command, before, response), response.touched);
+      if (entry) undoStacks.recordIn('oficial', entry);
+    }
+    await scenarios.reload();
+    openScenario(undefined);
+    const r = response?.available ? response : undefined;
+    const parts = [
+      r?.changed ? plural(r.changed, 'bloco com data nova', 'blocos com data nova') : '',
+      r?.created ? plural(r.created, 'bloco novo', 'blocos novos') : '',
+      r?.deleted ? plural(r.deleted, 'bloco excluído', 'blocos excluídos') : '',
+      r?.keptMeasured ? `${plural(r.keptMeasured, 'bloco medido ficou', 'blocos medidos ficaram')} (medido não se exclui)` : '',
+      r?.skipped ? `${plural(r.skipped, 'item não coube', 'itens não couberam')} (o oficial mudou depois da cópia)` : '',
+    ].filter(Boolean);
+    toast({
+      title: `Cenário “${scenario.name}” adotado como oficial`,
+      description: `${parts.length ? `${parts.join(', ')}. ` : ''}A linha de base automática “Antes de adotar o cenário ${scenario.name}” guarda o oficial de antes. Ctrl+Z desfaz.`,
+      duration: 12000,
+    });
+  };
+  // Regra 10: o seletor escolheu uma linha de base que não é a referência dos indicadores.
+  const referenceBaseline = data.baselines.find(b => b.reference);
+  const referenceNote =
+    baseline && referenceBaseline && baseline.id !== referenceBaseline.id ? (
+      <span className="mt-1 block font-semibold text-warning">
+        Comparando com “{baseline.name}”, não com a referência “{referenceBaseline.name}” (a dos dashboards, do PDF e da Claudia).
+      </span>
+    ) : undefined;
   // As folhas da impressão (regras 3 a 11) saem do que está na tela: filtros de serviço e local, período,
   // linha de base escolhida e "Caminho crítico".
   const printSheets = (() => {
@@ -1095,7 +1211,7 @@ function LobViewInner({ workId }: { workId: string }) {
       <LobPrint
         title={`Linha de Balanço${work ? ` · ${work.name}${work.code ? ` (${work.code})` : ''}` : ''}`}
         subtitle={[
-          'Cronograma de longo prazo',
+          activeScenario ? `Cenário “${activeScenario.name}” (não é o oficial)` : 'Cronograma de longo prazo',
           periodText(chart.window, !!range),
           baseline ? `comparada com a linha de base “${baseline.name}”` : 'sem linha de base escolhida',
         ].join(' · ')}
@@ -1547,6 +1663,28 @@ function LobViewInner({ workId }: { workId: string }) {
     <section aria-label="Linha de Balanço" className="space-y-4">
       {/* Ações da obra. Os controles de visualização (filtros, zoom, trava, caminho crítico e tabela)
           ficam no cabeçalho do quadro do gráfico, mais abaixo (16/11/2026, retorno do Atmos). */}
+      {/* Cronograma: oficial ou um cenário (16/12/2026). Sem a migração 0080, nada aparece. */}
+      {scenarios.state.status === 'ready' && (
+        <div data-tour="longo-lob-cenarios">
+          <LobScenarioBar
+            scenarios={scenarioList}
+            activeId={scenarioId}
+            onSelect={openScenario}
+            canEdit={canEditLob}
+            actorId={actorId}
+            isAdmin={actor?.role === 'admin'}
+            comparison={comparison}
+            localName={localName}
+            compare={compare}
+            onCompareChange={setCompare}
+            onCreate={createScenario}
+            onRename={scenarios.rename}
+            onDelete={deleteScenario}
+            onAdopt={adoptScenario}
+            busy={busy || sync === 'saving' || official.sync === 'saving'}
+          />
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Ações da Linha de Balanço">
         {!readOnly && (
           <button data-tour="longo-lob-lancar" type="button" className="button" disabled={busy} onClick={() => openLaunch()}>
@@ -1569,33 +1707,40 @@ function LobViewInner({ workId }: { workId: string }) {
             <SquarePlus size={15} aria-hidden /> Nova tarefa
           </button>
         )}
-        <Link data-tour="longo-lob-nova-medicao" href={`${base}?visao=medicoes`} className="button-secondary">
-          <Ruler size={15} aria-hidden /> Nova medição
-        </Link>
+        {/* Medição, custos, linhas de base, locais e Histórico ficam só no oficial (regra 2 dos cenários). */}
+        {!inScenario && (
+          <Link data-tour="longo-lob-nova-medicao" href={`${base}?visao=medicoes`} className="button-secondary">
+            <Ruler size={15} aria-hidden /> Nova medição
+          </Link>
+        )}
         {/* Custos por pacote (11/11/2026): o selo diz quantos pacotes com blocos já têm custo (regra 6). */}
-        <Link
-          data-tour="longo-lob-custos"
-          href={costsHref}
-          className="button-ghost"
-          title={
-            performance.weights.servicesWithBlocks.length
-              ? `${withCost} de ${plural(performance.weights.servicesWithBlocks.length, 'pacote com blocos tem', 'pacotes com blocos têm')} custo apropriado`
-              : 'Custos por pacote de serviço: o peso do IDP'
-          }
-        >
-          <Coins size={15} aria-hidden /> Custos
-          {performance.weights.servicesWithBlocks.length > 0 && (
-            <span
-              className={`badge-muted px-2 py-0 tabular-nums ${performance.weights.fallback === 'missing' ? 'border-warning-ring bg-warning-soft text-warning' : ''}`}
-            >
-              {withCost}/{performance.weights.servicesWithBlocks.length}
-            </span>
-          )}
-        </Link>
-        <button data-tour="longo-lob-linha-base" type="button" className="button-ghost" onClick={() => setPanel('baselines')}>
-          <Flag size={15} aria-hidden /> {readOnly ? 'Linhas de base' : 'Salvar linha de base'}
-          {data.baselines.length > 0 && <span className="badge-muted px-2 py-0">{data.baselines.length}</span>}
-        </button>
+        {!inScenario && (
+          <Link
+            data-tour="longo-lob-custos"
+            href={costsHref}
+            className="button-ghost"
+            title={
+              performance.weights.servicesWithBlocks.length
+                ? `${withCost} de ${plural(performance.weights.servicesWithBlocks.length, 'pacote com blocos tem', 'pacotes com blocos têm')} custo apropriado`
+                : 'Custos por pacote de serviço: o peso do IDP'
+            }
+          >
+            <Coins size={15} aria-hidden /> Custos
+            {performance.weights.servicesWithBlocks.length > 0 && (
+              <span
+                className={`badge-muted px-2 py-0 tabular-nums ${performance.weights.fallback === 'missing' ? 'border-warning-ring bg-warning-soft text-warning' : ''}`}
+              >
+                {withCost}/{performance.weights.servicesWithBlocks.length}
+              </span>
+            )}
+          </Link>
+        )}
+        {!inScenario && (
+          <button data-tour="longo-lob-linha-base" type="button" className="button-ghost" onClick={() => setPanel('baselines')}>
+            <Flag size={15} aria-hidden /> {readOnly ? 'Linhas de base' : 'Salvar linha de base'}
+            {data.baselines.length > 0 && <span className="badge-muted px-2 py-0">{data.baselines.length}</span>}
+          </button>
+        )}
         <button
           data-tour="longo-lob-atrasos"
           type="button"
@@ -1624,15 +1769,17 @@ function LobViewInner({ workId }: { workId: string }) {
           )}
         </button>
         {/* Histórico das alterações gravadas (25/11/2026). */}
-        <button
-          data-tour="lob-history"
-          type="button"
-          className="button-ghost"
-          title="As alterações gravadas nesta Linha de Balanço"
-          onClick={() => setPanel('history')}
-        >
-          <History size={15} aria-hidden /> Histórico
-        </button>
+        {!inScenario && (
+          <button
+            data-tour="lob-history"
+            type="button"
+            className="button-ghost"
+            title="As alterações gravadas nesta Linha de Balanço"
+            onClick={() => setPanel('history')}
+          >
+            <History size={15} aria-hidden /> Histórico
+          </button>
+        )}
         <span className="flex-1" />
         {!readOnly && <SaveStatus sync={sync} />}
         {/* Desfazer e Refazer (16/12/2026): o botão diz o que volta; o texto inteiro fica na dica e no leitor de tela. */}
@@ -1669,18 +1816,20 @@ function LobViewInner({ workId }: { workId: string }) {
         <Popover tourId="longo-lob-mais" label={<MoreHorizontal size={16} aria-hidden />} ariaLabel="Mais ações" align="end">
           {close => (
             <div role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                className={menuItem}
-                onClick={() => {
-                  close();
-                  setPanel('locals');
-                }}
-              >
-                <Building2 size={15} aria-hidden /> Locais da obra
-              </button>
-              {!readOnly && (
+              {!inScenario && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={menuItem}
+                  onClick={() => {
+                    close();
+                    setPanel('locals');
+                  }}
+                >
+                  <Building2 size={15} aria-hidden /> Locais da obra
+                </button>
+              )}
+              {!readOnly && !inScenario && (
                 <button
                   type="button"
                   role="menuitem"
@@ -1791,9 +1940,17 @@ function LobViewInner({ workId }: { workId: string }) {
           </p>
           <p>
             O <strong>IDP</strong> (desempenho de prazo) é o avanço real ÷ o planejado na última medição fechada, contra a linha de base
-            escolhida (sem escolha, a manual mais recente): 1,00 ou mais está em dia, abaixo de 0,90 atrasado. Com o custo de todos os
-            pacotes apropriado em <strong>Custos</strong>, ele e o avanço físico passam a pesar pelo custo; até lá, pela duração. O custo
-            indireto (itens sem pacote) entra em partes iguais entre os pacotes com blocos.
+            escolhida (sem escolha, a <strong>referência dos indicadores</strong>, a do cadeado em Linhas de base): 1,00 ou mais está em
+            dia, abaixo de 0,90 atrasado. Com o custo de todos os pacotes apropriado em <strong>Custos</strong>, ele e o avanço físico
+            passam a pesar pelo custo; até lá, pela duração. O custo indireto (itens sem pacote) entra em partes iguais entre os pacotes com
+            blocos.
+          </p>
+          <p>
+            Em <strong>Cronograma</strong>, <strong>Novo cenário</strong> copia o oficial para testar outra sequência sem mexer nele: no
+            cenário valem datas, durações, ligações, lançamentos, marcos e o calendário; medição, custos, locais e linhas de base ficam no
+            oficial. O tracejado mostra onde cada bloco está no oficial, e a barra compara o término e os marcos.{' '}
+            <strong>Adotar como oficial</strong> leva as datas do cenário para o oficial numa gravação só, depois de guardar uma linha de
+            base automática; bloco medido nunca é excluído. Indicadores, dashboards, PDF e Claudia seguem sempre o oficial.
           </p>
         </HelpNote>
       </div>
@@ -1867,51 +2024,61 @@ function LobViewInner({ workId }: { workId: string }) {
             )
           }
         />
-        <StatCard
-          label="Avanço físico"
-          value={physical !== undefined ? pct(physical) : '—'}
-          hint={
-            planned !== undefined ? (
-              <>
-                <span className="block tabular-nums" data-testid="avanco-previsto">
-                  <span className={behind ? 'font-semibold text-danger' : undefined}>Previsto até hoje {pct(planned)}</span> pelo cronograma
-                  atual
-                </span>
-                <span className="block tabular-nums" data-testid="avanco-linha-de-base">
-                  {baselinePlanned !== undefined && baselineGap !== undefined && performance.baseline ? (
-                    <>
-                      Linha de base até hoje <b className="text-slate-700">{pct(baselinePlanned)}</b> (“{performance.baseline.name}”) ·{' '}
-                      <span
-                        className={
-                          baselineGap < -0.05 ? 'font-semibold text-danger' : baselineGap > 0.05 ? 'font-semibold text-success' : undefined
-                        }
-                      >
-                        {Math.abs(baselineGap) < 0.05
-                          ? 'em linha'
-                          : `${baselineGap > 0 ? '+' : '−'}${Math.abs(baselineGap).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} pp`}
-                      </span>
-                    </>
-                  ) : (
-                    'Linha de base até hoje: nenhuma linha de base manual (escolha uma no seletor “Linha de base”)'
-                  )}
-                </span>
-                <span className="block">
-                  {plural(lateActivities.length, 'bloco atrasado', 'blocos atrasados')} · {weightLabel}
-                </span>
-              </>
-            ) : (
-              'sem blocos ainda'
-            )
-          }
-        />
-        <div data-tour="longo-lob-idp" className="grid">
-          <IdpCard
-            performance={performance}
-            costsHref={costsHref}
-            readOnly={readOnly}
-            costsUnavailable={state.status === 'ready' && state.costAccess === 'unavailable'}
+        {/* Avanço e IDP saem só do oficial (regra 4): no cenário, a barra de cima compara as datas. */}
+        {!inScenario && (
+          <StatCard
+            label="Avanço físico"
+            value={physical !== undefined ? pct(physical) : '—'}
+            hint={
+              planned !== undefined ? (
+                <>
+                  <span className="block tabular-nums" data-testid="avanco-previsto">
+                    <span className={behind ? 'font-semibold text-danger' : undefined}>Previsto até hoje {pct(planned)}</span> pelo
+                    cronograma atual
+                  </span>
+                  <span className="block tabular-nums" data-testid="avanco-linha-de-base">
+                    {baselinePlanned !== undefined && baselineGap !== undefined && performance.baseline ? (
+                      <>
+                        Linha de base até hoje <b className="text-slate-700">{pct(baselinePlanned)}</b> (“{performance.baseline.name}”) ·{' '}
+                        <span
+                          className={
+                            baselineGap < -0.05
+                              ? 'font-semibold text-danger'
+                              : baselineGap > 0.05
+                                ? 'font-semibold text-success'
+                                : undefined
+                          }
+                        >
+                          {Math.abs(baselineGap) < 0.05
+                            ? 'em linha'
+                            : `${baselineGap > 0 ? '+' : '−'}${Math.abs(baselineGap).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} pp`}
+                        </span>
+                      </>
+                    ) : (
+                      'Linha de base até hoje: nenhuma linha de base manual (escolha uma no seletor “Linha de base”)'
+                    )}
+                  </span>
+                  <span className="block">
+                    {plural(lateActivities.length, 'bloco atrasado', 'blocos atrasados')} · {weightLabel}
+                  </span>
+                </>
+              ) : (
+                'sem blocos ainda'
+              )
+            }
           />
-        </div>
+        )}
+        {!inScenario && (
+          <div data-tour="longo-lob-idp" className="grid">
+            <IdpCard
+              performance={performance}
+              costsHref={costsHref}
+              readOnly={readOnly}
+              costsUnavailable={state.status === 'ready' && state.costAccess === 'unavailable'}
+              referenceNote={referenceNote}
+            />
+          </div>
+        )}
       </div>
 
       {/* Atividade selecionada: acima do gráfico, para não tomar a lateral dele (11/11/2026) */}
@@ -2079,12 +2246,16 @@ function LobViewInner({ workId }: { workId: string }) {
             id="lob-baseline"
             className="field w-auto max-w-[16rem] py-2"
             value={baselineId}
+            disabled={!!officialGhost}
+            title={
+              officialGhost ? 'O gráfico compara com o oficial. Desligue “Comparar com o oficial” para ver uma linha de base.' : undefined
+            }
             onChange={event => setBaselineId(event.target.value)}
           >
-            {/* Vazio = nada no gráfico; o IDP cai na regra 4 (manual mais recente) e diz qual usa na dica. */}
+            {/* Vazio = nada no gráfico; o IDP cai na regra 4 (a referência, a do cadeado) e diz qual usa na dica. */}
             <option value="">
               {defaultIdpBaseline
-                ? `Linha de base: nenhuma no gráfico (IDP e datas: “${defaultIdpBaseline.name}”)`
+                ? `Linha de base: nenhuma no gráfico (IDP e datas: ${defaultIdpBaseline.reference ? 'referência ' : ''}“${defaultIdpBaseline.name}”)`
                 : 'Linha de base: nenhuma'}
             </option>
             {[...data.baselines]
@@ -2092,7 +2263,7 @@ function LobViewInner({ workId }: { workId: string }) {
               .map(b => (
                 <option key={b.id} value={b.id}>
                   {b.name}
-                  {b.automatic ? ' (automática)' : ''}
+                  {b.reference ? ' (referência)' : b.automatic ? ' (automática)' : ''}
                 </option>
               ))}
           </select>
@@ -2292,7 +2463,8 @@ function LobViewInner({ workId }: { workId: string }) {
             today={today}
             percents={percents}
             measurementDates={measurementDates}
-            baseline={baseline}
+            baseline={officialGhost ?? baseline}
+            compareOfficial={!!officialGhost}
             hiddenServiceIds={hiddenServiceIds}
             visibleLocalIds={localFilter}
             range={range}

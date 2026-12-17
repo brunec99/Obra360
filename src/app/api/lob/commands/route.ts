@@ -31,6 +31,16 @@ import { recordLobHistory } from '@/infrastructure/repositories/supabase/lob-his
 import { buildLobHistoryEntry } from '@/application/use-cases/lob-history';
 import { commandContext } from '@/infrastructure/clock';
 import { logRouteError } from '@/infrastructure/log';
+import {
+  getLobScenario,
+  LobScenarioConflictError,
+  markLobScenarioAdopted,
+  releaseLobScenarioAdoption,
+  LobScenariosUnavailableError,
+  saveLobScenarioDocument,
+} from '@/infrastructure/repositories/supabase/lob-scenario-repository';
+import { applyScenarioWrite, checkScenarioCommand, isLobScenarioError, scenarioData, type ScenarioWrite } from '@/domain/lob-scenario';
+import type { User } from '@/domain/entities';
 
 export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'no-store' };
@@ -59,6 +69,80 @@ async function recordHistory(
   }
 }
 
+/** Só as tabelas que o cenário guarda (blocos, ligações, serviços e lançamentos criados nele) e o calendário; a
+ * linha de base automática que alguns comandos gravam antes fica de fora (linha de base é só do oficial, regra 2). Se
+ * o comando mexesse em qualquer outra coisa (medição, custos, locais), recusa: não vale no cenário. */
+function scenarioWrite(mutation: LobMutation): ScenarioWrite {
+  const others = ['locals', 'measurements', 'items', 'photos', 'costs'] as const;
+  if (
+    others.some(t => mutation.insert[t].length || mutation.update[t].length || mutation.delete[t].length) ||
+    mutation.update.baselines.length ||
+    mutation.delete.baselines.length ||
+    mutation.removeFiles.length
+  )
+    throw new ScenarioRouteError('Esta alteração vale só no oficial. Volte ao oficial para fazê-la.');
+  const pick = (set: LobMutation['insert']) => ({
+    activities: set.activities,
+    dependencies: set.dependencies,
+    services: set.services,
+    launches: set.launches,
+  });
+  return {
+    insert: pick(mutation.insert),
+    update: pick(mutation.update),
+    delete: {
+      activities: mutation.delete.activities,
+      dependencies: mutation.delete.dependencies,
+      services: mutation.delete.services,
+      launches: mutation.delete.launches,
+    },
+    ...(mutation.calendar ? { calendar: mutation.calendar.value } : {}),
+  };
+}
+class ScenarioRouteError extends Error {}
+
+/** Um comando DENTRO de um cenário (16/12/2026, regras 2 e 4 do modelo da Giovanna): o mesmo planejador roda sobre a
+ * obra vista pelo cenário (`scenarioData`), e o que ele gravaria no banco vai para o documento do cenário, com a trava
+ * de revisão. Nada do oficial muda, nada entra no Histórico do oficial. Responde como a rota responde ao oficial: os
+ * blocos gravados nos comandos de datas e, nos demais, a obra inteira vista pelo cenário. */
+async function runInScenario(scenarioId: string, command: LobCommand, target: ReturnType<typeof lobCommandTarget>, profile: User) {
+  const scenario = await getLobScenario(scenarioId);
+  if (!scenario || !profile.workIds.includes(scenario.workId)) return responseError('Cenário não encontrado. Recarregue a página.', 404);
+  if (scenario.adoptedAt) return responseError('Este cenário já foi adotado e fica só para leitura.', 400);
+  if ('workId' in target && target.workId !== scenario.workId) return responseError('Você não tem acesso a esta obra.', 403);
+  try {
+    checkScenarioCommand(command, ['revert_changes']);
+  } catch (error) {
+    return responseError(error instanceof Error ? error.message : 'Esta alteração vale só no oficial.', 400);
+  }
+  const extras: LobExtras = {};
+  if (command.type === 'launch_flow' || command.type === 'sync_flow') extras.flow = (await getFlow(command.flowId)) ?? undefined;
+  const { data: official } = await loadLobWithCosts(scenario.workId);
+  const view = scenarioData(official, scenario);
+  const context = commandContext(profile.id);
+  let mutation: LobMutation;
+  let document;
+  try {
+    mutation = planLobCommand(view, command, context, extras);
+    if (mutation.workId !== scenario.workId) return responseError('Você não tem acesso a esta obra.', 403);
+    document = applyScenarioWrite(official, scenario.document, scenarioWrite(mutation));
+  } catch (error) {
+    if (isLobCommandError(error) || isLobScenarioError(error) || error instanceof ScenarioRouteError)
+      return responseError((error as Error).message, 400);
+    throw error;
+  }
+  const revision = await saveLobScenarioDocument(scenario, document, profile.id, context.now);
+  if (isLobScheduleCommand(command)) {
+    const body: LobScheduleResponse = { available: true, partial: true, activities: mutation.update.activities };
+    return NextResponse.json({ ...body, scenarioRevision: revision }, { headers });
+  }
+  const fresh = await withSignedUrls(scenarioData(official, { document }));
+  const extra = mutation.summary ?? {};
+  // As linhas que o comando gravou, como no oficial: o Desfazer do cenário guarda só elas (pilha própria, regra 12).
+  const touched = lobMutationTouched(mutation);
+  return NextResponse.json({ available: true, ...fresh, ...extra, costAccess: 'full', touched, scenarioRevision: revision }, { headers });
+}
+
 /** Um comando por requisição: descobre a obra, confere o acesso, aplica as regras
  * (`planLobCommand`) sobre os dados atuais, grava e devolve a obra já atualizada. Consulta não chega
  * aqui, então os custos voltam sempre em reais (`costAccess: 'full'`), ou `'unavailable'` sem a 0044.
@@ -76,14 +160,22 @@ export async function POST(request: Request) {
 
   let command: LobCommand;
   let target: ReturnType<typeof lobCommandTarget>;
+  let scenarioId: string | undefined;
   try {
-    command = parseLobCommand(await request.json().catch(() => null));
+    const raw: unknown = await request.json().catch(() => null);
+    // Cenário (16/12/2026): o comando vem com `scenarioId` ao lado dos campos dele.
+    const id = raw && typeof raw === 'object' ? (raw as { scenarioId?: unknown }).scenarioId : undefined;
+    scenarioId = typeof id === 'string' && id ? id : undefined;
+    command = parseLobCommand(raw);
     target = lobCommandTarget(command);
+    // "Adotar como oficial" leva o id do cenário no próprio comando, mas grava no oficial.
+    if (command.type === 'adopt_scenario') scenarioId = undefined;
   } catch (error) {
     return responseError(error instanceof Error ? error.message : 'Comando inválido.', 400);
   }
 
   try {
+    if (scenarioId) return await runInScenario(scenarioId, command, target, profile);
     const workId = 'workId' in target ? target.workId : await findWorkIdForEntity(target.table, target.id);
     if (!workId) return responseError('Registro não encontrado. Recarregue a página.', 404);
     if (!profile.workIds.includes(workId)) return responseError('Você não tem acesso a esta obra.', 403);
@@ -91,6 +183,13 @@ export async function POST(request: Request) {
     const extras: LobExtras = {};
     if (command.type === 'launch_flow' || command.type === 'sync_flow') extras.flow = (await getFlow(command.flowId)) ?? undefined;
     if (command.type === 'import_planner') extras.plannerDocument = await loadPlannerDocument(workId);
+    // Adotar um cenário (16/12/2026, regras 6 e 7): o cenário vem do banco, e o nome do Histórico é o dele.
+    if (command.type === 'adopt_scenario') {
+      const scenario = await getLobScenario(command.scenarioId);
+      if (!scenario || scenario.workId !== workId) return responseError('Cenário não encontrado. Recarregue a página.', 404);
+      extras.scenario = scenario;
+      command = { ...command, name: scenario.name };
+    }
 
     if (isLobScheduleCommand(command)) {
       const schedule = await loadLobSchedule(workId);
@@ -129,7 +228,18 @@ export async function POST(request: Request) {
       const photo = mutation.insert.photos[0];
       if (!photo || !(await photoFilesExist(photo))) return responseError('Envie a foto antes de registrá-la.', 400);
     }
-    await applyLobMutation(mutation);
+    if (command.type === 'adopt_scenario' && extras.scenario) {
+      const scenario = extras.scenario;
+      await markLobScenarioAdopted(scenario, profile.id, context.now);
+      try {
+        await applyLobMutation(mutation);
+      } catch (error) {
+        await releaseLobScenarioAdoption(scenario.id).catch(release =>
+          logRouteError('POST /api/lob/commands (reabrir cenário)', release, { actorId: profile.id }),
+        );
+        throw error;
+      }
+    } else await applyLobMutation(mutation);
     await recordHistory(current, command, mutation, context);
     const reloaded = await loadLobWithCosts(workId);
     const fresh = await withSignedUrls(reloaded.data);
@@ -141,7 +251,8 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof LobUnavailableError || error instanceof LobCostsUnavailableError || error instanceof LobCalendarUnavailableError)
       return responseError(error.message, 503);
-    if (error instanceof LobConflictError) return responseError(error.message, 409);
+    if (error instanceof LobConflictError || error instanceof LobScenarioConflictError) return responseError(error.message, 409);
+    if (error instanceof LobScenariosUnavailableError) return responseError(error.message, 503);
     logRouteError('POST /api/lob/commands', error, { actorId: profile.id, type: command.type });
     return responseError('Não foi possível gravar a alteração. Tente novamente.', 502);
   }

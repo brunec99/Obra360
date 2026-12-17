@@ -53,6 +53,7 @@ import {
 import { normalizeLobCalendar, sameLobCalendar } from '../../domain/lob-calendar';
 import { isStartedActivity, PACKAGE_LIMITS, planPackageEdit, planPackageMove } from '../../domain/lob-package';
 import { planFlowSync } from '../../domain/lob-flow-sync';
+import { planScenarioAdoption, type LobScenario } from '../../domain/lob-scenario';
 import type { LobTouched } from '../../domain/lob-undo';
 import { isLocalDate, type LongTermPlanDocument } from '../../domain/long-term-plan';
 import { formatDate } from '../../shared/format';
@@ -113,6 +114,8 @@ export interface LobContext {
 export interface LobExtras {
   flow?: ServiceFlow;
   plannerDocument?: LongTermPlanDocument;
+  /** O cenário a adotar (`adopt_scenario`). */
+  scenario?: LobScenario;
 }
 export type LobTarget = { workId: string } | { table: LobTable; id: string };
 
@@ -138,6 +141,8 @@ export const LOB_COMMAND_TYPES = [
   'create_baseline',
   'restore_baseline',
   'delete_baseline',
+  'set_reference_baseline',
+  'adopt_scenario',
   'open_measurement',
   'update_measurement',
   'save_items',
@@ -677,7 +682,11 @@ export function parseLobCommand(input: unknown): LobCommand {
       return { type, workId: workId(), name: validName(c.name, 'da linha de base') };
     case 'restore_baseline':
     case 'delete_baseline':
+    case 'set_reference_baseline':
       return { type, baselineId: requiredId(c.baselineId, 'Linha de base não informada.') };
+    case 'adopt_scenario':
+      // O nome vem do cenário carregado pela rota, nunca do navegador.
+      return { type, workId: workId(), scenarioId: requiredId(c.scenarioId, 'Cenário não informado.') };
     case 'open_measurement': {
       const measurementId = requiredId(c.measurementId, 'Medição não informada.');
       if (!UUID.test(measurementId)) fail('Identificador da medição inválido.');
@@ -792,6 +801,7 @@ export function lobCommandTarget(command: LobCommand): LobTarget {
       return { table: 'dependencies', id: command.dependencyId };
     case 'restore_baseline':
     case 'delete_baseline':
+    case 'set_reference_baseline':
       return { table: 'baselines', id: command.baselineId };
     case 'update_measurement':
     case 'save_items':
@@ -1314,7 +1324,14 @@ export function planLobCommand(data: LobData, command: LobCommand, context: LobC
       if (!data.activities.length) fail('Não há blocos para guardar numa linha de base.');
       if (data.baselines.length >= LOB_LIMITS.baselines) fail(`A obra aceita no máximo ${LOB_LIMITS.baselines} linhas de base.`);
       rejectDuplicate(command.name, data.baselines, `Já existe uma linha de base chamada "${command.name}".`);
-      mutation.insert.baselines.push({ ...snapshotBaseline(data, command.name, false, context), workId });
+      // Regra 9: uma linha de base nova entra na lista sem mudar a referência. Só a primeira manual de uma obra sem
+      // referência vira a referência, que é a que o IDP já usava (a manual mais recente).
+      const reference = !data.baselines.some(b => b.reference);
+      mutation.insert.baselines.push({
+        ...snapshotBaseline(data, command.name, false, context),
+        workId,
+        ...(reference ? { reference } : {}),
+      });
       return mutation;
     }
     case 'restore_baseline': {
@@ -1332,8 +1349,58 @@ export function planLobCommand(data: LobData, command: LobCommand, context: LobC
       return mutation;
     }
     case 'delete_baseline': {
-      if (!data.baselines.some(b => b.id === command.baselineId)) fail('Linha de base não encontrada. Recarregue a página.');
+      const baseline = data.baselines.find(b => b.id === command.baselineId) ?? fail('Linha de base não encontrada. Recarregue a página.');
+      if (baseline.reference)
+        fail(`"${baseline.name}" é a referência dos indicadores e não pode ser excluída. Torne outra a referência antes.`);
       mutation.delete.baselines.push(command.baselineId);
+      return mutation;
+    }
+    case 'set_reference_baseline': {
+      const baseline = data.baselines.find(b => b.id === command.baselineId) ?? fail('Linha de base não encontrada. Recarregue a página.');
+      if (baseline.reference) fail(`"${baseline.name}" já é a referência dos indicadores.`);
+      // A antiga sai primeiro: o índice único da 0080 aceita uma referência por obra (o repositório grava em ordem).
+      for (const old of data.baselines.filter(b => b.reference)) mutation.update.baselines.push({ ...old, reference: false });
+      mutation.update.baselines.push({ ...baseline, reference: true });
+      return mutation;
+    }
+    case 'adopt_scenario': {
+      const scenario = extras.scenario;
+      if (!scenario || scenario.id !== command.scenarioId || scenario.workId !== workId)
+        fail('Cenário não encontrado. Recarregue a página.');
+      const adopted = scenario as LobScenario;
+      if (adopted.adoptedAt) fail('Este cenário já foi adotado e fica só para leitura.');
+      const plan = planScenarioAdoption(data, adopted, now);
+      const blocks = plan.insertActivities.length + plan.updateActivities.length + plan.deleteActivities.length;
+      const links = plan.insertDependencies.length + plan.updateDependencies.length + plan.deleteDependencies.length;
+      if (!blocks && !links && !plan.calendar) fail('O cenário está igual ao oficial: não há o que adotar.');
+      const total = data.activities.length + plan.insertActivities.length - plan.deleteActivities.length;
+      if (total > LOB_LIMITS.activities) fail(`A obra passaria de ${LOB_LIMITS.activities} blocos.`);
+      // O oficial pode ter ganhado serviços depois da cópia: os criados no cenário não podem passar do limite da obra.
+      if (data.services.length + plan.services.length > LOB_LIMITS.services)
+        fail(`A obra passaria de ${LOB_LIMITS.services} serviços. Exclua serviços sem blocos no oficial antes de adotar.`);
+      // Regra 6: a foto de antes vai primeiro, para "Restaurar" voltar ao oficial de antes da adoção.
+      if (data.activities.length) {
+        const name = automaticBaselineName(data, `Antes de adotar o cenário ${adopted.name}`);
+        mutation.insert.baselines.push({ ...snapshotBaseline(data, name, true, context), workId });
+      }
+      mutation.insert.services.push(...plan.services);
+      mutation.insert.launches.push(...plan.launches);
+      mutation.insert.activities.push(...plan.insertActivities);
+      mutation.insert.dependencies.push(...plan.insertDependencies);
+      mutation.update.activities.push(...plan.updateActivities);
+      mutation.update.dependencies.push(...plan.updateDependencies);
+      mutation.delete.activities.push(...plan.deleteActivities);
+      mutation.delete.dependencies.push(...plan.deleteDependencies);
+      if (plan.calendar) mutation.calendar = { value: plan.calendar, updatedBy: context.actorId, updatedAt: now };
+      mutation.summary = {
+        created: plan.insertActivities.length,
+        changed: plan.updateActivities.length,
+        deleted: plan.deleteActivities.length,
+        links,
+        keptMeasured: plan.keptMeasured.length,
+        keptOfficial: plan.keptOfficialAdded,
+        skipped: plan.skipped,
+      };
       return mutation;
     }
     // ─── Medições ─────────────────────────────────────────────────────────────

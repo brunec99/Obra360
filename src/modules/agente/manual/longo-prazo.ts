@@ -387,7 +387,7 @@ Atmos, Brizz, Essenza e Tauá abrem com a Linha de Balanço do Prevision (datas,
 Passe o mouse sobre um bloco para ver serviço, local, início e término, duração em dias úteis, equipe, previsto até hoje e medido (e as datas da linha de base escolhida, com o desvio). Clique num bloco (sem arrastar), ou Enter com o bloco em foco, para abrir a janela **"Informações da tarefa"** (desde 10/12/2026; veja a seção dela). Fechada a janela, o bloco fica selecionado e o resumo "Atividade selecionada", acima do gráfico, mostra serviço, local, início, término, duração, quantas predecessoras e o botão "Informações da tarefa" para reabrir.
 
 ## Indicadores
-No alto (desde 02/12/2026, no lugar de "Serviços" e "Locais"): Duração da linha de base (meses corridos do primeiro início ao último término da linha de base do seletor ou, sem escolha, da manual mais recente), Duração do planejamento (os mesmos meses no cronograma atual e a diferença, em vermelho quando passa), Término previsto (e a diferença em dias úteis para a linha de base escolhida no filtro), Avanço físico (real, no peso da aba, com o previsto até hoje, a linha de base até hoje e os blocos atrasados) e "IDP · desempenho de prazo" (real ÷ planejado na última medição fechada; veja a seção "IDP e custos").
+No alto (desde 02/12/2026, no lugar de "Serviços" e "Locais"): Duração da linha de base (meses corridos do primeiro início ao último término da linha de base do seletor ou, sem escolha, da de referência), Duração do planejamento (os mesmos meses no cronograma atual e a diferença, em vermelho quando passa), Término previsto (e a diferença em dias úteis para a linha de base escolhida no filtro), Avanço físico (real, no peso da aba, com o previsto até hoje, a linha de base até hoje e os blocos atrasados) e "IDP · desempenho de prazo" (real ÷ planejado na última medição fechada; veja a seção "IDP e custos").
 
 ## Arrastar, desfazer e teclado
 - A tela abre com as **datas travadas** (botão do cadeado, "Datas travadas", no cabeçalho do gráfico), para ninguém reprogramar sem querer: travada, arrastar e as setas não mudam nada. Clique no cadeado para liberar ("Datas liberadas") e de novo para travar; a escolha fica guardada no navegador. Desde 10/12/2026 a trava vale também na janela "Informações da tarefa": início, duração, término e predecessoras ficam só para ver, com o botão "Liberar datas"; datas reais, anotações, equipe e unidade seguem editáveis.
@@ -412,8 +412,8 @@ Desde 10/12/2026 o clique no bloco abre a janela "Informações da tarefa" (deta
 ## Locais, linhas de base e outras ações
 - "Lançar fluxo" abre o lançamento de um fluxo de serviços (veja "Lançar um fluxo"). Sem locais cadastrados, a tela pede para cadastrá-los primeiro.
 - No menu "⋯": "Locais da obra" (cadastrar em lote, um nome por linha, renomear, reordenar com as setas e excluir; "Usar os locais dos vagões" traz os locais já importados do Prevision em ordem de altura; um local com blocos não pode ser excluído; é a mesma lista da seção "Locais da obra" das Configurações da obra e da coluna Local do curto prazo), "Importar do Planejador" (converte o plano do Planejador em blocos: cada pavimento vira um local e cada serviço × pavimento um bloco; só funciona com a Linha de Balanço ainda sem blocos) e "Exportar CSV".
-- Versões do cronograma são as linhas de base; não há simulação de cenários: salve uma linha de base antes de mexer e restaure-a se não servir. Os dias úteis são os do calendário da obra, no botão "Calendário" (veja "Calendário da Linha de Balanço").
-- "Salvar linha de base" abre a gaveta de linhas de base: criar com nome, "Comparar" (sobrepõe no gráfico), "Restaurar" (volta as datas dos blocos para as da foto) e "Excluir"; cada uma mostra o término que guardava e quantos dias úteis o cronograma atual está à frente ou atrás dele. Antes de cada lançamento de fluxo o sistema grava sozinho a linha de base "Antes do lançamento <data>".
+- Para testar outra sequência sem mexer no oficial, use um cenário (seção "Cenários e linha de base de referência"). Os dias úteis são os do calendário da obra, no botão "Calendário" (veja "Calendário da Linha de Balanço").
+- "Salvar linha de base" abre a gaveta de linhas de base: criar com nome, "Comparar" (sobrepõe no gráfico), "Restaurar" (volta as datas dos blocos para as da foto), "Tornar referência" e "Excluir" (a referência não se exclui); cada uma mostra o término que guardava e quantos dias úteis o cronograma atual está à frente ou atrás dele. Antes de cada lançamento de fluxo o sistema grava sozinho a linha de base "Antes do lançamento <data>".
 - "Nova medição" leva à visão "Medições".
 - "Custos" leva à visão Custos, com o selo de quantos pacotes com blocos já têm custo (por exemplo, "38/50").
 - A tela avisa quando o banco ainda não tem a migração da Linha de Balanço ("indisponível"): avise o administrador.`,
@@ -453,6 +453,35 @@ Desde 16/12/2026 (pedido da Giovanna), o cabeçalho da Linha de Balanço tem os 
 
 ## Depois de recarregar
 O que estava para desfazer se perde. Para voltar datas, restaure uma linha de base (as automáticas "Antes do lançamento…", "Antes de remover folgas…", "Antes da edição do pacote…" e "Antes da mudança de calendário…" continuam sendo gravadas); para tirar blocos, exclua-os.`,
+  },
+  {
+    id: 'longo-prazo-lob-cenarios',
+    title: 'Cenários e linha de base de referência na Linha de Balanço',
+    summary: 'Seletor "Cronograma" (oficial ou cenário), comparar, adotar como oficial; a referência dos indicadores com cadeado.',
+    keywords: [
+      'cenário',
+      'cenarios',
+      'simulação',
+      'simular',
+      'novo cenário',
+      'adotar como oficial',
+      'comparar com o oficial',
+      'referência dos indicadores',
+      'tornar referência',
+      'cadeado',
+      'linha de base travada',
+    ],
+    screen: 'longo-prazo',
+    body: `## Cenários (desde 16/12/2026, pedido da Giovanna)
+Acima dos botões da Linha de Balanço fica o seletor **"Cronograma"**: "Oficial" ou um dos cenários da obra. **"Novo cenário"** (para quem altera a Linha de Balanço) copia o oficial de agora com um nome ("Cenário 1", editável); até 10 cenários abertos por obra.
+- No cenário valem: arrastar, "Informações da tarefa" (datas, duração, prazo e predecessoras), "Nova tarefa", marcos, excluir blocos, ligações e tipos, "Remover folgas", "Lançar fluxo", "Editar o pacote", "Calendário" e o Desfazer (pilha própria de cada cenário). Ficam só no oficial: medição, fotos, custos, locais, linhas de base, importar do Planejador e o Histórico.
+- A barra do cenário diz quem copiou e quando, o término do cenário contra o do oficial (em dias úteis, verde antes e vermelho depois), quantos blocos mudaram, entraram ou saíram e os marcos que mudaram. **"Comparar com o oficial"** (ligado ao abrir) desenha o contorno tracejado onde cada bloco está no oficial; desligado, o seletor "Linha de base" volta a valer.
+- No cenário não aparecem os cartões "Avanço físico" e IDP: indicadores, dashboards, PDF, resumo de sábado, Claudia e FVS seguem sempre o oficial. A impressão do cenário sai com "Cenário … (não é o oficial)" no subtítulo.
+- **"Adotar como oficial"** pergunta antes e diz quantos blocos mudam, entram e saem, e se o oficial mudou depois da cópia. Grava tudo numa vez: antes, a linha de base automática "Antes de adotar o cenário <nome>"; depois, as datas, durações, prazos, ligações, blocos novos e excluídos e o calendário do cenário. Bloco já medido nunca é excluído; o que o oficial ganhou depois da cópia fica; o que não couber (o mesmo serviço no mesmo local criado nos dois lados, ou ligação que fecharia ciclo) fica de fora e o aviso conta. Entra no Histórico e no Desfazer do oficial, e a tela volta ao oficial. A referência dos indicadores não muda.
+- Cenário adotado fica na lista "Adotados (só leitura)". Excluir: quem criou ou um administrador; o oficial não muda.
+
+## Linha de base de referência
+Na gaveta "Linhas de base", uma delas tem o cadeado **"Referência dos indicadores"**: é contra ela que o IDP, a linha de base até hoje, a Curva S, os dashboards, o PDF, o resumo de sábado e a Claudia comparam quando o seletor "Linha de base" está vazio. Na virada (migração 0080), cada obra ganhou como referência a linha de base manual mais recente, então nenhum número mudou. A primeira linha de base salva numa obra sem referência vira a referência. Para trocar: "Tornar referência" na linha escolhida (pede confirmação e entra no Histórico). A referência não pode ser excluída: torne outra a referência antes. Escolher outra linha de base no seletor só muda a tela, e o cartão do IDP avisa "Comparando com …, não com a referência …".`,
   },
   {
     id: 'longo-prazo-calendario-linha-de-balanco',
@@ -766,7 +795,7 @@ Um bloco atrasado (previsto acima do medido) pede o motivo do atraso, escolhido 
 ## Salvar, corrigir e excluir
 - "Salvar rascunho" guarda os valores lançados sem fechar; "Salvar medição #N" fecha a rodada e ela passa para a lista com data, blocos, fotos e autor.
 - Só a última medição pode ser alterada ou excluída (valores, fotos, motivos); as anteriores ficam só para consulta. Excluir uma medição apaga os lançamentos e as fotos dela.
-- O cartão "Avanço físico da obra" mostra o acumulado da obra pelas medições salvas, o previsto até hoje, o desvio, a linha de base até hoje (desde 01/12/2026, a manual mais recente) e o peso que vale (por duração ou por custo). Abaixo dele, "IDP por medição" lista o IDP de cada medição salva (veja a seção "IDP e custos").
+- O cartão "Avanço físico da obra" mostra o acumulado da obra pelas medições salvas, o previsto até hoje, o desvio, a linha de base até hoje (desde 01/12/2026, a de referência, com cadeado) e o peso que vale (por duração ou por custo). Abaixo dele, "IDP por medição" lista o IDP de cada medição salva (veja a seção "IDP e custos").
 
 ## No celular
 A mesma rodada aberta no computador aparece no celular: um local por vez, escolhido na faixa de cima; cada bloco é um cartão com previsto, anterior, o valor grande com "−" e "+" (de 5 em 5), os atalhos, "Tirar foto" e "Galeria". Avanço sem foto fica destacado e não deixa salvar. Sem sinal ainda não funciona: é preciso conexão para lançar e enviar fotos.
@@ -800,7 +829,7 @@ Escolha a medição na lista "Rodadas" e clique em "Gerar PDF", ao lado de "Expo
 ## O que sai no PDF
 - Faixa azul com os logos, "Relatório de medição nº N", a obra, a data da medição e quem salvou; embaixo, quando e por quem o PDF foi gerado e quantos blocos, lançamentos e fotos a medição tem.
 - Quatro cartões: avanço físico acumulado (com o avanço nesta medição, em pontos), previsto até a data da medição (com o desvio), IDP da medição (na cor da faixa: verde a partir de 1,00, amarelo de 0,90 a 0,99, vermelho abaixo) e blocos lançados (com fotos e atrasados).
-- Uma linha diz de onde sai o planejado: a linha de base manual mais recente (sem ela, o cronograma atual) e o peso (custo ou duração). São os mesmos números do quadro "IDP por medição".
+- Uma linha diz de onde sai o planejado: a linha de base de referência (sem ela, o cronograma atual) e o peso (custo ou duração). São os mesmos números do quadro "IDP por medição".
 - Desde 12/12/2026, com linha de base manual: o segundo cartão se chama "Linha de base até <data>"; o cartão do IDP diz "sobre a linha de base" e traz embaixo, em cinza, o IDP sobre o previsto (real ÷ previsto pelo cronograma atual); a tabela da evolução ganha a coluna "IDP s/ prev.".
 - "Evolução por medição": gráfico do realizado e do planejado acumulados em cada medição até esta, e a tabela com real, planejado, desvio, IDP e avanço de cada uma (as 10 mais recentes; as mais antigas ficam só no gráfico).
 - "Serviços da medição": as mesmas linhas do "Exportar CSV" (os blocos atuais na data e os lançados nas outras abas), agrupadas por local do mais alto para o mais baixo, com previsto, anterior, realizado, avanço, desvio, início e término reais e a observação (atrasado, motivo do atraso, observação, "não lançado").
@@ -846,7 +875,7 @@ O IDP (índice de desempenho de prazo) mede se a obra anda no ritmo planejado: �
 ## A data e o planejado
 - A data é a da última medição fechada; a medição em aberto não conta. O cartão "Avanço físico" continua mostrando o "previsto até hoje", que é outra comparação.
 - **Os três números do avanço** (01/12/2026, pedido do Gabriel Andrade): no cartão "Avanço físico", o número grande é o **real** (medido); embaixo vêm o **previsto até hoje** pelo cronograma atual (as datas como estão agora) e a **linha de base até hoje**: o avanço que a linha de base esperava para hoje, com o nome dela e a diferença do real em pontos percentuais (vermelho abaixo, verde acima, "em linha" com menos de 0,05 pp). A linha de base é a mesma do IDP: a escolhida no seletor "Linha de base" ou, sem escolha, a manual mais recente. Bloco criado depois da linha de base conta pelas datas atuais. Sem linha de base manual, o cartão diz para escolher uma no seletor. O planejado do IDP é o mesmo cálculo, mas na data da última medição fechada, não hoje.
-- O planejado sai da linha de base escolhida no seletor "Linha de base" da Linha de Balanço; sem escolha, da linha de base manual mais recente (as automáticas, gravadas antes de um lançamento, só valem se escolhidas); sem linha de base manual, do cronograma atual. Um bloco criado depois da linha de base usa as datas atuais. O cartão diz contra o que comparou ("contra a linha de base …" ou "contra o cronograma atual"). No Essenza, desde 09/12/2026, essa referência é "Prevision — linha de base ativa (09/12/2026)", a linha de base ativa do Prevision: o IDP passou de 1,00 para 0,82. Brizz, Atmos e Tauá desde 12/12/2026: seção "IDP sobre o previsto".
+- O planejado sai da linha de base escolhida no seletor "Linha de base" da Linha de Balanço; sem escolha, da **referência dos indicadores** (o cadeado em "Linhas de base"); sem ela, da manual mais recente; sem manual, do cronograma atual. Um bloco criado depois da linha de base usa as datas atuais. O cartão diz contra o que comparou ("contra a linha de base …" ou "contra o cronograma atual"). No Essenza, desde 09/12/2026, essa referência é "Prevision — linha de base ativa (09/12/2026)", a linha de base ativa do Prevision: o IDP passou de 1,00 para 0,82. Brizz, Atmos e Tauá desde 12/12/2026: seção "IDP sobre o previsto".
 
 ## Faixas de cor
 - 1,00 ou mais: verde, "em dia".
@@ -1301,7 +1330,7 @@ Fica na aba 1.1, na visão "Curva S", ao lado de "Medições". Todos os perfis p
 ## Regras
 - O valor de cada mês é o do último dia do mês.
 - A medição em aberto não entra. Mês sem medição nova repete a última, sem ponto na curva e com ganho zero. Meses futuros e meses anteriores à primeira medição ficam sem realizado; por isso o primeiro mês medido concentra todo o realizado até ali.
-- A linha de base é escolhida no seletor da própria visão. Sem escolha, vale a manual mais recente, como no IDP. Obra sem linha de base mostra só previsto e realizado.
+- A linha de base é escolhida no seletor da própria visão. Sem escolha, vale a referência dos indicadores (a do cadeado; sem ela, a manual mais recente), como no IDP. Obra sem linha de base mostra só previsto e realizado.
 - O peso é o mesmo do avanço físico e do IDP: pelo custo quando todos os pacotes com blocos têm custo apropriado, senão pela duração. A tela diz qual está valendo.
 - As datas seguem o calendário de dias úteis da obra.
 

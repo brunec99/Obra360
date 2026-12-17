@@ -187,7 +187,7 @@ export interface LobBaselineDuration extends LobDuration {
 export interface LobDurations {
   /** O plano atual, pelos blocos (`lobSpan`); ausente sem bloco. */
   plan?: LobDuration;
-  /** A linha de base do IDP: a escolhida; sem escolha, a manual mais recente (`performanceBaseline`). Ausente sem
+  /** A linha de base do IDP: a escolhida; sem escolha, a de referência ou a manual mais recente (`performanceBaseline`). Ausente sem
    * linha de base manual ou com a foto vazia. */
   baseline?: LobBaselineDuration;
 }
@@ -195,7 +195,7 @@ export interface LobDurations {
 const durationOf = (start: LocalDate, finish: LocalDate): LobDuration => ({ start, finish, months: monthsBetween(start, finish) });
 
 /** As duas durações da obra: a do plano atual e a da linha de base que o IDP usa (`baselineId`, quando a pessoa
- * escolheu outra na tela; os dashboards e a Claudia não escolhem, e vale a manual mais recente). Puro. */
+ * escolheu outra na tela; os dashboards e a Claudia não escolhem, e vale a de referência). Puro. */
 export function lobDurations(lob: Pick<LobData, 'activities' | 'baselines' | 'calendar'>, baselineId?: LobId): LobDurations {
   const span = lobSpan(lob.activities, lob.calendar);
   const chosen = performanceBaseline(lob.baselines, baselineId);

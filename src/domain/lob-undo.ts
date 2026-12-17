@@ -209,6 +209,8 @@ export const LOB_UNDOABLE_COMMANDS: ReadonlySet<LobCommand['type']> = new Set<Lo
   'set_activity_dates',
   'move_service',
   'edit_service',
+  // Adotar um cenário (16/12/2026, regra 6): entra no Desfazer do oficial, numa gravação só.
+  'adopt_scenario',
 ]);
 /** Comandos que não mexem no que o desfazer cobre e não estragam a pilha: não entram nem a limpam. */
 export const LOB_UNDO_NEUTRAL_COMMANDS: ReadonlySet<LobCommand['type']> = new Set<LobCommand['type']>([
@@ -218,6 +220,8 @@ export const LOB_UNDO_NEUTRAL_COMMANDS: ReadonlySet<LobCommand['type']> = new Se
   'create_baseline',
   'delete_baseline',
   'revert_changes',
+  // Trocar a referência dos indicadores (regra 9) só marca uma linha de base: não mexe em blocos.
+  'set_reference_baseline',
 ]);
 /** O que o comando faz com a pilha: entra, não mexe ou limpa as duas. Limpam os que mexem no que o desfazer não
  * cobre e deixariam um passo antigo pela metade: medições e fotos (datas reais), custos, a importação do Planejador,
@@ -296,6 +300,8 @@ export function lobUndoLabel(command: LobCommand, before: LobLabelState, after?:
       return `edição do pacote ${serviceName(command.serviceId)}`;
     case 'restore_baseline':
       return `restauração da linha de base ${before.baselines.find(b => b.id === command.baselineId)?.name ?? ''}`.trim();
+    case 'adopt_scenario':
+      return command.name ? `adoção do cenário ${command.name}` : 'adoção do cenário';
     default:
       return 'alteração';
   }

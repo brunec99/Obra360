@@ -420,9 +420,9 @@ export function CostsView({ workId }: { workId: string }) {
       </p>
       <p>
         <strong>IDP</strong> = % físico real ÷ % físico planejado, na data da última medição fechada (a medição aberta não conta). O
-        planejado vem da linha de base manual mais recente; sem nenhuma, do cronograma atual. Com linha de base manual, o cartão mostra
-        também o <strong>{IDP_CURRENT_LABEL}</strong>: o real dividido pelo previsto pelo cronograma atual na mesma data, no mesmo peso. A
-        cor, a faixa e a tabela por pacote seguem só o IDP da linha de base.
+        planejado vem da linha de base de referência (a do cadeado; sem ela, a manual mais recente); sem nenhuma, do cronograma atual. Com
+        linha de base manual, o cartão mostra também o <strong>{IDP_CURRENT_LABEL}</strong>: o real dividido pelo previsto pelo cronograma
+        atual na mesma data, no mesmo peso. A cor, a faixa e a tabela por pacote seguem só o IDP da linha de base.
       </p>
       <p>
         Faixas: 1,00 ou mais é <strong>em dia</strong>; de 0,90 a 0,99, <strong>atenção</strong>; abaixo de 0,90, <strong>atrasado</strong>.

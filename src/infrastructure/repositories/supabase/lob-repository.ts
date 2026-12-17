@@ -137,6 +137,8 @@ export const lobFromRow: { [T in LobTable]: (r: Row) => LobData[T][number] } = {
     workId: s(r.work_id),
     name: s(r.name),
     automatic: !!r.automatic,
+    // Referência dos indicadores (0080); sem a coluna, nenhuma (o IDP segue a manual mais recente).
+    ...(r.reference === true ? { reference: true } : {}),
     createdBy: s(r.created_by),
     createdAt: s(r.created_at),
     snapshot: Array.isArray(r.snapshot) ? (r.snapshot as LobBaseline['snapshot']) : [],
@@ -255,6 +257,8 @@ export const lobToRow = {
     work_id: b.workId,
     name: b.name,
     automatic: b.automatic,
+    // Só quando vem: a linha de base automática grava sem a coluna, e funciona antes da 0080.
+    ...(b.reference !== undefined ? { reference: b.reference } : {}),
     snapshot: b.snapshot,
     created_by: b.createdBy,
     created_at: b.createdAt,
@@ -607,8 +611,23 @@ export async function applyLobMutation(mutation: LobMutation): Promise<void> {
       throw new LobConflictError();
     }
   }
+  // Linhas de base em ordem, uma por vez (16/12/2026): trocar a referência desmarca a antiga antes de marcar a nova,
+  // e o índice único da 0080 (uma referência por obra) recusaria as duas juntas.
+  for (const record of mutation.update.baselines) {
+    const row = toRow('baselines', record);
+    delete row.id;
+    delete row.created_at;
+    const { data, error } = await client
+      .from(TABLE_NAMES.baselines)
+      .update(row)
+      .eq('id', record.id)
+      .eq('work_id', mutation.workId)
+      .select('id');
+    check(error, `atualizar ${TABLE_NAMES.baselines}`, 'baselines');
+    if (!data?.length) throw new LobConflictError();
+  }
   for (const table of INSERT_ORDER) {
-    if (table === 'costs' || table === 'activities') continue;
+    if (table === 'costs' || table === 'activities' || table === 'baselines') continue;
     const records = mutation.update[table] as AnyRecord[];
     if (!records.length) continue;
     const results = await Promise.all(

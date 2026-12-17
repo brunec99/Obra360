@@ -106,6 +106,9 @@ export interface LobBaseline {
   workId: LobId;
   name: string;
   automatic: boolean;
+  /** Referência dos indicadores (16/12/2026, regra 9 do modelo da Giovanna, migração 0080): uma por obra, travada
+   * com cadeado. IDP, Curva S, dashboards, PDF, Claudia e o resumo de sábado comparam com ela. Ausente = não é. */
+  reference?: boolean;
   createdBy: LobId;
   createdAt: string;
   snapshot: LobBaselineEntry[];
@@ -1535,6 +1538,11 @@ export type LobCommand =
   | { type: 'create_baseline'; workId: LobId; name: string }
   | { type: 'restore_baseline'; baselineId: LobId }
   | { type: 'delete_baseline'; baselineId: LobId }
+  /** Troca a linha de base de referência dos indicadores (regra 9). */
+  | { type: 'set_reference_baseline'; baselineId: LobId }
+  /** Adota um cenário como oficial (regras 6 e 7); a rota carrega o cenário (`LobExtras.scenario`) e preenche `name`
+   * com o nome dele, para o Histórico. */
+  | { type: 'adopt_scenario'; workId: LobId; scenarioId: LobId; name?: string }
   | { type: 'open_measurement'; workId: LobId; measurementId: LobId; date: LocalDate }
   | { type: 'update_measurement'; measurementId: LobId; date?: LocalDate; note?: string | null }
   /** Lança ou corrige valores da medição editável; `itemId` vem do navegador para a foto subir em seguida. */

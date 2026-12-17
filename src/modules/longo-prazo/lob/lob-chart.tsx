@@ -107,6 +107,8 @@ export interface LobChartProps {
   measurementDates: { number: number; date: string }[];
   /** Linha de base em comparação: tracejado onde cada bloco estava, desvio na dica e no selo. */
   baseline?: LobBaseline;
+  /** Dentro de um cenário (16/12/2026): o `baseline` é o oficial de agora, e os textos dizem "no oficial". */
+  compareOfficial?: boolean;
   /** Quando muda, o gráfico encaixa a escala de novo (a pessoa pediu o zoom outra vez). Entre um
    * pedido e outro a escala fica congelada: editar datas não redesenha a obra inteira. */
   fitToken?: number;
@@ -1182,6 +1184,7 @@ export function LobChart(props: LobChartProps) {
     data,
     today,
     baseline,
+    compareOfficial = false,
     zoom,
     zoomScale = 1,
     onZoomStep,
@@ -1725,10 +1728,14 @@ export function LobChart(props: LobChartProps) {
     const late = isLate(a, measured, today, calendar);
     const deviation = activeBlock.deviation;
     type Row = { label: string; value: string; tone?: 'danger' | 'success' };
+    // No cenário com "Comparar com o oficial", a "linha de base" do gráfico é o oficial de agora.
+    const baseLabel = compareOfficial ? 'No oficial' : 'Linha de base';
+    const notCompared = (d: NonNullable<typeof deviation>) =>
+      compareOfficial && d.status === 'new' ? 'novo no cenário' : deviationText(d);
     const deviationRow = (): Row | undefined =>
       deviation?.status === 'compared'
         ? {
-            label: 'Desvio',
+            label: compareOfficial ? 'Contra o oficial' : 'Desvio',
             value: deviationText(deviation),
             tone: deviation.finishDays > 0 ? 'danger' : deviation.finishDays < 0 ? 'success' : undefined,
           }
@@ -1744,13 +1751,18 @@ export function LobChart(props: LobChartProps) {
           : undefined;
     if (ghostTip && deviation?.status === 'compared') {
       // Dica do tracejado: o que a linha de base previa para este bloco, e onde ele está hoje.
+      const where = compareOfficial ? 'No oficial' : 'Na linha de base';
+      const now = compareOfficial ? 'No cenário' : 'Hoje';
       if (milestone) {
-        rows.push({ label: 'Na linha de base', value: weekdayDate(ghostTip.start) });
-        rows.push({ label: 'Hoje', value: weekdayDate(activeBlock.start) });
+        rows.push({ label: where, value: weekdayDate(ghostTip.start) });
+        rows.push({ label: now, value: weekdayDate(activeBlock.start) });
       } else {
-        rows.push({ label: 'Na linha de base', value: `${weekdayDate(ghostTip.start)} → ${weekdayDate(ghostTip.finish)}` });
-        rows.push({ label: 'Duração na linha de base', value: plural(ghostTip.durationDays, 'dia útil', 'dias úteis') });
-        rows.push({ label: 'Hoje', value: `${weekdayDate(activeBlock.start)} → ${weekdayDate(activeBlock.finish)}` });
+        rows.push({ label: where, value: `${weekdayDate(ghostTip.start)} → ${weekdayDate(ghostTip.finish)}` });
+        rows.push({
+          label: compareOfficial ? 'Duração no oficial' : 'Duração na linha de base',
+          value: plural(ghostTip.durationDays, 'dia útil', 'dias úteis'),
+        });
+        rows.push({ label: now, value: `${weekdayDate(activeBlock.start)} → ${weekdayDate(activeBlock.finish)}` });
       }
       rows.push(deviationRow()!);
     } else if (milestone) {
@@ -1765,9 +1777,9 @@ export function LobChart(props: LobChartProps) {
           tone: activeBlock.overdue ? 'danger' : undefined,
         });
       if (deviation?.status === 'compared') {
-        rows.push({ label: 'Linha de base', value: weekdayDate(deviation.baselineStart) });
+        rows.push({ label: baseLabel, value: weekdayDate(deviation.baselineStart) });
         rows.push(deviationRow()!);
-      } else if (deviation) rows.push({ label: 'Linha de base', value: deviationText(deviation) });
+      } else if (deviation) rows.push({ label: baseLabel, value: notCompared(deviation) });
       rows.push({
         label: 'Situação',
         value:
@@ -1782,9 +1794,9 @@ export function LobChart(props: LobChartProps) {
       rows.push({ label: 'Início → término', value: `${weekdayDate(activeBlock.start)} → ${weekdayDate(activeBlock.finish)}` });
       rows.push({ label: 'Duração', value: plural(a.durationDays, 'dia útil', 'dias úteis') });
       if (deviation?.status === 'compared') {
-        rows.push({ label: 'Linha de base', value: baselineDatesText(deviation, today) });
+        rows.push({ label: baseLabel, value: baselineDatesText(deviation, today) });
         rows.push(deviationRow()!);
-      } else if (deviation) rows.push({ label: 'Linha de base', value: deviationText(deviation) });
+      } else if (deviation) rows.push({ label: baseLabel, value: notCompared(deviation) });
       if (activeBlock.service.team) rows.push({ label: 'Equipe', value: activeBlock.service.team });
       rows.push({ label: 'Previsto até hoje', value: `${planned}%` });
       rows.push({
@@ -1825,7 +1837,9 @@ export function LobChart(props: LobChartProps) {
             <span className="status ml-auto border-danger-ring bg-danger-soft text-danger before:bg-danger">atrasado</span>
           )}
         </h4>
-        {ghostTip && baseline && <p className="mt-0.5 truncate text-slate-500">linha de base “{baseline.name}”</p>}
+        {ghostTip && baseline && (
+          <p className="mt-0.5 truncate text-slate-500">{compareOfficial ? 'no oficial' : `linha de base “${baseline.name}”`}</p>
+        )}
         <dl className="mt-1.5">
           {rows.map(r => (
             <div key={r.label} className="mt-1 flex justify-between gap-2.5 text-slate-500">
@@ -1969,7 +1983,15 @@ export function LobChart(props: LobChartProps) {
             <rect x={1} y={1} width={24} height={10} rx={3} fill="none" stroke={CHART.baseline} strokeWidth={1.25} strokeDasharray="3 2" />
           </svg>
           <span>
-            tracejado = onde o bloco estava na linha de base <b className="font-semibold text-slate-700">“{baseline.name}”</b>
+            {compareOfficial ? (
+              <>
+                tracejado = onde o bloco está no <b className="font-semibold text-slate-700">oficial</b>
+              </>
+            ) : (
+              <>
+                tracejado = onde o bloco estava na linha de base <b className="font-semibold text-slate-700">“{baseline.name}”</b>
+              </>
+            )}
             {layout.ghosts.length ? '' : ' (nenhum bloco visível saiu do lugar)'}
           </span>
           <span aria-hidden="true">·</span>

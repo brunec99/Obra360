@@ -51,8 +51,11 @@ async function readJson(res: Response) {
 const post = (url: string, body: unknown, method = 'POST') =>
   fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
-export async function fetchLob(workId: string): Promise<LobResponse> {
-  return readJson(await fetch(`/api/lob?workId=${encodeURIComponent(workId)}`, { cache: 'no-store' }));
+/** A obra; com `scenarioId` (16/12/2026), a obra vista pelo cenário (blocos, ligações e calendário dele sobre as
+ * medições, as fotos e os custos do oficial). */
+export async function fetchLob(workId: string, scenarioId?: string): Promise<LobResponse> {
+  const scenario = scenarioId ? `&scenarioId=${encodeURIComponent(scenarioId)}` : '';
+  return readJson(await fetch(`/api/lob?workId=${encodeURIComponent(workId)}${scenario}`, { cache: 'no-store' }));
 }
 /** A obra inteira de volta, mais os números do comando: blocos lançados (`launch_flow`) ou blocos que
  * mudaram de data (`set_calendar`). */
@@ -69,6 +72,12 @@ export type LobFullResult = LobResponse & {
   later?: number;
   deleted?: number;
   links?: number;
+  /** "Adotar como oficial" (16/12/2026): blocos criados e com data nova, bloco medido que ficou e o que o oficial
+   * ganhou depois da cópia. */
+  created?: number;
+  changed?: number;
+  keptMeasured?: number;
+  keptOfficial?: number;
 };
 /** O que o servidor responde a um comando: a obra inteira ou, nos comandos de datas, só os blocos gravados. */
 export type LobCommandResult = LobFullResult | LobScheduleResponse;
@@ -76,8 +85,8 @@ const isPartial = (result: LobCommandResult): result is LobScheduleResponse =>
   result.available && 'partial' in result && result.partial === true;
 /** Executa um comando no servidor. Os comandos de datas (mover, esticar, devolver) voltam enxutos
  * (`partial: true`, só os blocos gravados); os demais devolvem a obra já atualizada, com URLs de foto novas. */
-export async function sendLobCommand(command: LobCommand): Promise<LobCommandResult> {
-  return readJson(await post('/api/lob/commands', command));
+export async function sendLobCommand(command: LobCommand, scenarioId?: string): Promise<LobCommandResult> {
+  return readJson(await post('/api/lob/commands', scenarioId ? { ...command, scenarioId } : command));
 }
 
 // ----- Fluxos -----
@@ -145,6 +154,7 @@ export async function uploadLobPhoto(input: {
 }
 
 const PHOTO_URL_STALE_MS = 45 * 60 * 1000;
+const LOADING: LobSnapshot = { state: { status: 'loading' }, sync: 'idle' };
 
 // ----- Sessão: estado confirmado, alterações otimistas e fila de gravação -----
 
@@ -413,20 +423,32 @@ export class LobSession {
 
 /** Estado da Linha de Balanço de uma obra: carrega, executa comandos e mantém a tela em dia com o
  * servidor (ver `LobSession`). As URLs das fotos valem uma hora: ao voltar ao foco com leitura velha,
- * relê em silêncio. */
-export function useLob(workId: string) {
-  const [snapshot, setSnapshot] = useState<LobSnapshot>({ state: { status: 'loading' }, sync: 'idle' });
+ * relê em silêncio.
+ *
+ * Com `scenarioId` (16/12/2026, cenários), a sessão é a do cenário: lê a obra vista por ele e manda cada comando com
+ * o `scenarioId`; a mesma fila, o mesmo cálculo na hora. O oficial fica intocado. Com `enabled` falso não há sessão
+ * (a tela fica em "carregando"): a aba mantém a sessão do oficial sempre e liga a do cenário só com um aberto. */
+export function useLob(workId: string, scenarioId?: string, enabled = true) {
+  // O retrato vem marcado com a obra e o cenário de onde saiu: ao trocar de cenário, até a sessão nova responder, a
+  // tela fica em "carregando" em vez de mostrar o cronograma anterior com o nome do novo.
+  const key = `${workId}|${scenarioId ?? ''}`;
+  const [entry, setEntry] = useState<{ key: string; snapshot: LobSnapshot }>({ key, snapshot: LOADING });
+  const snapshot = enabled && entry.key === key ? entry.snapshot : LOADING;
   const sessionRef = useRef<LobSession | undefined>(undefined);
-  // Uma sessão por obra, criada na montagem (e ao trocar de obra): a anterior para de avisar a tela.
+  // Uma sessão por obra (e por cenário), criada na montagem e ao trocar: a anterior para de avisar a tela.
   useEffect(() => {
-    const session = new LobSession({ fetch: () => fetchLob(workId), send: sendLobCommand }, setSnapshot);
+    if (!enabled) return;
+    const session = new LobSession(
+      { fetch: () => fetchLob(workId, scenarioId), send: command => sendLobCommand(command, scenarioId) },
+      next => setEntry({ key: `${workId}|${scenarioId ?? ''}`, snapshot: next }),
+    );
     sessionRef.current = session;
     session.load();
     return () => {
       session.dispose();
       if (sessionRef.current === session) sessionRef.current = undefined;
     };
-  }, [workId]);
+  }, [workId, scenarioId, enabled]);
   const reload = useCallback(async () => {
     await sessionRef.current?.load();
   }, []);

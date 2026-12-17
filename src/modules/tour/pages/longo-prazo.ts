@@ -55,7 +55,7 @@ export const steps: TourStep[] = [
   {
     target: 'longo-lob-idp',
     title: 'IDP · desempenho de prazo',
-    body: 'Avanço real ÷ planejado na última medição fechada (a aberta não conta), contra a linha de base escolhida no filtro; sem escolha, a manual mais recente; sem nenhuma, o cronograma atual. 1,00 ou mais é verde (em dia), de 0,90 a 0,99 amarelo (atenção) e abaixo de 0,90 vermelho (atrasado). Enquanto faltar custo em algum pacote com blocos, tudo pesa pela duração e o cartão diz quantos faltam.',
+    body: 'Avanço real ÷ planejado na última medição fechada (a aberta não conta), contra a linha de base escolhida no filtro; sem escolha, a referência dos indicadores (a do cadeado em Linhas de base); sem nenhuma, o cronograma atual. 1,00 ou mais é verde (em dia), de 0,90 a 0,99 amarelo (atenção) e abaixo de 0,90 vermelho (atrasado). Enquanto faltar custo em algum pacote com blocos, tudo pesa pela duração e o cartão diz quantos faltam.',
   },
   {
     target: 'longo-lob-filtros',
@@ -135,12 +135,17 @@ export const steps: TourStep[] = [
   {
     target: 'longo-lob-linha-base',
     title: 'Linhas de base',
-    body: 'Guarde uma foto das datas, compare com o atual ou restaure. Antes de cada lançamento de fluxo o sistema grava uma automaticamente. Com uma linha de base escolhida no gráfico, o tracejado mostra onde cada bloco estava, e a dica e o selo no bloco mostram o desvio em dias úteis. A Tabela e a janela "Informações da tarefa" mostram sempre o início e o término na linha de base e o desvio: da escolhida ou, sem escolha, da manual mais recente.',
+    body: 'Guarde uma foto das datas, compare com o atual ou restaure. Antes de cada lançamento de fluxo o sistema grava uma automaticamente. Com uma linha de base escolhida no gráfico, o tracejado mostra onde cada bloco estava, e a dica e o selo no bloco mostram o desvio em dias úteis. A Tabela e a janela "Informações da tarefa" mostram sempre o início e o término na linha de base e o desvio: da escolhida ou, sem escolha, da referência dos indicadores (a do cadeado).',
   },
   {
     target: 'longo-lob-custos',
     title: 'Custos',
     body: 'Abre a visão Custos, onde o custo de cada pacote de serviço é apropriado. O selo mostra quantos pacotes com blocos já têm custo: com todos, o avanço físico, o previsto, as Medições e o IDP passam juntos a pesar pelo custo.',
+  },
+  {
+    target: 'longo-lob-cenarios',
+    title: 'Cronograma: oficial ou cenário',
+    body: 'Em "Novo cenário", o sistema copia o oficial de agora para testar outra sequência sem mexer nele. No cenário valem datas, durações, ligações, lançamentos, marcos e o calendário; medição, custos, locais e linhas de base ficam no oficial. "Comparar com o oficial" desenha o tracejado onde cada bloco está no oficial, e a barra mostra o término e os marcos que mudaram. "Adotar como oficial" leva tudo ao oficial numa gravação só, depois de uma linha de base automática; bloco medido nunca é excluído. Indicadores, dashboards, PDF e Claudia seguem sempre o oficial.',
   },
   {
     target: 'longo-lob-lancar',
@@ -226,7 +231,7 @@ export const steps: TourStep[] = [
   {
     target: 'longo-medicoes-idp',
     title: 'IDP por medição',
-    body: 'Real ÷ planejado na data de cada medição salva, da mais nova para a mais antiga, com a cor da faixa. O planejado vem da linha de base manual mais recente (sem ela, do cronograma atual) e o peso é o mesmo do avanço físico. Com linha de base, embaixo de cada medição vem o IDP sobre o previsto (real ÷ cronograma atual). A medição aberta não entra.',
+    body: 'Real ÷ planejado na data de cada medição salva, da mais nova para a mais antiga, com a cor da faixa. O planejado vem da linha de base de referência (a do cadeado; sem nenhuma, do cronograma atual) e o peso é o mesmo do avanço físico. Com linha de base, embaixo de cada medição vem o IDP sobre o previsto (real ÷ cronograma atual). A medição aberta não entra.',
   },
   {
     target: 'longo-medicoes-abas',
@@ -248,7 +253,7 @@ export const steps: TourStep[] = [
   {
     target: 'longo-curva-linha-base',
     title: 'Linha de base da curva',
-    body: 'Escolha com qual linha de base comparar. A tela abre na manual mais recente, a mesma que o IDP usa; obra sem linha de base mostra só o previsto e o realizado.',
+    body: 'Escolha com qual linha de base comparar. A tela abre na referência dos indicadores (a do cadeado), a mesma que o IDP usa; obra sem linha de base mostra só o previsto e o realizado.',
   },
   {
     target: 'longo-curva-resumo',
