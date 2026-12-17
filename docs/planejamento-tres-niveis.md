@@ -3321,7 +3321,7 @@ Peso do indireto e IDP da linha de base antes → depois: Atmos 3,4% (0,92 → 0
 
 Pedido da Giovanna (e-mail de 15/12/2026, cinco pontos; modelo publicado e aprovado em 16/12/2026). Esta é a **etapa a**, com dois dos cinco pontos: o Ctrl+Z para tudo, com Refazer, e o lançamento do fluxo depois de um serviço que já está na obra. Cenários, marco e tipos de ligação no lançamento vêm nas etapas seguintes. Antes, o Desfazer da Linha de Balanço só voltava datas (arrasto, setas, janela da tarefa) e o caminho para tirar um lançamento, uma exclusão ou uma mudança de calendário era a linha de base automática, que devolve as datas mas não os blocos nem as ligações; e o lançamento só começava numa data.
 
-### Comportamento entregue (sem migração, não publicado)
+### Comportamento entregue (sem migração; publicado na V1.38.1 (`b81495196228`) em 17/12/2026)
 
 1. **Um comando genérico de volta** (`revert_changes`, em `src/domain/lob.ts` e `planRevertChanges` em `src/application/use-cases/lob-commands.ts`): `{ type: 'revert_changes', workId, direction: 'undo' | 'redo', label, activities, dependencies, services, launches, calendar? }`, em que cada tabela é `{ insert: [...linhas inteiras], update: [...linhas inteiras], remove: [ids] }`. O servidor confere contra a obra de agora antes de gravar: o id a inserir não pode existir e o id a mudar ou tirar tem de existir ("Não dá para desfazer "<passo>": a Linha de Balanço mudou depois (outra pessoa ou outra aba). Recarregue a página."); tudo da mesma obra; bloco já medido não sai (regra 13, com o nome do bloco); serviço × local único; nomes de pacote únicos; pacote que ganhou blocos ou custo depois não sai; ligação com as duas pontas, sem repetir o par e sem fechar ciclo (diz qual ligação); lançamento só sai quando nenhum bloco aponta para ele. As ligações dos blocos que saem saem junto. O bloco medido que volta de data mantém as datas reais de agora. `createdAt` e `launchedAt` voltam os originais; `updatedAt` é o de agora. Depois aplica o calendário (se o passo muda o calendário) ou a cascata, e grava tudo de uma vez pelo mesmo `applyLobMutation`. Nada a gravar: "Nada a desfazer: a obra já está assim.". A mudança de calendário desfeita não grava linha de base automática. O Histórico registra "Desfez: <passo> (N blocos; +a −b ligações; N pacotes recriados)." ou "Refez: …" (`lob-history.ts`). O `revert_service_edit` antigo continua aceito, mas a tela não o manda mais.
 2. **O que a tela grava** (`src/domain/lob-undo.ts`, puro): depois de cada comando, `lobUndoEntry` compara a obra de antes com a de depois (`diffLob`) **só nas linhas que o comando gravou**: a rota passou a devolver `touched` (ids de blocos, ligações, pacotes e lançamentos gravados, e se o calendário mudou; `lobMutationTouched`), e o `dispatch` do caminho rápido também. Assim o passo nunca devolve o que outra pessoa mudou depois que a tela carregou. Passo que só muda início e duração de blocos que já existiam vira passo de **datas** e volta pelo `set_activity_dates` de sempre (na hora, em segundo plano); os demais viram passo de **mudanças** e voltam pelo `revert_changes` (a tela espera e relê a obra).
@@ -3349,14 +3349,14 @@ Pedido da Giovanna (e-mail de 15/12/2026, cinco pontos; modelo publicado e aprov
 
 ### Pendências
 
-- Publicar e conferir logado: desfazer um lançamento, uma exclusão e uma mudança de calendário, e lançar um fluxo depois de um serviço numa obra real.
+- Conferir logado: desfazer um lançamento, uma exclusão e uma mudança de calendário, e lançar um fluxo depois de um serviço numa obra real.
 - O tipo de ligação no lançamento depois de um serviço (regra 14) entrou na fusão com a etapa b (seção seguinte).
 
 ## Linha de Balanço: tipos de ligação (TI, II, TT, IT) e marcos (16/12/2026, pedido da Giovanna)
 
 Pedido da Giovanna (e-mail de 15/12/2026, cinco pontos; modelo publicado e aprovado em 16/12/2026). Esta é a **etapa b**, com dois dos cinco pontos: os tipos de ligação do Project e o marco (regras 17 a 24 do modelo). Antes, toda ligação da Linha de Balanço era término → início com espera, e não havia como marcar um evento sem duração ("Fim da estrutura", "Vistoria de liberação").
 
-### Comportamento entregue (migração 0079 criada, **não aplicada**; não publicado)
+### Comportamento entregue (migração 0079 aplicada em 17/12/2026; publicado na V1.38.1 (`b81495196228`) em 17/12/2026)
 
 1. **Uma regra só para o mínimo de cada ligação** (`linkMinimumStart` e `linkOffset` em `src/domain/lob.ts`): TI = término → início, II = início → início, TT = término → término, IT = início → término, com a espera em dias úteis do calendário da obra (negativa = antecipação). Ligação sem tipo é TI; TI entre blocos comuns dá exatamente a conta de antes (`addWorkdays(activityEnd(p), espera)`), então nenhuma data muda na virada. "Equipe segue" é sempre TI (o planejador recusa outro tipo). A cascata, o mover e esticar, o "Remover folgas", o lançamento, "Editar o pacote", a atualização pelo fluxo e o caminho crítico (`lob-critical.ts`, ida e volta) passaram a usar essa regra (regra 23: a sucessora só é empurrada se ficar antes do mínimo; a folga dada à mão fica).
 2. **Marco** (regras 17 a 20): bloco de duração zero de um pacote marcado como marco (`lob_services.milestone`). O término é o próprio dia e o fim exclusivo é o dia útil seguinte, então ligado por TI o marco cai no último dia da predecessora e a sucessora de um marco começa no dia útil seguinte (regra 18). Marco num local vira losango; na **"Obra inteira"** (`local_id` nulo, só para marco, um por pacote) vira uma linha vertical tracejada com o nome no alto. **Prazo** opcional (`lob_activities.deadline`): marco que passa do prazo fica vermelho com "+N d.u." e entra em "Atrasos". O planejador garante: pacote de marco ⇔ duração zero ("Só o marco tem duração zero"), local nulo só no marco.
@@ -3368,7 +3368,7 @@ Pedido da Giovanna (e-mail de 15/12/2026, cinco pontos; modelo publicado e aprov
 8. **Dashboards, PDF, Claudia e sábado** (regra 20): quadro **"Próximos marcos da Linha de Balanço"** no Dashboard geral, na aba 0 e nos dois PDFs (nome, local ou "Obra inteira", data, prazo e situação: sem prazo, dentro do prazo, N d.u. além do prazo, cumprido em dd/mm; até cinco por obra e "e mais N"); o resumo de sábado diz os marcos cumpridos na semana e os atrasados. A Claudia lê os marcos e os tipos de ligação no resumo da Linha de Balanço e no dossiê (`lob-agent-summary.ts`, `listar_servicos_macro`), e o manual ganhou a seção `longo-prazo-lob-marcos-tipos-ligacao`, mais o que mudou nas seções dos dashboards e do resumo semanal.
 9. **Prevision com os tipos reais** (regra 24): a importação nova grava o tipo da ligação do Prevision (início/término de cada ponta) com a espera em dias úteis, em vez de TI com uma espera calculada que só batia com as datas do dia. Nas obras já importadas (Atmos, Brizz, Essenza e Tauá) nada muda sem pedido: `scripts/replace-lob-dependencies-prevision.ts --tipos-reais` refaz as ligações de uma obra, lista antes os blocos que mudariam de data e só grava com `--apply` e o código de confirmação.
 
-### Migração 0079 (`supabase/migrations/0079_lob_link_types_milestones.sql`, não aplicada)
+### Migração 0079 (`supabase/migrations/0079_lob_link_types_milestones.sql`, aplicada em 17/12/2026)
 
 `lob_dependencies.link_type` (`TI` por padrão, com a trava "equipe segue ⇒ TI"), `lob_services.milestone` (falso por padrão), `lob_activities.deadline` (data, nula), `lob_activities.local_id` passa a aceitar nulo (só com duração zero, um por pacote: índice único parcial `lob_activities_whole_work_idx`) e a duração passa a aceitar zero. Ela só acrescenta colunas com padrão e afrouxa travas: o código que está no ar continua funcionando com ela aplicada, então ela é aplicada **antes** de publicar esta etapa (a gravação dos blocos manda a coluna `deadline`).
 
@@ -3389,14 +3389,15 @@ Pedido da Giovanna (e-mail de 15/12/2026, cinco pontos; modelo publicado e aprov
 
 ### Pendências
 
-- Aplicar a 0079 (com o aviso ao Thiago antes), publicar e conferir logado.
+- Conferir logado: criar um marco, ligar por II, TT e IT e ver o marco nos dashboards.
+- Feito em 17/12/2026: aviso ao Thiago antes da 0079 (o que a FVS passa a ver: duração 0, `local_id` nulo, `deadline`, `milestone`, `link_type`; no marco o término previsto é o próprio `start_on`), a 0079 aplicada numa transação e conferida no catálogo (colunas, checks e o índice parcial; o usuário `fvs_leitura` mantém o SELECT).
 - Refazer as ligações do Prevision com `--tipos-reais` só se a equipe de uma obra pedir.
 
 ## Linha de Balanço: cenários e linha de base de referência (16/12/2026, pedido da Giovanna)
 
 Pedido da Giovanna (e-mail de 15/12/2026, cinco pontos; modelo publicado e aprovado em 16/12/2026). Esta é a **etapa c**, com o primeiro ponto do e-mail: simular cenários sem mexer no oficial e travar a linha de base que vale para os indicadores (regras 1 a 12 do modelo). Antes, a única forma de "testar" uma sequência era salvar uma linha de base, mexer no oficial e restaurar, e o IDP sempre comparava com a linha de base manual mais recente, que mudava a cada nova foto.
 
-### Comportamento entregue (migração 0080 criada, **não aplicada**; não publicado)
+### Comportamento entregue (migração 0080 aplicada em 17/12/2026; publicado na V1.38.1 (`b81495196228`) em 17/12/2026)
 
 1. **Seletor "Cronograma"** acima dos botões da aba 1.1 (`lob-scenario-bar.tsx`): "Oficial" ou um dos cenários da obra; os adotados ficam num grupo "Adotados (só leitura)". **"Novo cenário"** (quem altera a Linha de Balanço) copia o oficial de agora (`newScenarioDocument`: blocos, ligações e calendário) com um nome único na obra, até 10 abertos por obra. Renomear, para quem altera; excluir, para quem criou ou um administrador. Sem a 0080, o seletor não aparece.
 2. **O que vale no cenário** (regra 2, `checkScenarioCommand`): arrastar, "Informações da tarefa" (datas, duração, prazo e predecessoras; data real e observação são do oficial), "Nova tarefa" e marcos, excluir blocos, ligações e tipos, "Remover folgas", "Lançar fluxo", "Atualizar pelo fluxo", "Editar o pacote", mover o pacote, "Calendário" e o Desfazer. A rota recusa, com o motivo, medição, fotos, custos, locais e linhas de base. A tela esconde no cenário "Nova medição", "Custos", "Salvar linha de base", "Histórico", "Locais da obra" e "Importar do Planejador", e o aviso de fluxo mudado só aparece no oficial.
@@ -3408,7 +3409,7 @@ Pedido da Giovanna (e-mail de 15/12/2026, cinco pontos; modelo publicado e aprov
 8. **Desfazer por cronograma** (regra 12): `useLobUndo(scope)` guarda uma pilha para o oficial e uma para cada cenário; trocar de cronograma não mistura os passos, e a adoção entra na pilha do oficial (`recordIn`).
 9. **Claudia, manual e tour**: seção nova `longo-prazo-lob-cenarios` ("Cenários e linha de base de referência na Linha de Balanço"); as seções do IDP, da Linha de Balanço, das Medições, da Curva S e dos dashboards trocaram "a manual mais recente" pela referência; `consultar_lob` diz que lê só o oficial, e a linha do IDP diz "contra a linha de base de referência …". O tour da aba ganhou o passo "Cronograma: oficial ou cenário".
 
-### Migração 0080 (`supabase/migrations/0080_lob_scenarios_reference.sql`, não aplicada)
+### Migração 0080 (`supabase/migrations/0080_lob_scenarios_reference.sql`, aplicada em 17/12/2026)
 
 Cria `lob_scenarios` (RLS ligada sem política e `grant` explícito para `service_role`, `on delete cascade` a partir de `works`) e acrescenta `lob_baselines.reference` (falso por padrão) com o índice único parcial `lob_baselines_reference_idx` (uma referência por obra). Marca como referência a linha de base manual mais recente de cada obra que ainda não tem uma: é a que o IDP já usa, então **nenhum número muda** na virada. Só acrescenta; o código no ar não lê nada disso. Deve ser aplicada **antes** de publicar esta etapa: salvar a primeira linha de base de uma obra grava a coluna `reference`. A FVS do Thiago lê `lob_activities` e `lob_services`, que não mudam nesta etapa.
 
@@ -3429,5 +3430,6 @@ Cria `lob_scenarios` (RLS ligada sem política e `grant` explícito para `servic
 
 ### Pendências
 
-- Aplicar a 0080 (depois da 0079), publicar e conferir logado: criar, mexer e comparar um cenário, adotar e desfazer a adoção, trocar a referência.
+- Conferir logado: criar, mexer e comparar um cenário, adotar e desfazer a adoção, trocar a referência.
+- Feito em 17/12/2026: a 0080 aplicada depois da 0079, numa transação, e conferida no catálogo (`lob_scenarios` com RLS e sem política, grant para `service_role`, índice único da referência). Referências marcadas, a manual mais recente de cada obra, as mesmas que o IDP já usava: Atmos, Brizz e Tauá "Prevision — linha de base ativa (12/12/2026)", Essenza "Prevision — linha de base ativa (09/12/2026)", Blentt e Mozine "Relatório — Avanço Físico-Financeiro (24/11/2026)". Publicado com as etapas a e b na V1.38.1; e-mail à Giovanna, ao Lucas, ao João Paulo e ao Eduardo na thread do pedido.
 - O cenário não guarda medição nem custo próprio: simular o custo de outra sequência fica para depois, se pedirem.
