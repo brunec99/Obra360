@@ -74,7 +74,12 @@ Atualize esta tabela a cada passo.
   texto) e o SMTP do login do Supabase (convite e "esqueci a senha"; o projeto `takt-hub` é o mesmo banco do Obra
   360, mas o Obra 360 entra pelo Portal). No repositório `takt-hub`, ramo `email-n8n`: a `email-dispatch` ganhou a
   entrega pelo n8n (fluxo "Takt Hub · envio de e-mail", `eafzsWpKvyueUdly`, webhook com cabeçalho secreto, ligado e
-  testado em 16/12/2026). Falta decidir o remetente: o subfluxo do Thiago só aceita `setor` `obra360` ou `sgi`. Ver o
+  testado em 16/12/2026). O subfluxo do Thiago só aceita `setor` `obra360` ou `sgi`; o usuário decidiu ligar já com
+  `obra360`. **Ligado em 16/12/2026 (22h50):** segredos `N8N_EMAIL_*` gravados, `email-dispatch` v22 publicada
+  (`3f64862` no main do `takt-hub`), e-mail de teste pela fila do Takt (`teste:n8n:2026-12-16:1`) `sent` em uma
+  tentativa, com `provider_message_id = n8n:<id>`, chegando como "ATR · Obra 360 (não responda)". O pulso semanal, as
+  avaliações e o resumo do admin do Takt Hub saem agora com esse remetente. Falta o SMTP do login do Supabase: decisão
+  de transformar a nao-responda em alias de uma conta da Takt (sem licença); até isso, não desligar a conta. Ver o
   README do Takt Hub, seção "E-mail automático".
 
 ## Antes e depois
@@ -226,7 +231,8 @@ saindo, olhe a tabela (`sent_at` das últimas linhas).
   `takt.email_outbox` com `obra360.*`. **Conferido em 16/12/2026: o Takt Hub usa a mesma fila e a mesma caixa**
   (`rh.pulso_semanal`, 67 na última semana; `rh.avaliacao_*`; `admin.resumo_semanal`). Desligar a caixa sem mudar o
   Takt Hub para os e-mails dele (pelo mesmo subfluxo do n8n, por exemplo) corta os avisos do RH e do admin do Hub.
-  O SMTP do login do Supabase do projeto também usa essa conta (convite e "esqueci a senha" do Takt Hub).
+  O SMTP do login do Supabase do projeto também usa essa conta (convite e "esqueci a senha" do Takt Hub). Em
+  16/12/2026 o Takt Hub passou para o n8n; falta só o login do Supabase (alias, acima).
 - Conferir no primeiro envio real: o que o subfluxo faz com o HTML completo (onde entra o rodapé da ATR) e se o
   `retido_teste` aparece (modo de teste do subfluxo).
 - Linhas antigas: a tabela guarda o HTML de cada e-mail. Se crescer demais, limpar `html` e `text_body` das linhas
