@@ -19,7 +19,7 @@ import {
   PendingUnavailableError,
   resolveSourceForCreate,
 } from '@/infrastructure/repositories/supabase/pending-repository';
-import { enqueuePendingEmail, pendingEmail } from '@/infrastructure/email/takt-outbox';
+import { enqueuePendingEmail, pendingEmail } from '@/infrastructure/email/pending-email';
 import { publicOrigin } from '@/infrastructure/public-origin';
 import { commandContext } from '@/infrastructure/clock';
 import { logRouteError } from '@/infrastructure/log';
@@ -29,9 +29,10 @@ const headers = { 'Cache-Control': 'no-store' };
 const responseError = (error: string, status: number) => NextResponse.json({ error }, { status, headers });
 const ROUTE = 'POST /api/pendencias/commands';
 
-/** Avisos por e-mail de um comando já gravado. Nada aqui derruba o comando: cada falha (tipo ainda não
- * publicado no Takt Hub, pessoa sem endereço, fila fora do ar) vira uma linha de log sem endereço nem
- * texto da mensagem, e segue. */
+/** Avisos por e-mail de um comando já gravado: o e-mail sai montado daqui e vai para a fila do Obra 360
+ * (`outbound_emails`), que o n8n entrega pela caixa aplicativo@ (`pending-email.ts`, `docs/email.md`). Nada aqui
+ * derruba o comando: cada falha (pessoa sem endereço, fila fora do ar ou ainda sem a 0076) vira uma linha de log
+ * sem endereço nem texto da mensagem, e segue. */
 async function sendNotifications(
   notifications: PendingNotification[],
   ctx: { workId: string; origin: string; now: string; actorId: string },

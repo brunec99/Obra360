@@ -573,11 +573,13 @@ export function planChecklistCommand(
 
       const runId = current?.id ?? ctx.newId();
       const operatorName = command.operatorName === undefined ? (current?.operatorName ?? '') : cleanChecklistText(command.operatorName);
-      if (operatorName.length > CHECKLIST_LIMITS.operator) fail(`Nome do operador: até ${CHECKLIST_LIMITS.operator} caracteres.`);
+      if (operatorName.length > CHECKLIST_LIMITS.operator)
+        fail(`Responsável pelo preenchimento: até ${CHECKLIST_LIMITS.operator} caracteres.`);
       if (ctx.viaLink && operatorName.split(' ').length < 2) fail('Escreva seu nome completo (nome e sobrenome).');
       const operatorCompany =
         command.operatorCompany === undefined ? (current?.operatorCompany ?? '') : cleanChecklistText(command.operatorCompany);
-      if (operatorCompany.length > CHECKLIST_LIMITS.company) fail(`Empresa do operador: até ${CHECKLIST_LIMITS.company} caracteres.`);
+      if (operatorCompany.length > CHECKLIST_LIMITS.company)
+        fail(`Empresa do responsável pelo preenchimento: até ${CHECKLIST_LIMITS.company} caracteres.`);
       if (ctx.viaLink && !operatorCompany) fail('Informe a empresa em que você trabalha.');
       // O toque dobrado ou o reenvio depois de uma queda de sinal: a mesma pessoa, o mesmo checklist, há instantes.
       if (

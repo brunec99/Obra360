@@ -1,7 +1,8 @@
 import type { ManualSection } from './types';
 
 /** Manual da aba 9, Checklist de equipamentos (11/11/2026; operador pelo QR, assinatura, fotos e cadastro só com admin em 12/11/2026;
- * checklists de cada QR em 16/11/2026; empresa do operador e preenchimento repetido no dia em 20/11/2026). Escrito a partir do código da tela e dos
+ * checklists de cada QR em 16/11/2026; empresa do operador e preenchimento repetido no dia em 20/11/2026; campos da assinatura
+ * renomeados para "responsável pelo preenchimento" em 16/12/2026). Escrito a partir do código da tela e dos
  * comandos; descreve só o que está implementado. */
 export const sections: ManualSection[] = [
   {
@@ -45,6 +46,8 @@ export const sections: ManualSection[] = [
       'desativar checklist do equipamento',
       'vincular checklist',
       'empresa do operador',
+      'responsável pelo preenchimento',
+      'empresa do responsável',
       'empresa do colaborador',
       'empreiteira',
       'preencher de novo',
@@ -76,7 +79,7 @@ export const sections: ManualSection[] = [
 
 1. (Admin) Em **Modelos de checklist**, clique em **Novo checklist**, preencha nome, tipo e periodicidade e escreva os itens. "Colar vários itens de uma vez" aceita a lista da ficha em papel, um item por linha. As setas mudam a ordem.
 2. (Admin) Em **Equipamentos da obra**, cadastre cada equipamento com a identificação e o tipo. Um tipo sem modelo aparece com o aviso "Nenhum checklist para o tipo".
-3. No quadro, clique no checklist do equipamento: âmbar é **pendente** no período, verde é **feito**, vermelho é **feito com não conformidade sem tratativa**, azul é **não conformidade tratada pelo TST** e cinza é **não se aplica**. Responda os itens e clique em **Registrar inspeção**. "Marcar os demais como conforme" preenche o que ficou em branco. Na tela logada dá para anexar **até 4 fotos**, escrever o **nome do operador** e a **empresa** em que ele trabalha e colher a **assinatura** dele no quadro (tudo opcional ali; quem assina precisa ter o nome escrito).
+3. No quadro, clique no checklist do equipamento: âmbar é **pendente** no período, verde é **feito**, vermelho é **feito com não conformidade sem tratativa**, azul é **não conformidade tratada pelo TST** e cinza é **não se aplica**. Responda os itens e clique em **Registrar inspeção**. "Marcar os demais como conforme" preenche o que ficou em branco. Na tela logada dá para anexar **até 4 fotos** e preencher **Responsável pelo preenchimento**, a **empresa** e a **assinatura** dele (opcionais ali; quem assina precisa ter o nome; até 16/12/2026 o campo era "Operador do equipamento").
 4. Clicar num checklist já feito abre a inspeção mais recente para conferir ou corrigir. Se outra pessoa usou o equipamento, **Registrar outra inspeção**, no alto do formulário, abre uma inspeção nova do mesmo checklist (desde 20/11/2026).
 
 ### Checklists do QR: incluir e tirar checklists de um equipamento (16/11/2026)
@@ -221,6 +224,6 @@ Escrever a tratativa e marcar "não se aplica" é de quem registra inspeção pe
 - **Liberação:** sem prazo e sem cobrança. Não fica pendente, não entra nos cartões, no Dashboard nem no resumo semanal. É registrada quando houver a situação (o equipamento chegou, voltou da manutenção, foi remontado), quantas vezes for preciso, pela tela (**Registrar liberação** / **Nova liberação**) ou pelo QR (**Preencher de novo**). Liberação com não conformidade sem tratativa ainda conta como não conformidade.
 - **Embargo:** quando o mesmo item sai **não conforme em 3 inspeções seguidas** do mesmo equipamento e checklist (e do mesmo local, quando o modelo pede), o sistema manda um **e-mail de embargo** aos **TSTs da obra** e aos **engenheiros da obra**: quem tem a obra e a liberação **Aviso de embargo**, marcada pelo administrador em Configurações → Usuários. O e-mail lista o item, as 3 inspeções (data, operador, descrição e tratativa) e pede a correção com o equipamento embargado; todos recebem e veem a lista de quem recebeu. A tratativa não interrompe a sequência; uma inspeção com o item conforme ou não aplicável, sim. A marca "não se aplica" não conta. Só a 3ª seguida dispara o e-mail (a 4ª não repete). Em **Realizados**, o checklist mostra **Embargo** até uma inspeção sem essa não conformidade. Sem ninguém marcado como engenheiro, o e-mail vai só aos TSTs.
 - **Pelo dashboard (09/12/2026, pedido da equipe de SST):** no Dashboard geral e na aba 0, o vermelho do quadro 3.2 (a barra e "N vencidos") abre esta aba em Checklists de hoje, e o nome de um checklist vencido abre direto o formulário de preenchimento dele. O endereço é /obras/{obraId}/checklist?preencher=<equipamento>&checklist=<modelo>. Se o checklist já foi feito hoje, se a pessoa está em modo de consulta ou se ele não existe mais, a tela avisa e fica em Checklists de hoje.
-- **Relatório em PDF:** botão **Relatório em PDF** em "Checklists de hoje". Escolha o período (atalhos Este mês, Mês passado, Últimos 30 dias), o equipamento, o checklist, se quer só as inspeções com não conformidade e se inclui as fotos. Abre uma folha A4 com cada inspeção: itens e respostas, descrição das não conformidades, tratativa do TST com quem tratou e quando, observação, fotos e a assinatura do operador. Use "Salvar como PDF" na impressão do navegador. Serve para apresentar à fiscalização.`,
+- **Relatório em PDF:** botão **Relatório em PDF** em "Checklists de hoje". Escolha o período (atalhos Este mês, Mês passado, Últimos 30 dias), o equipamento, o checklist, se quer só as inspeções com não conformidade e se inclui as fotos. Abre uma folha A4 com cada inspeção: itens e respostas, descrição das não conformidades, tratativa do TST com quem tratou e quando, observação, fotos e a assinatura do responsável pelo preenchimento. Use "Salvar como PDF" na impressão do navegador. Serve para apresentar à fiscalização.`,
   },
 ];

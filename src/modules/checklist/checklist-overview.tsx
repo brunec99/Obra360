@@ -91,7 +91,7 @@ function RunEvidence({ workId, run }: { workId: string; run: ChecklistRun }) {
         <p>
           {run.operatorName && (
             <>
-              Operador: <strong>{run.operatorName}</strong>
+              Responsável pelo preenchimento: <strong>{run.operatorName}</strong>
             </>
           )}
           {run.operatorCompany && (
@@ -590,18 +590,18 @@ function RunForm({
           <div className="grid gap-4 rounded-xl bg-slate-50 p-3 sm:grid-cols-2">
             <div className="space-y-3">
               <label className="block text-sm font-medium text-slate-700">
-                Operador do equipamento (opcional)
+                Responsável pelo preenchimento (opcional)
                 <input
                   className="field mt-1"
                   value={operatorName}
                   maxLength={CHECKLIST_LIMITS.operator}
-                  placeholder="Nome completo de quem opera"
+                  placeholder="Nome completo de quem preenche"
                   required={!!signature}
                   onChange={e => setOperatorName(e.target.value)}
                 />
               </label>
               <label className="block text-sm font-medium text-slate-700">
-                Empresa do operador (opcional)
+                Empresa do responsável pelo preenchimento (opcional)
                 <input
                   className="field mt-1"
                   value={operatorCompany}
@@ -610,12 +610,12 @@ function RunForm({
                   onChange={e => setOperatorCompany(e.target.value)}
                 />
                 <span className="mt-1 block text-xs font-normal text-slate-500">
-                  Preenchendo junto com o operador, escreva o nome e a empresa dele e peça a assinatura ao lado.
+                  Preenchendo por outra pessoa, como o operador do equipamento, escreva o nome e a empresa dela e peça a assinatura ao lado.
                 </span>
               </label>
             </div>
             <div>
-              <p className="mb-1 text-sm font-medium text-slate-700">Assinatura do operador (opcional)</p>
+              <p className="mb-1 text-sm font-medium text-slate-700">Assinatura do responsável pelo preenchimento (opcional)</p>
               {resign ? (
                 <SignaturePad onChange={setSignature} disabled={!canEdit || busy} />
               ) : (
@@ -624,7 +624,7 @@ function RunForm({
                     // eslint-disable-next-line @next/next/no-img-element -- URL assinada do bucket privado
                     <img
                       src={signatureUrl}
-                      alt={`Assinatura de ${run?.operatorName ?? 'operador'}`}
+                      alt={`Assinatura de ${run?.operatorName ?? 'quem preencheu'}`}
                       className="h-20 rounded-lg border border-slate-200 bg-white"
                     />
                   ) : (

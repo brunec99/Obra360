@@ -11,6 +11,12 @@ import {
 import { workPath } from '../../shared/format';
 import { logRouteError } from '../log';
 import { getServiceClient } from '../repositories/supabase/client';
+import {
+  OUTBOUND_MAX_HTML as MAX_HTML,
+  OUTBOUND_MAX_SUBJECT as MAX_SUBJECT,
+  OUTBOUND_MAX_TEXT as MAX_TEXT,
+  enqueueOutboundEmail,
+} from './outbound-email';
 
 /** E-mail "Avisar o Suprimentos" da entrada de nota do Estoque (aba 2.5, regra 9 do modelo de 07/12/2026): quando
  * a nota bipada não bate com o pedido de compra, "Salvar entrada" fica travado, nada vai ao Sienge, e o botão
@@ -20,26 +26,23 @@ import { getServiceClient } from '../repositories/supabase/client';
  * a permissão: ele já viu os erros na tela (a mesma escolha do e-mail de embargo, que não acrescenta quem registrou).
  *
  * Mesmo desenho do e-mail de embargo (`checklist-embargo.ts`): o Obra 360 monta o e-mail inteiro (HTML e texto) e o
- * Takt Hub só entrega, pelo modelo `obra360.html` (`takt.email_enqueue` com `p_kind` e `p_template` `obra360.html`,
- * porque o catálogo do Takt Hub só aceita os tipos publicados lá; o tipo próprio `obra360.estoque_divergencia` fica
- * na chave de idempotência, como o `obra360.checklist_embargo` do embargo). Payload `{ html, text }`, até 65000
- * caracteres de HTML começando por `<!doctype html`, 20000 de texto e assunto de até 200 sem quebra de linha. A fila
- * não tem cópia: cada pessoa recebe uma linha, e o corpo diz para quem mais foi ("Enviado para"). O endereço vem do
- * Supabase Auth; nenhum endereço nem texto da nota vai a log (só ids e códigos); e o aviso nunca lança, para a
- * divergência gravada não se perder por causa do e-mail.
+ * grava na fila própria (`outbound_emails`, migração 0076, por `enqueueOutboundEmail`), com o tipo
+ * `obra360.estoque_divergencia`; quem entrega é o fluxo do n8n da ATR, pela caixa aplicativo@atrincorporadora.com.br
+ * ("ATR · Obra 360 (não responda)"). Até a V1.37.2 (16/12/2026) saía pela fila do Takt Hub, com o modelo `obra360.html` (o
+ * catálogo de lá só aceitava os tipos publicados, e o tipo próprio ia só na chave de idempotência). Detalhes em
+ * `docs/email.md`. A fila aceita até 65000 caracteres de HTML começando por `<!doctype html`, 20000 de texto e
+ * assunto de até 200 sem quebra de linha. A fila não tem cópia: cada pessoa recebe uma linha, e o corpo diz para quem
+ * mais foi ("Enviado para"). O endereço vem do Supabase Auth; nenhum endereço nem texto da nota vai a log (só ids e
+ * códigos); e o aviso nunca lança, para a divergência gravada não se perder por causa do e-mail.
  *
  * Desde 09/12/2026 (unidade de movimento), a linha convertida diz a conta na unidade do pedido ("Na unidade do
  * pedido: 5 un = 25 l", `entryLineConversion`), e o total "Pelo preço do pedido" usa a quantidade convertida. A
  * entrada gravada antes não tem a conversão e sai como antes. */
 
 export const STOCK_ENTRY_DIVERGENCE_KIND = 'obra360.estoque_divergencia';
-/** O modelo do Takt Hub que só entrega o e-mail já montado. */
-export const STOCK_ENTRY_DIVERGENCE_TEMPLATE = 'obra360.html';
-/** Teto do JSON `{ html, text }` (a fila aceita 65536 bytes neste modelo): a mesma folga do relatório semanal. */
+/** Teto do JSON `{ html, text }`, em bytes: o mesmo do relatório semanal e do embargo (veio da fila do Takt Hub, que
+ * aceitava 65536 bytes, e continua na fila própria). */
 export const STOCK_ENTRY_DIVERGENCE_BUDGET = 60_000;
-const MAX_HTML = 65_000;
-const MAX_TEXT = 20_000;
-const MAX_SUBJECT = 200;
 
 /** A chave identifica a tentativa de avisar (o `id` que a tela gera) e a pessoa: tocar duas vezes no botão com o
  * mesmo identificador, ou a rota repetir o aviso, não duplica o e-mail. */
@@ -86,7 +89,8 @@ export interface StockEntryDivergenceInput {
 
 // ─── Montagem (pura) ────────────────────────────────────────────────────────────────────────────────
 
-/** Rodapé padrão dos e-mails do Obra 360 (o mesmo `RODAPE_OBRA360` do Takt Hub). */
+/** Rodapé padrão dos e-mails do Obra 360 (o mesmo `RODAPE_OBRA360` dos modelos do Takt Hub, que entregava até
+ * a V1.37.2, de 16/12/2026). */
 const OBRA360_FOOTER = 'Obra 360 · ATR Incorporadora — mensagem automática, não responda.';
 const RULE =
   'Aviso automático da entrada de nota do Estoque (aba 2.5): sai quando o almoxarife toca em "Avisar o Suprimentos" numa nota que não bate com o pedido de compra. Vai para quem tem a obra e a permissão "Aviso de divergência de nota".';
@@ -134,7 +138,7 @@ const safeLink = (link: string) => (/^https?:\/\/\S+$/i.test(link) && link.lengt
 const bytes = (email: Pick<StockEntryDivergenceEmail, 'html' | 'text'>) =>
   new TextEncoder().encode(JSON.stringify({ html: email.html, text: email.text })).length;
 
-/** O e-mail cabe no modelo `obra360.html` e na fila? */
+/** O e-mail cabe na fila (`outbound_emails`) e no teto? */
 export const fitsStockEntryDivergenceLimits = (email: StockEntryDivergenceEmail) =>
   email.html.startsWith('<!doctype html') &&
   email.html.length <= MAX_HTML &&
@@ -427,8 +431,8 @@ function failingText(line: Line): string[] {
   ];
 }
 
-/** Moldura do Obra 360 (a mesma do Takt Hub, do relatório semanal e do embargo: faixa azul-escura, listra, rodapé
- * padrão), em 600 px. Tabelas para o layout e estilo inline em tudo, para o Gmail, o Outlook e o Apple Mail
+/** Moldura do Obra 360 (a mesma do relatório semanal, do embargo e da `molduraObra360` do Takt Hub, de quando ele
+ * entregava: faixa azul-escura, listra, rodapé padrão), em 600 px. Tabelas para o layout e estilo inline em tudo, para o Gmail, o Outlook e o Apple Mail
  * desenharem igual. */
 function frameHtml(subject: string, body: string): string {
   return `<!doctype html>
@@ -467,22 +471,20 @@ export async function listStockEntryDivergenceRecipients(client: SupabaseClient,
     .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 }
 
+/** Grava o e-mail de uma pessoa na fila. O endereço é lido do Supabase Auth dentro de `enqueueOutboundEmail`, e a
+ * falha sai só com o código: a mensagem do Auth ou do Postgres pode citar o endereço, e ele não vai a log. */
 async function enqueue(client: SupabaseClient, email: StockEntryDivergenceEmail, entryId: string, recipientId: string): Promise<void> {
-  const user = await client.auth.admin.getUserById(recipientId);
-  const address = user.data?.user?.email;
-  // Só o código: a mensagem do Auth ou do Postgres pode citar o endereço, e ele não vai a log.
-  if (user.error || !address) throw new Error(`Destinatário sem e-mail no Supabase Auth (${user.error?.code ?? 'sem endereço'}).`);
-  const { error } = await client.schema('takt').rpc('email_enqueue', {
-    p_kind: STOCK_ENTRY_DIVERGENCE_TEMPLATE,
-    p_to_email: address,
-    p_subject: email.subject,
-    p_idempotency_key: stockEntryDivergenceKey(entryId, recipientId),
-    p_payload: { html: email.html, text: email.text },
-    p_template: STOCK_ENTRY_DIVERGENCE_TEMPLATE,
-    p_to_user_id: recipientId,
-    p_available_at: null,
-  });
-  if (error) throw new Error(`Falha ao enfileirar e-mail (${error.code ?? 'sem código'}).`);
+  await enqueueOutboundEmail(
+    {
+      kind: STOCK_ENTRY_DIVERGENCE_KIND,
+      toUserId: recipientId,
+      subject: email.subject,
+      html: email.html,
+      text: email.text,
+      idempotencyKey: stockEntryDivergenceKey(entryId, recipientId),
+    },
+    client,
+  );
 }
 
 /** Avisa por e-mail o Suprimentos e o engenheiro da obra (quem tem a obra e a permissão "Aviso de divergência de

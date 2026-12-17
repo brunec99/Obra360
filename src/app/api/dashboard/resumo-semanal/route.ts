@@ -80,9 +80,6 @@ export async function POST(request: Request) {
   } catch (cause) {
     lastSent.delete(profile.id);
     logRouteError(`POST ${ROUTE}`, cause, { actorId: profile.id });
-    return responseError(
-      'Não foi possível enviar o resumo. Se o modelo do e-mail ainda não foi publicado no Takt Hub, o envio não sai; tente de novo em instantes.',
-      502,
-    );
+    return responseError('Não foi possível pôr o resumo na fila de e-mail. Tente de novo em instantes.', 502);
   }
 }

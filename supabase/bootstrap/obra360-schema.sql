@@ -5,7 +5,7 @@
 -- de ajustes do bootstrap. Monta do zero as 32 tabelas, as funções commit_planning e
 -- planning_snapshot, os gatilhos de imutabilidade e o bucket privado 'ifc' do Storage.
 --
--- GERADO AUTOMATICAMENTE — não edite à mão. Fonte: 65 migrações, de 0001_init.sql a 0065_drop_access_requests.sql.
+-- GERADO AUTOMATICAMENTE — não edite à mão. Fonte: 76 migrações, de 0001_init.sql a 0076_outbound_emails.sql.
 -- Para regenerar depois de criar uma migração nova:  npm run bootstrap:sql
 --
 -- COMO USAR: só num projeto Supabase VAZIO (recém-criado). Abra o SQL Editor do projeto, cole o
@@ -7926,6 +7926,1076 @@ create index if not exists pending_cards_work_tag_idx on pending_cards (work_id,
 -- código antigo no ar, a conferência mostraria "Pedidos de acesso" como pendente, sem efeito (não crítica).
 -- Índice, RLS e grants saem junto com a tabela. Pode ser rodada de novo.
 drop table if exists access_requests;
+
+-- ===== 0066_presence_lists.sql =====
+
+-- Lista de presença com a documentação (03/12/2026, Histograma 2.2, fase 1). O almoxarife marca quem está na obra no
+-- turno (manhã ou tarde); a marca de cada pessoa vem do portal de documentação (app SST do Hub de Engenharia, lido
+-- pelo servidor na consulta `sst_colaboradores_obra`); ele copia a mensagem pronta e cola no grupo da obra no WhatsApp.
+-- O e-mail à responsável de SST sai só quando alguém que não está liberado aparece como liberado: pela marca trocada
+-- à mão na tela, ou pelo texto mexido no grupo, que a VM do agente de WhatsApp lê e manda para cá.
+--
+-- Tabelas (todas fora do snapshot e do commit_planning, como o histograma da 0045):
+--   presence_lists       uma lista por obra, dia e turno; `entries` é o rascunho inteiro (pessoas, empresa, função,
+--                        marca do portal, marca à mão com motivo, autor e hora), no formato `PresenceEntry` de
+--                        src/domain/presence.ts;
+--   presence_copies      cada vez que o almoxarife copia a mensagem: o texto, o código do rodapé, as pessoas como
+--                        estavam e as assinaturas das marcas à mão já avisadas por e-mail (não avisa duas vezes);
+--   presence_groups      os grupos de WhatsApp das obras (lista fechada): a VM só consegue mandar texto destes;
+--   presence_group_posts as listas que a VM viu nos grupos; o agendador do servidor confere e marca `processed_at`;
+--   presence_vm_keys     o hash (sha256, hexadecimal) da chave da VM. A chave em si fica só na VM: esta migração não
+--                        traz nenhuma; a linha é inserida à mão, fora do repositório.
+--
+-- A VM não tem a chave de serviço: chama a função `presence_report_group_post` com a chave pública (anon) mais a chave
+-- dela. A função confere o hash, aceita só grupo da lista e texto de até 20.000 caracteres, e não lê nada de volta.
+--
+-- `headcount_entries.origin` ganha 'lista': as linhas da Folha do dia escritas pela lista (decisão de 03/12/2026: a
+-- lista da manhã, ou a da tarde sem a da manhã, preenche o histograma; os bloqueados contam).
+--
+-- Excluir a obra leva tudo junto. Pode ser rodada de novo.
+
+create table if not exists presence_lists (
+  id text primary key,
+  work_id text not null references works(id) on delete cascade,
+  day date not null,
+  shift text not null check (shift in ('manha', 'tarde')),
+  entries jsonb not null default '[]'::jsonb check (jsonb_typeof(entries) = 'array'),
+  portal_read_at timestamptz,
+  created_by text not null,
+  updated_by text not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (work_id, day, shift)
+);
+create index if not exists presence_lists_work_day_idx on presence_lists (work_id, day);
+
+create table if not exists presence_copies (
+  id text primary key,
+  list_id text not null references presence_lists(id) on delete cascade,
+  copied_at timestamptz not null default now(),
+  copied_by text not null,
+  code text not null check (length(code) between 6 and 20),
+  message text not null check (length(message) <= 30000),
+  entries jsonb not null check (jsonb_typeof(entries) = 'array'),
+  flagged jsonb not null default '[]'::jsonb check (jsonb_typeof(flagged) = 'array'),
+  corrected boolean not null default false,
+  emailed integer not null default 0
+);
+create index if not exists presence_copies_list_idx on presence_copies (list_id, copied_at);
+create index if not exists presence_copies_code_idx on presence_copies (code);
+
+create table if not exists presence_groups (
+  group_jid text primary key check (group_jid like '%@g.us'),
+  work_id text not null references works(id) on delete cascade,
+  label text not null
+);
+
+create table if not exists presence_group_posts (
+  id text primary key default gen_random_uuid()::text,
+  message_id text not null unique check (length(message_id) between 1 and 200),
+  group_jid text not null references presence_groups(group_jid) on delete cascade,
+  work_id text not null references works(id) on delete cascade,
+  author text not null default '',
+  posted_at timestamptz not null,
+  body text not null check (length(body) between 1 and 20000),
+  received_at timestamptz not null default now(),
+  processed_at timestamptz,
+  list_id text references presence_lists(id) on delete set null,
+  result jsonb,
+  emailed integer not null default 0
+);
+create index if not exists presence_group_posts_pending_idx on presence_group_posts (received_at) where processed_at is null;
+create index if not exists presence_group_posts_work_idx on presence_group_posts (work_id, posted_at);
+
+create table if not exists presence_vm_keys (
+  key_hash text primary key check (key_hash ~ '^[0-9a-f]{64}$'),
+  label text not null,
+  created_at timestamptz not null default now()
+);
+
+-- Os grupos das obras (conferidos no WhatsApp em 03/12/2026). Obra que não existir neste banco fica de fora.
+insert into presence_groups (group_jid, work_id, label)
+select g.jid, w.id, g.label
+from (values
+  ('120363306663337128@g.us', 'MZN', 'Grupo MZN - OBRA'),
+  ('120363063867728641@g.us', 'BLT', 'Grupo BLT - Obra'),
+  ('120363403699799833@g.us', 'TAU', 'Grupo TAUÁ - OBRA'),
+  ('120363418791415635@g.us', 'ATM', 'Grupo ATR ATM - OBRA'),
+  ('120363220875311602@g.us', 'ESZ', 'Grupo ATR ESZ - Obra'),
+  ('120363408781287775@g.us', 'BRZ', 'Grupo Brizz - Obra')
+) as g(jid, code, label)
+join works w on w.code = g.code
+on conflict (group_jid) do nothing;
+
+-- A VM entrega o texto de uma lista vista no grupo. Devolve 'ok', 'repetida', 'grupo_fora_da_lista' ou
+-- 'texto_invalido'; chave errada é erro (28000). SECURITY DEFINER com search_path fixo; não devolve dado nenhum.
+create or replace function presence_report_group_post(
+  p_key text,
+  p_message_id text,
+  p_group text,
+  p_author text,
+  p_posted_at timestamptz,
+  p_body text
+) returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_work text;
+  v_inserted integer;
+begin
+  if p_key is null or length(p_key) < 32
+     or not exists (select 1 from presence_vm_keys where key_hash = encode(sha256(convert_to(p_key, 'UTF8')), 'hex')) then
+    raise exception 'nao_autorizado' using errcode = '28000';
+  end if;
+  select work_id into v_work from presence_groups where group_jid = p_group;
+  if v_work is null then
+    return 'grupo_fora_da_lista';
+  end if;
+  if p_message_id is null or length(p_message_id) not between 1 and 200
+     or p_body is null or length(p_body) not between 1 and 20000 or p_posted_at is null then
+    return 'texto_invalido';
+  end if;
+  insert into presence_group_posts (message_id, group_jid, work_id, author, posted_at, body)
+  values (p_message_id, p_group, v_work, left(coalesce(p_author, ''), 120), p_posted_at, p_body)
+  on conflict (message_id) do nothing;
+  get diagnostics v_inserted = row_count;
+  return case when v_inserted > 0 then 'ok' else 'repetida' end;
+end;
+$$;
+revoke all on function presence_report_group_post(text, text, text, text, timestamptz, text) from public;
+grant execute on function presence_report_group_post(text, text, text, text, timestamptz, text) to anon, service_role;
+
+-- A Folha do dia aceita as linhas escritas pela lista de presença.
+alter table headcount_entries drop constraint if exists headcount_entries_origin_check;
+alter table headcount_entries add constraint headcount_entries_origin_check check (origin in ('app', 'planilha', 'lista'));
+
+-- Mesmo contrato das demais tabelas: RLS ligada sem política e acesso só pelo servidor. Grant explícito, porque no
+-- takt-hub a exposição automática de tabelas novas está desligada. A VM só usa a função acima.
+alter table presence_lists enable row level security;
+alter table presence_copies enable row level security;
+alter table presence_groups enable row level security;
+alter table presence_group_posts enable row level security;
+alter table presence_vm_keys enable row level security;
+grant select, insert, update, delete on presence_lists to service_role;
+grant select, insert, update, delete on presence_copies to service_role;
+grant select, insert, update, delete on presence_groups to service_role;
+grant select, insert, update, delete on presence_group_posts to service_role;
+grant select, insert, update, delete on presence_vm_keys to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ===== 0067_sienge_accounts.sql =====
+
+-- Contas do Sienge (05/12/2026). O Tauá vive no Sienge da Dreamis, outra base do Sienge (subdomínio `dreamis`), com
+-- outro usuário de API e outros códigos: o empreendimento 1 da Dreamis não é o empreendimento 1 da ATR, e o insumo 2
+-- da Dreamis (Pedreiro) não é o insumo 2 da ATR. Esta migração põe a conta em tudo que guarda código do Sienge:
+--
+--   work_settings.sienge_account   de qual Sienge é a obra ('atr' para todas as que já existiam);
+--   daily_reports.sienge_account   em qual Sienge o diário foi enviado (a exclusão pela reabertura usa esta, não a da
+--                                  obra, que pode ter mudado depois do envio);
+--   profiles.sienge_user_codes     o login de cada pessoa nos Sienges que não são o da ATR ({"dreamis": "ALICE.TAKT"});
+--                                  o da ATR continua em `sienge_user_code` (0059);
+--   sienge_crew_links              a conta da ligação. Na ATR a ligação é empresa → tipo de equipe; na Dreamis, que
+--                                  manda mão de obra por insumo, é função → insumo de mão de obra (`company_key` guarda
+--                                  a função normalizada e `crew_type_id`, o código do insumo); a conta entra na chave
+--                                  na 0068;
+--   stock_items                    a conta do insumo do Sienge; (conta, insumo) e (conta, código do orçamento) passam
+--                                  a ser as únicas na 0068. O nome continua único na empresa inteira.
+--
+-- Tudo nasce 'atr': nada muda para as obras que já existiam. Pode ser rodada de novo.
+--
+-- Só ACRESCENTA (colunas com padrão e checks), para valer com a versão no ar e com a nova (PUBLICAR.md): é aplicada
+-- antes de publicar. A troca das chaves (a conta entrando na chave de `sienge_crew_links` e nas únicas do estoque) é
+-- a 0068, aplicada depois que a versão nova estiver no ar: a versão anterior grava o estoque pela única de uma coluna.
+
+alter table work_settings add column if not exists sienge_account text not null default 'atr';
+alter table daily_reports add column if not exists sienge_account text not null default 'atr';
+alter table profiles add column if not exists sienge_user_codes jsonb not null default '{}'::jsonb;
+alter table sienge_crew_links add column if not exists sienge_account text not null default 'atr';
+alter table stock_items add column if not exists sienge_account text not null default 'atr';
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'work_settings_sienge_account_check') then
+    alter table work_settings add constraint work_settings_sienge_account_check check (sienge_account in ('atr', 'dreamis'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'daily_reports_sienge_account_check') then
+    alter table daily_reports add constraint daily_reports_sienge_account_check check (sienge_account in ('atr', 'dreamis'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'sienge_crew_links_sienge_account_check') then
+    alter table sienge_crew_links add constraint sienge_crew_links_sienge_account_check check (sienge_account in ('atr', 'dreamis'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'stock_items_sienge_account_check') then
+    alter table stock_items add constraint stock_items_sienge_account_check check (sienge_account in ('atr', 'dreamis'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'profiles_sienge_user_codes_object') then
+    alter table profiles add constraint profiles_sienge_user_codes_object check (jsonb_typeof(sienge_user_codes) = 'object');
+  end if;
+end $$;
+
+-- As colunas novas herdam o grant das tabelas; ele é repetido para a migração valer sozinha num banco refeito.
+grant select, insert, update, delete on work_settings, daily_reports, sienge_crew_links, stock_items to service_role;
+grant select, update on profiles to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ===== 0068_sienge_account_keys.sql =====
+
+-- Contas do Sienge, parte 2 (05/12/2026): a conta entra nas CHAVES. Vem depois da 0067, que só acrescentou as
+-- colunas, e é aplicada DEPOIS que a versão que conhece as contas estiver no ar (PUBLICAR.md: migração que tira uma
+-- restrição vai numa segunda etapa). A versão anterior grava o cadastro do estoque com `on conflict
+-- (sienge_resource_id)`, que deixa de existir aqui; a nova tenta (conta, insumo) e, sem esta migração, volta à
+-- antiga para a ATR.
+--
+--   sienge_crew_links  chave (conta, empresa ou função): a mesma chave pode existir na ATR (empresa) e na Dreamis
+--                      (função);
+--   stock_items        únicas (conta, insumo) e (conta, código do orçamento) no lugar das de uma coluna (0061 e
+--                      0062): o insumo 2 da Dreamis (Pedreiro) não é o insumo 2 da ATR.
+--
+-- Pode ser rodada de novo.
+
+do $$
+begin
+  -- Só troca enquanto a chave ainda for de uma coluna.
+  if exists (
+    select 1 from pg_constraint
+    where conname = 'sienge_crew_links_pkey' and conrelid = 'sienge_crew_links'::regclass and array_length(conkey, 1) = 1
+  ) then
+    alter table sienge_crew_links drop constraint sienge_crew_links_pkey;
+    alter table sienge_crew_links add constraint sienge_crew_links_pkey primary key (sienge_account, company_key);
+  end if;
+
+  if not exists (select 1 from pg_constraint where conname = 'stock_items_account_resource_key') then
+    alter table stock_items add constraint stock_items_account_resource_key unique (sienge_account, sienge_resource_id);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'stock_items_account_code_key') then
+    alter table stock_items add constraint stock_items_account_code_key unique (sienge_account, sienge_code);
+  end if;
+  alter table stock_items drop constraint if exists stock_items_sienge_resource_id_key;
+  alter table stock_items drop constraint if exists stock_items_sienge_code_key;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ===== 0069_stock_entries.sql =====
+
+-- Estoque (2.5), 07/12/2026: ENTRADA DE NOTA. O almoxarife bipa a chave da NF-e, o Obra 360 confronta a nota com
+-- os pedidos de compra do fornecedor na obra e, batendo, lança a nota de compra no Sienge ligada às entregas do
+-- pedido (é essa ligação que dá a entrada no estoque do Sienge). Não batendo, nada vai ao Sienge e "Avisar o
+-- Suprimentos" grava a divergência e manda o e-mail.
+--
+-- Como na saída (0063), o Obra 360 continua SEM SALDO PRÓPRIO: esta tabela NÃO é movimentação nem entra em conta
+-- nenhuma de posição (a posição é sempre lida do Sienge). Ela guarda UMA LINHA POR TENTATIVA de salvar ou de
+-- avisar, com dois papéis:
+--   1. idempotência: `id` nasce na tela a cada tentativa e é a chave primária. A linha é inserida ANTES das duas
+--      gravações no Sienge; de dois pedidos com o mesmo id, só um insere e só um lança. A tela que reenvia o
+--      mesmo id depois de uma falha de rede recebe o resultado guardado, sem lançar de novo;
+--   2. auditoria: quem conferiu, quando, a nota (chave, número, série, emissão, fornecedor), os pedidos, as
+--      linhas do confronto com o erro de cada uma (`lines`), o corpo enviado ao Sienge (`payload`), o número
+--      interno da nota de compra criada (`invoice_sequential`) e como terminou. Alimenta também os indicadores
+--      (Dashboard geral, aba 0, resumo semanal e Claudia).
+--
+-- `status`:
+--   divergent o confronto não bateu: nada foi ao Sienge; a linha é o registro do aviso ao Suprimentos
+--             (`notified_at` diz quando o e-mail entrou na fila);
+--   sending   reservado, lançamento em andamento (ou o processo caiu no meio: conferir no Sienge). Passados 15
+--             minutos sem resposta o servidor troca para `failed` na próxima leitura da chave;
+--   launched  o Sienge criou a nota de compra e aceitou os itens: a entrada está no estoque do Sienge;
+--   failed    o Sienge não confirmou, ou criou o cabeçalho e recusou os itens: conferir no Sienge antes de
+--             qualquer nova tentativa; o Obra 360 não tenta de novo sozinho;
+--   refused   o Sienge recusou logo no cabeçalho (regra de negócio, permissão): nada foi criado lá.
+--
+-- Por que o índice da chave da NF-e é PARCIAL (`stock_entries_nfe_key_active_idx`): a mesma nota pode ter várias
+-- linhas (avisada duas vezes, recusada e depois lançada), então a chave não pode ser única na tabela inteira. O
+-- que não pode acontecer é a mesma nota lançada ou em lançamento duas vezes ao mesmo tempo, e é só isso que o
+-- índice trava (`sending` e `launched`). Uma divergente, falha ou recusada não bloqueia nova tentativa: nesses
+-- casos quem decide se a nota já entrou é a conferência no Sienge (nota de compra repetida do fornecedor).
+--
+-- A conta do Sienge (`sienge_account`, mesmo domínio da 0067) diz em qual Sienge valem o centro de custo, a
+-- empresa, o fornecedor, os pedidos e o número da nota de compra: os da Dreamis (Tauá) não são os da ATR.
+--
+-- Só ACRESCENTA (tabela nova, fora do snapshot e do commit_planning), então vale com a versão no ar e com a
+-- nova (PUBLICAR.md). Depende da 0001 (obras). Pode ser rodada de novo.
+create table if not exists stock_entries (
+  id text primary key check (length(id) >= 8),
+  work_id text not null references works(id) on delete cascade,
+  sienge_account text not null default 'atr' check (sienge_account in ('atr', 'dreamis')),
+  cost_center_id integer not null check (cost_center_id > 0),
+  company_id integer,
+  nfe_key text not null check (nfe_key ~ '^[0-9]{44}$'),
+  nfe_number integer not null,
+  nfe_series integer not null,
+  issue_date date,
+  supplier_id integer,
+  supplier_cnpj text not null default '',
+  supplier_name text not null default '',
+  purchase_order_ids integer[] not null default '{}',
+  total numeric(14, 2) not null default 0,
+  status text not null check (status in ('divergent', 'sending', 'launched', 'failed', 'refused')),
+  lines jsonb not null default '[]'::jsonb,
+  failing integer not null default 0,
+  invoice_sequential integer,
+  payload jsonb,
+  sienge_status integer,
+  error text not null default '',
+  notified_at timestamptz,
+  created_by text not null,
+  created_by_name text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- A visão "Entradas" da obra (da mais nova para a mais antiga) e os indicadores por período.
+create index if not exists stock_entries_work_created_idx on stock_entries (work_id, created_at desc);
+-- A conferência da nota repetida (regra 4) procura pela chave em qualquer situação.
+create index if not exists stock_entries_nfe_key_idx on stock_entries (nfe_key);
+-- A trava: no máximo uma linha lançada ou em lançamento por nota (ver o cabeçalho).
+create unique index if not exists stock_entries_nfe_key_active_idx on stock_entries (nfe_key) where status in ('sending', 'launched');
+
+-- Mesmo contrato das demais tabelas: RLS ligada sem política (o navegador não lê nada) e acesso só pelo
+-- servidor. Grant explícito, porque no takt-hub a exposição automática de tabelas novas está desligada.
+alter table stock_entries enable row level security;
+grant select, insert, update, delete on stock_entries to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ===== 0070_sienge_daily_mode.sql =====
+
+-- Diário de Obra (2.4), 08/12/2026: MODO DA MÃO DE OBRA POR OBRA. Até aqui o modo vinha só da conta do Sienge
+-- (`SIENGE_DAILY_MODE`): na ATR a mão de obra vai por EMPRESA, como tipo de equipe (`crewTypeId`); na Dreamis
+-- (Tauá), por FUNÇÃO, como insumo de mão de obra do orçamento da obra (`resourceId`). O Brizz, obra da ATR, lança
+-- os diários à mão no Sienge por insumo ("Pessoal / Carpinteiro", "Pessoal / Servente I"), e o diário enviado pelo
+-- Obra 360 saía só com "ATR" (as empreiteiras não têm tipo de equipe). Esta coluna deixa o administrador escolher o
+-- modo da mão de obra de cada obra, em Configurações da obra, junto com o empreendimento do Sienge:
+--
+--   work_settings.sienge_daily_mode   'type' (por empresa, tipo de equipe), 'resource' (por função, insumo de mão de
+--                                     obra do orçamento) ou NULO = o padrão da conta da obra, como era.
+--
+-- O equipamento continua pelo padrão da conta (tipo de equipamento na ATR, insumo na Dreamis): o orçamento das obras
+-- da ATR não tem insumos de equipamento e o Sienge da Dreamis não tem tipos. As ligações função → insumo ficam em
+-- `sienge_crew_links`, com a conta da obra (na ATR convivem com as ligações empresa → tipo de equipe; as chaves são
+-- nomes normalizados e não se confundem na prática).
+--
+-- Só ACRESCENTA (coluna nula com check): vale com a versão no ar e com a nova. Pode ser rodada de novo.
+
+alter table work_settings add column if not exists sienge_daily_mode text;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'work_settings_sienge_daily_mode_check') then
+    alter table work_settings add constraint work_settings_sienge_daily_mode_check check (sienge_daily_mode in ('type', 'resource'));
+  end if;
+end $$;
+
+-- A coluna nova herda o grant da tabela; repetido para a migração valer sozinha num banco refeito.
+grant select, insert, update, delete on work_settings to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ===== 0071_purchase_packages.sql =====
+
+-- Central de compras, fase 1 (09/12/2026, proposta da Giovanna / Suprimentos de 08/12, modelo aprovado
+-- "Central de compras · fase 1"): a aba "Compras" do Dashboard geral lista as compras previstas de todas as
+-- obras a partir da Linha de Balanço e cruza com os cards do Quadro de Restrições. Três coisas no banco:
+--
+--   purchase_packages      cadastro ÚNICO (sem obra) dos pacotes de compra que o Suprimentos cota: nome,
+--                          etiqueta (mat = material, eqp = equipamento comprado ou locado), lead time padrão
+--                          em DIAS ÚTEIS, palavras para a sugestão automática e ativo.
+--   lob_service_packages   ligação serviço da Linha de Balanço × pacote, POR OBRA, com lead time próprio
+--                          (nulo = o padrão do pacote). Um serviço pode ter nenhum, um ou vários pacotes.
+--   lob_services.no_purchase  "não precisa de compra": o serviço sai da conta dos "sem pacote".
+--   pending_cards.package_id  o pacote do card da compra; o check da etiqueta ganha 'eqp'.
+--
+-- Fica FORA do snapshot e do commit_planning, como as tabelas da 0038 e da 0043. Só ACRESCENTA (tabelas,
+-- colunas com padrão ou nulas, índice) e alarga o check da etiqueta: vale com a versão no ar (que nunca grava
+-- 'eqp' nem package_id) e com a nova. Sem esta migração a aba Compras responde "indisponível", o quadro segue
+-- lendo e só a gravação do card avisa que falta a migração. Pode ser rodada de novo.
+--
+-- Exclusão de obra: `on delete cascade` a partir de works, então o delete_work da 0037 leva as ligações
+-- junto. Excluir um serviço da Linha de Balanço leva as ligações dele. O pacote não se exclui: desativa
+-- (`active = false`), e as ligações que já tem continuam valendo (regra 2 do modelo).
+
+create table if not exists purchase_packages (
+  id text primary key,
+  name text not null check (length(trim(name)) > 0),
+  tag text not null check (tag in ('mat', 'eqp')),
+  -- Lead time padrão em dias úteis, o mesmo teto do card do quadro (PENDING_LIMITS.leadTime).
+  lead_time_days integer not null default 0 check (lead_time_days between 0 and 999),
+  -- Palavras separadas por vírgula que, achadas no nome do serviço, sugerem este pacote.
+  keywords text not null default '',
+  active boolean not null default true,
+  order_index integer not null default 0,
+  created_by text not null,
+  created_at timestamptz not null default now(),
+  updated_by text not null,
+  updated_at timestamptz not null default now()
+);
+-- Dois pacotes não podem ter o mesmo nome (sem diferença de maiúsculas).
+create unique index if not exists purchase_packages_name_idx on purchase_packages (lower(name));
+
+create table if not exists lob_service_packages (
+  id text primary key,
+  work_id text not null references works(id) on delete cascade,
+  service_id text not null references lob_services(id) on delete cascade,
+  package_id text not null references purchase_packages(id),
+  -- Lead time desta ligação em dias úteis; nulo = o padrão do pacote.
+  lead_time_days integer check (lead_time_days between 0 and 999),
+  created_by text not null,
+  created_at timestamptz not null default now(),
+  unique (service_id, package_id)
+);
+create index if not exists lob_service_packages_work_idx on lob_service_packages (work_id);
+create index if not exists lob_service_packages_package_idx on lob_service_packages (package_id);
+
+alter table lob_services add column if not exists no_purchase boolean not null default false;
+
+alter table pending_cards add column if not exists package_id text references purchase_packages(id) on delete set null;
+create index if not exists pending_cards_package_idx on pending_cards (package_id);
+
+-- A etiqueta ganha 'eqp' (equipamento). O check da 0064 é refeito só mais largo: nenhuma linha existente
+-- deixa de valer e a versão no ar continua gravando as quatro etiquetas de antes.
+alter table pending_cards drop constraint if exists pending_cards_tag_check;
+alter table pending_cards
+  add constraint pending_cards_tag_check check (tag is null or tag in ('mat', 'mo', 'sst', 'metodo', 'eqp'));
+
+-- Mesmo contrato das demais tabelas: RLS ligada sem política e acesso só pelo servidor. O grant é
+-- explícito porque no projeto takt-hub a exposição automática de tabelas novas está desligada; as colunas
+-- novas herdam o grant das tabelas (repetido para a migração valer sozinha num banco refeito).
+alter table purchase_packages enable row level security;
+alter table lob_service_packages enable row level security;
+grant select, insert, update, delete on purchase_packages, lob_service_packages to service_role;
+grant select, insert, update, delete on lob_services, pending_cards to service_role;
+
+comment on table purchase_packages is 'Central de compras (0071): pacotes de compra do Suprimentos, cadastro único, lead time em dias úteis.';
+comment on table lob_service_packages is 'Central de compras (0071): pacote(s) de compra de cada serviço da Linha de Balanço, por obra.';
+
+notify pgrst, 'reload schema';
+
+-- ===== 0072_commitment_fvs_nc.sql =====
+
+-- NC da FVS na linha do curto prazo (09/12/2026): o painel "NCs da FVS" da planilha da semana leva uma não
+-- conformidade aberta da FVS para a semana como linha comum, e a linha guarda o id da NC na FVS (fvs_nc_id).
+-- Com ele a tela diz "na semana N" no painel, não repete a NC na mesma semana da obra (o servidor confere) e
+-- mostra a situação lida da FVS na linha. É texto sem chave estrangeira: a NC vive no banco da FVS (Hub de
+-- Engenharia), não neste. Coluna nova numa tabela que já existe: o grant da tabela cobre. commit_planning é
+-- reescrita por inteiro (cópia da 0039 com fvs_nc_id no upsert de weekly_commitments). Pode ser rodada de novo.
+--
+-- Aplique ANTES de publicar o código: sem ela a função antiga ignora o campo e a ligação não fica gravada
+-- (a linha nasce, mas sem "na semana N" e sem a situação da FVS depois de recarregar).
+alter table weekly_commitments add column if not exists fvs_nc_id text;
+create index if not exists weekly_commitments_fvs_nc_id_idx on weekly_commitments (fvs_nc_id) where fvs_nc_id is not null;
+
+create or replace function commit_planning(p_expected_version bigint, p_payload jsonb, p_deletes jsonb default '{}'::jsonb)
+returns bigint
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_current bigint;
+begin
+  select version into v_current from planning_meta where id = 1 for update;
+
+  if v_current <> p_expected_version then
+    raise exception 'version_conflict' using errcode = 'P0001';
+  end if;
+
+  if exists (
+    select 1 from jsonb_array_elements(p_payload->'plan_tasks') j
+    join medium_term_plans p on p.id=j->>'plan_id' and p.frozen_at is not null
+    where not exists (select 1 from plan_tasks t where t.id=j->>'id')
+  ) or exists (
+    select 1 from jsonb_array_elements(p_payload->'plan_dependencies') j
+    join plan_tasks t on t.id=j->>'successor_id'
+    join medium_term_plans p on p.id=t.plan_id and p.frozen_at is not null
+    where not exists (select 1 from plan_dependencies d where d.id=j->>'id')
+  ) then raise exception 'Linha de base é imutável'; end if;
+
+  -- Children before parents, so FKs never block the delete.
+  delete from activity_dependencies where id in (select jsonb_array_elements_text(p_deletes->'activity_dependencies'));
+  delete from activity_dependencies where predecessor_id in (select jsonb_array_elements_text(p_deletes->'activities'))
+     or successor_id in (select jsonb_array_elements_text(p_deletes->'activities'));
+  delete from progress_entries where activity_id in (select jsonb_array_elements_text(p_deletes->'activities'));
+  delete from weekly_commitments where activity_id in (select jsonb_array_elements_text(p_deletes->'activities'));
+  delete from terminality_criteria where id in (select jsonb_array_elements_text(p_deletes->'terminality_criteria'));
+  delete from pending_items where id in (select jsonb_array_elements_text(p_deletes->'pending_items'));
+  delete from restrictions where id in (select jsonb_array_elements_text(p_deletes->'restrictions'));
+  delete from activities where id in (select jsonb_array_elements_text(p_deletes->'activities'));
+  delete from wagons where id in (select jsonb_array_elements_text(p_deletes->'wagons'));
+  -- A planilha e o cadastro de equipes agora aceitam exclusão. O compromisso sai antes da
+  -- equipe, e a equipe depois das atividades, por causa das chaves estrangeiras.
+  delete from plan_dependencies where id in (select jsonb_array_elements_text(p_deletes->'plan_dependencies'));
+  delete from plan_tasks where id in (select jsonb_array_elements_text(p_deletes->'plan_tasks'));
+  delete from medium_term_plans where id in (select jsonb_array_elements_text(p_deletes->'medium_term_plans'));
+  delete from weekly_commitments where id in (select jsonb_array_elements_text(p_deletes->'weekly_commitments'));
+  delete from teams where id in (select jsonb_array_elements_text(p_deletes->'teams'));
+  -- Regras de vínculo não têm filhos, então a ordem aqui é indiferente.
+  delete from link_rules where id in (select jsonb_array_elements_text(p_deletes->'link_rules'));
+
+  insert into works (id, created_at, updated_at, name, code, description, active, prevision_project_id)
+  select id, created_at, updated_at, name, code, description, active, prevision_project_id
+  from jsonb_to_recordset(p_payload->'works') as t(
+    id text, created_at timestamptz, updated_at timestamptz, name text, code text,
+    description text, active boolean, prevision_project_id text
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, name = excluded.name, code = excluded.code,
+    description = excluded.description, active = excluded.active,
+    prevision_project_id = excluded.prevision_project_id;
+
+  insert into locations (id, created_at, updated_at, work_id, name, code, parent_id)
+  select id, created_at, updated_at, work_id, name, code, parent_id
+  from jsonb_to_recordset(p_payload->'locations') as t(
+    id text, created_at timestamptz, updated_at timestamptz, work_id text, name text,
+    code text, parent_id text
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, work_id = excluded.work_id, name = excluded.name,
+    code = excluded.code, parent_id = excluded.parent_id;
+
+  insert into teams (id, created_at, updated_at, work_id, company, name, weekly_capacity)
+  select id, created_at, updated_at, work_id, company, name, weekly_capacity
+  from jsonb_to_recordset(p_payload->'teams') as t(
+    id text, created_at timestamptz, updated_at timestamptz, work_id text, company text,
+    name text, weekly_capacity integer
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, work_id = excluded.work_id, company = excluded.company,
+    name = excluded.name, weekly_capacity = excluded.weekly_capacity;
+
+  insert into baselines (id, created_at, updated_at, work_id, name, created_by, wagons, activities)
+  select id, created_at, updated_at, work_id, name, created_by, wagons, activities
+  from jsonb_to_recordset(p_payload->'baselines') as t(
+    id text, created_at timestamptz, updated_at timestamptz, work_id text, name text,
+    created_by text, wagons jsonb, activities jsonb
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, work_id = excluded.work_id, name = excluded.name,
+    created_by = excluded.created_by, wagons = excluded.wagons, activities = excluded.activities;
+
+  insert into ifc_models (id, created_at, updated_at, work_id, name, discipline)
+  select id, created_at, updated_at, work_id, name, discipline
+  from jsonb_to_recordset(p_payload->'ifc_models') as t(
+    id text, created_at timestamptz, updated_at timestamptz, work_id text, name text,
+    discipline text
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, work_id = excluded.work_id, name = excluded.name,
+    discipline = excluded.discipline;
+
+  insert into ifc_model_versions (id, created_at, updated_at, model_id, version, file_name, file_size, storage_path, uploaded_by, storeys, element_count)
+  select id, created_at, updated_at, model_id, version, file_name, file_size, storage_path, uploaded_by, storeys, element_count
+  from jsonb_to_recordset(p_payload->'ifc_model_versions') as t(
+    id text, created_at timestamptz, updated_at timestamptz, model_id text, version integer,
+    file_name text, file_size bigint, storage_path text, uploaded_by text,
+    storeys text[], element_count integer
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, model_id = excluded.model_id, version = excluded.version,
+    file_name = excluded.file_name, file_size = excluded.file_size,
+    storage_path = excluded.storage_path, uploaded_by = excluded.uploaded_by,
+    storeys = excluded.storeys, element_count = excluded.element_count;
+
+  insert into link_rules (id, created_at, updated_at, work_id, order_index, service_name, criteria)
+  select id, created_at, updated_at, work_id, order_index, service_name, criteria
+  from jsonb_to_recordset(p_payload->'link_rules') as t(
+    id text, created_at timestamptz, updated_at timestamptz, work_id text,
+    order_index integer, service_name text, criteria jsonb
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, work_id = excluded.work_id,
+    order_index = excluded.order_index, service_name = excluded.service_name,
+    criteria = excluded.criteria;
+
+  insert into production_sequences (id, created_at, updated_at, work_id, name, default_takt_days, calendar, start_date)
+  select id, created_at, updated_at, work_id, name, default_takt_days, calendar, start_date
+  from jsonb_to_recordset(p_payload->'production_sequences') as t(
+    id text, created_at timestamptz, updated_at timestamptz, work_id text, name text,
+    default_takt_days integer, calendar text, start_date date
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, work_id = excluded.work_id, name = excluded.name,
+    default_takt_days = excluded.default_takt_days, calendar = excluded.calendar,
+    start_date = excluded.start_date;
+
+  insert into wagons (id, created_at, updated_at, sequence_id, number, predecessor_id, planned_start, planned_end, takt_days, actual_start, responsible_ids)
+  select id, created_at, updated_at, sequence_id, number, predecessor_id, planned_start, planned_end, takt_days, actual_start, responsible_ids
+  from jsonb_to_recordset(p_payload->'wagons') as t(
+    id text, created_at timestamptz, updated_at timestamptz, sequence_id text, number integer,
+    predecessor_id text, planned_start date, planned_end date, takt_days integer,
+    actual_start date, responsible_ids text[]
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, sequence_id = excluded.sequence_id, number = excluded.number,
+    predecessor_id = excluded.predecessor_id, planned_start = excluded.planned_start,
+    planned_end = excluded.planned_end, takt_days = excluded.takt_days,
+    actual_start = excluded.actual_start, responsible_ids = excluded.responsible_ids;
+
+  insert into activities (id, created_at, updated_at, wagon_id, name, location_id, responsible_id, planned_start, planned_end, progress, status, weight, mandatory, origin, prevision_external_id, team_id, notes)
+  select id, created_at, updated_at, wagon_id, name, location_id, responsible_id, planned_start, planned_end, progress, status, weight, mandatory, origin, prevision_external_id, team_id, notes
+  from jsonb_to_recordset(p_payload->'activities') as t(
+    id text, created_at timestamptz, updated_at timestamptz, wagon_id text, name text,
+    location_id text, responsible_id text, planned_start date, planned_end date,
+    progress numeric, status text, weight numeric, mandatory boolean, origin text,
+    prevision_external_id text, team_id text, notes text
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, wagon_id = excluded.wagon_id, name = excluded.name,
+    location_id = excluded.location_id, responsible_id = excluded.responsible_id,
+    planned_start = excluded.planned_start, planned_end = excluded.planned_end,
+    progress = excluded.progress, status = excluded.status, weight = excluded.weight,
+    mandatory = excluded.mandatory, origin = excluded.origin,
+    prevision_external_id = excluded.prevision_external_id, team_id = excluded.team_id,
+    notes = excluded.notes;
+
+  insert into activity_dependencies (id, created_at, updated_at, predecessor_id, successor_id)
+  select id, created_at, updated_at, predecessor_id, successor_id
+  from jsonb_to_recordset(p_payload->'activity_dependencies') as t(
+    id text, created_at timestamptz, updated_at timestamptz, predecessor_id text, successor_id text
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, predecessor_id = excluded.predecessor_id,
+    successor_id = excluded.successor_id;
+
+  insert into medium_term_plans (id, created_at, updated_at, work_id, month, name, baseline_of, frozen_at, created_by, schedule_meta)
+  select id, created_at, updated_at, work_id, month, name, baseline_of, frozen_at, created_by, schedule_meta
+  from jsonb_to_recordset(p_payload->'medium_term_plans') as t(
+    id text, created_at timestamptz, updated_at timestamptz, work_id text, month text, name text,
+    baseline_of text, frozen_at timestamptz, created_by text, schedule_meta jsonb
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, work_id = excluded.work_id, month = excluded.month,
+    name = excluded.name, baseline_of = excluded.baseline_of, frozen_at = excluded.frozen_at,
+    created_by = excluded.created_by, schedule_meta = excluded.schedule_meta;
+
+  insert into plan_tasks (id, created_at, updated_at, plan_id, name, planned_start, planned_end, team_id, activity_id, notes, progress, order_index, level, schedule_meta)
+  select id, created_at, updated_at, plan_id, name, planned_start, planned_end, team_id, activity_id, notes, progress, order_index, level, schedule_meta
+  from jsonb_to_recordset(p_payload->'plan_tasks') as t(
+    id text, created_at timestamptz, updated_at timestamptz, plan_id text, name text,
+    planned_start date, planned_end date, team_id text, activity_id text, notes text,
+    progress numeric, order_index integer, level integer, schedule_meta jsonb
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, plan_id = excluded.plan_id, name = excluded.name,
+    planned_start = excluded.planned_start, planned_end = excluded.planned_end,
+    team_id = excluded.team_id, activity_id = excluded.activity_id, notes = excluded.notes,
+    progress = excluded.progress, order_index = excluded.order_index, level = excluded.level, schedule_meta = excluded.schedule_meta;
+
+  insert into plan_dependencies (id, created_at, updated_at, predecessor_id, successor_id, link_type, lag_days, lag_business)
+  select id, created_at, updated_at, predecessor_id, successor_id, link_type, lag_days, lag_business
+  from jsonb_to_recordset(p_payload->'plan_dependencies') as t(
+    id text, created_at timestamptz, updated_at timestamptz, predecessor_id text, successor_id text,
+    link_type text, lag_days integer, lag_business boolean
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, predecessor_id = excluded.predecessor_id,
+    successor_id = excluded.successor_id, link_type = excluded.link_type,
+    lag_days = excluded.lag_days, lag_business = excluded.lag_business;
+
+  insert into progress_entries (id, created_at, updated_at, activity_id, recorded_date, progress, recorded_by)
+  select id, created_at, updated_at, activity_id, recorded_date, progress, recorded_by
+  from jsonb_to_recordset(p_payload->'progress_entries') as t(
+    id text, created_at timestamptz, updated_at timestamptz, activity_id text,
+    recorded_date date, progress numeric, recorded_by text
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, activity_id = excluded.activity_id,
+    recorded_date = excluded.recorded_date, progress = excluded.progress,
+    recorded_by = excluded.recorded_by;
+
+  insert into weekly_commitments (id, created_at, updated_at, activity_id, week_start, week_end, responsible_id, team_id, start_date, end_date, supplier, fulfilled, cause, justification, recorded_at, recorded_by, work_id, name, order_index, local_id, fvs_nc_id)
+  select id, created_at, updated_at, activity_id, week_start, week_end, responsible_id, team_id, start_date, end_date, supplier, fulfilled, cause, justification, recorded_at, recorded_by, work_id, name, order_index, local_id, fvs_nc_id
+  from jsonb_to_recordset(p_payload->'weekly_commitments') as t(
+    id text, created_at timestamptz, updated_at timestamptz, activity_id text, week_start date,
+    week_end date, responsible_id text, team_id text, start_date date, end_date date, work_id text, name text,
+    supplier text, fulfilled boolean, cause text, justification text,
+    recorded_at timestamptz, recorded_by text, order_index integer, local_id text, fvs_nc_id text
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, activity_id = excluded.activity_id,
+    week_start = excluded.week_start, week_end = excluded.week_end,
+    responsible_id = excluded.responsible_id, team_id = excluded.team_id,
+    start_date = excluded.start_date, end_date = excluded.end_date, supplier = excluded.supplier,
+    fulfilled = excluded.fulfilled, cause = excluded.cause, justification = excluded.justification,
+    recorded_at = excluded.recorded_at, recorded_by = excluded.recorded_by,
+    work_id = excluded.work_id, name = excluded.name, order_index = excluded.order_index, local_id = excluded.local_id,
+    fvs_nc_id = excluded.fvs_nc_id;
+
+  insert into terminality_criteria (id, created_at, updated_at, activity_id, description, mandatory, fulfilled, confirmed_at, confirmed_by)
+  select id, created_at, updated_at, activity_id, description, mandatory, fulfilled, confirmed_at, confirmed_by
+  from jsonb_to_recordset(p_payload->'terminality_criteria') as t(
+    id text, created_at timestamptz, updated_at timestamptz, activity_id text, description text,
+    mandatory boolean, fulfilled boolean, confirmed_at timestamptz, confirmed_by text
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, activity_id = excluded.activity_id,
+    description = excluded.description, mandatory = excluded.mandatory,
+    fulfilled = excluded.fulfilled, confirmed_at = excluded.confirmed_at,
+    confirmed_by = excluded.confirmed_by;
+
+  insert into pending_items (id, created_at, updated_at, wagon_id, activity_id, description, responsible_id, due_date, status, blocks_terminality, resolved_at, resolution)
+  select id, created_at, updated_at, wagon_id, activity_id, description, responsible_id, due_date, status, blocks_terminality, resolved_at, resolution
+  from jsonb_to_recordset(p_payload->'pending_items') as t(
+    id text, created_at timestamptz, updated_at timestamptz, wagon_id text, activity_id text,
+    description text, responsible_id text, due_date date, status text,
+    blocks_terminality boolean, resolved_at timestamptz, resolution text
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, wagon_id = excluded.wagon_id, activity_id = excluded.activity_id,
+    description = excluded.description, responsible_id = excluded.responsible_id,
+    due_date = excluded.due_date, status = excluded.status,
+    blocks_terminality = excluded.blocks_terminality, resolved_at = excluded.resolved_at,
+    resolution = excluded.resolution;
+
+  insert into restrictions (id, created_at, updated_at, wagon_id, activity_id, description, responsible_id, due_date, status, blocks_execution, blocks_terminality, resolved_at, resolution, board_status, lead_time_days)
+  select id, created_at, updated_at, wagon_id, activity_id, description, responsible_id, due_date, status, blocks_execution, blocks_terminality, resolved_at, resolution, board_status, lead_time_days
+  from jsonb_to_recordset(p_payload->'restrictions') as t(
+    id text, created_at timestamptz, updated_at timestamptz, wagon_id text, activity_id text,
+    description text, responsible_id text, due_date date, status text,
+    blocks_execution boolean, blocks_terminality boolean, resolved_at timestamptz, resolution text,
+    board_status text, lead_time_days integer
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, wagon_id = excluded.wagon_id, activity_id = excluded.activity_id,
+    description = excluded.description, responsible_id = excluded.responsible_id,
+    due_date = excluded.due_date, status = excluded.status,
+    blocks_execution = excluded.blocks_execution, blocks_terminality = excluded.blocks_terminality,
+    resolved_at = excluded.resolved_at, resolution = excluded.resolution,
+    board_status = excluded.board_status, lead_time_days = excluded.lead_time_days;
+
+  insert into releases (id, created_at, updated_at, wagon_id, predecessor_id, type, justification, authorized_by, regularization_responsible_id, due_date, released_at, accepted_pending_ids, acknowledged_debt_ids)
+  select id, created_at, updated_at, wagon_id, predecessor_id, type, justification, authorized_by, regularization_responsible_id, due_date, released_at, accepted_pending_ids, acknowledged_debt_ids
+  from jsonb_to_recordset(p_payload->'releases') as t(
+    id text, created_at timestamptz, updated_at timestamptz, wagon_id text, predecessor_id text,
+    type text, justification text, authorized_by text, regularization_responsible_id text,
+    due_date date, released_at timestamptz, accepted_pending_ids text[], acknowledged_debt_ids text[]
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, wagon_id = excluded.wagon_id, predecessor_id = excluded.predecessor_id,
+    type = excluded.type, justification = excluded.justification, authorized_by = excluded.authorized_by,
+    regularization_responsible_id = excluded.regularization_responsible_id, due_date = excluded.due_date,
+    released_at = excluded.released_at, accepted_pending_ids = excluded.accepted_pending_ids,
+    acknowledged_debt_ids = excluded.acknowledged_debt_ids;
+
+  insert into terminality_debts (id, created_at, updated_at, pending_item_id, release_id, responsible_id, due_date)
+  select id, created_at, updated_at, pending_item_id, release_id, responsible_id, due_date
+  from jsonb_to_recordset(p_payload->'terminality_debts') as t(
+    id text, created_at timestamptz, updated_at timestamptz, pending_item_id text,
+    release_id text, responsible_id text, due_date date
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, pending_item_id = excluded.pending_item_id,
+    release_id = excluded.release_id, responsible_id = excluded.responsible_id,
+    due_date = excluded.due_date;
+
+  insert into history_events (id, entity_id, entity_type, action, author_id, occurred_at, changes)
+  select id, entity_id, entity_type, action, author_id, occurred_at, changes
+  from jsonb_to_recordset(p_payload->'history_events') as t(
+    id text, entity_id text, entity_type text, action text, author_id text,
+    occurred_at timestamptz, changes jsonb
+  )
+  on conflict (id) do update set
+    entity_id = excluded.entity_id, entity_type = excluded.entity_type, action = excluded.action,
+    author_id = excluded.author_id, occurred_at = excluded.occurred_at, changes = excluded.changes;
+
+  insert into profiles (id, created_at, updated_at, name, role, work_ids, module_access)
+  select id, created_at, updated_at, name, role, work_ids, coalesce(module_access, '{}')
+  from jsonb_to_recordset(p_payload->'profiles') as t(
+    id uuid, created_at timestamptz, updated_at timestamptz, name text, role text, work_ids text[], module_access text[]
+  )
+  on conflict (id) do update set
+    updated_at = excluded.updated_at, name = excluded.name, role = excluded.role, work_ids = excluded.work_ids,
+    module_access = excluded.module_access;
+
+  update planning_meta set version = version + 1 where id = 1;
+  return v_current + 1;
+end;
+$$;
+
+revoke all on function commit_planning(bigint,jsonb,jsonb) from public,anon,authenticated;
+grant execute on function commit_planning(bigint,jsonb,jsonb) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ===== 0073_safety_reopen.sql =====
+
+-- Justificativa da reabertura dos apontamentos de segurança (aba 3.1), pedido da equipe de SST em 09/12/2026:
+-- "Quando reabrir o apontamento incluir a justificativa da reabertura e comunicar ao TST via email".
+--
+-- Só acrescenta colunas que aceitam nulo ou têm valor padrão: a versão no ar continua gravando os apontamentos
+-- sem elas (o update dela não cita as colunas novas, que ficam como estão). Guarda a última reabertura (quando,
+-- quem e por quê) e quantas vezes o apontamento foi reaberto; finalizar de novo não apaga a justificativa.
+alter table safety_items add column if not exists reopen_count integer not null default 0;
+alter table safety_items add column if not exists reopened_at timestamptz;
+alter table safety_items add column if not exists reopened_by text;
+alter table safety_items add column if not exists reopen_reason text;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'safety_items_reopen_count_check') then
+    alter table safety_items add constraint safety_items_reopen_count_check check (reopen_count >= 0);
+  end if;
+end $$;
+
+-- ===== 0074_work_contractors.sql =====
+
+-- Empreiteiros da obra ligados ao cadastro único do Hub de Engenharia (10/12/2026, etapa 2 da proposta "NCs da FVS
+-- na semana do curto prazo"; modelo "Empreiteiros ligados ao portal" aprovado pelo usuário em 10/12/2026).
+--
+-- A FVS, o portal do SST e o Auditor usam a mesma tabela de empreiteiros do Hub (CNPJ obrigatório); a NC e a ficha
+-- da FVS guardam o id dessa tabela. O cadastro "Empreiteiros e equipes" do Obra 360 é texto livre por equipe
+-- (teams.company). Esta tabela guarda, por obra, qual empreiteiro do Hub é cada empresa do cadastro:
+--
+--   company_key   a empresa sem acento, sem caixa e sem espaço repetido (a chave do cadastro); a ligação segue a
+--                 empresa mesmo quando só a grafia muda.
+--   company       a grafia do cadastro no momento da ligação (só para leitura humana).
+--   hub_id        o id do empreiteiro no Hub (o mesmo da FVS e da sst_empresas).
+--   cnpj          só dígitos, 14; nulo se o Hub não devolveu.
+--   hub_name      a razão social no Hub.
+--
+-- Um para um por obra (decisão E1): uma empresa tem no máximo um empreiteiro do Hub, e um empreiteiro do Hub no
+-- máximo uma empresa. Fica FORA do snapshot e do commit_planning, como as tabelas da 0038 e da 0071: grava pela rota
+-- /api/work-contractors, com a chave de serviço. Só ACRESCENTA uma tabela: vale com a versão no ar (que não a usa) e
+-- com a nova. Sem ela, Configurações avisa e o painel de NCs do curto prazo continua casando pelo nome. Pode ser
+-- rodada de novo. Exclusão de obra: `on delete cascade` a partir de works, então o delete_work da 0037 leva junto.
+
+create table if not exists work_contractors (
+  work_id text not null references works(id) on delete cascade,
+  company_key text not null check (length(company_key) > 0),
+  company text not null check (length(trim(company)) > 0),
+  hub_id text not null check (length(hub_id) > 0),
+  cnpj text check (cnpj is null or cnpj ~ '^[0-9]{14}$'),
+  hub_name text not null default '',
+  linked_by text,
+  linked_at timestamptz not null default now(),
+  primary key (work_id, company_key)
+);
+create unique index if not exists work_contractors_hub_idx on work_contractors (work_id, hub_id);
+
+-- Mesmo contrato das demais tabelas: RLS ligada sem política e acesso só pelo servidor. O grant é explícito porque
+-- no projeto takt-hub a exposição automática de tabelas novas está desligada.
+alter table work_contractors enable row level security;
+grant select, insert, update, delete on work_contractors to service_role;
+
+comment on table work_contractors is 'Empreiteiros da obra ligados ao cadastro único do Hub (0074): empresa do cadastro × id do Hub, CNPJ e razão social; um para um por obra.';
+
+notify pgrst, 'reload schema';
+
+-- ===== 0075_stock_entry_exclusion.sql =====
+
+-- Estoque (2.5), 11/12/2026: EXCLUIR O LANÇAMENTO de uma entrada de nota e AVISO de insumo sem entrada no estoque.
+-- Pedidos da Giovanna (Suprimentos) depois do primeiro lançamento real (NF-e 71660, Atmos, nota de compra 35451).
+--
+-- 1. Situação nova `excluded` ("Excluída"). A API do Sienge não exclui nota de compra: o Suprimentos exclui a nota
+--    no Sienge e, no Obra 360, "Excluir lançamento" confere que ela sumiu de lá antes de marcar a entrada. Só então
+--    a linha sai de `launched` (ou de `failed`, quando a nota foi criada sem os itens) para `excluded`, com quando,
+--    quem e o motivo. Como o índice único parcial da chave (`stock_entries_nfe_key_active_idx`, 0069) só olha
+--    `sending` e `launched`, a entrada excluída libera a chave da NF-e para ser bipada de novo, sem mexer no índice.
+--
+-- 2. `stock_unmoved`: os insumos (id do Sienge) da nota que o Sienge lançou SEM movimento de estoque
+--    (`flagStockMovement = 'N'` nos itens da nota de compra). Não é falha do lançamento: o pedido é baixado e a nota
+--    fica no Sienge, mas o insumo não entra na posição, porque o Sienge decide por insumo (o mesmo acontece em nota
+--    lançada à mão). Nulo quer dizer "não conferido" (entradas anteriores a esta migração, ou leitura que falhou);
+--    lista vazia, "tudo entrou no estoque".
+--
+-- Só ACRESCENTA colunas e alarga a lista de situações: a versão no ar (que não conhece `excluded` nem as colunas
+-- novas) continua funcionando com ela, então a migração vai ANTES da publicação (PUBLICAR.md). Depende da 0069.
+-- Pode ser rodada de novo.
+-- A verificação da situação nasceu sem nome na 0069 (o Postgres a chama de `stock_entries_status_check`); para não
+-- depender do nome, sai toda verificação da tabela que fale de `status`, e entra a nova, com nome.
+do $$
+declare
+  found record;
+begin
+  for found in
+    select conname from pg_constraint
+    where conrelid = 'stock_entries'::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%status%'
+  loop
+    execute format('alter table stock_entries drop constraint %I', found.conname);
+  end loop;
+end $$;
+alter table stock_entries
+  add constraint stock_entries_status_check
+  check (status in ('divergent', 'sending', 'launched', 'failed', 'refused', 'excluded'));
+
+alter table stock_entries add column if not exists stock_unmoved integer[];
+alter table stock_entries add column if not exists excluded_at timestamptz;
+alter table stock_entries add column if not exists excluded_by text;
+alter table stock_entries add column if not exists excluded_by_name text not null default '';
+alter table stock_entries add column if not exists exclusion_reason text not null default '';
+
+-- A tabela já tem RLS ligada sem política e grant ao service_role (0069); coluna nova herda o grant da tabela.
+notify pgrst, 'reload schema';
+
+-- ===== 0076_outbound_emails.sql =====
+
+-- Fila de e-mail do próprio Obra 360, entregue pela caixa aplicativo@atrincorporadora.com.br (11/12/2026, pedido do
+-- usuário: "quero colocar o email do app para enviar os emails ao invés do nao-responda@taktengenharia").
+--
+-- Até a 0074 todo e-mail do Obra 360 entrava na fila do Takt Hub (takt.email_enqueue) e saía pelo SMTP do Takt, como
+-- nao-responda@taktengenharia.com.br. A ATR passou a ter um n8n (https://atr-n8n.aironlab.com.br, administrado pelo
+-- Thiago, AIRON Labs) com um subfluxo que envia pela caixa aplicativo@ ("ATR · Obra 360 (não responda)"). Esse
+-- subfluxo só é chamado de dentro do n8n. Por isso:
+--
+--   1. o servidor do Obra 360 grava cada e-mail PRONTO (assunto, HTML e texto) nesta tabela, com chave de
+--      idempotência (repetir o pedido não duplica o e-mail);
+--   2. o fluxo "Obra 360 · fila de e-mail" do n8n, a cada minuto, pega até 20 linhas por outbound_email_claim,
+--      chama o subfluxo do Thiago para cada uma e devolve o resultado por outbound_email_mark;
+--   3. o n8n entra no banco com o papel obra360_mailer, que só executa essas duas funções: não lê nenhuma tabela.
+--
+-- Nada fica aberto na internet (o n8n busca; o Obra 360 não chama o n8n) e o servidor não precisa de variável nova.
+--
+-- Situação (status), no mesmo vocabulário de takt.email_outbox para o relatório semanal ler as duas filas igual:
+--   pending    esperando o n8n (available_at diz a partir de quando);
+--   sending    pega pelo n8n (claimed_at); se ficar assim 15 minutos, o n8n caiu no meio e a linha volta à fila;
+--   sent       o subfluxo respondeu "enviado" (sent_at);
+--   failed     "recusado" (endereço inválido, sem volta) ou "falhou" na 5ª tentativa;
+--   cancelled  "retido_teste": o subfluxo está em modo de teste e reteve o e-mail.
+-- result guarda a resposta crua do subfluxo; last_error, o motivo (até 500 caracteres, sem o corpo do e-mail).
+--
+-- Só ACRESCENTA tabela, funções e papel: vale com a versão no ar (que ainda usa a fila do Takt) e com a nova. Pode ser
+-- rodada de novo. A senha do obra360_mailer NÃO está aqui: é definida à parte (docs/email.md) e fica só no n8n.
+
+create table if not exists outbound_emails (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null check (kind ~ '^obra360\.[a-z0-9_]+$'),
+  idempotency_key text not null unique check (length(idempotency_key) between 1 and 300),
+  to_user_id uuid,
+  to_email text not null check (to_email = lower(trim(to_email)) and to_email ~ '^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$'),
+  subject text not null check (length(subject) between 1 and 200 and subject !~ '[\r\n]'),
+  html text not null check (length(html) <= 65000 and html ~* '^\s*<!doctype html'),
+  text_body text not null check (length(text_body) between 1 and 20000),
+  status text not null default 'pending' check (status in ('pending', 'sending', 'sent', 'failed', 'cancelled')),
+  attempts integer not null default 0 check (attempts >= 0),
+  result text check (result is null or result in ('enviado', 'retido_teste', 'recusado', 'falhou')),
+  last_error text check (last_error is null or length(last_error) <= 500),
+  available_at timestamptz not null default now(),
+  claimed_at timestamptz,
+  sent_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists outbound_emails_queue_idx on outbound_emails (available_at) where status in ('pending', 'sending');
+create index if not exists outbound_emails_user_idx on outbound_emails (to_user_id, created_at desc);
+
+-- Mesmo contrato das demais tabelas: RLS ligada sem política e acesso só pelo servidor. O grant é explícito porque
+-- no projeto takt-hub a exposição automática de tabelas novas está desligada.
+alter table outbound_emails enable row level security;
+grant select, insert, update on outbound_emails to service_role;
+
+comment on table outbound_emails is 'Fila de e-mail do Obra 360 (0076): o servidor grava o e-mail pronto; o fluxo do n8n da ATR entrega pela caixa aplicativo@ e devolve o resultado.';
+
+-- Pega até p_limit e-mails para o n8n e os marca como "sending". As colunas devolvidas já têm os nomes do pedido do
+-- subfluxo "Enviar e-mail ATR (Obra 360 e SGI)" (setor, para, cc, assunto, html, referencia, origem): o nó Execute
+-- Workflow repassa o item como veio. Vai só o HTML, porque o subfluxo aceita html OU texto. Linha em "sending" há mais
+-- de 15 minutos volta a ser entregue (o n8n caiu no meio); passada a 5ª tentativa, vira "failed" sem sair.
+create or replace function outbound_email_claim(p_limit integer default 20)
+returns table (referencia text, setor text, para text, cc text, assunto text, html text, origem text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  update public.outbound_emails as o
+     set status = 'failed',
+         result = coalesce(o.result, 'falhou'),
+         last_error = coalesce(o.last_error, 'Ficou sem resposta do n8n em 5 tentativas.')
+   where o.status = 'sending'
+     and o.claimed_at < now() - interval '15 minutes'
+     and o.attempts >= 5;
+
+  return query
+  with picked as (
+    select q.id
+      from public.outbound_emails q
+     where (q.status = 'pending' and q.available_at <= now())
+        or (q.status = 'sending' and q.claimed_at < now() - interval '15 minutes')
+     order by q.available_at, q.created_at
+     limit greatest(1, least(coalesce(p_limit, 20), 50))
+     for update skip locked
+  ), taken as (
+    update public.outbound_emails as o
+       set status = 'sending',
+           claimed_at = now(),
+           attempts = o.attempts + 1
+      from picked
+     where o.id = picked.id
+    returning o.id, o.to_email, o.subject, o.html, o.kind, o.available_at, o.created_at
+  )
+  select t.id::text, 'obra360'::text, t.to_email, ''::text, t.subject, t.html, ('obra360-fila:' || t.kind)::text
+    from taken t
+   order by t.available_at, t.created_at;
+end;
+$$;
+
+-- Grava a resposta do subfluxo para uma linha pega. "enviado" → sent; "retido_teste" → cancelled; "recusado" →
+-- failed; "falhou" (ou resposta desconhecida) → volta à fila daqui a 5, 10, 15 e 20 minutos e vira failed na 5ª
+-- tentativa. Linha que não está em "sending" (já marcada, ou id desconhecido) não muda: devolve false.
+create or replace function outbound_email_mark(p_id text, p_result text, p_error text default null)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_result text := case when p_result in ('enviado', 'retido_teste', 'recusado', 'falhou') then p_result else 'falhou' end;
+  v_error text := nullif(left(trim(coalesce(p_error, '')), 500), '');
+  v_id uuid;
+begin
+  if p_id is null or p_id !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    return false;
+  end if;
+  if v_result = 'falhou' and v_error is null and p_result is distinct from 'falhou' then
+    v_error := left('Resposta inesperada do subfluxo: ' || coalesce(p_result, '(vazia)'), 500);
+  end if;
+
+  update public.outbound_emails as o
+     set result = v_result,
+         last_error = case when v_result = 'enviado' then null else v_error end,
+         status = case
+           when v_result = 'enviado' then 'sent'
+           when v_result = 'retido_teste' then 'cancelled'
+           when v_result = 'recusado' then 'failed'
+           when o.attempts >= 5 then 'failed'
+           else 'pending'
+         end,
+         sent_at = case when v_result = 'enviado' then now() else o.sent_at end,
+         available_at = case
+           when v_result = 'falhou' and o.attempts < 5 then now() + make_interval(mins => 5 * o.attempts)
+           else o.available_at
+         end
+   where o.id = p_id::uuid
+     and o.status = 'sending'
+  returning o.id into v_id;
+
+  return v_id is not null;
+end;
+$$;
+
+-- As duas funções são SECURITY DEFINER e devolvem endereço e corpo de e-mail: ninguém além do n8n (obra360_mailer) e
+-- do servidor (service_role) pode chamá-las. No Supabase os privilégios padrão do schema public dão EXECUTE a anon e
+-- authenticated; por isso o revoke explícito (o mesmo cuidado da 0023 com o commit_planning).
+revoke all on function outbound_email_claim(integer) from public, anon, authenticated;
+revoke all on function outbound_email_mark(text, text, text) from public, anon, authenticated;
+grant execute on function outbound_email_claim(integer) to service_role;
+grant execute on function outbound_email_mark(text, text, text) to service_role;
+
+-- Papel do n8n: entra no banco (pelo pooler) e só executa as duas funções acima. Nasce sem login; a senha e o LOGIN
+-- são dados à parte, fora do repositório (docs/email.md, "Papel do n8n").
+do $$
+begin
+  if not exists (select 1 from pg_roles where rolname = 'obra360_mailer') then
+    create role obra360_mailer nologin noinherit connection limit 3;
+  end if;
+end;
+$$;
+grant usage on schema public to obra360_mailer;
+grant execute on function outbound_email_claim(integer) to obra360_mailer;
+grant execute on function outbound_email_mark(text, text, text) to obra360_mailer;
+
+notify pgrst, 'reload schema';
 
 -- ===== Ajustes do bootstrap (gerados por scripts/build-bootstrap-sql.mjs; não são migração) =====
 

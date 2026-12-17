@@ -357,7 +357,7 @@ test('checklist pelo QR: exige nome completo, empresa e assinatura, e aceita de 
   assert.throws(() => send(data(), { ...base, operatorName: 'Carlos' }), /nome completo/);
   assert.throws(() => parseOperatorRun({ ...base, operatorCompany: undefined }), /operatorCompany/);
   assert.throws(() => send(data(), { ...base, operatorCompany: '   ' }), /Informe a empresa/);
-  assert.throws(() => send(data(), { ...base, operatorCompany: 'x'.repeat(81) }), /Empresa do operador: até 80/);
+  assert.throws(() => send(data(), { ...base, operatorCompany: 'x'.repeat(81) }), /Empresa do responsável pelo preenchimento: até 80/);
   assert.throws(() => parseOperatorRun({ ...base, signature: undefined }), /signature/);
   assert.throws(() => send(data(), { ...base, signature: 'nao-e-png' }), /Assinatura inválida/);
   assert.throws(() => send(data(), { ...base, photos: [{ id: 'f1', data: PNG }] }), /Foto inválida/);
@@ -803,7 +803,9 @@ test('aviso ao TST: o e-mail da não conformidade leva o checklist, o local, que
   });
   assert.equal(checklistNcKey('r-nc', 'u1'), 'obra360.checklist_nc:r-nc:u1');
 
-  // Sessenta itens não conformes com texto no limite: o payload fica abaixo do teto da fila (4096 bytes).
+  // Sessenta itens não conformes com texto acima do limite: entram 10, cortados em 140 e 200 caracteres, e os outros
+  // só contam no total ("e mais 50" no e-mail). Desde 11/12/2026 não há mais o corte pelos 4096 bytes do payload do
+  // Takt Hub: o e-mail pronto cabe na fila do Obra 360 (tests/checklist-nc-email.test.ts).
   const many = run({
     answers: Array.from({ length: 60 }, (_, i) => ({
       itemId: `i${i}`,
@@ -814,8 +816,8 @@ test('aviso ao TST: o e-mail da não conformidade leva o checklist, o local, que
   });
   const big = checklistNcEmail(many, { workName: 'Atmos', equipment: { name: 'GERAL' }, origin: 'https://site' })!;
   assert.equal(big.payload.total, 60);
-  assert.ok(big.payload.itens.length >= 1 && big.payload.itens.length <= 10);
-  assert.ok(new TextEncoder().encode(JSON.stringify({ primeiroNome: 'x'.repeat(40), ...big.payload })).length < 4096);
+  assert.equal(big.payload.itens.length, 10);
+  assert.deepEqual([big.payload.itens[0].texto, big.payload.itens[0].descricao], [`${'ç'.repeat(139)}…`, `${'ã'.repeat(199)}…`]);
   assert.ok(big.subject.length <= 200);
 });
 

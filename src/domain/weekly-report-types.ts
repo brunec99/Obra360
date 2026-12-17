@@ -15,8 +15,9 @@ import type { PortfolioData } from '../modules/dashboard/portfolio/types';
  *    desenhar (`WeeklyReport`): textos, cores e ordem já decididos;
  * 3. `domain/weekly-report-render.ts` (`renderWeeklyReport`, puro) desenha o HTML e o texto do e-mail.
  *
- * O Obra 360 monta o e-mail inteiro (regra 13) e o enfileira no Takt Hub com o modelo `obra360.html`, que só
- * entrega. Só tipos. */
+ * O Obra 360 monta o e-mail inteiro (regra 13) e o grava na fila de e-mail própria (`outbound_emails`); quem entrega
+ * é o fluxo do n8n da ATR, pela caixa aplicativo@ (até a V1.37.2, de 16/12/2026, o Takt Hub, com o modelo `obra360.html`; detalhes
+ * em `docs/email.md`). Só tipos. */
 
 // ─── Fontes (o que a leitura do banco entrega) ──────────────────────────────────────────────────────
 
@@ -177,7 +178,7 @@ export interface RenderedEmail {
   text: string;
 }
 
-/** Teto do e-mail montado, em bytes UTF-8 do JSON `{ html, text }` (regra 13: a fila aceita 64 KB para o modelo
- * `obra360.html`; a folga cobre a diferença entre o JSON e o jsonb). O Gmail corta mensagens acima de ~102 KB. */
+/** Teto do e-mail montado, em bytes UTF-8 do JSON `{ html, text }` (regra 13: a fila do Takt Hub aceitava 64 KB para
+ * o modelo `obra360.html`, e a folga cobria a diferença entre o JSON e o jsonb; o teto ficou na fila própria, que
+ * aceita até 65000 caracteres de HTML e 20000 de texto). O Gmail corta mensagens acima de ~102 KB. */
 export const WEEKLY_REPORT_BUDGET = 60_000;
-export const WEEKLY_REPORT_TEMPLATE = 'obra360.html';

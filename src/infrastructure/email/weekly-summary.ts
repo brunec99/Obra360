@@ -9,6 +9,7 @@ import {
   weeklyDeliveryStatus,
   weeklyIdempotencyKey,
   weeklyKeyWeek,
+  WEEKLY_SUMMARY_KIND,
   type WeeklyDeliveryRow,
   type WeeklyDeliveryStatus,
   type WeeklyLine,
@@ -17,18 +18,21 @@ import {
 } from '../../domain/weekly-summary';
 import { buildWeeklyReport, weeklyPdfLink } from '../../domain/weekly-report';
 import { renderedBytes, renderWeeklyReport } from '../../domain/weekly-report-render';
-import { WEEKLY_REPORT_BUDGET, WEEKLY_REPORT_TEMPLATE, type WeeklyReport } from '../../domain/weekly-report-types';
+import { WEEKLY_REPORT_BUDGET, type WeeklyReport } from '../../domain/weekly-report-types';
+import { enqueueOutboundEmail, loadOutboundRows } from './outbound-email';
 import { composeWeeklyReportSources } from './weekly-report-sources';
 import type { WorkExtras } from '../../modules/dashboard/extras/types';
 import { logRouteError } from '../log';
 import { getServiceClient } from '../repositories/supabase/client';
 import { readDashboardExtras } from '../repositories/supabase/dashboard-extras';
 
-/** Resumo semanal por e-mail (12/11/2026, regras 12 a 20 do modelo): lê a semana no servidor, monta o resumo
- * (`domain/weekly-summary.ts`) e o enfileira na fila do Takt Hub (`takt.email_enqueue`, mesmo banco), com o
- * modelo `obra360.resumo_semanal`. Quem envia é a Edge Function `email-dispatch` do Takt Hub. Enquanto o modelo
- * não estiver publicado lá, a RPC recusa e o envio falha sem derrubar nada. O endereço de quem recebe vem do
- * Supabase Auth e nunca vai a log. */
+/** Resumo semanal por e-mail (12/11/2026, regras 12 a 20 do modelo): lê a semana no servidor, monta o relatório
+ * (desde 01/12/2026 o e-mail inteiro, `domain/weekly-report-render.ts`) e o grava na fila de e-mail do próprio Obra
+ * 360 (`outbound_emails`, migração 0076, por `enqueueOutboundEmail`). Quem entrega é o fluxo do n8n da ATR, pela
+ * caixa aplicativo@atrincorporadora.com.br ("ATR · Obra 360 (não responda)"); até a V1.37.2 (16/12/2026) era a fila do Takt Hub
+ * (`takt.email_enqueue`, modelo `obra360.html`). Detalhes em `docs/email.md`. A falha ao gravar não derruba nada: no
+ * sábado o agendador tenta de novo no ciclo seguinte; no envio avulso a tela diz que não saiu. O endereço de quem
+ * recebe vem do Supabase Auth e nunca vai a log. */
 
 const LABEL = 'resumo-semanal';
 const PAGE = 1000;
@@ -160,19 +164,16 @@ export async function composeWeeklyReport(week: LocalDate, today: LocalDate, act
   return buildWeeklyReport(sources);
 }
 
-/** Desenha o relatório para uma pessoa e o enfileira com o modelo `obra360.html` do Takt Hub, que só entrega o
- * e-mail já montado (regra 13; migração `20261201100000_obra360_html_email.sql` do Takt Hub). A chave de
- * idempotência continua a de 12/11 (`obra360.resumo_semanal:<segunda>:<id>`), então a troca de modelo não duplica
- * a semana. */
+/** Desenha o relatório para uma pessoa e o grava na fila de e-mail (regra 13: o Obra 360 monta o e-mail inteiro). A
+ * chave de idempotência continua a de 12/11 (`obra360.resumo_semanal:<segunda>:<id>`): a situação do envio
+ * (`loadWeeklyDelivery`) lê a semana por ela. O endereço é lido do Supabase Auth dentro de `enqueueOutboundEmail`, e a
+ * falha sai só com o código. */
 async function enqueue(
   client: SupabaseClient,
   report: WeeklyReport,
   recipient: WeeklyRecipient,
   options: { origin?: string; idempotencyKey: string; manual?: boolean },
 ): Promise<{ created: boolean }> {
-  const user = await client.auth.admin.getUserById(recipient.userId);
-  const address = user.data?.user?.email;
-  if (user.error || !address) throw new Error(`Destinatário sem e-mail no Supabase Auth (${user.error?.code ?? 'sem endereço'}).`);
   const firstName = recipient.name.trim().split(/\s+/)[0];
   const dashboardLink = weeklyDashboardLink(options.origin, report.week);
   const pdfLink = weeklyPdfLink(options.origin, report.week);
@@ -183,19 +184,17 @@ async function enqueue(
     ...(options.manual ? { manual: true } : {}),
   });
   if (renderedBytes(email) > WEEKLY_REPORT_BUDGET) throw new Error('Relatório semanal maior que o limite da fila.');
-  const { data, error } = await client.schema('takt').rpc('email_enqueue', {
-    p_kind: WEEKLY_REPORT_TEMPLATE,
-    p_to_email: address,
-    p_subject: email.subject.slice(0, 200),
-    p_idempotency_key: options.idempotencyKey,
-    p_payload: { html: email.html, text: email.text },
-    p_template: WEEKLY_REPORT_TEMPLATE,
-    p_to_user_id: recipient.userId,
-    p_available_at: null,
-  });
-  if (error) throw new Error(`Falha ao enfileirar e-mail (${error.code ?? 'sem código'}).`);
-  const row = (Array.isArray(data) ? data[0] : data) as { created?: boolean } | null | undefined;
-  return { created: row?.created === true };
+  return enqueueOutboundEmail(
+    {
+      kind: WEEKLY_SUMMARY_KIND,
+      toUserId: recipient.userId,
+      subject: email.subject,
+      html: email.html,
+      text: email.text,
+      idempotencyKey: options.idempotencyKey,
+    },
+    client,
+  );
 }
 
 export type WeeklySendResult =
@@ -244,28 +243,21 @@ export async function sendWeeklySummaryTo(input: {
   return { week: report.week, subject: report.subject };
 }
 
-/** A situação do envio automático para cada admin pedido (regra 11): as linhas automáticas dos últimos dois meses
- * na fila do Takt Hub (`takt.email_outbox`, só leitura, chave de serviço), lidas pela chave de idempotência. */
-export async function loadWeeklyDelivery(userIds: readonly string[], now = new Date()): Promise<Record<string, WeeklyDeliveryStatus>> {
+/** A situação do envio automático para cada admin pedido (regra 11): as linhas automáticas dos últimos dois meses,
+ * lidas pela chave de idempotência (`obra360.resumo_semanal:2…`: a segunda-feira começa por 2, e o avulso, por
+ * `avulso`, fica de fora). Lê a fila própria (`outbound_emails`) e, para o histórico de antes da V1.37.2 (16/12/2026), a do
+ * Takt Hub (`takt.email_outbox`), só leitura, pela chave de serviço (`loadOutboundRows`). `client` existe para os
+ * testes trocarem o banco; a rota não o passa. */
+export async function loadWeeklyDelivery(
+  userIds: readonly string[],
+  now = new Date(),
+  client?: SupabaseClient,
+): Promise<Record<string, WeeklyDeliveryStatus>> {
   if (!userIds.length) return {};
   const since = new Date(now.getTime() - 62 * 86_400_000).toISOString();
-  const { data, error } = await getServiceClient()
-    .schema('takt')
-    .from('email_outbox')
-    .select('to_user_id, idempotency_key, status, sent_at')
-    .in('to_user_id', [...userIds])
-    .like('idempotency_key', 'obra360.resumo_semanal:2%')
-    .gte('created_at', since)
-    .order('created_at', { ascending: false })
-    .limit(200);
-  if (error) throw new Error(`Falha ao ler a fila de e-mail (${error.code ?? 'sem código'}).`);
+  const rows = await loadOutboundRows(userIds, `${WEEKLY_SUMMARY_KIND}:2`, since, client);
   const byUser = new Map<string, WeeklyDeliveryRow[]>();
-  for (const row of (data ?? []) as {
-    to_user_id: string;
-    idempotency_key: string;
-    status: WeeklyDeliveryRow['status'];
-    sent_at: string | null;
-  }[]) {
+  for (const row of rows) {
     const week = weeklyKeyWeek(row.idempotency_key);
     if (!week) continue;
     const list = byUser.get(row.to_user_id) ?? [];

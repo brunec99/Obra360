@@ -4,13 +4,14 @@ import { activeEmbargo, CHECKLIST_EMBARGO_PERMISSION, EMBARGO_STREAK, embargoTri
 import type { ChecklistRun, ChecklistRunAnswer } from '../src/domain/equipment-checklist';
 import {
   CHECKLIST_EMBARGO_BUDGET,
-  CHECKLIST_EMBARGO_TEMPLATE,
+  CHECKLIST_EMBARGO_KIND,
   checklistEmbargoEmail,
   checklistEmbargoKey,
   embargoRecipientLabel,
   fitsEmbargoLimits,
   mergeEmbargoRecipients,
 } from '../src/infrastructure/email/checklist-embargo';
+import { outboundEmailProblem } from '../src/infrastructure/email/outbound-email';
 
 /** E-mail de embargo do checklist de equipamentos (01/12/2026, pedido da responsável de SST): a 3ª não
  * conformidade seguida do mesmo item, no mesmo equipamento, checklist e local, avisa os TSTs e os engenheiros. */
@@ -194,7 +195,8 @@ test('destinatários: TSTs e engenheiros sem repetir, em ordem de nome, com o pa
   ]);
   assert.deepEqual(recipients.map(embargoRecipientLabel), ['Ana Lima (TST)', 'Bia Souza (TST e engenheiro)', 'Caio Reis (engenheiro)']);
   assert.equal(checklistEmbargoKey('r3', 'u-ana'), 'obra360.checklist_embargo:r3:u-ana');
-  assert.equal(CHECKLIST_EMBARGO_TEMPLATE, 'obra360.html');
+  // Tipo próprio na fila do Obra 360 (`outbound_emails`, 11/12/2026), no padrão `obra360.<nome>` da tabela.
+  assert.match(CHECKLIST_EMBARGO_KIND, /^obra360\.[a-z0-9_]+$/);
 });
 
 test('e-mail: assunto, obra, equipamento, checklist, local, as 3 inspeções de cada item, a instrução, o link e "Enviado para"', () => {
@@ -311,6 +313,11 @@ test('e-mail: muitos itens com texto no limite e muitos destinatários cabem no 
   })!;
   assert.ok(fitsEmbargoLimits(email));
   assert.ok(email.html.length <= 65_000 && email.text.length <= 20_000);
+  // O que cabe no teto cabe nas checagens da fila (`outbound_emails`).
+  assert.equal(
+    outboundEmailProblem({ kind: CHECKLIST_EMBARGO_KIND, toUserId: 'u-ana', idempotencyKey: checklistEmbargoKey('r3', 'u-ana'), ...email }),
+    null,
+  );
   assert.ok(new TextEncoder().encode(JSON.stringify({ html: email.html, text: email.text })).length <= CHECKLIST_EMBARGO_BUDGET);
   assert.ok(email.subject.length <= 200);
   assert.match(email.text, /Resumido para caber no e-mail: .*A aba do checklist tem tudo\./);

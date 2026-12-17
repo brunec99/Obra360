@@ -18,7 +18,8 @@ import {
   type PendingCommand,
   type PendingData,
 } from '../src/domain/pending-board';
-import { pendingCardLink, pendingEmail } from '../src/infrastructure/email/takt-outbox';
+import { pendingCardLink, pendingEmail } from '../src/infrastructure/email/pending-email';
+import { outboundEmailProblem } from '../src/infrastructure/email/outbound-email';
 
 const WORK = 'obra-1';
 const ANA = 'u-ana';
@@ -707,7 +708,8 @@ test('e-mail de menção: assunto, chave, payload do contrato e texto cortado em
     responsavelNome: 'Bia Souza',
     link: 'https://obra360.exemplo/obras/obra%201%2F%C3%A1/restricoes?card=c-1',
   });
-  // O pior caso (título, nomes e texto no limite, com acentos) fica bem abaixo dos 4096 bytes.
+  // O pior caso (título, nomes e texto no limite, com acentos) cabe na fila própria (0076). Os 4096 bytes eram o teto
+  // do payload na fila do Takt Hub, até 11/12/2026; o e-mail montado tem de passar em outboundEmailProblem.
   const worst = pendingEmail(
     {
       ...m.notifications[0],
@@ -720,6 +722,17 @@ test('e-mail de menção: assunto, chave, payload do contrato e texto cortado em
     { workId: WORK, workName: 'ó'.repeat(80), origin: 'https://obra360.exemplo', now: NOW },
   );
   assert.ok(Buffer.byteLength(JSON.stringify(worst.payload)) < 4096);
+  assert.equal(
+    outboundEmailProblem({
+      kind: 'obra360.pendencia',
+      toUserId: 'u',
+      subject: worst.subject,
+      html: worst.html,
+      text: worst.text,
+      idempotencyKey: worst.idempotencyKey,
+    }),
+    null,
+  );
   assert.ok(worst.subject.length <= 200);
 });
 

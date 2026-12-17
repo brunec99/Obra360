@@ -15,7 +15,8 @@ export const WEEKLY_SUMMARY_KIND = 'obra360.resumo_semanal';
 export const PLAN_OK_PERCENT = 80;
 export const PLAN_PARTIAL_PERCENT = 70;
 
-/** Situação de uma obra num dos três itens. As letras vão no payload e o modelo do e-mail (Takt Hub) as traduz:
+/** Situação de uma obra num dos três itens. As letras viram texto por `WEEKLY_VERDICT_LABEL` (no relatório do
+ * e-mail, `weekly-report-render.ts`; no payload antigo, era o modelo `obra360.resumo_semanal` do Takt Hub que traduzia):
  * c = Cumpriu · p = Parcial · n = Não cumpriu · a = Não apurou · s = Sem programação · z = Não lançou ·
  * u = Não usa (fora do placar) · i = Indisponível (fora do placar). */
 export type WeeklyVerdict = 'c' | 'p' | 'n' | 'a' | 's' | 'z' | 'u' | 'i';
@@ -260,9 +261,11 @@ export function buildWeeklySummary(input: { week: LocalDate; works: readonly Wee
 
 // ─── Payload do modelo `obra360.resumo_semanal` ─────────────────────────────────────────────────────
 
-/** Contrato com o modelo do e-mail no Takt Hub (`supabase/functions/_shared/email-templates.ts`,
- * `PayloadObraResumoSemanal`): mudou aqui, muda lá. Chaves curtas porque o payload da fila tem teto de 4096
- * bytes e leva uma linha por obra. */
+/** Contrato com o modelo antigo do e-mail no Takt Hub (`supabase/functions/_shared/email-templates.ts`,
+ * `PayloadObraResumoSemanal`), de 12/11/2026. Nenhum envio usa mais este payload: desde 01/12/2026 o Obra 360 monta o
+ * e-mail inteiro (`weekly-report-render.ts`) e, desde a V1.37.2 (16/12/2026), o grava na fila própria (`outbound_emails`), entregue
+ * pelo n8n da ATR pela caixa aplicativo@. Chaves curtas porque o payload da fila do Takt tinha teto de 4096 bytes e
+ * leva uma linha por obra. */
 export interface WeeklySummaryPayload {
   /** Segunda-feira da semana resumida (AAAA-MM-DD). */
   semana: string;
@@ -280,8 +283,8 @@ export interface WeeklySummaryPayload {
   link?: string;
 }
 
-/** Teto do payload em bytes (UTF-8 do JSON). A fila aceita 4096 (`pg_column_size`); a folga cobre a diferença
- * entre o JSON e o jsonb. */
+/** Teto do payload em bytes (UTF-8 do JSON). A fila do Takt aceitava 4096 (`pg_column_size`); a folga cobre a
+ * diferença entre o JSON e o jsonb. */
 export const WEEKLY_PAYLOAD_BUDGET = 3800;
 export const payloadBytes = (payload: unknown) => new TextEncoder().encode(JSON.stringify(payload)).length;
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
@@ -390,7 +393,8 @@ export function lastClosedWeek(today: LocalDate): LocalDate {
 
 // ─── Situação do envio (regra 11 do relatório semanal, 01/12/2026) ──────────────────────────────────
 
-/** Uma linha automática da fila para a pessoa (`takt.email_outbox`, chave `obra360.resumo_semanal:<segunda>:<id>`). */
+/** Uma linha automática da fila de e-mail para a pessoa (`outbound_emails` ou, até a V1.37.2 (16/12/2026), `takt.email_outbox`),
+ * chave `obra360.resumo_semanal:<segunda>:<id>`. */
 export interface WeeklyDeliveryRow {
   week: LocalDate;
   status: 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled';

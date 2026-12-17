@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { MODULES } from '../src/application/module-access';
 import { SIENGE_UNLINKED_NOTICE_PERMISSION } from '../src/domain/sienge-crew-match';
+import { outboundEmailProblem } from '../src/infrastructure/email/outbound-email';
 import {
+  SIENGE_UNLINKED_EMAIL_KIND,
   SIENGE_UNLINKED_NOTICE_LABEL,
   SIENGE_UNLINKED_RULE,
+  enqueueSiengeUnlinkedEmail,
   fitsSiengeUnlinkedLimits,
   siengeUnlinkedEmail,
   siengeUnlinkedEmailKey,
@@ -130,10 +134,45 @@ test('aviso de empresa sem ligação: escapa o nome, corta listas longas e cabe 
 });
 
 test('aviso de empresa sem ligação: um por pessoa e por dia, pela chave da fila, e a permissão da grade', () => {
-  assert.equal(siengeUnlinkedEmailKey('2026-12-14', 'user-1'), 'obra360.sienge-sem-ligacao:2026-12-14:user-1');
+  assert.equal(siengeUnlinkedEmailKey('2026-12-14', 'user-1'), 'obra360.sienge_sem_ligacao:2026-12-14:user-1');
   assert.notEqual(siengeUnlinkedEmailKey('2026-12-14', 'user-1'), siengeUnlinkedEmailKey('2026-12-15', 'user-1'));
   const notice = MODULES.find(m => m.section === SIENGE_UNLINKED_NOTICE_PERMISSION);
   assert.ok(notice?.permission);
   assert.equal(notice.notice, true);
   assert.equal(notice.label, SIENGE_UNLINKED_NOTICE_LABEL);
+});
+
+test('aviso de empresa sem ligação: grava na fila do Obra 360 (outbound_emails), não mais na do Takt Hub (V1.37.2)', async () => {
+  const email = siengeUnlinkedEmail({ works: [blentt()], siteOrigin: ORIGIN, firstName: 'Bruno' });
+  const key = siengeUnlinkedEmailKey('2026-12-16', 'user-1');
+  // Tipo no padrão da tabela (só letras, números e `_`): o hífen do tipo antigo seria recusado.
+  assert.equal(SIENGE_UNLINKED_EMAIL_KIND, 'obra360.sienge_sem_ligacao');
+  assert.equal(outboundEmailProblem({ kind: SIENGE_UNLINKED_EMAIL_KIND, toUserId: 'user-1', idempotencyKey: key, ...email }), null);
+
+  const writes: { table: string; row: Record<string, unknown>; options: unknown }[] = [];
+  let rpc = 0;
+  const client = {
+    auth: { admin: { getUserById: async () => ({ data: { user: { email: ' Bruno@ATR.com.br ' } }, error: null }) } },
+    from: (table: string) => ({
+      upsert: (row: Record<string, unknown>, options: unknown) => {
+        writes.push({ table, row, options });
+        return { select: async () => ({ data: writes.length === 1 ? [{ id: 'e-1' }] : [], error: null }) };
+      },
+    }),
+    schema: () => ({ rpc: () => (rpc++, Promise.resolve({ data: null, error: null })) }),
+  } as unknown as SupabaseClient;
+
+  assert.deepEqual(await enqueueSiengeUnlinkedEmail(client, email, '2026-12-16', 'user-1'), { created: true });
+  // A mesma pessoa no mesmo dia: a chave repetida não grava de novo.
+  assert.deepEqual(await enqueueSiengeUnlinkedEmail(client, email, '2026-12-16', 'user-1'), { created: false });
+  assert.equal(rpc, 0);
+  assert.equal(writes[0].table, 'outbound_emails');
+  assert.deepEqual(writes[0].options, { onConflict: 'idempotency_key', ignoreDuplicates: true });
+  assert.equal(writes[0].row.kind, 'obra360.sienge_sem_ligacao');
+  assert.equal(writes[0].row.idempotency_key, 'obra360.sienge_sem_ligacao:2026-12-16:user-1');
+  assert.equal(writes[0].row.to_email, 'bruno@atr.com.br');
+  assert.equal(writes[0].row.to_user_id, 'user-1');
+  assert.equal(writes[0].row.subject, email.subject);
+  assert.equal(writes[0].row.html, email.html);
+  assert.equal(writes[0].row.text_body, email.text);
 });

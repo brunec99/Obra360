@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { parsePresenceCommand, planHeadcountFill, sanitizeEntries } from '../src/application/use-cases/presence-commands';
 import type { HeadcountEntry } from '../src/domain/headcount';
 import { entryFromWorker, toPortalWorker, type PresenceFlag, type SstWorkerRow } from '../src/domain/presence';
-import { fitsPresenceLimits, presenceEmail, presenceEmailKey } from '../src/infrastructure/email/presence-email';
+import { outboundEmailProblem } from '../src/infrastructure/email/outbound-email';
+import { PRESENCE_EMAIL_KIND, fitsPresenceLimits, presenceEmail, presenceEmailKey } from '../src/infrastructure/email/presence-email';
 import { resetFvsWorksCache } from '../src/infrastructure/integrations/fvs/client';
 import { PORTAL_MESSAGES, readPortalWorkers, resetSstWorkersCache } from '../src/infrastructure/integrations/fvs/sst-workers';
 import { presenceSchedulerBlocker, presenceTick } from '../src/infrastructure/presence-group-scheduler';
@@ -185,6 +186,11 @@ test('e-mail da marca à mão cabe na fila e diz o que foi trocado', () => {
   assert.match(email.text, /https:\/\/obra360\.exemplo\.com\/obras\/obra\/histograma\?dia=2026-12-03/);
   assert.match(email.text, /Enviado para: Renata, Silvio Souza, Bruno\./);
   assert.equal(presenceEmailKey('copia-1', 'u1'), 'obra360.presenca:copia-1:u1');
+  // Cabe nas checagens da fila do Obra 360 (`outbound_emails`, 11/12/2026), com o tipo próprio do aviso.
+  assert.equal(
+    outboundEmailProblem({ kind: PRESENCE_EMAIL_KIND, toUserId: 'u1', idempotencyKey: presenceEmailKey('copia-1', 'u1'), ...email }),
+    null,
+  );
 
   const group = presenceEmail({
     origin: 'grupo',

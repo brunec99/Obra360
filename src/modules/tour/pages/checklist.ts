@@ -27,7 +27,7 @@ export const steps: TourStep[] = [
   {
     target: 'checklist-form',
     title: 'Inspeção',
-    body: 'Cada item recebe C (conforme), NC (não conforme) ou N/A (não se aplica). A não conformidade exige a descrição. "Marcar os demais como conforme" preenche o que ficou em branco. Dá para anexar até 4 fotos (no celular, "Câmera" tira a foto na hora e "Galeria" escolhe uma pronta), escrever o nome e a empresa do operador e colher a assinatura dele no quadro. Num checklist já feito, "Registrar outra inspeção" lança mais uma (o equipamento usado por outra pessoa no dia). Numa inspeção com não conformidade, o quadro "Tratativa do TST" fica acima do formulário.',
+    body: 'Cada item recebe C (conforme), NC (não conforme) ou N/A (não se aplica). A não conformidade exige a descrição. "Marcar os demais como conforme" preenche o que ficou em branco. Dá para anexar até 4 fotos (no celular, "Câmera" tira a foto na hora e "Galeria" escolhe uma pronta), escrever o nome e a empresa do responsável pelo preenchimento e colher a assinatura dele no quadro. Num checklist já feito, "Registrar outra inspeção" lança mais uma (o equipamento usado por outra pessoa no dia). Numa inspeção com não conformidade, o quadro "Tratativa do TST" fica acima do formulário.',
   },
   {
     target: 'checklist-history',

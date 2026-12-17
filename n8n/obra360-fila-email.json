@@ -1,0 +1,87 @@
+{
+  "name": "Obra 360 · fila de e-mail",
+  "nodes": [
+    {
+      "id": "6f0d8a52-1c1e-4c55-9a3e-0b1f6a3c0001",
+      "name": "A cada minuto",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "minutes", "minutesInterval": 1 }]
+        }
+      }
+    },
+    {
+      "id": "6f0d8a52-1c1e-4c55-9a3e-0b1f6a3c0002",
+      "name": "Pegar a fila",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [240, 0],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from public.outbound_email_claim(20);",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": { "id": "__CREDENCIAL_ID__", "name": "__CREDENCIAL_NOME__" }
+      }
+    },
+    {
+      "id": "6f0d8a52-1c1e-4c55-9a3e-0b1f6a3c0003",
+      "name": "Enviar e-mail ATR",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [480, 0],
+      "parameters": {
+        "source": "database",
+        "workflowId": { "__rl": true, "mode": "id", "value": "kVMfgqoE4odhnNuD" },
+        "mode": "each",
+        "options": { "waitForSubWorkflow": true }
+      }
+    },
+    {
+      "id": "6f0d8a52-1c1e-4c55-9a3e-0b1f6a3c0004",
+      "name": "Resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Junta a resposta do subfluxo (status, error) com a linha da fila que a originou.\n// O parâmetro do Postgres é separado por vírgula: a vírgula do motivo vira ponto e vírgula, e o vazio vira '-'.\nconst pegos = $('Pegar a fila').all();\nreturn $input.all().map((item, i) => {\n  let origem = null;\n  try {\n    origem = $('Pegar a fila').itemMatching(i);\n  } catch (e) {\n    origem = pegos[i] ?? null;\n  }\n  const referencia = String(item.json.referencia ?? origem?.json?.referencia ?? '');\n  const status = ['enviado', 'retido_teste', 'recusado', 'falhou'].includes(item.json.status) ? item.json.status : 'falhou';\n  const erro = String(item.json.error ?? '').replace(/[\\r\\n,]+/g, '; ').trim().slice(0, 400) || '-';\n  return { json: { referencia, status, erro } };\n});"
+      }
+    },
+    {
+      "id": "6f0d8a52-1c1e-4c55-9a3e-0b1f6a3c0005",
+      "name": "Gravar resultado",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [960, 0],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select public.outbound_email_mark($1, $2, nullif($3, '-')) as gravado;",
+        "options": {
+          "queryReplacement": "={{ $json.referencia }},{{ $json.status }},{{ $json.erro }}"
+        }
+      },
+      "credentials": {
+        "postgres": { "id": "__CREDENCIAL_ID__", "name": "__CREDENCIAL_NOME__" }
+      }
+    }
+  ],
+  "connections": {
+    "A cada minuto": { "main": [[{ "node": "Pegar a fila", "type": "main", "index": 0 }]] },
+    "Pegar a fila": { "main": [[{ "node": "Enviar e-mail ATR", "type": "main", "index": 0 }]] },
+    "Enviar e-mail ATR": { "main": [[{ "node": "Resultado", "type": "main", "index": 0 }]] },
+    "Resultado": { "main": [[{ "node": "Gravar resultado", "type": "main", "index": 0 }]] }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": true,
+    "timezone": "America/Sao_Paulo"
+  }
+}
