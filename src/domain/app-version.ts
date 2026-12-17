@@ -41,7 +41,22 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.38.1',
+    date: '2026-12-17',
+    level: 'feature',
+    title: 'Linha de Balanço: desfazer tudo, lançar depois de um serviço, tipos de ligação, marcos e cenários',
+    changes: [
+      '“Desfazer” (Ctrl+Z) e “Refazer” (Ctrl+Shift+Z ou Ctrl+Y) passam a voltar tudo na Linha de Balanço, não só datas: lançamento e atualização pelo fluxo, nova tarefa, exclusão de blocos, ligações, remover folgas, editar e mover o pacote, restaurar linha de base e mudança de calendário. Até 50 passos; o passo que não pode voltar (bloco já medido, algo que outra pessoa mudou) diz por quê.',
+      '“Lançar fluxo” pode começar depois de um serviço da obra, no mesmo local ou até 3 abaixo ou acima, com espera, tipo de ligação e “Não antes de” opcional, com a prévia local a local.',
+      'As ligações ganham os tipos do Project: término → início (TI), início → início (II), término → término (TT) e início → término (IT), com a espera, na janela da tarefa, no “Editar o pacote”, nos fluxos e na “Nova tarefa”. As ligações de hoje continuam TI, sem mudar nenhuma data.',
+      'Marcos: “Nova tarefa” › Marco cria um evento sem duração num local (losango) ou na obra inteira (linha tracejada), com prazo opcional. Marco que passa do prazo fica vermelho e entra em “Atrasos”; na medição é cumprido ou não. O marco não pesa no avanço nem no IDP, e aparece em “Próximos marcos” no Dashboard geral, na aba 0, nos PDFs e no resumo de sábado.',
+      'Cenários: o seletor “Cronograma” abre uma cópia do oficial para testar outra sequência sem mexer nele. A barra compara o término e os marcos com o oficial, o gráfico mostra o oficial tracejado, e “Adotar como oficial” leva tudo ao oficial numa gravação só, com uma linha de base automática antes. Medição, custos, locais e linhas de base ficam só no oficial.',
+      'Linha de base de referência: uma linha de base por obra fica com o cadeado “Referência dos indicadores”, e é com ela que IDP, Curva S, dashboards, PDF, Claudia e o resumo de sábado comparam. Troca-se por “Tornar referência”, e ela não pode ser excluída. Cada obra começou com a referência que o IDP já usava, então nenhum número mudou.',
+    ],
+  },
+  {
     version: '1.37.3',
+    commit: 'cb94c7c62c8b',
     date: '2026-12-16',
     level: 'fix',
     title: 'Checklist de equipamentos: a assinatura é do responsável pelo preenchimento',
