@@ -11,7 +11,7 @@ export interface HeadcountView {
   entries: HeadcountEntry[];
   /** Quem está logado pode lançar. O servidor confere de novo. */
   canEdit: boolean;
-  /** Dias com o Diário de Obra (2.4) já enviado ao Sienge. */
+  /** Dias com o Diário de Obra (3.4) já enviado ao Sienge. */
   sentDiaryDays: string[];
 }
 export type HeadcountState =

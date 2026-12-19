@@ -68,7 +68,7 @@ import {
 import { STOCK_ENTRY_WINDOW_DAYS, stockEntriesIn, stockEntrySupplier, stockEntryWindow } from '../../domain/stock-entry-report';
 import type { AgentToolSpec } from './agent-tools';
 
-/** Relatórios de terminalidade (aba 2.1) e de segurança do trabalho (aba 6) para a Claudia geral (08/11/2026).
+/** Relatórios de terminalidade (aba 3.1) e de segurança do trabalho (aba 6) para a Claudia geral (08/11/2026).
  * Só leitura: texto compacto, em linhas separadas por "|", com resumo, contagem por grupo e as linhas da lista,
  * limitado a ~12.000 caracteres. A despachante (`agent-global-tools.ts`) resolve a obra pedida — uma obra, ou
  * "todas" = uma entrada por obra — e passa o `input` sem `obra`; os specs declaram `obra` porque é o que o
@@ -121,7 +121,7 @@ const DAY_INPUT = (what: string) => ({ type: 'string', description: `${what} (YY
 export const TERMINALITY_TOOL_SPEC: AgentToolSpec = {
   name: 'consultar_terminalidade',
   description:
-    'Consulta a lista de pendências da terminalidade (aba 2.1) de uma obra ou de todas: resumo (abertas, resolvidas, % resolvida, média de dias para resolver, abertas há mais de 7 e de 30 dias, a mais antiga, últimos 7 dias, quantas fotos), contagem por grupo e as pendências uma por linha (local, apto, descrição, tipo, empreiteiro, responsável ATR, data de observação, dias e situação), as abertas mais antigas primeiro. Só leitura; as fotos aparecem só como contagem. Filtros de texto ignoram acento e caixa e aceitam parte do nome; "vazio" pede o campo em branco.',
+    'Consulta a lista de pendências da terminalidade (aba 3.1) de uma obra ou de todas: resumo (abertas, resolvidas, % resolvida, média de dias para resolver, abertas há mais de 7 e de 30 dias, a mais antiga, últimos 7 dias, quantas fotos), contagem por grupo e as pendências uma por linha (local, apto, descrição, tipo, empreiteiro, responsável ATR, data de observação, dias e situação), as abertas mais antigas primeiro. Só leitura; as fotos aparecem só como contagem. Filtros de texto ignoram acento e caixa e aceitam parte do nome; "vazio" pede o campo em branco.',
   input_schema: {
     type: 'object',
     properties: {
@@ -158,7 +158,7 @@ export const TERMINALITY_TOOL_SPEC: AgentToolSpec = {
 export const SAFETY_TOOL_SPEC: AgentToolSpec = {
   name: 'consultar_seguranca',
   description:
-    'Consulta os apontamentos da segurança do trabalho (aba 3.1, vistoria dos TSTs) de uma obra ou de todas: resumo (abertos, finalizados, % finalizado, média de dias para resolver, abertos há mais de 7 e de 30 dias, o mais antigo, últimos 7 dias, abertos por consequência, quantas fotos), contagem por grupo e os apontamentos um por linha (tipo, risco, local, descrição, data, dias, situação e quem lançou), os abertos mais antigos primeiro. Só leitura; as fotos aparecem só como contagem. Filtros de texto ignoram acento e caixa e aceitam parte do nome; "vazio" pede o campo em branco.',
+    'Consulta os apontamentos da segurança do trabalho (aba 4.1, vistoria dos TSTs) de uma obra ou de todas: resumo (abertos, finalizados, % finalizado, média de dias para resolver, abertos há mais de 7 e de 30 dias, o mais antigo, últimos 7 dias, abertos por consequência, quantas fotos), contagem por grupo e os apontamentos um por linha (tipo, risco, local, descrição, data, dias, situação e quem lançou), os abertos mais antigos primeiro. Só leitura; as fotos aparecem só como contagem. Filtros de texto ignoram acento e caixa e aceitam parte do nome; "vazio" pede o campo em branco.',
   input_schema: {
     type: 'object',
     properties: {
@@ -780,7 +780,7 @@ const NO_ATR_LABEL = 'Sem responsável ATR';
 
 const TERMINALITY: ModuleDef = {
   lex: {
-    title: 'Terminalidade (aba 2.1)',
+    title: 'Terminalidade (aba 3.1)',
     one: 'pendência',
     many: 'pendências',
     Many: 'Pendências',
@@ -922,7 +922,7 @@ type SafetyNames = { inspectors?: SafetyInspector[]; users?: { id: string; name:
 
 const SAFETY: ModuleDef = {
   lex: {
-    title: 'Segurança do trabalho (aba 3.1)',
+    title: 'Segurança do trabalho (aba 4.1)',
     one: 'apontamento',
     many: 'apontamentos',
     Many: 'Apontamentos',
@@ -1072,7 +1072,7 @@ export function safetyReport(entries: ModuleReportEntry<SafetyData>[], input: Re
   );
 }
 
-// ─── Estoque (aba 2.5) ──────────────────────────────────────────────────────────
+// ─── Estoque (aba 3.5) ──────────────────────────────────────────────────────────
 
 /** Relatório do estoque para a Claudia (30/11/2026). Só leitura: a Claudia consulta, não movimenta. A posição
  * vem SEMPRE do Sienge (saldo e custo médio do centro de custo da obra; movimentos dos últimos
@@ -1082,7 +1082,7 @@ export function safetyReport(entries: ModuleReportEntry<SafetyData>[], input: Re
  * preço"). Obra que o Sienge não deixou ler sai com o motivo, sem saldo nenhum.
  *
  * Entradas de nota (07/12/2026, regra 15 do modelo "Entrada de nota"): ao lado do estoque vão as entradas que o
- * almoxarife fez pelo botão "Entrada de nota" da aba 2.5. Elas ficam gravadas no banco do Obra 360 (tabela da
+ * almoxarife fez pelo botão "Entrada de nota" da aba 3.5. Elas ficam gravadas no banco do Obra 360 (tabela da
  * migração 0069), não vêm do Sienge, e por isso saem mesmo quando o Sienge não pôde ser lido. Toda consulta traz a
  * linha do resumo dos últimos `STOCK_ENTRY_WINDOW_DAYS` dias, a mesma janela do Dashboard geral
  * (`domain/stock-entry-report.ts`), com as contas de `summarizeStockEntries` (as mesmas da aba 0 e do resumo
@@ -1136,7 +1136,7 @@ const STOCK_ENTRY_SITUATIONS = ['todas', 'lancada', 'divergente', 'falha', 'recu
 export const STOCK_TOOL_SPEC: AgentToolSpec = {
   name: 'consultar_estoque',
   description:
-    'Consulta o estoque (aba 2.5, o almoxarifado) de uma obra. A posição vem sempre do Sienge (saldo e custo médio do centro de custo da obra, lidos no máximo a cada 15 minutos; o relatório diz quando foi lido) e os movimentos são os dos últimos 90 dias. Use quando a pessoa perguntar quanto há de um insumo, o que está acabando ou zerado, o que entrou e saiu, quanto vale o estoque, curva ABC, cobertura em dias, material parado ou as entradas de nota. Traz sempre o resumo (insumos com saldo, abaixo do mínimo, zerados, valor em estoque e quantos estão sem preço), a linha das entradas de nota dos últimos 90 dias e, conforme o "foco": posicao (insumo, saldo e unidade, mínimo, situação, custo médio e valor), alertas (abaixo do mínimo, zerados e com saldo negativo), movimentacoes (as últimas entradas e saídas do Sienge: data, tipo de movimento, quantidade, insumo, documento, fornecedor e valor), analises (quanto entrou e saiu no período, curva ABC, cobertura curta, parados e saídas por tipo de movimento) ou notas (as entradas de nota, uma a uma). O valor é saldo × custo médio do Sienge e ignora insumo sem preço (contado à parte). O mínimo de cada insumo é cadastrado no Obra 360, por obra. Se o Sienge não pôde ser lido (obra sem empreendimento ligado, recurso de estoque não liberado para o usuário de API, outra falha), o relatório traz o motivo e nenhum saldo: repasse o motivo e não estime números. ENTRADAS DE NOTA (desde 07/12/2026): o almoxarife bipa na tela ("Entrada de nota") a chave da NF-e; o Obra 360 traz a nota do Sienge, liga cada item ao pedido de compra do fornecedor na obra (pelo item citado na nota, pelo preço, pela descrição ou, sobrando um de cada lado, os dois), leva a quantidade da nota para a unidade do pedido pela unidade de movimento do cadastro do insumo no Sienge (desde 09/12/2026: o fator de conversão, por exemplo 5 un = 25 l; ao Sienge vai a quantidade convertida) e confronta quantidade, custo unitário, custo total e frete na unidade do pedido; a unidade só trava a linha quando a do pedido não tem fator no cadastro do Sienge ou o cadastro não pôde ser lido; batendo, lança a nota de compra no Sienge, ligada ao pedido, que é baixado; não batendo, nada vai ao Sienge e a pessoa avisa o Suprimentos por e-mail. Se cada insumo da nota lançada entra no estoque quem decide é o Sienge, pelo cadastro do insumo (desde 11/12/2026 o relatório mostra o insumo que ficou fora: "sem entrada no estoque do Sienge"; não é falha do Obra 360, e quem resolve, se o insumo devia entrar no estoque da obra, é o Suprimentos, no Sienge). Cada entrada fica gravada no Obra 360 (não vem do Sienge, e por isso sai mesmo sem a leitura do Sienge) com a situação: Lançada no Sienge, Divergente, Falha no lançamento (o Sienge criou a nota de compra e recusou os itens: excluir lá), Recusada pelo Sienge (nada criado) ou Excluída (desde 11/12/2026: a API do Sienge não exclui nota de compra, então o Suprimentos a exclui primeiro no Sienge e depois alguém que movimenta o estoque confirma no botão "Excluir lançamento" da visão Entradas, com o motivo; o Obra 360 confere que a nota sumiu do Sienge, e a chave da NF-e fica livre para ser bipada de novo; a excluída não conta como lançada nem soma valor). A linha do resumo traz notas lançadas e o valor, as lançadas com insumo fora do estoque, divergentes (a mesma nota avisada várias vezes conta uma; a que divergiu e depois foi lançada conta nas duas), falhas, recusadas, excluídas, a média e o máximo de dias da emissão da nota à entrada e os fornecedores com divergência. O foco notas lista cada entrada: quando foi bipada, NF-e e série, emissão, fornecedor, pedidos de compra, valor e itens, situação, quem bipou, número da nota de compra no Sienge, os erros do confronto (nota × pedido, com os dois valores) da divergente, os itens com a unidade convertida ("na unidade do pedido: 5 un = 25 l"), se o Suprimentos foi avisado, a resposta do Sienge na falha ou na recusa, os insumos sem entrada no estoque do Sienge na lançada e, na excluída, quando, por quem e o motivo; aceita "busca" e "situacao". Se a entrada de nota não estiver disponível no sistema, o relatório diz e o resto vale: diga isso e não estime. Com "todas" as obras, traz o resumo de cada obra (e os alertas, no foco alertas; e as entradas que pedem atenção, no foco notas); o detalhe é de uma obra por vez. Só leitura: você não registra entrada, saída nem ajuste e não lança, não refaz nem exclui nota. A saída é bipada pela pessoa na tela ("Bipar saída"), que a lança no Sienge; a entrada é a nota fiscal, lançada pela pessoa na "Entrada de nota" da tela ou direto no Sienge; o acerto de contagem é lançado no Sienge; parcelas, vencimento, boleto e título da nota são do financeiro, no Sienge.',
+    'Consulta o estoque (aba 3.5, o almoxarifado) de uma obra. A posição vem sempre do Sienge (saldo e custo médio do centro de custo da obra, lidos no máximo a cada 15 minutos; o relatório diz quando foi lido) e os movimentos são os dos últimos 90 dias. Use quando a pessoa perguntar quanto há de um insumo, o que está acabando ou zerado, o que entrou e saiu, quanto vale o estoque, curva ABC, cobertura em dias, material parado ou as entradas de nota. Traz sempre o resumo (insumos com saldo, abaixo do mínimo, zerados, valor em estoque e quantos estão sem preço), a linha das entradas de nota dos últimos 90 dias e, conforme o "foco": posicao (insumo, saldo e unidade, mínimo, situação, custo médio e valor), alertas (abaixo do mínimo, zerados e com saldo negativo), movimentacoes (as últimas entradas e saídas do Sienge: data, tipo de movimento, quantidade, insumo, documento, fornecedor e valor), analises (quanto entrou e saiu no período, curva ABC, cobertura curta, parados e saídas por tipo de movimento) ou notas (as entradas de nota, uma a uma). O valor é saldo × custo médio do Sienge e ignora insumo sem preço (contado à parte). O mínimo de cada insumo é cadastrado no Obra 360, por obra. Se o Sienge não pôde ser lido (obra sem empreendimento ligado, recurso de estoque não liberado para o usuário de API, outra falha), o relatório traz o motivo e nenhum saldo: repasse o motivo e não estime números. ENTRADAS DE NOTA (desde 07/12/2026): o almoxarife bipa na tela ("Entrada de nota") a chave da NF-e; o Obra 360 traz a nota do Sienge, liga cada item ao pedido de compra do fornecedor na obra (pelo item citado na nota, pelo preço, pela descrição ou, sobrando um de cada lado, os dois), leva a quantidade da nota para a unidade do pedido pela unidade de movimento do cadastro do insumo no Sienge (desde 09/12/2026: o fator de conversão, por exemplo 5 un = 25 l; ao Sienge vai a quantidade convertida) e confronta quantidade, custo unitário, custo total e frete na unidade do pedido; a unidade só trava a linha quando a do pedido não tem fator no cadastro do Sienge ou o cadastro não pôde ser lido; batendo, lança a nota de compra no Sienge, ligada ao pedido, que é baixado; não batendo, nada vai ao Sienge e a pessoa avisa o Suprimentos por e-mail. Se cada insumo da nota lançada entra no estoque quem decide é o Sienge, pelo cadastro do insumo (desde 11/12/2026 o relatório mostra o insumo que ficou fora: "sem entrada no estoque do Sienge"; não é falha do Obra 360, e quem resolve, se o insumo devia entrar no estoque da obra, é o Suprimentos, no Sienge). Cada entrada fica gravada no Obra 360 (não vem do Sienge, e por isso sai mesmo sem a leitura do Sienge) com a situação: Lançada no Sienge, Divergente, Falha no lançamento (o Sienge criou a nota de compra e recusou os itens: excluir lá), Recusada pelo Sienge (nada criado) ou Excluída (desde 11/12/2026: a API do Sienge não exclui nota de compra, então o Suprimentos a exclui primeiro no Sienge e depois alguém que movimenta o estoque confirma no botão "Excluir lançamento" da visão Entradas, com o motivo; o Obra 360 confere que a nota sumiu do Sienge, e a chave da NF-e fica livre para ser bipada de novo; a excluída não conta como lançada nem soma valor). A linha do resumo traz notas lançadas e o valor, as lançadas com insumo fora do estoque, divergentes (a mesma nota avisada várias vezes conta uma; a que divergiu e depois foi lançada conta nas duas), falhas, recusadas, excluídas, a média e o máximo de dias da emissão da nota à entrada e os fornecedores com divergência. O foco notas lista cada entrada: quando foi bipada, NF-e e série, emissão, fornecedor, pedidos de compra, valor e itens, situação, quem bipou, número da nota de compra no Sienge, os erros do confronto (nota × pedido, com os dois valores) da divergente, os itens com a unidade convertida ("na unidade do pedido: 5 un = 25 l"), se o Suprimentos foi avisado, a resposta do Sienge na falha ou na recusa, os insumos sem entrada no estoque do Sienge na lançada e, na excluída, quando, por quem e o motivo; aceita "busca" e "situacao". Se a entrada de nota não estiver disponível no sistema, o relatório diz e o resto vale: diga isso e não estime. Com "todas" as obras, traz o resumo de cada obra (e os alertas, no foco alertas; e as entradas que pedem atenção, no foco notas); o detalhe é de uma obra por vez. Só leitura: você não registra entrada, saída nem ajuste e não lança, não refaz nem exclui nota. A saída é bipada pela pessoa na tela ("Bipar saída"), que a lança no Sienge; a entrada é a nota fiscal, lançada pela pessoa na "Entrada de nota" da tela ou direto no Sienge; o acerto de contagem é lançado no Sienge; parcelas, vencimento, boleto e título da nota são do financeiro, no Sienge.',
   input_schema: {
     type: 'object',
     properties: {
@@ -1487,7 +1487,7 @@ export function stockReport(data: StockReportData, input: Record<string, unknown
   const entriesSummary = () => (data.entries ? [stockEntriesLine(data.entries, stockEntryWindow(today).from, today)] : []);
   const unread = stockUnread(data.sienge);
   if (unread) {
-    const lines = [`Estoque (aba 2.5) · hoje ${dmy(today)}`, unread];
+    const lines = [`Estoque (aba 3.5) · hoje ${dmy(today)}`, unread];
     if (focus === 'notas') {
       if (warnings.length) lines.push(`Avisos: ${warnings.join(' ')}`);
       lines.push(...entriesFocus());
@@ -1499,7 +1499,7 @@ export function stockReport(data: StockReportData, input: Record<string, unknown
   const summary = stockSummary(position, data.movements, today);
   const read = data.sienge?.status === 'ok' ? data.sienge : null;
   const lines = [
-    `Estoque (aba 2.5) · hoje ${dmy(today)}${read ? ` · posição lida do Sienge em ${stockMoment(read.readAt)} (centro de custo ${read.costCenterId})` : ''}`,
+    `Estoque (aba 3.5) · hoje ${dmy(today)}${read ? ` · posição lida do Sienge em ${stockMoment(read.readAt)} (centro de custo ${read.costCenterId})` : ''}`,
     stockSummaryLine(summary),
   ];
   if (read?.movementsError)
@@ -1678,7 +1678,7 @@ export function stockReport(data: StockReportData, input: Record<string, unknown
 export function stockModuleReport(entries: ModuleReportEntry<StockReportData>[], input: Record<string, unknown>, today: string): string {
   if (entries.length === 1) return stockReport(entries[0].data, input, today);
   const focus = parseStockFocus(input.foco, []);
-  const lines = [`Estoque (aba 2.5) · ${count(entries.length, 'obra', 'obras')} · hoje ${dmy(today)}`];
+  const lines = [`Estoque (aba 3.5) · ${count(entries.length, 'obra', 'obras')} · hoje ${dmy(today)}`];
   if (focus === 'notas') {
     const days = parseStockDays(input.dias, [], STOCK_ENTRY_WINDOW_DAYS);
     const from = addStockDays(today, -(days - 1));

@@ -268,6 +268,7 @@ export function composePortfolio(input: ComposePortfolioInput): ComposedPortfoli
         checklist: fromExtra.checklist,
         daily: fromExtra.daily,
         cost: fromExtra.cost,
+        costControl: fromExtra.costControl,
         presence: fromExtra.presence,
         ...(hubLinks ? { hubLinks } : {}),
         reasons: { ...fromRemote.reasons, ...fromExtra.reasons },

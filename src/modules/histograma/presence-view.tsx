@@ -57,7 +57,7 @@ import {
   ROLE_TEXTS,
 } from './presence-parts';
 
-/** Lista de presença do Histograma (2.2), 03/12/2026, como na seção 1 do modelo aprovado
+/** Lista de presença do Histograma (3.2), 03/12/2026, como na seção 1 do modelo aprovado
  * (https://claude.ai/artifact/StV5bWuoVWtXPw5HQyNeNY). À esquerda, os funcionários da obra no portal de
  * documentação, com a marca de cada um; à direita, a lista do turno por empresa. O almoxarife marca quem está na
  * obra, troca uma marca à mão quando precisa (com motivo) e copia a mensagem pronta para o grupo. O servidor relê o

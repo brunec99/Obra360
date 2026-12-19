@@ -8,7 +8,15 @@ import type { DashboardPeriod } from '../period';
 import { periodCompanies, periodDelta, type ShortTermPanelData } from '../short-term-panel';
 import type { TerminalityPanelData } from '../terminality-panel';
 import type { WagonsPanelData } from '../wagons-panel';
-import type { ChecklistBlock, CostBlock, DailyBlock, HeadcountBlock, ProductionBlock, RestrictionsBlock } from '../extras/types';
+import type {
+  ChecklistBlock,
+  CostBlock,
+  CostControlBlock,
+  DailyBlock,
+  HeadcountBlock,
+  ProductionBlock,
+  RestrictionsBlock,
+} from '../extras/types';
 import type { PresenceBlock } from '../presence-panel';
 import { coveragePercent } from './extras';
 import type {
@@ -55,11 +63,13 @@ export interface PortfolioWorkInput {
   headcount?: PortfolioSource<HeadcountBlock>;
   production?: PortfolioSource<ProductionBlock>;
   checklist?: PortfolioSource<ChecklistBlock>;
-  /** Diário de Obra (2.4), desde 01/12/2026, também da rota dos quadros novos. Ausente = escondido. */
+  /** Diário de Obra (3.4), desde 01/12/2026, também da rota dos quadros novos. Ausente = escondido. */
   daily?: PortfolioSource<DailyBlock>;
   /** Custo (orçamento apropriado e valor agregado), desde 01/12/2026, da mesma rota. Ausente = escondido. */
   cost?: PortfolioSource<CostBlock>;
-  /** Lista de presença (2.2), desde 03/12/2026, da mesma rota. Ausente = escondido. */
+  /** Controle de custos (2.1), desde 19/12/2026, da mesma rota (a última foto da obra). Ausente = escondido. */
+  costControl?: PortfolioSource<CostControlBlock>;
+  /** Lista de presença (3.2), desde 03/12/2026, da mesma rota. Ausente = escondido. */
   presence?: PortfolioSource<PresenceBlock>;
   /** Empreiteiros ligados ao Hub (10/12/2026), da rota do geral, só com o quadro do curto prazo mostrado. Ausente =
    * sem a conta ("—"). */
@@ -73,6 +83,7 @@ export const ABSENT_REASON: Record<PortfolioModule, string> = {
   'longo-prazo': 'Sem plano de longo prazo nesta obra.',
   balanco: 'Sem Linha de Balanço nem Gantt de legalização nesta obra.',
   custo: 'Sem pacote na Linha de Balanço nem item de custo nesta obra.',
+  'controle-custos': 'Sem foto do controle de custos até o fim do período (obra sem ligação com o Sienge ou sem leitura).',
   vagoes: 'A obra não usa vagões.',
   'medio-prazo': 'Sem plano de médio prazo nesta obra.',
   'curto-prazo': 'Sem linha no curto prazo até o fim do período.',
@@ -244,11 +255,13 @@ export function extractRow(input: PortfolioWorkInput, period: DashboardPeriod): 
   const checklistSource: PortfolioSource<ChecklistBlock> = input.checklist ?? hidden;
   const dailySource: PortfolioSource<DailyBlock> = input.daily ?? hidden;
   const costSource: PortfolioSource<CostBlock> = input.cost ?? hidden;
+  const costControlSource: PortfolioSource<CostControlBlock> = input.costControl ?? hidden;
   const presenceSource: PortfolioSource<PresenceBlock> = input.presence ?? hidden;
   const status: Record<PortfolioModule, PortfolioCellStatus> = {
     'longo-prazo': cellOf(input.longTerm, reason('longo-prazo')),
     balanco: cellOf(balanceSource, reason('balanco')),
     custo: cellOf(costSource, reason('custo')),
+    'controle-custos': cellOf(costControlSource, reason('controle-custos')),
     vagoes: cellOf(input.wagons, reason('vagoes')),
     'medio-prazo': cellOf(input.medium, reason('medio-prazo')),
     'curto-prazo': cellOf(input.short, reason('curto-prazo')),
@@ -279,10 +292,12 @@ export function extractRow(input: PortfolioWorkInput, period: DashboardPeriod): 
   const checklist = readyData(checklistSource);
   const daily = readyData(dailySource);
   const cost = readyData(costSource);
+  const costControl = readyData(costControlSource);
   const presence = readyData(presenceSource);
   // Regra 9 da segurança: o estado da obra não muda (a segurança, como a terminalidade, não entra nele). O custo
   // (01/12/2026) também não: o pedido não deu faixa para ele no estado, e o quadro "Prazo · Custo · Qualidade · SST"
-  // já mostra o tom de cada pilar. A lista de presença (03/12/2026) também não entra no estado.
+  // já mostra o tom de cada pilar. A lista de presença (03/12/2026) e o controle de custos (19/12/2026) também não
+  // entram no estado.
   const { state, label } = workState({ short, longTerm, wagons, medium, restrictions, headcount, production, daily });
   return {
     work: input.work,
@@ -303,6 +318,7 @@ export function extractRow(input: PortfolioWorkInput, period: DashboardPeriod): 
     ...(checklist ? { checklist } : {}),
     ...(daily ? { daily } : {}),
     ...(cost ? { cost } : {}),
+    ...(costControl ? { costControl } : {}),
     ...(presence ? { presence } : {}),
     ...(input.hubLinks ? { hubLinks: input.hubLinks } : {}),
   };

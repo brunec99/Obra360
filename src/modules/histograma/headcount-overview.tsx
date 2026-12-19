@@ -39,7 +39,7 @@ import { useHeadcount } from './api';
 import { HeadcountGuide } from './headcount-guide';
 import { PresenceView } from './presence-view';
 
-/** Tela da aba 2.2, Histograma de mão de obra (11/11/2026). Desde 04/12/2026 uma página só: o guia, a lista de
+/** Tela da aba 3.2, Histograma de mão de obra (11/11/2026). Desde 04/12/2026 uma página só: o guia, a lista de
  * presença (única entrada do efetivo, com avulso) e, embaixo, o efetivo do dia, os cartões do período, o histograma
  * empilhado, os rankings por empresa e função e a ligação com o cadastro. Tudo é calculado no navegador sobre o
  * efetivo inteiro da obra.
@@ -304,7 +304,7 @@ function RegistryLink({
 }
 
 /** O efetivo do dia escolhido na lista de presença, só para ver (04/12/2026): é o que a lista copiada escreveu, por
- * empresa e função, e o que o Diário de Obra (2.4) usa como mão de obra. Dia de antes da lista mostra o que foi
+ * empresa e função, e o que o Diário de Obra (3.4) usa como mão de obra. Dia de antes da lista mostra o que foi
  * lançado na planilha ou à mão. */
 function DayHeadcount({ entries, day, today, diarySent }: { entries: HeadcountEntry[]; day: string; today: string; diarySent: boolean }) {
   const crews = crewsOfDay(entries, day);
@@ -327,7 +327,7 @@ function DayHeadcount({ entries, day, today, diarySent }: { entries: HeadcountEn
         {crews.length === 0
           ? 'Nenhuma lista copiada neste dia. O efetivo aparece aqui quando a lista da manhã (ou a da tarde, se não houver a da manhã) é copiada.'
           : fromList
-            ? 'Vem da lista de presença copiada (a da manhã; a da tarde só quando não há a da manhã). Para mudar, corrija a lista acima e copie de novo. É a mão de obra do Diário de Obra (2.4).'
+            ? 'Vem da lista de presença copiada (a da manhã; a da tarde só quando não há a da manhã). Para mudar, corrija a lista acima e copie de novo. É a mão de obra do Diário de Obra (3.4).'
             : 'Lançado antes da lista de presença (planilha ou à mão). Copiar uma lista deste dia substitui estas linhas.'}
       </p>
       {diarySent && (
@@ -422,7 +422,7 @@ function HeadcountPage({ workId }: { workId: string }) {
             o efetivo do dia por empresa e função (a da tarde só quando não há a da manhã). Errou? Corrija a lista e copie de novo.
           </p>
           <p>
-            O efetivo alimenta os gráficos desta página, a mão de obra do Diário de Obra (2.4), os Dashboards e a Claudia. O guia no alto da
+            O efetivo alimenta os gráficos desta página, a mão de obra do Diário de Obra (3.4), os Dashboards e a Claudia. O guia no alto da
             página explica cada passo e de onde vem cada dado.
           </p>
           <p>Nas visões por semana e por mês, o número é a média por dia útil lançado; sábado e domingo ficam fora da média.</p>

@@ -10,7 +10,7 @@ import {
   type StockSiengeBalance,
 } from '../../domain/stock';
 
-/** O adaptador da aba 2.5 (30/11/2026): o estoque lido do Sienge entra no formato que a tela já usa
+/** O adaptador da aba 3.5 (30/11/2026): o estoque lido do Sienge entra no formato que a tela já usa
  * (`StockData`). Duas contas, as duas puras:
  * - `planSiengeStockSync`: quais insumos do Sienge ainda não estão no cadastro da empresa e como entram;
  * - `composeSiengeStock`: os saldos e os movimentos do Sienge, já com os ids do cadastro.

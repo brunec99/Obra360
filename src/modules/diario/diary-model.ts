@@ -38,7 +38,7 @@ import {
   type SiengeCrewVia,
 } from '@/domain/sienge-daily-report';
 
-/** Regras puras da tela do Diário de Obra (2.4), sem IndexedDB nem rede, testadas em
+/** Regras puras da tela do Diário de Obra (3.4), sem IndexedDB nem rede, testadas em
  * tests/daily-report-model.test.ts. O desenho é o do modo de campo da terminalidade: o dono do rascunho é
  * o aparelho. A tela mostra o que veio do servidor com a fila local aplicada por cima, e a fila sobe
  * quando há sinal. Diferenças para a terminalidade: o rascunho do dia é UMA operação que se reescreve a

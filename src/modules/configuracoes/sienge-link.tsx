@@ -163,7 +163,7 @@ export function SiengeLink({ workId }: { workId: string }) {
                 No Sienge cada obra costuma ter dois empreendimentos, “(ADM)” e “(ENG)”: o orçamento da obra fica no <strong>ENG</strong>.
               </p>
               <p>
-                <strong>Mão de obra no Diário de Obra (2.4):</strong> com a obra ligada, o administrador escolhe como a mão de obra do
+                <strong>Mão de obra no Diário de Obra (3.4):</strong> com a obra ligada, o administrador escolhe como a mão de obra do
                 diário vai ao Sienge nesta obra. <strong>Por empresa</strong>: uma linha por empresa da lista de presença, como o tipo de
                 equipe do Sienge (padrão das obras da ATR). <strong>Por função</strong>: uma linha por função, como o insumo de mão de obra
                 do orçamento da obra, somando as empresas (padrão do Tauá, no Sienge da Dreamis; é também como o Brizz lança os diários). O
@@ -326,7 +326,7 @@ export function SiengeLink({ workId }: { workId: string }) {
               {siengeBuildingId && (
                 <div className="border-t border-slate-100 pt-3">
                   <label className="block max-w-xl text-xs font-semibold text-slate-600">
-                    Mão de obra no Diário de Obra (2.4)
+                    Mão de obra no Diário de Obra (3.4)
                     <select
                       className="field mt-1 block w-full"
                       value={siengeDailyMode ?? ''}

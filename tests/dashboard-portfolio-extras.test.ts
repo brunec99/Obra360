@@ -348,6 +348,7 @@ test('estado de cada quadro novo na obra: célula ausente esconde, sem dado vira
   assert.deepEqual(EXTRA_ROUTE_MODULES, [
     'balanco',
     'custo',
+    'controle-custos',
     'restricoes',
     'histograma',
     'presenca',
@@ -642,14 +643,14 @@ test('quadros por módulo renderizam com os números de exemplo', () => {
   assert.match(check, /<b>6<\/b> NC/);
   assert.match(check, /vencidos hoje: Betoneira 02 \(diário\) e mais 3/);
   assert.match(check, /<b>5<\/b> vencidos/);
-  // Papel (o padrão): nada é link. Tela (09/12/2026, pedido da equipe de SST): o vermelho da obra abre a aba 3.2 dela
+  // Papel (o padrão): nada é link. Tela (09/12/2026, pedido da equipe de SST): o vermelho da obra abre a aba 4.2 dela
   // e cada checklist vencido abre o preenchimento, com os ids do equipamento e do modelo.
   assert.doesNotMatch(check, /<a /);
   const live = render(createElement(ChecklistRows, { rows: data.rows, total: t.checklist, variant: 'screen' }));
   assert.match(live, /<a [^>]*href="\/obras\/[a-z]\/checklist"[^>]*><b>4<\/b> vencidos<\/a>/);
   assert.match(live, /<a [^>]*href="\/obras\/[a-z]\/checklist\?preencher=e2&amp;checklist=m-dia"[^>]*>Betoneira 02 \(diário\)<\/a>/);
   assert.match(live, /vencidos hoje: <a [^>]*>Betoneira 02 \(diário\)<\/a> e <a [^>]*href="\/obras\/[a-z]\/checklist"[^>]*>mais 3<\/a>/);
-  assert.match(live, /clique no vermelho para abrir a aba 3\.2 da obra/);
+  assert.match(live, /clique no vermelho para abrir a aba 4\.2 da obra/);
   // A linha "Todas" soma as obras e não aponta para nenhuma: segue sem link.
   assert.match(live, /<span class="t-bad"><b>5<\/b> vencidos<\/span>/);
 

@@ -21,7 +21,7 @@ import {
   type StoredWorks,
 } from './offline-store';
 
-/* Diário de Obra em campo: a mesma tela da aba 2.4 (`DiaryEditor`), para o celular e sem sinal, no desenho
+/* Diário de Obra em campo: a mesma tela da aba 3.4 (`DiaryEditor`), para o celular e sem sinal, no desenho
  * da terminalidade em campo. A casca é estática e o service worker a guarda; abre-se a obra uma vez com
  * sinal (as listas do Sienge e os locais ficam no aparelho) e depois o diário abre em modo avião. O que é
  * preenchido vai para a fila do aparelho e sobe sozinho quando a conexão volta. */
@@ -186,7 +186,7 @@ function FieldApp() {
               <CloudDownload size={28} className="mx-auto text-brand-600" aria-hidden />
               <h2 className="mt-2 text-base font-semibold">Abra uma obra com sinal</h2>
               <p className="mt-1 text-sm text-slate-600">
-                No Obra 360, entre no Diário de Obra (2.4) da obra e toque em “Abrir no modo de campo”. Depois disso a obra fica nesta lista
+                No Obra 360, entre no Diário de Obra (3.4) da obra e toque em “Abrir no modo de campo”. Depois disso a obra fica nesta lista
                 e o diário abre no canteiro, sem sinal.
               </p>
               {online ? (

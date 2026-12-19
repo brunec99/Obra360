@@ -26,7 +26,7 @@ import { siengeScopedKey, type SiengeAccount } from '../../../domain/sienge-acco
 import { siengeRequest, SiengeError } from './client';
 import { enviarConsumo, novoContador, type ContadorSienge } from './consumo';
 
-/** A entrada de nota do Estoque (aba 2.5) no Sienge, 07/12/2026. Importado apenas por Route Handlers.
+/** A entrada de nota do Estoque (aba 3.5) no Sienge, 07/12/2026. Importado apenas por Route Handlers.
  *
  * Leituras (todas de `GET`, com a nova tentativa de sempre do `siengeRequest`):
  * - `readNfeNote`: a NF-e que o Sienge recebeu da SEFAZ (cabeçalho, emitente, itens e totais), 10 minutos;

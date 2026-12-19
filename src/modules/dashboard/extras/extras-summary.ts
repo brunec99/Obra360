@@ -6,10 +6,10 @@ import type { DailyBlock, HeadcountBlock, LegalizationBlock, LobBlock, Restricti
 
 /** Quadros novos da aba 0 (12/11/2026, modelo "Dashboards completos e resumo semanal"): os textos e as faixas
  * que a tela, o PDF e o resumo do topo compartilham, e os três cartões que entram no resumo (regra 9): "Efetivo
- * médio" (2.2), "Cards vencidos" (1.4) e "Segurança em aberto" (3.1). Só o efetivo ganha oração na frase.
+ * médio" (3.2), "Cards vencidos" (1.4) e "Segurança em aberto" (4.1). Só o efetivo ganha oração na frase.
  * Tudo puro, sem React.
  *
- * 01/12/2026 (premissa do usuário: todo dado que existe aparece): o Diário de Obra (2.4) entra sem cartão nem
+ * 01/12/2026 (premissa do usuário: todo dado que existe aparece): o Diário de Obra (3.4) entra sem cartão nem
  * oração (o topo continua com no máximo nove cartões), e as listas inteiras do histograma, da produtividade e do
  * diário ganham no PDF as folhas "Listas completas", montadas por `flowColumns`. */
 
@@ -127,7 +127,7 @@ export const blockDurations = (lob: Pick<LobBlock, 'planDuration' | 'baselineDur
 });
 
 // ─── Cartões e frase do resumo ──────────────────────────────────────────────────────────────────────
-/** "Efetivo médio" (aba 2.2), somado no período, e a oração do efetivo na frase do topo. */
+/** "Efetivo médio" (aba 3.2), somado no período, e a oração do efetivo na frase do topo. */
 export function headcountSummary(data: HeadcountBlock, ref: DashboardReference): PanelSummary {
   const where = periodIn(ref);
   const value = crewLabel(data.dailyAverage);
@@ -174,7 +174,7 @@ export function restrictionsSummary(data: RestrictionsBlock): PanelSummary {
   };
 }
 
-/** "Segurança em aberto" (aba 3.1), retrato no sábado final. Sem oração na frase (regra 9). */
+/** "Segurança em aberto" (aba 4.1), retrato no sábado final. Sem oração na frase (regra 9). */
 export function safetySummary(data: PortfolioSafety, ref: DashboardReference): PanelSummary {
   return {
     kpi: {

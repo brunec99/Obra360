@@ -3,6 +3,7 @@ import { SAFETY_CONSEQUENCES } from '@/domain/safety';
 import { EMPTY_FVS_NC_TALLY, sumFvsNcTallies, sumHubLinkCounts } from '@/domain/fvs-ncs-week';
 import { dayMonth, pct, PORTFOLIO_MODULES, signedPoints, type KpiCard, type PortfolioModule, type Segment } from '../model';
 import { presencePortfolioOf } from '../presence-panel';
+import { costControlPortfolioOf } from '../cost-control-block';
 import type { DashboardPeriod } from '../period';
 import type { BucketPpc } from '../period-views';
 import {
@@ -720,6 +721,7 @@ export function aggregatePortfolio({ period, rows, shown }: PortfolioAggregateIn
     dailyEquipment: dailyEquipmentOf(started),
     dailyCrew: dailyCrewOf(started),
     presence: presencePortfolioOf(started),
+    costControl: costControlPortfolioOf(started),
     noData: noDataOf(started),
   };
 }

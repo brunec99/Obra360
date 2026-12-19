@@ -20,7 +20,7 @@ import { coverageText, coverageTone } from './extras';
 import { ListTable, type ListColumn } from './extras-charts';
 import type { PortfolioData, PortfolioWork } from './types';
 
-/** Lista de presença (Histograma 2.2, 03/12/2026) no Dashboard geral, na tela e no PDF, pela premissa do usuário de
+/** Lista de presença (Histograma 3.2, 03/12/2026) no Dashboard geral, na tela e no PDF, pela premissa do usuário de
  * 01/12/2026 (todo dado que existe aparece aqui). Só desenha o que `presencePortfolioOf` (`../presence-panel.ts`) já
  * somou: o resumo das obras, uma linha por obra, os presentes por dia com as obras lado a lado, as empresas somando
  * as obras e, com a obra, TODAS as pessoas que trabalharam bloqueadas, as marcas trocadas à mão (uma a uma e por

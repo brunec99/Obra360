@@ -20,7 +20,7 @@ Como conta
 
 4. Tempo é **tempo ativo**: a aba do Obra 360 está visível e houve clique, tecla, rolagem, toque ou movimento do ponteiro nos últimos 5 minutos. Conta até 5 minutos depois da última interação e para. Aba escondida, computador parado ou tela bloqueada não contam.
 5. Sessão é uma entrada no sistema. Voltar depois de 30 minutos sem uso abre outra. Duas abas abertas ao mesmo tempo nunca somam mais que o relógio.
-6. O módulo vem da tela aberta, com o número do menu: 0 a 3.2, mais Vagões e as telas de Apoio. Fora das obras: Lista de obras, Dashboard geral, Configurações e Agente de IA. O modo de campo da terminalidade e da segurança conta no módulo, marcado "campo". A janela da Claudia conta para a tela que está embaixo.
+6. O módulo vem da tela aberta, com o número do menu: 0 a 3.2 (hoje 0 a 4.2), mais Vagões e as telas de Apoio. Fora das obras: Lista de obras, Dashboard geral, Configurações e Agente de IA. O modo de campo da terminalidade e da segurança conta no módulo, marcado "campo". A janela da Claudia conta para a tela que está embaixo.
 7. Período em dias corridos, no horário de Brasília, contando sábado e domingo: Hoje, 7 dias (abre aqui), 30 dias, Este mês, Mês anterior e Intervalo (até 400 dias). As setas dos cartões comparam com o período anterior do mesmo tamanho.
 8. Aparelho: computador ou celular/tablet, pelo navegador. O modo de campo conta sempre como celular. Não grava IP, localização nem o que foi digitado ou visto.
 
@@ -70,7 +70,7 @@ Pequenas, todas da implementação; nenhuma regra mudou.
 - **Setas dos cartões:** somem enquanto o período anterior começa antes do primeiro dia medido (a dica diz "o período anterior não foi todo medido"). Sem isso, a segunda semana depois da publicação mostraria "▲ 600%". Empate aparece como "= igual a…".
 - **Antes da 0051:** a frase diz "A contagem do tempo de uso ainda não começou", o cartão "Sem acesso" mostra "—" e as linhas levam o selo "Sem medição" com o último login, em vez de "Sem acesso" (que seria falso para quem fez login no período).
 - **Com filtro de obra, módulo ou aparelho**, o selo e o cartão dizem "Sem uso no recorte" e a frase diz "usaram o recorte escolhido".
-- **Nomes curtos** ("1.3 Curto", "3.1 Segurança") só em "Onde passa o tempo"; o resto usa os nomes do catálogo ("1.4 Quadro de Restrições"). "Nunca entrou" leva "cadastrada em dd/mm".
+- **Nomes curtos** ("1.3 Curto", "4.1 Segurança") só em "Onde passa o tempo"; o resto usa os nomes do catálogo ("1.4 Quadro de Restrições"). "Nunca entrou" leva "cadastrada em dd/mm".
 - **Uso por dia:** legenda de 0 a 91+ (faixas 1–30, 31–60, 61–90, 91+ minutos; por semana, 1–120, 121–300, 301–600, 601+); minuto que arredonda para zero aparece como "<1".
 - **Detalhe:** com mais de cinco módulos, os quatro maiores e "Outros N módulos"; "Ver as N sessões" alterna com "Mostrar só as 5 mais recentes".
 - **Troca de período:** o período anterior fica na tela, apagado, até o novo chegar; a atualização de 1 minuto mantém o detalhe aberto e não roda com a aba escondida.

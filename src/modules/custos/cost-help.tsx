@@ -1,0 +1,35 @@
+import { COST_RULES } from '@/domain/cost-control-types';
+import { percentRule as percent } from './cost-format';
+
+/** "Como funciona" da aba 2.1 (19/12/2026): as regras numeradas do modelo aprovado, na ordem dele. Os números (10%, 5%,
+ * 2%, 7 dias, 10 pacotes) vêm de `COST_RULES`, os mesmos que o domínio usa. A lista é longa: rola dentro da ajuda. */
+export function CostHelp() {
+  const rules = [
+    'Esta tela fica no grupo 2 · Custo, logo abaixo de Prazo.',
+    'Uma linha por pacote de serviço da Linha de Balanço. O dinheiro chega ao pacote pela ligação com o orçamento (a mesma da visão Custos da aba 1.1); item repartido entre pacotes entra pela fração de cada um.',
+    'Orçado: o orçamento atual do Sienge, lido em cada atualização.',
+    'Fonte do realizado e do comprometido: as parcelas do contas a pagar da obra no Sienge, com a apropriação por item do orçamento. Nota, fatura, recibo, guia ou medição de contrato = realizado. Previsão de contrato ou de pedido de compra = comprometido, pelo saldo: a parte já substituída por título ou cancelada sai, para não contar duas vezes.',
+    'Conta pela data de emissão do documento.',
+    'Data de corte: a última medição fechada da Linha de Balanço. O IDC e a tendência usam o realizado até ela; "realizado até hoje" fica ao lado.',
+    'Medido do pacote: média dos blocos dele na medição de corte, pesada pela duração. A medição aberta aparece embaixo, só para ver.',
+    `Tendência: medido ${percent(COST_RULES.measuredMin)} ou mais → realizado ÷ medido; abaixo de ${percent(COST_RULES.measuredMin)} (ou medido sem nada realizado até o corte) → o maior entre orçado e realizado + comprometido; 100% medido → realizado + comprometido.`,
+    'IDC = agregado (orçado × medido) ÷ realizado até o corte. Acima de 1, gastou menos do que mediu.',
+    `Avisos do pacote: saldo maior que o que falta (comprometido acima do orçado que falta executar, com ${percent(COST_RULES.committedTolerance)} de folga); contratado acima do orçado (realizado + comprometido acima do orçado + ${percent(COST_RULES.committedTolerance)}); gasto sem medição (realizado acima de ${percent(COST_RULES.noMeasurementSpendMin)} do orçado sem nada medido).`,
+    `Indiretos: item repartido entre ${COST_RULES.indirectMinPackages} ou mais pacotes. Bloco próprio, com tendência pelo tempo (média dos últimos ${COST_RULES.indirectAverageMonths} meses fechados) e o aviso de gasto baixo (abaixo da metade do orçado por mês).`,
+    'Fora dos pacotes: item que a ligação deixou sem pacote. Sem pacote: gasto ou orçamento em item que a ligação não alcança.',
+    'Clique no pacote abre os itens do orçamento e os documentos do Sienge que somam o realizado e o comprometido.',
+    'Toda segunda às 7h o sistema lê o Sienge, grava a foto da semana e manda o resumo por e-mail a quem tem a 2.1 da obra. "Atualizar do Sienge" grava a foto do dia, no máximo uma vez por hora.',
+    `Aviso de medição velha quando a última medição fechada tem mais de ${COST_RULES.staleMeasurementDays} dias.`,
+    'Valores nominais, sem INCC, nesta versão.',
+    'Liberada por pessoa. Entra também no Dashboard da obra, no Dashboard geral, no PDF e na Claudia.',
+  ];
+  return (
+    <div className="max-h-[60vh] overflow-y-auto pr-1">
+      <ol className="list-decimal space-y-1.5 pl-5">
+        {rules.map(rule => (
+          <li key={rule}>{rule}</li>
+        ))}
+      </ol>
+    </div>
+  );
+}

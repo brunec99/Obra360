@@ -14,6 +14,7 @@ import { blockDurations, CREW_SCOPE, crewSummaryText, idpCurrentText, idpCurrent
 import type { DailyCrewBlock } from '../extras/types';
 import { dayMonth, monthShort, pct, PORTFOLIO_MODULES, signedDays, signedPoints, type PortfolioModule } from '../model';
 import { scaleLabel } from '../period';
+import { costControlLine, costControlPortfolioText } from '../cost-control-block';
 import { daysText, presencePortfolioText, presenceSummaryText } from '../presence-panel';
 import { appropriatedShare, checklistOnTime, coverageText, idpLabel, loadedBudget, missingText, reaisShort, signedReais } from './extras';
 import { PILLAR_LABEL, pillarText } from './pillars';
@@ -38,10 +39,14 @@ import type { PortfolioData, PortfolioRow, PortfolioWork } from './types';
  * serviços medidos, empreiteiros, serviços a medir, o diário somado, ocorrências e equipamentos), cada uma com as
  * primeiras linhas e quantas existem.
  *
- * Desde 03/12/2026, a lista de presença (2.2): cada obra traz a linha de resumo dela (listas copiadas, dias com lista,
+ * Desde 03/12/2026, a lista de presença (3.2): cada obra traz a linha de resumo dela (listas copiadas, dias com lista,
  * presentes, marcas, quem trabalhou bloqueado, marcas à mão, listas do grupo e e-mails; na versão curta, só o
  * essencial; com o detalhe, os primeiros nomes de quem trabalhou bloqueado) e o fim do texto, a soma das obras, sem
  * nomes. A lista inteira, com os nomes, sai pela ferramenta `consultar_lista_presenca`.
+ *
+ * Desde 19/12/2026, o controle de custos (2.1): cada obra traz a linha da última foto (`costControlLine`, a mesma do
+ * Dashboard geral e do resumo semanal: orçado, realizado até o corte, comprometido, tendência e desvio, IDC, corte e a
+ * foto) e o fim do texto, a soma das obras; só vem para quem tem o módulo `custos`. Os pacotes saem por `consultar_custos`.
  *
  * Desde 10/12/2026 (pendências C2 e C5 da etapa 1 das NCs da FVS): o curto prazo de cada obra diz as NCs da FVS
  * programadas no período (só quando há alguma) e a parte do curto prazo somando as obras diz as NCs de todas e os
@@ -474,19 +479,21 @@ function moduleText(row: PortfolioRow, module: PortfolioModule, end: string, com
                   ? balanceText(row, compact, detail)
                   : module === 'custo' && row.cost
                     ? costText(row, compact)
-                    : module === 'diario' && row.daily
-                      ? dailyText(row, compact, detail)
-                      : module === 'restricoes' && row.restrictions
-                        ? restrictionsText(row, compact, detail)
-                        : module === 'histograma' && row.headcount
-                          ? headcountText(row, compact, detail)
-                          : module === 'presenca' && row.presence
-                            ? presenceText(row, compact, detail)
-                            : module === 'produtividade' && row.production
-                              ? productionText(row, compact, detail)
-                              : module === 'checklist' && row.checklist
-                                ? checklistText(row, compact, detail)
-                                : undefined;
+                    : module === 'controle-custos' && row.costControl
+                      ? costControlLine(row.costControl)
+                      : module === 'diario' && row.daily
+                        ? dailyText(row, compact, detail)
+                        : module === 'restricoes' && row.restrictions
+                          ? restrictionsText(row, compact, detail)
+                          : module === 'histograma' && row.headcount
+                            ? headcountText(row, compact, detail)
+                            : module === 'presenca' && row.presence
+                              ? presenceText(row, compact, detail)
+                              : module === 'produtividade' && row.production
+                                ? productionText(row, compact, detail)
+                                : module === 'checklist' && row.checklist
+                                  ? checklistText(row, compact, detail)
+                                  : undefined;
   return `${name}: ${body ?? 'sem dado'}`;
 }
 
@@ -682,6 +689,10 @@ function listsText(data: PortfolioData, shown: readonly PortfolioModule[], compa
           )} por dia somando as obras, maior pico ${int(row.peak)} em ${row.peakWork.code || row.peakWork.name}${compact ? '' : `; obras ${codesOf(row.byWork.map(cell => cell.work))}`}`,
         );
     }
+  }
+  if (shown.includes('controle-custos') && data.costControl?.works) {
+    out.push('');
+    out.push(`Controle de custos (2.1) somando as obras, na última foto de cada uma: ${costControlPortfolioText(data.costControl)}.`);
   }
   if (shown.includes('presenca') && data.presence?.works) {
     out.push('');

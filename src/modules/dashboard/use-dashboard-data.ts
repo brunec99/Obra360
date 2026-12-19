@@ -45,6 +45,7 @@ import type { PresenceBlock } from './presence-panel';
 import type {
   ChecklistBlock,
   CostBlock,
+  CostControlBlock,
   DailyBlock,
   DashboardExtrasResponse,
   ExtrasCell,
@@ -66,19 +67,23 @@ import type {
  * Balanço. A legalização sai do planejamento já carregado (`buildLegalizationBlock`). O acesso de cada quadro
  * segue a seção de `module-access` (`section`), que no `balanco` é a do longo prazo.
  *
- * 01/12/2026: o Diário de Obra (2.4, `daily`) e o Custo (`cost`, orçamento e valor agregado da visão Custos da aba
+ * 01/12/2026: o Diário de Obra (3.4, `daily`) e o Custo (`cost`, orçamento e valor agregado da visão Custos da aba
  * 1.1) vêm na mesma leitura (células `WorkExtras.daily` e `WorkExtras.cost`; acesso pelas seções `diario` e
  * `longo-prazo`), com as mesmas regras de célula ausente, sem dado, migração ausente e erro. Os quadros passam a
  * ser mostrados em grupos (pedido "prazo, custo, qualidade e SST"): `PANEL_GROUPS`.
  *
- * 03/12/2026: a lista de presença do Histograma (2.2, `presence`) vem na mesma leitura (célula
+ * 03/12/2026: a lista de presença do Histograma (3.2, `presence`) vem na mesma leitura (célula
  * `WorkExtras.presence`, acesso pela seção `histograma`), com quadro próprio em "Controles de obra".
  *
- * 07/12/2026 (regra 15 da entrada de nota): as entradas de nota do Estoque (2.5) vêm na mesma leitura (`entradas=1`,
+ * 07/12/2026 (regra 15 da entrada de nota): as entradas de nota do Estoque (3.5) vêm na mesma leitura (`entradas=1`,
  * célula `WorkExtras.stockEntries`), só para quem tem a seção `estoque`. Ficam fora de `DashboardPanels` e de
  * `DashboardModule` de propósito: módulo novo ali entraria também no Dashboard geral (`PortfolioModule` é o mesmo
  * tipo), que mostra o estoque na aba própria. Por isso o quadro não aparece em "Quadros" nem em "Módulos sem
- * dados"; o estado vai em `DashboardReady.stockEntries`. */
+ * dados"; o estado vai em `DashboardReady.stockEntries`.
+ *
+ * 19/12/2026: o Controle de custos (2.1, `costControl`) vem na mesma leitura (célula `WorkExtras.costControl`), só para
+ * quem tem a seção `custos`. É um `DashboardModule` (`controle-custos`): entra em "Quadros" e no Dashboard geral, no
+ * grupo Custo, antes da visão Custos da 1.1. No período que chega a hoje o servidor monta a célula como a tela 2.1. */
 
 type Fetched<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'absent' } | { status: 'ready'; data: T };
 
@@ -170,23 +175,26 @@ export interface DashboardPanels {
   balance: PanelState<BalancePanelData>;
   /** Custo (aba 1.1, visão Custos), desde 01/12/2026. */
   cost: PanelState<CostBlock>;
+  /** Controle de custos (aba 2.1), desde 19/12/2026. */
+  costControl: PanelState<CostControlBlock>;
   restrictions: PanelState<RestrictionsBlock>;
   headcount: PanelState<HeadcountBlock>;
-  /** Lista de presença (2.2), desde 03/12/2026. */
+  /** Lista de presença (3.2), desde 03/12/2026. */
   presence: PanelState<PresenceBlock>;
   production: PanelState<ProductionBlock>;
-  /** Diário de Obra (2.4), desde 01/12/2026. */
+  /** Diário de Obra (3.4), desde 01/12/2026. */
   daily: PanelState<DailyBlock>;
   safety: PanelState<PortfolioSafety>;
   checklist: PanelState<ChecklistBlock>;
 }
 /** Os grupos da tela (01/12/2026, pedido do usuário "prazo, custo, qualidade e SST"), cada um com os quadros na
- * ordem do menu: Prazo (1.1 a 1.4), Custo (visão Custos da 1.1), Controles de obra (2.2 a 2.4), Qualidade (2.1,
- * terminalidade) e SST (3.1 e 3.2). Até então a tela seguia só a ordem do menu, com a terminalidade antes do
+ * ordem do menu: Prazo (1.1 a 1.4), Custo (visão Custos da 1.1), Controles de obra (3.2 a 3.4), Qualidade (3.1,
+ * terminalidade) e SST (4.1 e 4.2). Até então a tela seguia só a ordem do menu, com a terminalidade antes do
  * histograma. */
 export const PANEL_GROUPS: { label: string; keys: (keyof DashboardPanels)[] }[] = [
   { label: 'Prazo', keys: ['longTerm', 'balance', 'wagons', 'medium', 'short', 'restrictions'] },
-  { label: 'Custo', keys: ['cost'] },
+  // 19/12/2026: o Controle de custos (2.1) abre o grupo; a visão Custos da 1.1 vem depois.
+  { label: 'Custo', keys: ['costControl', 'cost'] },
   { label: 'Controles de obra', keys: ['headcount', 'presence', 'production', 'daily'] },
   { label: 'Qualidade', keys: ['terminality'] },
   { label: 'SST', keys: ['safety', 'checklist'] },
@@ -215,7 +223,7 @@ export interface DashboardReady {
   loading: DashboardModule[];
   /** As configurações da obra (semana 1) já responderam: o número da semana é o definitivo. */
   settingsReady: boolean;
-  /** Entradas de nota do Estoque (2.5) no período, desde 07/12/2026: `absent` para quem não tem o módulo ou sem
+  /** Entradas de nota do Estoque (3.5) no período, desde 07/12/2026: `absent` para quem não tem o módulo ou sem
    * entrada registrada no período. Fora de `panels` (ver o cabeçalho). */
   stockEntries: PanelState<StockEntryBlock>;
 }
@@ -229,6 +237,7 @@ export const PANEL_MODULE: Record<keyof DashboardPanels, DashboardModule> = {
   longTerm: 'longo-prazo',
   balance: 'balanco',
   cost: 'custo',
+  costControl: 'controle-custos',
   wagons: 'vagoes',
   medium: 'medio-prazo',
   short: 'curto-prazo',
@@ -398,6 +407,7 @@ export function useDashboard(input: DashboardInput): DashboardState {
           : undefined,
       ),
       cost: fromCell(shown('custo'), extras, e => e.cost),
+      costControl: fromCell(shown('controle-custos'), extras, e => e.costControl),
       restrictions: fromCell(shown('restricoes'), extras, e => e.restrictions),
       headcount: fromCell(shown('histograma'), extras, e => e.headcount),
       presence: fromCell(shown('presenca'), extras, e => e.presence),

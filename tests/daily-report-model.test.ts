@@ -42,7 +42,7 @@ import {
   type DiaryOperation,
 } from '../src/modules/diario/diary-model';
 
-/* Regras puras da tela do Diário de Obra (2.4): a fila do aparelho aplicada sobre o que veio do servidor,
+/* Regras puras da tela do Diário de Obra (3.4): a fila do aparelho aplicada sobre o que veio do servidor,
  * o rascunho virando comando, a situação do dia e a conferência antes do envio. */
 
 const WORK = 'obra-1';

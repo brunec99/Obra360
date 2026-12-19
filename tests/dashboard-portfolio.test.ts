@@ -77,6 +77,7 @@ interface Blocks {
   checklist?: PortfolioRow['checklist'];
   daily?: PortfolioRow['daily'];
   cost?: PortfolioRow['cost'];
+  costControl?: PortfolioRow['costControl'];
   presence?: PortfolioRow['presence'];
 }
 /** Uma linha do comparativo montada à mão: o módulo presente fica `ready`, o ausente `absent`. */
@@ -92,6 +93,7 @@ function row(w: PortfolioWork, blocks: Blocks): PortfolioRow {
       'longo-prazo': cell(blocks.longTerm),
       balanco: cell(blocks.balance),
       custo: cell(blocks.cost),
+      'controle-custos': cell(blocks.costControl),
       vagoes: cell(blocks.wagons),
       'medio-prazo': cell(blocks.medium),
       'curto-prazo': cell(blocks.short),
@@ -712,6 +714,8 @@ test('extract: estado de cada módulo e o motivo do "—"', () => {
     seguranca: { kind: 'hidden' },
     balanco: { kind: 'hidden' },
     custo: { kind: 'hidden' },
+    // Controle de custos (19/12/2026): sem `costControl` na entrada, escondido como os outros.
+    'controle-custos': { kind: 'hidden' },
     diario: { kind: 'hidden' },
     restricoes: { kind: 'hidden' },
     histograma: { kind: 'hidden' },

@@ -10,7 +10,7 @@ import {
   type PresenceShift,
 } from '@/domain/presence';
 
-/** Cliente da lista de presença (03/12/2026, Histograma 2.2). GET /api/histograma/presenca traz a lista do dia e
+/** Cliente da lista de presença (03/12/2026, Histograma 3.2). GET /api/histograma/presenca traz a lista do dia e
  * turno, a anterior, a leitura do portal e as últimas funções; POST grava o rascunho inteiro (`save`), copia
  * (`copy`: relê o portal, guarda a cópia, manda o e-mail e preenche a Folha do dia) ou descarta (`discard`). O
  * rascunho é gravado sozinho, 600 ms depois da última mudança; 409 = alguém gravou antes, e a tela recarrega. */

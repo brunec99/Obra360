@@ -28,7 +28,7 @@ import {
   type DailyReportContext,
 } from '../src/application/use-cases/daily-report-commands';
 
-/** Diário de Obra (2.4), 24/11/2026: regras dos comandos e marcações do envio. Desde 04/12/2026 o diário não grava a
+/** Diário de Obra (3.4), 24/11/2026: regras dos comandos e marcações do envio. Desde 04/12/2026 o diário não grava a
  * mão de obra (vem da lista de presença do Histograma) e o envio exige mão de obra no dia. */
 
 const W = 'obra-1';
@@ -319,7 +319,7 @@ test('mão de obra (04/12/2026): crews de uma fila antiga é ignorado e o rascun
 
 test('envio (04/12/2026): sem mão de obra no dia o diário não vai ao Sienge; com equipe, passa', () => {
   const message = dailyCrewsMissingMessage(DAY);
-  assert.match(message, /lista de presença de 23\/11 no Histograma \(2\.2\)/);
+  assert.match(message, /lista de presença de 23\/11 no Histograma \(3\.2\)/);
   assert.equal(dailyCrewsBlocking(DAY, crewsOfDay(HEADCOUNT, '2026-11-21')), message, 'dia sem lista copiada');
   assert.equal(dailyCrewsBlocking(DAY, [{ company: 'AWA', role: 'Servente', quantity: 0 }]), message, 'linha sem pessoas não conta');
   assert.equal(dailyCrewsBlocking(DAY, crewsOfDay(HEADCOUNT, DAY)), null, 'dia com a lista copiada');

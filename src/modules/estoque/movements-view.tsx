@@ -27,7 +27,7 @@ import {
   type StockViewProps,
 } from './stock-ui';
 
-/** Visão Movimentações da aba 2.5: os movimentos de estoque do Sienge nos últimos
+/** Visão Movimentações da aba 3.5: os movimentos de estoque do Sienge nos últimos
  * `STOCK_MOVEMENT_WINDOW_DAYS` dias, do mais novo para o mais antigo, com filtro de período, tipo e busca,
  * de 100 em 100, e a planilha (.csv) do que está filtrado. O valor de cada linha é o da razão do domínio
  * (`stockLedgerOf().valueOf`), que para o Sienge é o valor que ele informa: a tela não refaz conta. O

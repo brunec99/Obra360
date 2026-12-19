@@ -23,7 +23,7 @@ import { PositionView } from './position-view';
 import { ScanView } from './scan-view';
 import { Segmented, stockReadWhen, stockTime, type StockViewProps } from './stock-ui';
 
-/** Casca da aba 2.5, Estoque (30/11/2026, modelo aprovado): cabeçalho, alternador das visões e o botão do
+/** Casca da aba 3.5, Estoque (30/11/2026, modelo aprovado): cabeçalho, alternador das visões e o botão do
  * cadastro. A visão ativa fica na URL (`?ver=`) sem recarregar a página. As contas são do domínio
  * (`@/domain/stock`); as visões só as desenham.
  *

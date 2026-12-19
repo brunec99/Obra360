@@ -34,7 +34,7 @@ import {
   type Variant,
 } from './panels';
 
-/** Lista de presença (Histograma 2.2, 03/12/2026) na aba 0 e no PDF dela, pela premissa do usuário de 01/12/2026
+/** Lista de presença (Histograma 3.2, 03/12/2026) na aba 0 e no PDF dela, pela premissa do usuário de 01/12/2026
  * (todo dado que existe aparece nos dashboards). O bloco chega pronto de `GET /api/dashboard/extras` (célula
  * `presence`, só para quem tem o histograma); as contas e as regras estão em `../presence-panel.ts`.
  *
@@ -348,7 +348,7 @@ export function PresencePanel({ data, variant, ctx }: { data: PresenceBlock; var
   return (
     <Frame
       variant={variant}
-      title="Aba 2.2 · Lista de presença"
+      title="Aba 3.2 · Lista de presença"
       desc={`Listas copiadas para o grupo ${ctx.periodIn}, até ${dayMonth(ctx.end)}. Vale a última cópia de cada lista; os presentes do dia são os da lista da manhã ou, sem ela, os da tarde. ❌ inclui quem não tem cadastro no portal.`}
       columns={3}
       paperColumns={paper ? 3 : undefined}
@@ -520,49 +520,49 @@ export function presenceDetailItems(data: PresenceBlock, ctx: Pick<ExtrasPanelCo
   };
   table(
     'presenca-dias',
-    `2.2 Lista de presença · ${plural(data.days.length, 'dia com lista', 'dias com lista')}`,
+    `3.2 Lista de presença · ${plural(data.days.length, 'dia com lista', 'dias com lista')}`,
     `Listas = turnos copiados (M manhã, T tarde); vale = a lista que conta no dia (a da manhã ou, sem ela, a da tarde). Marcas ✅ liberado, ⭕ com ressalva, ❌ bloqueado ou sem cadastro, 🟡 falta integração.`,
     presenceDaysTable(data),
   );
   table(
     'presenca-empresas',
-    `2.2 Lista de presença · ${plural(data.companies.length, 'empresa', 'empresas')}`,
+    `3.2 Lista de presença · ${plural(data.companies.length, 'empresa', 'empresas')}`,
     `Todas as empresas das listas que valem ${ctx.periodIn}, por pessoas-dia, com as marcas de cada uma.`,
     presenceCompaniesTable(data, paper),
   );
   table(
     'presenca-bloqueados',
-    `2.2 Lista de presença · ${plural(data.blocked.length, 'pessoa trabalhou', 'pessoas trabalharam')} bloqueadas`,
+    `3.2 Lista de presença · ${plural(data.blocked.length, 'pessoa trabalhou', 'pessoas trabalharam')} bloqueadas`,
     'Pessoas com ❌ ou 🟡 em qualquer lista copiada (manhã ou tarde), com os dias, em quantas listas e o motivo (o da marca à mão ou o do portal).',
     presenceBlockedTable(data, paper),
   );
   table(
     'presenca-manual',
-    `2.2 Lista de presença · ${plural(data.manual.length, 'marca trocada à mão', 'marcas trocadas à mão')}`,
+    `3.2 Lista de presença · ${plural(data.manual.length, 'marca trocada à mão', 'marcas trocadas à mão')}`,
     'Cada troca do almoxarife sobre a marca do portal, com o motivo e quem marcou; "liberou" = de ❌/🟡 para ✅/⭕, o caso que manda e-mail à SST.',
     presenceManualTable(data, paper),
   );
   table(
     'presenca-almoxarifes',
-    `2.2 Lista de presença · marcas à mão por ${plural(data.authors.length, 'pessoa', 'pessoas')}`,
+    `3.2 Lista de presença · marcas à mão por ${plural(data.authors.length, 'pessoa', 'pessoas')}`,
     'Quantas marcas cada pessoa trocou, quantas liberando quem o portal não libera e em quantos dias.',
     presenceAuthorsTable(data, paper),
   );
   table(
     'presenca-grupo',
-    `2.2 Lista de presença · ${plural(data.posts.length, 'lista vista', 'listas vistas')} no grupo`,
+    `3.2 Lista de presença · ${plural(data.posts.length, 'lista vista', 'listas vistas')} no grupo`,
     'Listas que apareceram no grupo do WhatsApp: com código = geradas pelo módulo; sem código = digitadas à mão; a conferir = pessoas apontadas.',
     presencePostsTable(data, paper),
   );
   table(
     'presenca-conferir',
-    `2.2 Lista de presença · ${plural(flagCount(data), 'pessoa a conferir', 'pessoas a conferir')}`,
+    `3.2 Lista de presença · ${plural(flagCount(data), 'pessoa a conferir', 'pessoas a conferir')}`,
     'Quem a conferência das listas do grupo apontou: marcado diferente do portal, não achado no portal ou com nome repetido.',
     presenceFlagsTable(data, paper),
   );
   table(
     'presenca-rascunhos',
-    `2.2 Lista de presença · ${plural(data.drafts.length, 'rascunho não copiado', 'rascunhos não copiados')}`,
+    `3.2 Lista de presença · ${plural(data.drafts.length, 'rascunho não copiado', 'rascunhos não copiados')}`,
     'Listas abertas e nunca copiadas para o grupo: ficam fora de todas as contas.',
     presenceDraftsTable(data),
   );

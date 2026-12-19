@@ -36,7 +36,7 @@ import { portfolioText } from '../src/modules/dashboard/portfolio/portfolio-text
 import type { PortfolioRow, PortfolioWork } from '../src/modules/dashboard/portfolio/types';
 
 /** Dashboard geral com todos os campos (01/12/2026, premissa do usuário "adicione ao dashboard geral TODOS os campos
- * que existam") e o pedido "prazo, custo, qualidade e SST": Diário de Obra (2.4), listas completas do histograma e
+ * que existam") e o pedido "prazo, custo, qualidade e SST": Diário de Obra (3.4), listas completas do histograma e
  * da produtividade, custo (1.1) e o quadro dos pilares. Obras fictícias Horizonte e Mirante, outubro de 2026. */
 
 const ctx: PeriodContext = { currentWeek: '2026-11-02', since: '2026-08-03', anchorWeek: '2026-10-26' };
@@ -434,7 +434,8 @@ test('PDF: as listas se dividem em pedaços que cabem na folha e nenhuma faixa p
   assert.deepEqual(keys, ['cmp', 'daily', 'daily-weather', 'daily-works']);
   assert.deepEqual(
     pillarFlowItems(data, () => true).map(item => item.key),
-    ['pillars', 'cost'],
+    // 19/12/2026: o controle de custos (2.1) sai mesmo sem obra com foto, com o estado vazio.
+    ['pillars', 'cost-control', 'cost'],
   );
 });
 

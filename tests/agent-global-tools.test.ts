@@ -322,6 +322,8 @@ test('GLOBAL_TOOL_SPECS: as sete ferramentas da obra com `obra`, as novas e as d
       'consultar_estoque',
       'consultar_fvs',
       'consultar_lista_presenca',
+      // 19/12/2026: o controle de custos (aba 2.1), só para quem tem o módulo `custos`.
+      'consultar_custos',
       // 15/12/2026: o cronograma de suprimentos (aba Suprimentos do Dashboard geral), no lugar de
       // listar_compras_previstas, da central de compras de 09/12/2026.
       'consultar_suprimentos',
@@ -1005,7 +1007,7 @@ test('consultar_estoque: relatório da obra, indisponível sem leitor ou sem mó
   const { loader, calls } = fakeLoader({ stock: async id => (id === 'w3' ? null : stock) });
   const one = await runGlobalTool('consultar_estoque', { obra: 'MZN', foco: 'posicao' }, gctx({ loader }));
   assert.ok(
-    one.result.startsWith(`Obra Mozine (MZN). Estoque (aba 2.5) · hoje ${TODAY.slice(8)}/${TODAY.slice(5, 7)}/${TODAY.slice(0, 4)}`),
+    one.result.startsWith(`Obra Mozine (MZN). Estoque (aba 3.5) · hoje ${TODAY.slice(8)}/${TODAY.slice(5, 7)}/${TODAY.slice(0, 4)}`),
   );
   assert.ok(one.result.includes('- Cimento CP II | 10 saco | sem mínimo | Em dia | custo médio R$ 30,00 | R$ 300,00'));
   assert.equal(one.consulted, 'Estoque · Mozine');
@@ -1074,7 +1076,7 @@ test('consultar_estoque com as entradas de nota (07/12/2026): lidas ao lado do e
 
   const one = await runGlobalTool('consultar_estoque', { obra: 'MZN', foco: 'notas' }, ctx);
   assert.equal(one.error, undefined);
-  assert.ok(one.result.startsWith('Obra Mozine (MZN). Estoque (aba 2.5)'));
+  assert.ok(one.result.startsWith('Obra Mozine (MZN). Estoque (aba 3.5)'));
   assert.ok(
     one.result.includes('Entradas de nota de 30/07/2026 a 27/10/2026 (90 dias): 0 notas lançadas no Sienge (R$ 0,00) · 1 divergente'),
   );

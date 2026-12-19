@@ -21,7 +21,7 @@ export const sections: ManualSection[] = [
       'aba 1.1',
       'aba 1.2',
       'aba 1.3',
-      'aba 2.1',
+      'aba 3.1',
       'menu renumerado',
       'planejamento de vagão',
       'visão geral da obra',
@@ -39,7 +39,7 @@ export const sections: ManualSection[] = [
     screen: 'dashboard',
     body: `## O que é a aba 0, Dashboard da obra
 
-É a primeira aba de toda obra (o chip 0 no topo da lista de abas) e a tela em que a obra abre quando você a escolhe na lista de obras. Desde 12/11/2026 ela tem até onze quadros (os seis novos estão na seção "Dashboard da obra: IDP, restrições, efetivo, produção e SST"). Os cinco primeiros reúnem o que cinco módulos respondem: o curto prazo (aba 1.3), o longo prazo (aba 1.1), os vagões (o "Planejamento de vagão", que não tem número no menu e abre pelo botão "Planejamento de vagão" dentro da aba 1.1), o médio prazo (aba 1.2) e a terminalidade (aba 2.1). Os números são os do menu renumerado em 12/11/2026, com os grupos "1 · Prazo", "2 · Controles de obra" e "3 · SST"; antes eram, na ordem, as abas 4, 1, 2, 3 e 5, e a aba 0 continua sendo a 0. Nada aqui se edita: a aba lê o que as outras já guardam e, em cada quadro, o link "Abrir aba N →" leva à aba de origem, onde o dado se consulta no detalhe e se altera.
+É a primeira aba de toda obra (o chip 0 no topo da lista de abas) e a tela em que a obra abre quando você a escolhe na lista de obras. Desde 12/11/2026 ela tem até onze quadros (os seis novos estão na seção "Dashboard da obra: IDP, restrições, efetivo, produção e SST"). Os cinco primeiros reúnem o que cinco módulos respondem: o curto prazo (aba 1.3), o longo prazo (aba 1.1), os vagões (o "Planejamento de vagão", que não tem número no menu e abre pelo botão "Planejamento de vagão" dentro da aba 1.1), o médio prazo (aba 1.2) e a terminalidade (aba 3.1). Os números são os do menu por grupos (12/11/2026; desde 19/12/2026 com o "2 · Custo"): "1 · Prazo", "2 · Custo", "3 · Controles de obra" e "4 · SST"; antes eram, na ordem, as abas 4, 1, 2, 3 e 5, e a aba 0 continua sendo a 0. Nada aqui se edita: a aba lê o que as outras já guardam e, em cada quadro, o link "Abrir aba N →" leva à aba de origem, onde o dado se consulta no detalhe e se altera.
 
 Tudo é contado no **período escolhido** (seção "Filtros: escala e período, empreiteiro, pavimento e quadros"): por padrão a semana atual, na escala semanal, mas pode ser uma semana antiga, um mês, um trimestre, um ano ou um intervalo de datas. Cada quadro conta só até o sábado da última semana do período e mostra a obra como estava naquele sábado.
 
@@ -47,7 +47,7 @@ Para comparar esta obra com as outras, use o **Dashboard geral** (no menu, em Em
 
 ## Quem vê, e o que aparece para cada pessoa
 
-- A aba é aberta a todo papel com a obra liberada, inclusive "Consulta". Como nada se edita, não há diferença entre os papéis dentro dela. É também para ela que o sistema leva quem abre o endereço de uma aba sem liberação (desde 12/11/2026, também a Vistoria de segurança, aba 3.1, o Checklist de equipamentos, aba 3.2, e o Quadro de Restrições, aba 1.4, que passaram a ser liberados por pessoa).
+- A aba é aberta a todo papel com a obra liberada, inclusive "Consulta". Como nada se edita, não há diferença entre os papéis dentro dela. É também para ela que o sistema leva quem abre o endereço de uma aba sem liberação (desde 12/11/2026, também a Vistoria de segurança, aba 4.1, o Checklist de equipamentos, aba 4.2, e o Quadro de Restrições, aba 1.4, que passaram a ser liberados por pessoa).
 - Só entram os **módulos que a pessoa pode abrir**: os que o admin liberou para ela em Configurações → Usuários (longo prazo, vagões, médio prazo e, desde 08/11/2026, também curto prazo e terminalidade); admin e desenvolvedor veem todos. Um módulo que a pessoa não pode abrir não aparece nem é citado.
 - Dos módulos que a pessoa pode abrir, só entram os que **têm dado nesta obra**. Módulo sem dado não ocupa espaço: a linha abaixo dos filtros diz "Módulos sem dados nesta obra: …".
 - Duas pessoas com permissões diferentes veem, portanto, dashboards diferentes da mesma obra. O PDF segue a mesma regra de quem o gera.
@@ -69,13 +69,13 @@ Uma frase no topo diz o estado da obra no período escolhido, com os números ar
 
 ## Os cartões
 
-Até nove cartões, em duas linhas, só dos módulos presentes na página; os módulos ausentes não deixam cartão vazio. Aos seis de antes somaram-se, em 12/11/2026, "Efetivo médio" (aba 2.2, com os dias úteis lançados), "Cards vencidos" (aba 1.4, do Quadro de Restrições) e "Segurança em aberto" (aba 3.1); a frase de resumo ganhou uma oração para o efetivo. Cada cartão diz, no rótulo, de que aba o número vem:
+Até nove cartões, em duas linhas, só dos módulos presentes na página; os módulos ausentes não deixam cartão vazio. Aos seis de antes somaram-se, em 12/11/2026, "Efetivo médio" (aba 3.2, com os dias úteis lançados), "Cards vencidos" (aba 1.4, do Quadro de Restrições) e "Segurança em aberto" (aba 4.1); a frase de resumo ganhou uma oração para o efetivo. Cada cartão diz, no rótulo, de que aba o número vem:
 
 - **PPC da semana** (aba 1.3, curto prazo): o cartão em destaque quando o curto prazo está presente. Compromissos cumpridos sobre assumidos na semana analisada; com linha sem Status, o cartão marca "em aberto". Nas outras escalas vira **PPC do mês**, do trimestre, do ano ou do período: cumpridos ÷ assumidos de todas as semanas apuradas do período, somando as linhas (semana apurada = todas as linhas com Status; a semana em aberto fica fora e é contada à parte). A dica mostra os compromissos e a comparação com o período anterior ("30 de 40 compromissos · ▲ 5 p.p. vs set/26"), e o período em andamento ganha a etiqueta "parcial · N de M semanas apuradas".
 - **Avanço físico** (aba 1.1, longo prazo): o percentual medido até a data, com o desvio em pontos percentuais contra o planejado na mesma data.
 - **Takt vencido** (Planejamento de vagão): vagões cujo período acabou até a data sem o vagão ser terminal.
 - **Tarefas atrasadas** (aba 1.2, médio prazo): tarefas do plano do mês com término previsto antes da data e menos de 100%.
-- **Pendências abertas** (aba 2.1, terminalidade): pendências observadas até a data e não resolvidas até ela.
+- **Pendências abertas** (aba 3.1, terminalidade): pendências observadas até a data e não resolvidas até ela.
 - **Restrições vencidas** (aba 1.1 e Planejamento de vagão): restrições abertas cujo limite de resolução passou antes da data.
 
 Fora da escala semanal, cada cartão diz se o número é **o que aconteceu no período** (PPC, pendências abertas e resolvidas, avanço físico do período) ou **o retrato do sábado final** (avanço acumulado, takt vencido, tarefas atrasadas, pendências em aberto, restrições vencidas).
@@ -303,14 +303,14 @@ Lê o **plano vivo do mês** do sábado final do período; se aquele mês não t
 
 O filtro "Empreiteiro" vale pela empresa da equipe (recurso) da tarefa; tarefa sem equipe fica fora quando há recorte.
 
-## Terminalidade (aba 2.1)
+## Terminalidade (aba 3.1)
 
 Lê a lista de pendências da obra até o sábado final do período: pendência observada depois da data não existe ainda, e pendência resolvida depois da data conta como aberta.
 
 - **Abertas, resolvidas e %**: abertas + resolvidas = total até a data; o % é a parte do total já corrigida na data.
 - **Tempo médio em aberto**: para as pendências abertas na data, a média de dias entre a observação e o sábado; para as resolvidas, entre a observação e a correção.
 - **Abertas por responsável terceiro** e **por pavimento**: as 6 maiores contagens de pendências abertas, com barra proporcional.
-- **Por tipo**: uma rosca com as pendências abertas por tipo, até seis fatias e "Outros" para o resto, como na aba 2.1.
+- **Por tipo**: uma rosca com as pendências abertas por tipo, até seis fatias e "Outros" para o resto, como na aba 3.1.
 - **Evolução**: por semana (12 semanas no Semanal; por mês, trimestre ou ano nas outras escalas), quantas pendências foram abertas e quantas resolvidas, e o saldo de abertas ao fim de cada uma, até o período analisado. O saldo de uma coluna é o ponto de partida da seguinte.
 - **No período** (fora do Semanal): os números "Abertas no mês" e "Resolvidas no mês" (ou no trimestre, no ano, no período) e "Em aberto em 31/10 (eram N em …)": as em aberto no sábado final e quantas eram na véspera do período. A conta fecha: em aberto no início + abertas − resolvidas = em aberto no fim. O tempo médio até a correção passa a ser o das pendências resolvidas dentro do período; correção com data anterior à observação conta 0 dia.
 
@@ -355,7 +355,7 @@ Os filtros "Empreiteiro" (Responsável terceiro) e "Pavimento" (Local) recortam 
     screen: 'dashboard',
     body: `## Grupos da página (01/12/2026)
 
-Desde 01/12/2026 os quadros aparecem sob cinco títulos: **Prazo** (1.1 a 1.4), **Custo**, **Controles de obra** (2.2 histograma, 2.3 produtividade e 2.4 Diário de Obra), **Qualidade** (2.1 terminalidade) e **SST** (3.1 e 3.2). A premissa do usuário é que todo dado que existe no sistema apareça nos dashboards; por isso as listas vêm inteiras: na tela, as cinco primeiras linhas e o botão "Ver todas (N)"; no PDF, todas, nas folhas "Listas completas".
+Desde 01/12/2026 os quadros aparecem sob cinco títulos: **Prazo** (1.1 a 1.4), **Custo**, **Controles de obra** (3.2 histograma, 3.3 produtividade e 3.4 Diário de Obra), **Qualidade** (3.1 terminalidade) e **SST** (4.1 e 4.2). A premissa do usuário é que todo dado que existe no sistema apareça nos dashboards; por isso as listas vêm inteiras: na tela, as cinco primeiras linhas e o botão "Ver todas (N)"; no PDF, todas, nas folhas "Listas completas".
 
 ## O que entrou em 12/11/2026
 
@@ -376,21 +376,21 @@ Retrato dos cards do Kanban na data: em aberto (A fazer, Fazendo e Pausado, porq
 
 Desde 01/12/2026 toda restrição tem uma **etiqueta** (MAT = material, MO = mão de obra, SST = segurança do trabalho, ou Método), e o quadro ganhou o bloco **"Em aberto por etiqueta"**: quantos cards em aberto há em cada etiqueta e, entre parênteses, quantos deles estão vencidos. As quatro etiquetas aparecem sempre, mesmo com zero; **"Sem etiqueta"** aparece só quando há card em aberto criado antes de a etiqueta ser obrigatória (alguém precisa abrir o card e escolher uma). A etiqueta contada é a atual do card. Na tela as etiquetas saem em barras; no PDF, numa linha acima dos responsáveis.
 
-## Histograma (aba 2.2)
+## Histograma (aba 3.2)
 
 Efetivo médio por dia útil lançado, pico, parcela de empreiteiros nos homens-dia e **dias lançados**: os dias úteis com lançamento sobre os dias úteis do período até ontem (segunda a sexta, sem feriado nacional; o dia de hoje ainda pode ser lançado e não conta como falta). 90% ou mais sai em verde, de 70% a 89% em âmbar, abaixo em vermelho, e o quadro lista os dias que faltaram. Mostra também o efetivo médio por semana (ou por mês, em períodos longos) e as cinco maiores equipes.
 
 Desde 01/12/2026, também as tabelas **Empresas** e **Funções** com todas do período: homens-dia, dias presentes, média nos dias presentes, pico e, nas empresas, próprio (ATR/Takt) ou empreiteiro; e as **observações** lançadas (falta, atestado, day off).
 
-## Lista de presença (aba 2.2, desde 03/12/2026)
+## Lista de presença (aba 3.2, desde 03/12/2026)
 
-Quadro próprio, "2.2 · Lista de presença", logo depois do histograma, só para quem tem o histograma (os nomes só aparecem para essas pessoas). Conta as listas **copiadas** para o grupo no período, por turno: vale a última cópia de cada lista (lista corrigida conta uma vez) e rascunho nunca copiado fica fora das contas, citado em "Rascunhos não copiados". Mostra os **dias úteis com lista** (mesma regra e cores dos dias lançados, com os dias sem lista), os **presentes por dia** (a lista da manhã ou, sem ela, a da tarde) com média e pico, e as marcas ✅ liberado, ⭕ com ressalva, ❌ bloqueado ou sem cadastro e 🟡 falta integração, em pessoas-dia. As tabelas trazem tudo: presentes e marcas por dia e por empresa; **quem trabalhou bloqueado** (❌ ou 🟡 em qualquer lista copiada, com os dias e o motivo); as **marcas trocadas à mão** pelo almoxarife (de qual marca para qual, motivo e quem marcou; "liberou" é o caso que manda e-mail à SST) e quantas cada um trocou; as **listas vistas no grupo** do WhatsApp (com código = geradas pelo módulo, sem código = digitadas à mão) com as **pessoas a conferir**; e os e-mails à SST. "Abrir aba 2.2 →" leva direto à visão "Lista de presença".
+Quadro próprio, "3.2 · Lista de presença", logo depois do histograma, só para quem tem o histograma (os nomes só aparecem para essas pessoas). Conta as listas **copiadas** para o grupo no período, por turno: vale a última cópia de cada lista (lista corrigida conta uma vez) e rascunho nunca copiado fica fora das contas, citado em "Rascunhos não copiados". Mostra os **dias úteis com lista** (mesma regra e cores dos dias lançados, com os dias sem lista), os **presentes por dia** (a lista da manhã ou, sem ela, a da tarde) com média e pico, e as marcas ✅ liberado, ⭕ com ressalva, ❌ bloqueado ou sem cadastro e 🟡 falta integração, em pessoas-dia. As tabelas trazem tudo: presentes e marcas por dia e por empresa; **quem trabalhou bloqueado** (❌ ou 🟡 em qualquer lista copiada, com os dias e o motivo); as **marcas trocadas à mão** pelo almoxarife (de qual marca para qual, motivo e quem marcou; "liberou" é o caso que manda e-mail à SST) e quantas cada um trocou; as **listas vistas no grupo** do WhatsApp (com código = geradas pelo módulo, sem código = digitadas à mão) com as **pessoas a conferir**; e os e-mails à SST. "Abrir aba 3.2 →" leva direto à visão "Lista de presença".
 
-## Produtividade (aba 2.3)
+## Produtividade (aba 3.3)
 
 Lançamentos e homens-dia do período, a parcela com produção medida (o resto está "a medir", que não é zero) e os dias lançados (mesma regra do histograma). Desde 01/12/2026: **todos** os serviços medidos (quantidade, unidade, lançamentos medidos, homens-dia, produção por homem-dia e o melhor e o pior lançamento), homens-dia de **profissionais × ajudantes**, a tabela de **empreiteiros** (lançamentos, medidos, homens-dia, serviços), os **serviços a medir** e as observações.
 
-## Diário de Obra (aba 2.4, desde 01/12/2026)
+## Diário de Obra (aba 3.4, desde 01/12/2026)
 
 Diários do período: enviados ao Sienge, rascunhos e recusados pelo Sienge (rascunho com a última tentativa recusada); dias úteis com diário sobre os esperados (mesma regra e cores dos dias lançados do histograma, com os dias que faltaram); último diário e último enviado; clima por dia (o pior entre os turnos: Aberto, Chuva leve, Chuva forte, Impraticável; diário sem turno não conta), turnos trabalhados, chuva acumulada em mm, atividades (quantas vieram do curto prazo), ocorrências por tipo, equipamentos por situação e por tipo (quantidade × dias) e fotos, com quantas ainda não foram ao Sienge. A mão de obra do diário é o histograma, que tem quadro próprio. Faixa "Mão de obra no Sienge" (14/12/2026): ver dashboard-duvidas-comuns.
 
@@ -398,15 +398,15 @@ Diários do período: enviados ao Sienge, rascunhos e recusados pelo Sienge (ras
 
 O orçamento apropriado nos pacotes da Linha de Balanço: % físico real × planejado na última medição fechada (no peso vigente: custo, quando todo pacote com blocos tem custo; senão, duração), % do orçamento apropriado aos pacotes, pacotes com custo, itens do orçamento sem pacote, medição usada e se a obra está ligada ao Sienge. Em reais (orçamento carregado, apropriado, sem pacote e, quando houver, **valor agregado** = orçamento × % real, **valor planejado** = orçamento × % planejado e o desvio entre os dois) só para quem não é do papel consulta, a mesma regra da visão Custos. Em 01/12/2026 nenhuma obra tinha o orçamento apropriado aos pacotes (o do Sienge estava carregado, todo "sem pacote"), então ainda não há valor agregado: ele aparece quando o orçamento for apropriado na visão Custos. "Abrir aba 1.1 →" leva direto à visão Custos.
 
-## Segurança do trabalho (aba 3.1)
+## Segurança do trabalho (aba 4.1)
 
 O mesmo quadro do Dashboard geral, para esta obra: apontamentos feitos e finalizados no período, tempo médio para resolver, em aberto no sábado final, abertos há mais de 7 dias, e os feitos por consequência e por tipo.
 
-Desde 09/12/2026, embaixo da barra "Por consequência", dois cartões do **risco de morte** (consequência "Morte"), com os números do Dashboard geral para esta obra: **Risco de morte em aberto** (no sábado final; embaixo, há quantos dias espera o mais antigo) e **Risco de morte: dias para resolver** (média dos finalizados no período; "—" sem nenhum). Saem também no PDF. Podem diferir do cartão da aba 3.1, que conta até hoje e segue os filtros daquela tela.
+Desde 09/12/2026, embaixo da barra "Por consequência", dois cartões do **risco de morte** (consequência "Morte"), com os números do Dashboard geral para esta obra: **Risco de morte em aberto** (no sábado final; embaixo, há quantos dias espera o mais antigo) e **Risco de morte: dias para resolver** (média dos finalizados no período; "—" sem nenhum). Saem também no PDF. Podem diferir do cartão da aba 4.1, que conta até hoje e segue os filtros daquela tela.
 
-## Checklist de equipamentos (aba 3.2)
+## Checklist de equipamentos (aba 4.2)
 
-Equipamentos ativos, checklists em dia sobre os devidos **hoje** (o diário de hoje, o semanal desta semana e o mensal deste mês) e a lista dos vencidos. Os vencidos são sempre os de hoje, mesmo olhando um período antigo; inspeções e não conformidades são as do período. Desde 09/12/2026 (pedido da equipe de SST), na tela "N vencidos hoje" abre a aba 3.2 em Checklists de hoje e cada item de "Vencidos hoje" abre o preenchimento daquele checklist; no PDF é só texto.`,
+Equipamentos ativos, checklists em dia sobre os devidos **hoje** (o diário de hoje, o semanal desta semana e o mensal deste mês) e a lista dos vencidos. Os vencidos são sempre os de hoje, mesmo olhando um período antigo; inspeções e não conformidades são as do período. Desde 09/12/2026 (pedido da equipe de SST), na tela "N vencidos hoje" abre a aba 4.2 em Checklists de hoje e cada item de "Vencidos hoje" abre o preenchimento daquele checklist; no PDF é só texto.`,
   },
   {
     id: 'dashboard-suprimentos-da-obra',
@@ -526,7 +526,7 @@ Escolha a escala e o período antes de gerar. Como tudo conta até o sábado fin
     screen: 'dashboard',
     body: `## "O Sienge recebeu toda a mão de obra do diário?" (desde 14/12/2026)
 
-No quadro 2.4 (Diário de Obra), a faixa **"Mão de obra no Sienge"** responde: nos diários **enviados** do período, as pessoas da lista de presença no envio × as que foram ao Sienge (por ligação, nome igual ou coringa), com o % (verde = todas; âmbar = alguém ficou de fora), quantas foram **no coringa** e quantas ficaram **de fora**, em pessoas·dia; as tabelas **"De fora do Sienge"** e **"No coringa"** com todas as empresas; e o cartão **"Empresas sem ligação"**, as empresas da lista da obra sem ligação com o Sienge **hoje** (últimos 30 dias; o coringa não conta como ligação), em âmbar quando há alguma. Só entram os diários enviados **desde 14/12/2026**: antes, o envio não guardava a mão de obra. Sem nada disso no período, a faixa não aparece. No PDF, a folha "Diário de Obra" traz os números e até 4 empresas; o resto vai para "Listas completas". Motivo: no Blentt, de 02 a 14/12/2026, os diários saíram com 18 a 25 pessoas a menos que a lista.
+No quadro 3.4 (Diário de Obra), a faixa **"Mão de obra no Sienge"** responde: nos diários **enviados** do período, as pessoas da lista de presença no envio × as que foram ao Sienge (por ligação, nome igual ou coringa), com o % (verde = todas; âmbar = alguém ficou de fora), quantas foram **no coringa** e quantas ficaram **de fora**, em pessoas·dia; as tabelas **"De fora do Sienge"** e **"No coringa"** com todas as empresas; e o cartão **"Empresas sem ligação"**, as empresas da lista da obra sem ligação com o Sienge **hoje** (últimos 30 dias; o coringa não conta como ligação), em âmbar quando há alguma. Só entram os diários enviados **desde 14/12/2026**: antes, o envio não guardava a mão de obra. Sem nada disso no período, a faixa não aparece. No PDF, a folha "Diário de Obra" traz os números e até 4 empresas; o resto vai para "Listas completas". Motivo: no Blentt, de 02 a 14/12/2026, os diários saíram com 18 a 25 pessoas a menos que a lista.
 
 ## "Onde foi parar a Semana analisada?"
 
@@ -545,7 +545,7 @@ Um terceiro caso é o filtro "Quadros" com o módulo desmarcado: marque de novo.
 
 Quase sempre pela **data de referência**: o dashboard conta até o sábado final do período, e a aba de origem mostra o estado de agora. Fora da escala semanal, confira também o período: o PPC do mês é o do mês inteiro, não o da última semana.
 
-- Terminalidade: uma pendência resolvida nesta semana continua aberta no dashboard de uma semana anterior. A aba 2.1 mostra o total de hoje.
+- Terminalidade: uma pendência resolvida nesta semana continua aberta no dashboard de uma semana anterior. A aba 3.1 mostra o total de hoje.
 - Longo prazo: uma medição lançada depois do sábado não entra; a aba 1.1 mostra a medição mais recente.
 - Curto prazo: a tela Fechamento da aba 1.3 conta também as semanas posteriores à analisada na série e no Pareto; o dashboard (e o painel do PDF do fechamento) não.
 - Médio prazo: "atrasada" no dashboard é término previsto antes do sábado final do período; a aba 1.2 compara com hoje.

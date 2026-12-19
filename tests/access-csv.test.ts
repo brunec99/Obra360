@@ -101,7 +101,7 @@ test('ordena por pessoa, dia, obra (fora das obras no fim) e módulo na ordem do
       ['Ana Souza', '15/11/2026', 'Fora das obras', 'Dashboard geral'],
       ['Carla Menezes', '13/11/2026', 'Horizonte', '0 Dashboard da obra'],
       ['Carla Menezes', '13/11/2026', 'Horizonte', '1.4 Quadro de Restrições'],
-      ['Carla Menezes', '13/11/2026', 'Mirante', '2.2 Histograma'],
+      ['Carla Menezes', '13/11/2026', 'Mirante', '3.2 Histograma'],
       ['Carla Menezes', '13/11/2026', 'Fora das obras', 'Lista de obras'],
       ['Carla Menezes', '14/11/2026', 'Horizonte', '1.3 Curto prazo'],
     ],
@@ -120,7 +120,7 @@ test('aspas quando o campo tem ponto e vírgula ou aspas; TST e campo', () => {
   );
   assert.equal(
     lines(text)[1],
-    '"Renata ""Rê""; Lopes";renata@atrin.com.br;TST;12/11/2026;Mirante;3.1 Vistoria de segurança;Sim;Celular;70,0',
+    '"Renata ""Rê""; Lopes";renata@atrin.com.br;TST;12/11/2026;Mirante;4.1 Vistoria de segurança;Sim;Celular;70,0',
   );
   assert.equal(csvCell('linha\ncom quebra'), '"linha\ncom quebra"');
   assert.equal(csvCell('simples'), 'simples');
@@ -143,7 +143,7 @@ test('segue o recorte da tela e deixa o período anterior de fora', () => {
 
   const tst = lines(accessCsv(payload(rows), { roles: new Set(['tst'] as const) })).slice(1);
   assert.equal(tst.length, 1);
-  assert.ok(tst[0].includes('3.1 Vistoria de segurança'));
+  assert.ok(tst[0].includes('4.1 Vistoria de segurança'));
 
   const outside = lines(accessCsv(payload(rows), { works: new Set(['fora']) })).slice(1);
   assert.deepEqual(outside, []);

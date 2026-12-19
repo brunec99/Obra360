@@ -689,7 +689,7 @@ const HEADER: InvoiceHeaderBody = {
   movementTypeId: 1,
   movementDate: '2026-12-07',
   issueDate: '2026-12-03',
-  notes: `Chave de acesso da NF-e: ${KEY.key}. Entrada conferida ao pedido 31777 e lançada pelo Obra 360 (aba 2.5) por Silvio Tito.`,
+  notes: `Chave de acesso da NF-e: ${KEY.key}. Entrada conferida ao pedido 31777 e lançada pelo Obra 360 (aba 3.5) por Silvio Tito.`,
 };
 
 test('cabeçalho da nota de compra: POST com o corpo, número lido do corpo ou do Location, uma tentativa só', async () => {

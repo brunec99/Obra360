@@ -11,7 +11,7 @@ import { importStockFromSienge, searchStockItems, type StockExecute } from './ap
 import { CodesPanel, EditItemForm } from './item-drawers';
 import { BADGE_TONE, FIELD_LABEL, formatStockWhen, parseStockNumber, useStockRun, type StockViewProps } from './stock-ui';
 
-/** "Insumos e etiquetas" da aba 2.5: os insumos da obra com seus códigos, a busca no cadastro da empresa
+/** "Insumos e etiquetas" da aba 3.5: os insumos da obra com seus códigos, a busca no cadastro da empresa
  * para trazer um insumo (definindo o mínimo), a leitura do Sienge e a folha de etiquetas com QR. */
 
 const labelsPath = (workId: string, itemId?: string) =>

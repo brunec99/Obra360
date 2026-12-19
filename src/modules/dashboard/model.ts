@@ -16,14 +16,17 @@ export type { Segment };
 
 /** Desde 12/11/2026 (modelo "Dashboards completos e resumo semanal") a aba 0 e o Dashboard geral têm os mesmos
  * quadros: os cinco de 04/11 e os seis de 12/11 (`balanco` = IDP da Linha de Balanço e Gantt de legalização). Em
- * 01/12/2026 entraram o 2.4, Diário de Obra (`diario`), com a premissa do usuário (todo dado que existe no sistema
+ * 01/12/2026 entraram o 3.4, Diário de Obra (`diario`), com a premissa do usuário (todo dado que existe no sistema
  * aparece no Dashboard geral), e o `custo` (orçamento apropriado e valor agregado da visão Custos da aba 1.1), do
  * pedido "prazo, custo, qualidade e SST". Em 03/12/2026 entrou a lista de presença (`presenca`), que é do Histograma
- * (2.2) e segue o acesso a ele, com quadro próprio para poder ser escolhida em "Quadros". */
+ * (3.2) e segue o acesso a ele, com quadro próprio para poder ser escolhida em "Quadros". Em 19/12/2026 entrou o
+ * Controle de custos (`controle-custos`, aba 2.1, grupo "2 · Custo", liberado por pessoa pela seção `custos`): orçado,
+ * realizado, comprometido e tendência do Sienge por pacote. O `custo` continua sendo a visão Custos da aba 1.1. */
 export type DashboardModule =
   | 'longo-prazo'
   | 'balanco'
   | 'custo'
+  | 'controle-custos'
   | 'vagoes'
   | 'medio-prazo'
   | 'curto-prazo'
@@ -56,13 +59,14 @@ export const DASHBOARD_MODULES: readonly DashboardModuleInfo[] = [
   { id: 'medio-prazo', number: '1.2', label: 'Médio prazo', section: 'medio-prazo', path: 'medio-prazo' },
   { id: 'curto-prazo', number: '1.3', label: 'Curto prazo', section: 'curto-prazo', path: 'curto-prazo' },
   { id: 'restricoes', number: '1.4', label: 'Quadro de Restrições', section: 'restricoes', path: 'restricoes' },
-  { id: 'terminalidade', number: '2.1', label: 'Terminalidade', section: 'terminalidade', path: 'terminalidade' },
-  { id: 'histograma', number: '2.2', label: 'Histograma', section: 'histograma', path: 'histograma' },
-  { id: 'presenca', number: '2.2', label: 'Lista de presença', section: 'histograma', path: 'histograma' },
-  { id: 'produtividade', number: '2.3', label: 'Produtividade', section: 'produtividade', path: 'produtividade' },
-  { id: 'diario', number: '2.4', label: 'Diário de Obra', section: 'diario', path: 'diario' },
-  { id: 'seguranca', number: '3.1', label: 'Segurança do trabalho', section: 'seguranca', path: 'seguranca' },
-  { id: 'checklist', number: '3.2', label: 'Checklist de equipamentos', section: 'checklist', path: 'checklist' },
+  { id: 'controle-custos', number: '2.1', label: 'Controle de custos', section: 'custos', path: 'custos' },
+  { id: 'terminalidade', number: '3.1', label: 'Terminalidade', section: 'terminalidade', path: 'terminalidade' },
+  { id: 'histograma', number: '3.2', label: 'Histograma', section: 'histograma', path: 'histograma' },
+  { id: 'presenca', number: '3.2', label: 'Lista de presença', section: 'histograma', path: 'histograma' },
+  { id: 'produtividade', number: '3.3', label: 'Produtividade', section: 'produtividade', path: 'produtividade' },
+  { id: 'diario', number: '3.4', label: 'Diário de Obra', section: 'diario', path: 'diario' },
+  { id: 'seguranca', number: '4.1', label: 'Segurança do trabalho', section: 'seguranca', path: 'seguranca' },
+  { id: 'checklist', number: '4.2', label: 'Checklist de equipamentos', section: 'checklist', path: 'checklist' },
 ];
 export const PORTFOLIO_MODULES: readonly DashboardModuleInfo<PortfolioModule>[] = DASHBOARD_MODULES;
 /** Os seis quadros de 12/11/2026, o Diário de Obra (01/12/2026) e a lista de presença (03/12/2026), que leem
@@ -70,6 +74,7 @@ export const PORTFOLIO_MODULES: readonly DashboardModuleInfo<PortfolioModule>[] 
 export const EXTRA_MODULES = [
   'balanco',
   'custo',
+  'controle-custos',
   'restricoes',
   'histograma',
   'presenca',

@@ -1,12 +1,12 @@
 import type { TourStep } from '../tours';
 
-/** Tour da aba 2.4, Diário de Obra (24/11/2026). Os alvos ficam na tela do diário (`src/modules/diario/`),
+/** Tour da aba 3.4, Diário de Obra (24/11/2026). Os alvos ficam na tela do diário (`src/modules/diario/`),
  * que serve também ao modo de campo (`/campo/diario`). São cinco, de propósito: o cabeçalho com a obra, a
  * data e a situação; o clima e a jornada; a mão de obra; as fotos; e o botão de envio. Passo com alvo fora
  * da tela (papel consulta sem o botão de envio, por exemplo) é pulado sozinho. */
 export const steps: TourStep[] = [
   {
-    title: 'Aba 2.4 · Diário de Obra',
+    title: 'Aba 3.4 · Diário de Obra',
     body: 'O diário do dia, preenchido aqui e enviado ao Sienge por botão: clima e jornada por turno, índice pluviométrico, atividades, mão de obra, equipamentos, ocorrências, observações e fotos. Existe um diário por obra e dia, e nada sai para o Sienge sozinho.',
   },
   {
@@ -22,7 +22,7 @@ export const steps: TourStep[] = [
   {
     target: 'diario-mao-de-obra',
     title: 'Mão de obra',
-    body: 'Vem pronta da lista de presença do Histograma (2.2): o almoxarife marca quem está na obra e copia a lista, e o efetivo do dia aparece aqui, por empresa e função. O diário não edita a mão de obra: para mudar, corrija a lista do dia e copie de novo. Sem mão de obra no dia, o envio ao Sienge fica bloqueado. Ao Sienge ela vai por empresa, somando as funções.',
+    body: 'Vem pronta da lista de presença do Histograma (3.2): o almoxarife marca quem está na obra e copia a lista, e o efetivo do dia aparece aqui, por empresa e função. O diário não edita a mão de obra: para mudar, corrija a lista do dia e copie de novo. Sem mão de obra no dia, o envio ao Sienge fica bloqueado. Ao Sienge ela vai por empresa, somando as funções.',
   },
   {
     target: 'diario-fotos',

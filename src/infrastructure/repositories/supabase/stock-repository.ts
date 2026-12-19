@@ -14,7 +14,7 @@ import { DEFAULT_SIENGE_ACCOUNT, SIENGE_ACCOUNT_LABEL, toSiengeAccount, type Sie
 import { accountStockNames, planAccountStockSync } from '../../integrations/sienge/stock-resources';
 import { getServiceClient } from './client';
 
-/** Leitura e gravação da aba 2.5, Estoque (migrações 0061 e 0062). Mesmo desenho do histograma
+/** Leitura e gravação da aba 3.5, Estoque (migrações 0061 e 0062). Mesmo desenho do histograma
  * (`headcount-repository.ts`): fora do snapshot do planejamento, cada comando grava só as linhas que mudou.
  *
  * Desde a correção de rumo de 30/11/2026 a POSIÇÃO vem do Sienge (`stock-read.ts`); aqui fica o que é do
@@ -225,7 +225,7 @@ const unique = <T extends string | number>(list: readonly T[]) => [...new Set(li
  * escapadas. O `.in()` do supabase-js só põe aspas quando o texto tem vírgula ou parênteses e não escapa a
  * aspa de dentro: em 01/12/2026, no Blentt, nomes com polegada e parênteses (`Porca sextavada 1/4" (Sienge
  * 5324)`) embaralhavam a lista, os outros nomes do lote deixavam de ser achados, o cadastro tentava criar
- * de novo um nome que já existia e a aba 2.5 não abria. Puro. */
+ * de novo um nome que já existia e a aba 3.5 não abria. Puro. */
 export function postgrestInList(values: readonly (string | number)[]): string {
   const quote = (value: string | number) =>
     typeof value === 'number' ? String(value) : `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;

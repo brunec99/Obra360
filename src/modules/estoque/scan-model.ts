@@ -7,7 +7,7 @@ import {
   type StockExitRequestLine,
 } from '../../domain/stock-exit';
 
-/** Tela de bipar da aba 2.5, Estoque: o lote de SAÍDA em montagem, antes de virar o pedido de
+/** Tela de bipar da aba 3.5, Estoque: o lote de SAÍDA em montagem, antes de virar o pedido de
  * `POST /api/estoque/saida` (que lança o movimento no Sienge). Puro, sem React: a tela guarda um
  * `ScanBatch` e troca por outro a cada bipada. A quantidade fica como TEXTO, do jeito que a pessoa digitou
  * ("2,5"), e só vira número na hora de registrar; assim o campo não briga com quem está no meio da

@@ -4,7 +4,7 @@ import { addDays } from '../../../domain/validation';
 import type { PresenceSource, PresenceSourceList, PresenceSourcePost } from '../../../modules/dashboard/presence-panel';
 import { getServiceClient } from './client';
 
-/** A lista de presença (migração 0066, Histograma 2.2) para os dashboards e a Claudia (03/12/2026): SÓ LEITURA, com
+/** A lista de presença (migração 0066, Histograma 3.2) para os dashboards e a Claudia (03/12/2026): SÓ LEITURA, com
  * o cliente de serviço como os demais repositórios. Lê, de uma obra e de um intervalo de dias, as listas com dia no
  * intervalo, as cópias de cada uma (sem a mensagem), as pessoas só da ÚLTIMA cópia (o que foi para o grupo), as listas
  * vistas nos grupos do WhatsApp com data no intervalo (sem o texto, só a conferência) e o último dia com lista copiada

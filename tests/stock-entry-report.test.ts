@@ -332,11 +332,11 @@ function sources(withEntries: boolean): WeeklyReportSources {
 }
 const sectionOf = (sections: ReportSection[], key: ReportSection['key']) => sections.find(section => section.key === key);
 
-test('resumo semanal: seção "Entradas de nota (2.5)" depois de Controles, só com as obras que tiveram entrada', () => {
+test('resumo semanal: seção "Entradas de nota (3.5)" depois de Controles, só com as obras que tiveram entrada', () => {
   const report = buildWeeklyReport(sources(true));
   const section = sectionOf(report.sections, 'entradas');
   assert.ok(section);
-  assert.equal(section.title, 'Entradas de nota (2.5)');
+  assert.equal(section.title, 'Entradas de nota (3.5)');
   assert.deepEqual(section.columns, ['Lançadas', 'Divergentes', 'Falhas', 'Emissão → entrada']);
   assert.deepEqual(
     section.rows.map(row => row.work),
@@ -402,8 +402,8 @@ test('resumo semanal: sem a leitura das entradas, a seção e o ponto de atenç�
 test('e-mail: a seção sai no HTML e no texto, e cabem as cinco tabelas', () => {
   const report = buildWeeklyReport(sources(true));
   const email = renderWeeklyReport(report);
-  assert.match(email.html, /Entradas de nota \(2\.5\)/);
-  assert.match(email.text, /ENTRADAS DE NOTA \(2\.5\) \(notas registradas na semana\)/);
+  assert.match(email.html, /Entradas de nota \(3\.5\)/);
+  assert.match(email.text, /ENTRADAS DE NOTA \(3\.5\) \(notas registradas na semana\)/);
   const fake = (key: ReportSection['key'], title: string): ReportSection => ({
     key,
     title,
@@ -415,13 +415,13 @@ test('e-mail: a seção sai no HTML e no texto, e cabem as cinco tabelas', () =>
     ...report,
     sections: [
       fake('prazo', '1 · Prazo'),
-      fake('controles', '2 · Controles de obra'),
-      fake('entradas', 'Entradas de nota (2.5)'),
-      fake('sst', '3 · SST'),
+      fake('controles', '3 · Controles de obra'),
+      fake('entradas', 'Entradas de nota (3.5)'),
+      fake('sst', '4 · SST'),
       fake('uso', 'Uso do sistema'),
     ],
   });
-  for (const title of ['1 · PRAZO', '2 · CONTROLES DE OBRA', 'ENTRADAS DE NOTA (2.5)', '3 · SST', 'USO DO SISTEMA'])
+  for (const title of ['1 · PRAZO', '3 · CONTROLES DE OBRA', 'ENTRADAS DE NOTA (3.5)', '4 · SST', 'USO DO SISTEMA'])
     assert.ok(five.text.includes(title), title);
 });
 

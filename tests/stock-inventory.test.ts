@@ -15,7 +15,7 @@ import {
 } from '../src/infrastructure/integrations/sienge/stock-inventory';
 import { stockSiengeFailure } from '../src/infrastructure/integrations/sienge/stock-read';
 
-/** Aba 2.5, Estoque (30/11/2026, correção de rumo): a posição vem sempre do Sienge. Aqui, a leitura do
+/** Aba 3.5, Estoque (30/11/2026, correção de rumo): a posição vem sempre do Sienge. Aqui, a leitura do
  * estoque do Sienge (`stock-inventories` e `inventory-movements`) e o adaptador que a põe no formato da
  * tela. As amostras foram montadas pelos campos da especificação `stock-inventories-v1`: em 30/11/2026 o
  * Sienge responde 403 nesses recursos para o usuário de API, então nenhuma resposta real foi vista. */

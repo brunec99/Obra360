@@ -2,7 +2,7 @@ import { StockOverview } from '@/modules/estoque/stock-overview';
 
 export const metadata = { title: 'Estoque' };
 
-/** Aba 2.5, Estoque. `?ver=` abre direto numa visão (posicao, movimentacoes, analises, bipar, insumos);
+/** Aba 3.5, Estoque. `?ver=` abre direto numa visão (posicao, movimentacoes, analises, bipar, insumos);
  * a tela confere o valor e cai em Posição quando ele não existe. */
 export default async function Page({
   params,

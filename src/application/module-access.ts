@@ -21,13 +21,14 @@ export const RESTRICTED_MODULE_MESSAGE = 'Módulo não liberado para você. Peç
  * dentro de `vagoes`), `seguranca` e `checklist` entraram em 12/11/2026, a pedido do usuário. Curto prazo e
  * terminalidade entraram aqui em 08/11/2026, a pedido do usuário; quem já os usava foi mantido (migração 0042).
  * O histograma (aba 7) e o controle de produtividade (aba 8) nasceram aqui em 11/11/2026, e o Diário de Obra
- * (2.4), em 24/11/2026. O Estoque (2.5) nasceu aqui em 30/11/2026. */
+ * (3.4), em 24/11/2026. O Estoque (3.5) nasceu aqui em 30/11/2026, e o Controle de custos (2.1), em 19/12/2026. */
 export const RESTRICTED_SECTIONS = [
   'longo-prazo',
   'vagoes',
   'medio-prazo',
   'curto-prazo',
   'restricoes',
+  'custos',
   'terminalidade',
   'histograma',
   'produtividade',
@@ -54,6 +55,8 @@ export const RESTRICTED_API_PREFIXES = [
   '/api/history',
   '/api/pendencias',
   '/api/curto-prazo',
+  // 19/12/2026. O Controle de custos (2.1): orçado, realizado e tendência lidos do Sienge.
+  '/api/custos',
   '/api/terminalidade',
   '/api/histograma',
   '/api/produtividade',
@@ -116,6 +119,13 @@ export const MODULES: readonly ModuleInfo[] = [
     hint: 'Kanban de pendências com prazo, conversa e checklist',
     group: 'Planejamento',
   },
+  // 19/12/2026: aba 2.1, liberada por pessoa; o orçado, o realizado e a tendência de cada pacote da Linha de Balanço, com o Sienge.
+  {
+    section: 'custos',
+    label: 'Controle de custos',
+    hint: 'Orçado, realizado e tendência de cada pacote da Linha de Balanço, com o Sienge',
+    group: 'Planejamento',
+  },
   { section: 'terminalidade', label: 'Terminalidade', hint: 'Pendências por apartamento, com fotos', group: 'Planejamento' },
   // Liberada por pessoa desde 12/11/2026 (antes, aberta a todos); dentro dela só o tipo TST (`User.tst`) e os admins gravam.
   { section: 'seguranca', label: 'Segurança do trabalho', hint: 'Vistorias dos TSTs, com fotos', group: 'Planejamento' },
@@ -142,7 +152,7 @@ export const MODULES: readonly ModuleInfo[] = [
   },
   // 11/11/2026: aba 8, liberada por pessoa; quem tem o módulo lança, o papel consulta só visualiza.
   { section: 'produtividade', label: 'Produtividade', hint: 'Serviço, equipe e produção por homem-dia', group: 'Planejamento' },
-  // 24/11/2026: aba 2.4, liberada por pessoa; quem tem o módulo preenche e envia ao Sienge, o papel consulta só
+  // 24/11/2026: aba 3.4, liberada por pessoa; quem tem o módulo preenche e envia ao Sienge, o papel consulta só
   // visualiza, e só o admin exclui do Sienge e reabre.
   { section: 'diario', label: 'Diário de Obra', hint: 'Diário do dia, com fotos e envio ao Sienge', group: 'Planejamento' },
   // 14/12/2026: quem recebe, com a obra, o e-mail (no máximo um por dia) quando a lista de presença de uma obra que envia o
@@ -156,7 +166,7 @@ export const MODULES: readonly ModuleInfo[] = [
     permission: true,
     notice: true,
   },
-  // 30/11/2026: aba 2.5, liberada por pessoa; quem tem o módulo bipa a saída (lançada no Sienge) e define mínimo, o papel consulta só
+  // 30/11/2026: aba 3.5, liberada por pessoa; quem tem o módulo bipa a saída (lançada no Sienge) e define mínimo, o papel consulta só
   // visualiza, e só o admin altera o cadastro de insumos e importa do Sienge.
   { section: 'estoque', label: 'Estoque', hint: 'Almoxarifado: posição do Sienge, saída bipada e entrada de nota', group: 'Planejamento' },
   // 07/12/2026: quem recebe, com a obra, o e-mail de "Avisar o Suprimentos" quando o confronto da nota com o pedido não
@@ -224,6 +234,7 @@ const SECTION_APIS: Record<string, readonly string[]> = {
   // 11/12/2026: a coluna Local do cronograma do mês lê os "Locais da obra" pela mesma rota leve do curto prazo.
   'medio-prazo': ['/api/history', '/api/curto-prazo/locais'],
   'curto-prazo': ['/api/curto-prazo'],
+  custos: ['/api/custos'],
   terminalidade: ['/api/terminalidade'],
   histograma: ['/api/histograma'],
   produtividade: ['/api/produtividade'],

@@ -48,7 +48,7 @@ import {
   type ScanBatch,
 } from './scan-model';
 
-/** Tela de bipar da aba 2.5, Estoque. Desde 30/11/2026 ela só registra SAÍDA, e o "Registrar" LANÇA O
+/** Tela de bipar da aba 3.5, Estoque. Desde 30/11/2026 ela só registra SAÍDA, e o "Registrar" LANÇA O
  * MOVIMENTO NO SIENGE (`POST /api/estoque/saida`): o Obra 360 não guarda saldo próprio. A entrada chega ao
  * estoque pela nota fiscal de compra, no Sienge.
  *
@@ -428,7 +428,7 @@ export function ScanView(props: {
     return (
       <div className="mx-auto flex w-full max-w-xl flex-col gap-4">
         <div>
-          <p className="eyebrow">Aba 2.5 · Estoque</p>
+          <p className="eyebrow">Aba 3.5 · Estoque</p>
           <h2 className="page-title">Bipar saída</h2>
         </div>
         <p className={`callout ${data.canEdit ? 'callout-warning' : 'callout-info'}`} role="status">
@@ -460,7 +460,7 @@ export function ScanView(props: {
     <div className="flex w-full flex-col gap-4 lg:gap-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <p className="eyebrow">Aba 2.5 · Estoque</p>
+          <p className="eyebrow">Aba 3.5 · Estoque</p>
           <h2 className="page-title">{panelOpen ? 'Código novo' : 'Bipar saída'}</h2>
           {!panelOpen && (
             <p className="mt-1 hidden text-sm text-slate-500 lg:block">

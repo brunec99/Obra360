@@ -1,7 +1,7 @@
 import { cleanStockText, roundQuantity, STOCK_LIMITS, stockKey, type StockId, type StockLocal } from './stock';
 import type { SiengeBudget } from './sienge-budget';
 
-/** A saída bipada da aba 2.5 vira movimento de estoque no Sienge (30/11/2026, decisão do dono do produto).
+/** A saída bipada da aba 3.5 vira movimento de estoque no Sienge (30/11/2026, decisão do dono do produto).
  *
  * - Só a SAÍDA é lançada: `POST /stock-movements`, um movimento por lote bipado. A entrada nasce da nota
  *   fiscal de compra, no Sienge, e o ajuste de contagem não existe na API.

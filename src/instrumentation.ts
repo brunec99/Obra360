@@ -1,8 +1,8 @@
 /** Chamado pelo Next uma vez, quando o servidor sobe. Inicia o agendador do resumo semanal por e-mail
- * (12/11/2026), a conferência das listas de presença do grupo (03/12/2026) e o aviso de empresa sem ligação com o
- * Sienge (14/12/2026): no runtime Node, em produção, fora do build (`weeklySchedulerEnabled`). O módulo é importado
- * aqui dentro, e não no topo, para o runtime Edge não carregar código de Node. Falhar aqui não pode impedir o
- * servidor de subir. */
+ * (12/11/2026), a conferência das listas de presença do grupo (03/12/2026), o aviso de empresa sem ligação com o
+ * Sienge (14/12/2026) e a leitura semanal do Controle de custos (19/12/2026): no runtime Node, em produção, fora do
+ * build (`weeklySchedulerEnabled`). O módulo é importado aqui dentro, e não no topo, para o runtime Edge não carregar
+ * código de Node. Falhar aqui não pode impedir o servidor de subir. */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
   try {
@@ -22,10 +22,19 @@ export async function register() {
       JSON.stringify({ level: 'error', route: 'instrumentation', message: cause instanceof Error ? cause.message : String(cause) }),
     );
   }
-  // 14/12/2026: empresas da lista de presença sem ligação com o Sienge (número no item 2.4 e e-mail do dia ao admin).
+  // 14/12/2026: empresas da lista de presença sem ligação com o Sienge (número no item 3.4 e e-mail do dia ao admin).
   try {
     const { startSiengeUnlinkedScheduler } = await import('./infrastructure/sienge-unlinked-scheduler');
     startSiengeUnlinkedScheduler();
+  } catch (cause) {
+    console.error(
+      JSON.stringify({ level: 'error', route: 'instrumentation', message: cause instanceof Error ? cause.message : String(cause) }),
+    );
+  }
+  // 19/12/2026: leitura semanal do Controle de custos (aba 2.1): segunda-feira às 7h, foto da semana e e-mail por obra.
+  try {
+    const { startCostControlScheduler } = await import('./infrastructure/cost-control-scheduler');
+    startCostControlScheduler();
   } catch (cause) {
     console.error(
       JSON.stringify({ level: 'error', route: 'instrumentation', message: cause instanceof Error ? cause.message : String(cause) }),

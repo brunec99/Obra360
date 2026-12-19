@@ -1,7 +1,7 @@
 import { daysBetween, formatStockMoney, formatStockQuantity, roundMoney, roundQuantity, stockDay, stockKey } from './stock';
 import type { SiengeAccount } from './sienge-account';
 
-/** Entrada de nota no estoque (aba 2.5), modelo aprovado em 07/12/2026.
+/** Entrada de nota no estoque (aba 3.5), modelo aprovado em 07/12/2026.
  *
  * O almoxarife bipa a chave de acesso da NF-e; o Obra 360 traz a nota do Sienge (`GET /nfes/{chave}`), liga
  * cada item a um item de pedido de compra autorizado do mesmo fornecedor na obra e confronta quantidade, custo
@@ -1048,7 +1048,7 @@ export function buildInvoiceHeader(input: {
     movementDate: input.movementDate,
     issueDate: note.issueDate,
     notes:
-      `Chave de acesso da NF-e: ${note.key}. Entrada conferida ${orders} e lançada pelo Obra 360 (aba 2.5) por ${input.actorName}.`.slice(
+      `Chave de acesso da NF-e: ${note.key}. Entrada conferida ${orders} e lançada pelo Obra 360 (aba 3.5) por ${input.actorName}.`.slice(
         0,
         500,
       ),

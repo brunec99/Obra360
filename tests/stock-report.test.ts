@@ -13,7 +13,7 @@ import {
 } from '../src/domain/stock';
 
 /** Relatório do estoque da Claudia (`consultar_estoque`, 30/11/2026): o texto de cada foco e os números batendo
- * com as contas do domínio (as mesmas da aba 2.5). */
+ * com as contas do domínio (as mesmas da aba 3.5). */
 
 const TODAY = '2026-11-30';
 const at = (day: string, hour = '12:00') => `${day}T${hour}:00.000Z`;
@@ -100,7 +100,7 @@ test('stockReport, padrão: resumo e posição com saldo, mínimo, situação, c
     { withBalance: 3, low: 1, zero: 1, negative: 1, unpriced: 1 },
   );
   const lines = report.split('\n');
-  assert.equal(lines[0], 'Estoque (aba 2.5) · hoje 30/11/2026');
+  assert.equal(lines[0], 'Estoque (aba 3.5) · hoje 30/11/2026');
   assert.equal(
     lines[1],
     'Resumo: 5 insumos na obra · 3 com saldo · 1 abaixo do mínimo · 1 zerado · 1 a conferir (saldo negativo) · valor em estoque R$ 3.120,00 (saldo × custo médio; 1 insumo com saldo está sem preço e fica fora do valor) · hoje: 0 entradas e 0 saídas.',
@@ -217,7 +217,7 @@ test('stockReport: obra sem estoque, foco e dias inválidos viram aviso', () => 
   const empty: StockData = { items: [], codes: [], minimums: [], movements: [] };
   assert.equal(
     stockReport(empty, { foco: 'analises' }, TODAY),
-    'Estoque (aba 2.5) · hoje 30/11/2026\nResumo: nenhum insumo em estoque nesta obra (nada no Sienge e nenhum mínimo cadastrado).',
+    'Estoque (aba 3.5) · hoje 30/11/2026\nResumo: nenhum insumo em estoque nesta obra (nada no Sienge e nenhum mínimo cadastrado).',
   );
   const report = stockReport(stock(), { foco: 'compras', dias: 'muitos' }, TODAY);
   assert.ok(report.includes('Avisos: foco "compras" não reconhecido; usei posicao. "dias" (muitos) inválido; usei 30.'));
@@ -234,7 +234,7 @@ test('stockModuleReport: uma obra = stockReport; várias = resumo de cada obra e
   const empty: StockData = { items: [], codes: [], minimums: [], movements: [] };
   const both = [...one, { workId: 'w2', workName: 'Blentt', data: empty }];
   const summary = stockModuleReport(both, {}, TODAY).split('\n');
-  assert.equal(summary[0], 'Estoque (aba 2.5) · 2 obras · hoje 30/11/2026');
+  assert.equal(summary[0], 'Estoque (aba 3.5) · 2 obras · hoje 30/11/2026');
   assert.match(summary[1], /^Atmos\. Resumo: 5 insumos na obra · 3 com saldo · 1 abaixo do mínimo/);
   assert.equal(summary[2], 'Blentt. Resumo: nenhum insumo em estoque nesta obra (nada no Sienge e nenhum mínimo cadastrado).');
   assert.match(summary[3], /consulte uma obra por vez\.$/);
@@ -278,7 +278,7 @@ function siengeStock(): StockRead {
 
 test('stockReport com o Sienge: diz de quando é a leitura; saldo, custo médio e valor são os de lá', () => {
   const lines = stockReport(siengeStock(), {}, TODAY).split('\n');
-  assert.equal(lines[0], 'Estoque (aba 2.5) · hoje 30/11/2026 · posição lida do Sienge em 30/11 14:05 (centro de custo 32)');
+  assert.equal(lines[0], 'Estoque (aba 3.5) · hoje 30/11/2026 · posição lida do Sienge em 30/11 14:05 (centro de custo 32)');
   // 3000,2348 × 0,44 = 1.320,10 e 12 × 90 = 1.080,00: nada vem da soma dos movimentos.
   assert.equal(
     lines[1],
@@ -309,7 +309,7 @@ test('stockReport sem leitura do Sienge: o motivo, e nenhum saldo (nem o mínimo
   const denied = stockReport({ ...registry, sienge: { status: 'denied' } }, { foco: 'posicao' }, TODAY);
   assert.equal(
     denied,
-    'Estoque (aba 2.5) · hoje 30/11/2026\nSem leitura do Sienge, portanto sem saldo a informar (o Obra 360 não guarda saldo próprio). Motivo: O Sienge recusou a leitura do estoque: falta liberar os recursos de estoque para o usuário de API.',
+    'Estoque (aba 3.5) · hoje 30/11/2026\nSem leitura do Sienge, portanto sem saldo a informar (o Obra 360 não guarda saldo próprio). Motivo: O Sienge recusou a leitura do estoque: falta liberar os recursos de estoque para o usuário de API.',
   );
   assert.ok(!/Resumo|Zerado|saldo \d/.test(denied));
   assert.match(

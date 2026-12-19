@@ -137,7 +137,7 @@ porque ainda ninguém tem "Aviso da lista de presença".
 
 ### O que a tela faz
 
-- Na aba 2.2 (Histograma de mão de obra), a visão **Lista de presença** (`?visao=presenca`): dia (hoje ou anterior, nunca futuro) e
+- Na aba 3.2 (Histograma de mão de obra), a visão **Lista de presença** (`?visao=presenca`): dia (hoje ou anterior, nunca futuro) e
   turno **Manhã** ou **Tarde**.
 - O seletor **Efetivo | Lista de presença** fica no topo do Histograma; a visão Efetivo segue igual, com a etiqueta
   "da lista de presença" nas linhas que a lista preencheu.

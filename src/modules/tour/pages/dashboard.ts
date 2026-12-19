@@ -5,7 +5,7 @@ import type { TourStep } from '../tours';
  * ocorrência. A aba só lê: nenhum passo descreve edição. Passo cujo alvo não está na tela (obra sem nenhum
  * módulo com dado, celular) é pulado sozinho. Escalas de tempo (04/11/2026, modelo "Dashboard geral e escalas
  * de tempo"): o passo da "Semana analisada" (`dash-semana`) virou dois, a escala (`dash-escala`) e o período
- * (`dash-periodo`). 01/12/2026: o 2.4, Diário de Obra, o Custo, os grupos de quadros, as listas inteiras ("Ver
+ * (`dash-periodo`). 01/12/2026: o 3.4, Diário de Obra, o Custo, os grupos de quadros, as listas inteiras ("Ver
  * todas") e as folhas "Listas completas" do PDF. 15/12/2026: o quadro "Suprimentos da obra" (`painel-suprimentos`, em
  * `dashboard/panels/supply-panel.tsx`), o cronograma de suprimentos da obra no grupo Prazo e no PDF. */
 export const steps: TourStep[] = [
@@ -91,6 +91,6 @@ export const steps: TourStep[] = [
   {
     target: 'dash-rodape',
     title: 'Nota final',
-    body: 'Lembra que o ranking das obras, o avanço físico e os quadros 1.1 (Linha de Balanço e legalização, Custo), 1.4, 2.2, 2.3, 2.4, 3.1 e 3.2 consideram a obra inteira, sem recorte de empreiteiro ou pavimento, que Suprimentos da obra é o retrato de hoje, fora do período, e que nesta aba nada se edita.',
+    body: 'Lembra que o ranking das obras, o avanço físico e os quadros 1.1 (Linha de Balanço e legalização, Custo), 1.4, 3.2, 3.3, 3.4, 4.1 e 4.2 consideram a obra inteira, sem recorte de empreiteiro ou pavimento, que Suprimentos da obra é o retrato de hoje, fora do período, e que nesta aba nada se edita.',
   },
 ];

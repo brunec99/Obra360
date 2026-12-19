@@ -1,6 +1,6 @@
 import type { ManualSection } from './types';
 
-/** Manual da aba 2.4, Diário de Obra (24/11/2026): o diário do dia, preenchido no Obra 360 e enviado ao
+/** Manual da aba 3.4, Diário de Obra (24/11/2026): o diário do dia, preenchido no Obra 360 e enviado ao
  * Sienge por botão. Escrito a partir do contrato do módulo (`domain/daily-report.ts`) e do modelo aprovado
  * pelo usuário, no mesmo dia em que a tela foi escrita: os nomes dos botões precisam ser conferidos com a
  * tela publicada. A última seção diz o que ainda não está liberado; atualize-a quando a situação mudar. */
@@ -8,12 +8,12 @@ export const sections: ManualSection[] = [
   {
     id: 'diario-visao-geral',
     title: 'Diário de Obra: para que serve, onde fica e quem pode o quê',
-    summary: 'Aba 2.4: o diário do dia, enviado ao Sienge por botão; quem preenche, lê e reabre.',
+    summary: 'Aba 3.4: o diário do dia, enviado ao Sienge por botão; quem preenche, lê e reabre.',
     keywords: [
       'diário de obra',
       'diario de obra',
-      'aba 2.4',
-      '2.4',
+      'aba 3.4',
+      '3.4',
       'módulo diário',
       'relatório diário de obra',
       'diário do sienge',
@@ -25,9 +25,9 @@ export const sections: ManualSection[] = [
       'diário indisponível',
     ],
     screen: 'diario',
-    body: `## O que é a aba 2.4, Diário de Obra
+    body: `## O que é a aba 3.4, Diário de Obra
 
-É o diário de obra do dia, preenchido no Obra 360 e **enviado ao Sienge por um botão**. Fica no grupo **2 · Controles de obra** do menu, como aba 2.4, no endereço /obras/{obraId}/diario. Tem também um **modo de campo** para o celular, em /campo/diario, que funciona sem sinal.
+É o diário de obra do dia, preenchido no Obra 360 e **enviado ao Sienge por um botão**. Fica no grupo **3 · Controles de obra** do menu, como aba 3.4, no endereço /obras/{obraId}/diario. Tem também um **modo de campo** para o celular, em /campo/diario, que funciona sem sinal.
 
 Existe **um diário por obra e por dia**. Ele nasce como **rascunho** e, depois do envio, fica **enviado** e travado, com o número que recebeu no Sienge.
 
@@ -35,7 +35,7 @@ Existe **um diário por obra e por dia**. Ele nasce como **rascunho** e, depois 
 
 - **Clima e jornada** por turno (manhã, tarde, noite) e o **índice pluviométrico**.
 - **Atividades** do dia, trazidas do curto prazo da semana ou digitadas.
-- **Mão de obra**, que vem pronta da lista de presença do Histograma (aba 2.2) e não se edita no diário.
+- **Mão de obra**, que vem pronta da lista de presença do Histograma (aba 3.2) e não se edita no diário.
 - **Equipamentos**, **ocorrências**, **observações** e **fotos** com local.
 
 ### Quem pode o quê
@@ -105,7 +105,7 @@ Escolha a **data** no topo da tela (abre em hoje). A tela mostra também os diá
 
 ### Mão de obra vem da lista de presença (só leitura)
 
-Desde 04/12/2026 a mão de obra do diário **vem pronta da lista de presença do Histograma** (aba 2.2) e **não se edita no diário**: o almoxarife marca quem está na obra no turno e copia a lista, e o efetivo do dia (por **empresa** e **função**) aparece no diário.
+Desde 04/12/2026 a mão de obra do diário **vem pronta da lista de presença do Histograma** (aba 3.2) e **não se edita no diário**: o almoxarife marca quem está na obra no turno e copia a lista, e o efetivo do dia (por **empresa** e **função**) aparece no diário.
 
 - Para mudar a mão de obra, abra a lista de presença do dia (o link **"Abrir a lista de presença"** fica na seção Mão de obra), corrija e **copie de novo**: o efetivo do dia é reescrito e o diário mostra o novo.
 - Não existe mais "Repetir o último dia" nem campo de empresa, função e quantidade no diário.
@@ -219,7 +219,7 @@ Antes de enviar, a tela confere o diário e mostra o que impede e o que vai fica
 - A obra **não estar ligada ao empreendimento do Sienge** (Configurações da obra, seção "Orçamento do Sienge").
 - **Nenhum turno** informado, ou turno com horário inválido (o fim precisa ser depois do início).
 - **Foto sem descrição**: o Sienge exige a descrição.
-- **Sem mão de obra no dia** (desde 04/12/2026): a lista de presença do dia precisa ter sido copiada no Histograma (2.2). A conferência mostra o motivo com o link para a lista, e o botão "Enviar ao Sienge" fica desabilitado.
+- **Sem mão de obra no dia** (desde 04/12/2026): a lista de presença do dia precisa ter sido copiada no Histograma (3.2). A conferência mostra o motivo com o link para a lista, e o botão "Enviar ao Sienge" fica desabilitado.
 
 ### O que não impede, mas fica de fora
 
@@ -247,7 +247,7 @@ Só o administrador exclui e reabre. A única coisa que entra num diário enviad
 
 ### Excluir um rascunho
 
-Um diário que ainda é rascunho pode ser excluído por quem preenche; as fotos dele vão junto. A mão de obra do dia pertence ao histograma (aba 2.2): corrige-se na lista de presença do dia, copiando de novo.`,
+Um diário que ainda é rascunho pode ser excluído por quem preenche; as fotos dele vão junto. A mão de obra do dia pertence ao histograma (aba 3.2): corrige-se na lista de presença do dia, copiando de novo.`,
   },
   {
     id: 'diario-ligacoes-sienge',
@@ -327,7 +327,7 @@ Caso que motivou: no Blentt, de 02 a 14/12/2026, os diários saíram com 18 a 25
 - **Sugestão:** em "Ligações com o Sienge", seção Empresas (ou Funções), cada empresa sem ligação mostra o tipo de equipe parecido, com o motivo (começo igual: GMO → GMO CONSTRUÇÃO, ROSA CONSTRUTORA → ROSA; nome igual sem LTDA: ESS Pinturas LTDA → ESS PINTURAS; sigla entre parênteses: … (LLS) → LLS; primeira palavra igual: LF Furação → LF FURAÇÕES) e um botão **"Confirmar"**. Nada é ligado sem o clique; com mais de um parecido, aparecem todos e nenhum vem marcado. A lista de sempre continua como "Outro…". Sem nenhum parecido (IMPERMAD, LIMA), a linha diz que falta cadastrar o tipo de equipe no Sienge.
 - **Quem vale:** 1º a ligação feita à mão; 2º o nome igual no Sienge; 3º o **coringa**.
 - **Coringa:** um tipo de equipe por conta do Sienge (na Dreamis, um insumo de mão de obra do orçamento), escolhido pelo administrador no fim da seção ("Tipo de equipe coringa (último caso)"). Recebe a empresa sem ligação e sem nome igual, e os nomes vão nas observações do diário. O Sienge da ATR não tinha tipo genérico ativo em 14/12/2026 (o 33 "EMPRESAS (MEI)" está inativo): a recomendação é criar lá um "OUTRAS EMPRESAS". Coringa desativado no Sienge (ou, na Dreamis, fora do orçamento da obra) não vale, e a conferência avisa.
-- **Aviso ao administrador:** quando a lista de presença de uma obra que envia ao Sienge traz empresa sem ligação, o administrador vê um número no item **2.4** do menu e um aviso no topo do Diário, com a empresa, desde quando aparece e quantas pessoas·dia, e o botão **"Ligar agora"**. Quem envia, sem ser administrador, vê só que o administrador foi avisado. O coringa não apaga o aviso: ele é provisório. Quem tem a permissão **"Aviso de empresa sem ligação com o Sienge"** (grade de acessos) recebe também um e-mail, no máximo um por dia, com as empresas novas.
+- **Aviso ao administrador:** quando a lista de presença de uma obra que envia ao Sienge traz empresa sem ligação, o administrador vê um número no item **3.4** do menu e um aviso no topo do Diário, com a empresa, desde quando aparece e quantas pessoas·dia, e o botão **"Ligar agora"**. Quem envia, sem ser administrador, vê só que o administrador foi avisado. O coringa não apaga o aviso: ele é provisório. Quem tem a permissão **"Aviso de empresa sem ligação com o Sienge"** (grade de acessos) recebe também um e-mail, no máximo um por dia, com as empresas novas.
 - **Hora das listas:** a conferência do envio mostra quantas pessoas tem a lista da manhã e a da tarde e a hora da última mudança de cada uma.
 - **Lista mexida depois do envio:** em 07/12 a lista da manhã do Blentt foi alterada às 15h49, depois do envio das 14h42, e o Sienge ficou com 4 pessoas a menos. O diário enviado agora mostra que a lista mudou depois do envio (quando, e quantas pessoas a mais ou a menos); para corrigir, o administrador exclui no Sienge e o diário volta a rascunho para reenviar. Nada é reenviado sozinho, e os diários já enviados antes continuam como foram.
 

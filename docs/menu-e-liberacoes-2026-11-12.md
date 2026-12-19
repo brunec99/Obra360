@@ -94,3 +94,25 @@ que mudou é isto:
 
 **Pendente:** `/api/suprimentos/catalogo` aceita Longo prazo na rota, mas o proxy ainda não a libera para quem tem
 só Longo prazo. Ver [Rotas e acessos](cronograma-suprimentos.md#rotas-e-acessos).
+
+## Atualização de 19/12/2026: grupo Custo e menu renumerado
+
+Entrou o grupo **2 · Custo**, logo abaixo de Prazo, com o item **2.1 · Controle de custos** (`/obras/{obraId}/custos`),
+liberado por pessoa ([Controle de custos](controle-custos.md)). Para ele entrar nessa posição, os grupos seguintes
+andaram uma casa; o grupo 1 · Prazo não mudou:
+
+| De 12/11 a 18/12/2026 | Desde 19/12/2026 |
+| --- | --- |
+| 2 · Controles de obra | 3 · Controles de obra |
+| 2.1 terminalidade | 3.1 |
+| 2.2 histograma | 3.2 |
+| 2.3 produtividade | 3.3 |
+| 2.4 Diário de Obra | 3.4 |
+| 2.5 Estoque | 3.5 |
+| 2.6 FVS | 3.6 |
+| 3 · SST | 4 · SST |
+| 3.1 vistoria de segurança | 4.1 |
+| 3.2 checklist de equipamentos | 4.2 |
+
+Os números novos valem no menu, nos cabeçalhos das telas, nos dashboards, no resumo semanal, no tour e no manual da
+Claudia. As seções acima deste registro ficam com os números da época.

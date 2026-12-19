@@ -500,7 +500,7 @@ A Claudia geral tinha `consultar_lob`, mas a lista de serviços que serve para l
 
 **Situação:** publicado em 04/12/2026 na V1.17.1 (`f21eb27c7311`), com a migração 0066 aplicada. Ainda sem uso logado.
 
-Pela premissa de 01/12/2026 (todo dado que existe vai aos dashboards, ao PDF e à Claudia), a lista de presença do Histograma (aba 2.2, migração 0066) entrou na Claudia geral junto com os dashboards. As regras e as contas estão em `docs/dashboard.md`, seção "Lista de presença nos dashboards, no PDF e na Claudia". Não há migração nova e nada disso grava.
+Pela premissa de 01/12/2026 (todo dado que existe vai aos dashboards, ao PDF e à Claudia), a lista de presença do Histograma (aba 2.2, hoje 3.2; migração 0066) entrou na Claudia geral junto com os dashboards. As regras e as contas estão em `docs/dashboard.md`, seção "Lista de presença nos dashboards, no PDF e na Claudia". Não há migração nova e nada disso grava.
 
 - **Ferramenta `consultar_lista_presenca`** (`src/application/use-cases/agent-presence-report.ts`, despachada em `agent-global-tools.ts` pelo `runModuleTool`, como a FVS). Recebe `obra` (nome, sigla, id ou "todas"), `de` e `ate` (AAAA-MM-DD). Sem período, valem as 4 últimas semanas (da segunda-feira de 3 semanas atrás até hoje). O máximo é 366 dias, e o período é conferido antes de ler.
   - Uma obra sai com tudo: listas por dia e turno, dias úteis sem lista, presentes por dia, marcas por dia e por empresa, quem trabalhou bloqueado (com os dias e o motivo), marcas trocadas à mão (de/para, motivo, quem marcou), contagem por almoxarife, listas do grupo e pessoas a conferir, rascunhos e e-mails à SST.
@@ -523,7 +523,7 @@ Pela premissa de 01/12/2026 (todo dado que existe vai aos dashboards, ao PDF e �
 
 Não houve teste logado nem pergunta real.
 
-**Pendências.** Conferir logado, numa obra com lista copiada, a pergunta "quem trabalhou bloqueado esta semana?" e comparar com o quadro 2.2 da aba 0.
+**Pendências.** Conferir logado, numa obra com lista copiada, a pergunta "quem trabalhou bloqueado esta semana?" e comparar com o quadro 2.2 (hoje 3.2) da aba 0.
 
 ## Central de compras na Claudia (09/12/2026)
 

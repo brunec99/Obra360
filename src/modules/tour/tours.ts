@@ -4,6 +4,7 @@ import { steps as agenteAdmin } from './pages/agente-admin';
 import { steps as campo } from './pages/campo';
 import { steps as configuracoes } from './pages/configuracoes';
 import { steps as curtoPrazo } from './pages/curto-prazo';
+import { steps as custos } from './pages/custos';
 import { steps as dashboard } from './pages/dashboard';
 import { steps as dashboardGeral } from './pages/dashboard-geral';
 import { steps as diario } from './pages/diario';
@@ -46,6 +47,7 @@ export type TourKey =
   | 'longoPrazo'
   | 'medioPrazo'
   | 'curtoPrazo'
+  | 'custos'
   | 'terminalidade'
   | 'seguranca'
   | 'histograma'
@@ -91,6 +93,7 @@ const pages: Record<TourKey, TourStep[]> = {
   longoPrazo,
   medioPrazo,
   curtoPrazo,
+  custos,
   terminalidade,
   seguranca,
   histograma,
@@ -131,14 +134,16 @@ export function resolveTourKey(pathname: string): TourKey | null {
   if (/^\/obras\/[^/]+\/longo-prazo$/.test(pathname)) return 'longoPrazo';
   if (/^\/obras\/[^/]+\/medio-prazo$/.test(pathname)) return 'medioPrazo';
   if (/^\/obras\/[^/]+\/curto-prazo$/.test(pathname)) return 'curtoPrazo';
+  // 19/12/2026: Controle de custos (2.1).
+  if (/^\/obras\/[^/]+\/custos$/.test(pathname)) return 'custos';
   if (/^\/obras\/[^/]+\/terminalidade$/.test(pathname)) return 'terminalidade';
   if (/^\/obras\/[^/]+\/seguranca$/.test(pathname)) return 'seguranca';
   if (/^\/obras\/[^/]+\/histograma$/.test(pathname)) return 'histograma';
   if (/^\/obras\/[^/]+\/produtividade$/.test(pathname)) return 'produtividade';
-  // 24/11/2026: Diário de Obra (2.4). O modo de campo (`/campo/diario`) é a mesma tela e tem os mesmos alvos.
+  // 24/11/2026: Diário de Obra (3.4). O modo de campo (`/campo/diario`) é a mesma tela e tem os mesmos alvos.
   if (/^\/obras\/[^/]+\/diario$/.test(pathname)) return 'diario';
   if (/^\/campo\/diario\/?$/.test(pathname)) return 'diario';
-  // 30/11/2026: Estoque (2.5). A bipagem é uma visão da mesma página.
+  // 30/11/2026: Estoque (3.5). A bipagem é uma visão da mesma página.
   if (/^\/obras\/[^/]+\/estoque$/.test(pathname)) return 'estoque';
   if (/^\/obras\/[^/]+\/checklist$/.test(pathname)) return 'checklist';
   if (/^\/obras\/[^/]+\/vagoes$/.test(pathname)) return 'planejamento';

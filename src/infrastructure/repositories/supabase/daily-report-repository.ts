@@ -294,7 +294,7 @@ const addDays = (date: string, days: number) => {
   return d.toISOString().slice(0, 10);
 };
 
-/** Datas dos diários já enviados ao Sienge, para o histograma (2.2) avisar que mexer no efetivo desses dias
+/** Datas dos diários já enviados ao Sienge, para o histograma (3.2) avisar que mexer no efetivo desses dias
  * não muda o que foi ao Sienge. Sem a migração 0059 devolve vazio: o histograma não depende do diário. */
 export async function loadSentDailyDates(workId: string): Promise<string[]> {
   const { data, error } = await getServiceClient().from(REPORTS).select('report_date').eq('work_id', workId).eq('status', 'sent');
@@ -849,7 +849,7 @@ export async function applyDailyMutation(
         ({ error } = await db.from(LINKS).upsert(row));
       if (error && (missingColumn(error.code) || error.code === '42P10')) throw new DailyReportUnavailableError(MIGRATION_0067_MESSAGE);
       check(error, 'ligar a empresa ao Sienge');
-      // A empresa ligada sai na hora do aviso do administrador (número do 2.4 e e-mail), sem esperar o agendador.
+      // A empresa ligada sai na hora do aviso do administrador (número do 3.4 e e-mail), sem esperar o agendador.
       if (link.companyKey !== WILDCARD_CREW_KEY) await clearUnlinkedCompany(account, link.companyKey);
     }
   }

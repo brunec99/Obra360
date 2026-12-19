@@ -15,7 +15,7 @@ import { useToast } from '@/modules/layout/toast';
 import { formatDate } from '@/shared/format';
 import type { StockExecute, StockView } from './api';
 
-/** Peças comuns às visões da aba 2.5, Estoque: o alternador, o selo de situação, a leitura de números
+/** Peças comuns às visões da aba 3.5, Estoque: o alternador, o selo de situação, a leitura de números
  * digitados em pt-BR, os textos de uma movimentação e o `run()` que grava e avisa. Nenhuma conta de
  * estoque mora aqui: saldo, custo médio e análises vêm de `@/domain/stock`. */
 

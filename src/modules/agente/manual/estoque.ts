@@ -1,6 +1,6 @@
 import type { ManualSection } from './types';
 
-/** Manual da aba 2.5, Estoque. A POSIÇÃO DO ESTOQUE VEM SEMPRE DO SIENGE (saldo e custo médio do centro de
+/** Manual da aba 3.5, Estoque. A POSIÇÃO DO ESTOQUE VEM SEMPRE DO SIENGE (saldo e custo médio do centro de
  * custo da obra; movimentos dos últimos 90 dias). Desde 30/11/2026 a SAÍDA bipada é lançada no Sienge
  * ("Bipar saída": tipo de saída, detalhe ou marca, apropriação por insumo); o ajuste de contagem não existe.
  * Desde 07/12/2026 a ENTRADA DE NOTA (modelo aprovado "Entrada de nota", regras 1 a 15) bipa a chave da NF-e,
@@ -33,11 +33,11 @@ export const sections: ManualSection[] = [
   {
     id: 'estoque-visao-geral',
     title: 'Estoque: para que serve, onde fica e de onde vem o saldo',
-    summary: 'Aba 2.5: almoxarifado da obra com a posição lida do Sienge; visões, o que é do Obra 360 e o que é lançado no Sienge.',
+    summary: 'Aba 3.5: almoxarifado da obra com a posição lida do Sienge; visões, o que é do Obra 360 e o que é lançado no Sienge.',
     keywords: [
       'estoque',
-      'aba 2.5',
-      '2.5',
+      'aba 3.5',
+      '3.5',
       'almoxarifado',
       'módulo estoque',
       'onde fica o estoque',
@@ -51,9 +51,9 @@ export const sections: ManualSection[] = [
       'lido do sienge',
     ],
     screen: 'estoque',
-    body: `## O que é a aba 2.5, Estoque
+    body: `## O que é a aba 3.5, Estoque
 
-É o almoxarifado da obra. A aba mostra a **posição** (o saldo de cada insumo), as **movimentações** e as **análises**. Fica no grupo **2 · Controles de obra** do menu, como aba 2.5, no endereço /obras/{obraId}/estoque.
+É o almoxarifado da obra. A aba mostra a **posição** (o saldo de cada insumo), as **movimentações** e as **análises**. Fica no grupo **3 · Controles de obra** do menu, como aba 3.5, no endereço /obras/{obraId}/estoque.
 
 ### De onde vem o saldo
 
@@ -136,7 +136,7 @@ A assistente consulta o estoque de uma obra (posição, alertas, movimentações
     screen: 'estoque',
     body: `## Bipar a saída
 
-O botão **"Bipar saída"**, no cabeçalho da aba 2.5, abre a tela de bipar. Ela registra **só saída**, e o registro é **lançado no Sienge** como um movimento de estoque (um movimento por lote bipado). O Obra 360 não guarda saldo próprio: depois do lançamento, a posição é relida do Sienge.
+O botão **"Bipar saída"**, no cabeçalho da aba 3.5, abre a tela de bipar. Ela registra **só saída**, e o registro é **lançado no Sienge** como um movimento de estoque (um movimento por lote bipado). O Obra 360 não guarda saldo próprio: depois do lançamento, a posição é relida do Sienge.
 
 **A entrada não é bipada nesta tela.** Ela entra pela nota fiscal: pelo botão **"Entrada de nota"**, ao lado, que lança a nota de compra no Sienge quando ela bate com o pedido (veja a seção da entrada de nota), ou direto no Sienge. **Ajuste de contagem** também não existe aqui: é lançado no Sienge.
 
@@ -210,7 +210,7 @@ Até 30/11/2026 nenhum lançamento real tinha sido feito por esta tela: se algo 
     screen: 'estoque',
     body: `## Entrada de nota
 
-Desde 07/12/2026 o botão **"Entrada de nota"**, no cabeçalho da aba 2.5, ao lado de "Bipar saída", dá entrada no estoque pela **nota fiscal do fornecedor**. O almoxarife bipa a chave da nota; o Obra 360 traz a nota do Sienge, liga cada item ao pedido de compra, leva a quantidade da nota para a unidade do pedido (desde 09/12/2026, pela unidade de movimento do cadastro do Sienge) e confere, insumo por insumo, a quantidade, o custo unitário, o custo total e o frete. **Se bater**, "Salvar entrada" lança a nota de compra no Sienge, ligada ao pedido (que é baixado), e os insumos entram no estoque conforme o cadastro de cada um no Sienge. **Se não bater**, nada vai ao Sienge: cada linha diz o erro e a tela oferece "Avisar o Suprimentos".
+Desde 07/12/2026 o botão **"Entrada de nota"**, no cabeçalho da aba 3.5, ao lado de "Bipar saída", dá entrada no estoque pela **nota fiscal do fornecedor**. O almoxarife bipa a chave da nota; o Obra 360 traz a nota do Sienge, liga cada item ao pedido de compra, leva a quantidade da nota para a unidade do pedido (desde 09/12/2026, pela unidade de movimento do cadastro do Sienge) e confere, insumo por insumo, a quantidade, o custo unitário, o custo total e o frete. **Se bater**, "Salvar entrada" lança a nota de compra no Sienge, ligada ao pedido (que é baixado), e os insumos entram no estoque conforme o cadastro de cada um no Sienge. **Se não bater**, nada vai ao Sienge: cada linha diz o erro e a tela oferece "Avisar o Suprimentos".
 
 **Quem pode**: quem tem o módulo Estoque e a obra, menos o papel consulta (a mesma liberação do "Bipar saída"). O botão só aparece na obra ligada a um empreendimento do Sienge (Configurações da obra). O papel consulta vê a visão "Entradas", mas não dá entrada.
 
@@ -354,7 +354,7 @@ Até 09/12/2026 nenhuma nota real tinha sido lançada com conversão: se algo es
     screen: 'estoque',
     body: `## A visão "Entradas"
 
-É a quarta visão do alternador da aba 2.5, ao lado de Posição, Movimentações e Análises (desde 07/12/2026). Lista as **entradas de nota da obra feitas pelo Obra 360**, a mais recente primeiro: quando foi bipada, a nota (número e fornecedor), o pedido, o valor, quem bipou e a **situação**. No alto, o filtro das situações, com a contagem de cada uma (**Divergente**, **Falha no lançamento**, **Lançada no Sienge** e, desde 11/12/2026, **Excluída**), e **"Todas"**: "Recusada pelo Sienge" e "Lançando" só aparecem em "Todas". Clicar numa linha abre a entrada como foi gravada: a chave, o pedido, o confronto item a item com os erros (e, na linha convertida, a conta na unidade do pedido, como "Na unidade do pedido: 5 un = 25 l"), a resposta do Sienge e quando o Suprimentos foi avisado. A visão abre para quem tem o módulo, inclusive o papel consulta. A nota lançada direto no Sienge não aparece aqui: aparece em Movimentações.
+É a quarta visão do alternador da aba 3.5, ao lado de Posição, Movimentações e Análises (desde 07/12/2026). Lista as **entradas de nota da obra feitas pelo Obra 360**, a mais recente primeiro: quando foi bipada, a nota (número e fornecedor), o pedido, o valor, quem bipou e a **situação**. No alto, o filtro das situações, com a contagem de cada uma (**Divergente**, **Falha no lançamento**, **Lançada no Sienge** e, desde 11/12/2026, **Excluída**), e **"Todas"**: "Recusada pelo Sienge" e "Lançando" só aparecem em "Todas". Clicar numa linha abre a entrada como foi gravada: a chave, o pedido, o confronto item a item com os erros (e, na linha convertida, a conta na unidade do pedido, como "Na unidade do pedido: 5 un = 25 l"), a resposta do Sienge e quando o Suprimentos foi avisado. A visão abre para quem tem o módulo, inclusive o papel consulta. A nota lançada direto no Sienge não aparece aqui: aparece em Movimentações.
 
 ### As situações
 
@@ -695,7 +695,7 @@ O motivo: o cadastro de insumos é **um só para a empresa**. Mudar o nome de um
 
 ### Se você não consegue
 
-- **Não vejo a aba 2.5**: falta o módulo "Estoque" ou a obra. Peça ao administrador.
+- **Não vejo a aba 3.5**: falta o módulo "Estoque" ou a obra. Peça ao administrador.
 - **Não tem o botão "Bipar saída"**: você é do papel consulta, ou o Sienge não pôde ser lido. "Ajustar contagem" não existe: o acerto é no Sienge.
 - **Não tem o botão "Entrada de nota"**: você é do papel consulta (a liberação é a mesma do "Bipar saída"), ou a obra ainda não está ligada a um empreendimento do Sienge (Configurações da obra).
 - **Aparece um aviso no lugar do saldo**: o Sienge não pôde ser lido; o aviso diz o motivo (veja a seção do Sienge).
@@ -802,7 +802,7 @@ Pode acontecer de a **posição** ser lida e os **movimentos** não. Aí a posi�
 
 No **Dashboard geral** (menu Empreendimentos, fora das obras) há a aba **"Estoque"**, no endereço /dashboard/estoque. Ela aparece para **quem tem o módulo Estoque** e mostra só as **obras liberadas** para a pessoa.
 
-A aba **só lê**, e o saldo de cada obra vem **do Sienge** (o centro de custo de cada obra), como na aba 2.5. O mínimo é o cadastrado no Obra 360, na aba 2.5 da obra.
+A aba **só lê**, e o saldo de cada obra vem **do Sienge** (o centro de custo de cada obra), como na aba 3.5. O mínimo é o cadastrado no Obra 360, na aba 3.5 da obra.
 
 ### Um cartão por obra
 

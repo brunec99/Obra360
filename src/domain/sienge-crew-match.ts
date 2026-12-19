@@ -6,7 +6,7 @@ import { crewOptionKey, resolveCrewLink, wildcardCrewTypeId } from './sienge-dai
 /** Empresa sem ligação com o Sienge (14/12/2026, modelo aprovado pelo usuário: "sugerir, avisar e confirmar"). Aqui
  * ficam as duas partes puras que não são o envio:
  * - a SUGESTÃO de tipo de equipe (ou insumo) para a empresa (ou função) cujo nome não bate com nenhum do Sienge;
- * - o RESUMO das empresas sem ligação de uma obra, para o aviso ao administrador e o selo do 2.4.
+ * - o RESUMO das empresas sem ligação de uma obra, para o aviso ao administrador e o selo do 3.4.
  * Caso que motivou (Blentt, 02 a 14/12/2026): a lista de presença passou a trazer os nomes do portal ("GMO", "ESS
  * Pinturas LTDA", "L. L. S. CONSTRUCAO CIVIL LTDA (LLS)") e os diários saíram com 18 a 25 pessoas a menos. */
 

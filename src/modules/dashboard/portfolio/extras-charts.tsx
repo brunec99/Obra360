@@ -68,7 +68,7 @@ import type {
  *
  * Desde 01/12/2026 (premissa do usuário: "adicione ao dashboard geral TODOS os campos que existam"): homens-dia e
  * observações no histograma e na produtividade, a série do efetivo empilhada por obra, as tabelas completas
- * (empresas, funções, serviços medidos, empreiteiros, serviços a medir) e o quadro do Diário de Obra (2.4:
+ * (empresas, funções, serviços medidos, empreiteiros, serviços a medir) e o quadro do Diário de Obra (3.4:
  * diários, clima, turnos, atividades, ocorrências, equipamentos e fotos). As tabelas longas recebem `limit`: na
  * tela mostram as `LONG_LIST_SHOWN` primeiras e o botão "Ver todas (N)"; no PDF (sem `limit`) saem todas, em
  * pedaços que a impressão distribui pelas folhas. Os quadros por obra aceitam `withTotal={false}` para o PDF
@@ -104,7 +104,7 @@ function CoverageTag({ coverage, what = 'lançamento' }: { coverage: WorkdayCove
   );
 }
 
-// ─── Histograma (2.2), regra 4 ──────────────────────────────────────────────────────────────────────────
+// ─── Histograma (3.2), regra 4 ──────────────────────────────────────────────────────────────────────────
 
 export function HeadcountRows({
   rows,
@@ -188,7 +188,7 @@ export function HeadcountRows({
   );
 }
 
-// ─── Produtividade (2.3), regra 5 ───────────────────────────────────────────────────────────────────────
+// ─── Produtividade (3.3), regra 5 ───────────────────────────────────────────────────────────────────────
 
 export function ProductionRows({
   rows,
@@ -638,10 +638,10 @@ export function LegalizationRows({ rows }: { rows: readonly PortfolioRow[] }) {
   );
 }
 
-// ─── Checklist de equipamentos (3.2), regra 8 ───────────────────────────────────────────────────────────
+// ─── Checklist de equipamentos (4.2), regra 8 ───────────────────────────────────────────────────────────
 
 /** Na tela (09/12/2026, pedido da equipe de SST: "clicar no campo em vermelho direcionando para o preenchimento
- * pendente"), o vermelho de cada obra (a barra e "N vencidos") abre a aba 3.2 dela em "Checklists de hoje", e cada
+ * pendente"), o vermelho de cada obra (a barra e "N vencidos") abre a aba 4.2 dela em "Checklists de hoje", e cada
  * checklist de "vencidos hoje" abre direto o preenchimento (`checklistFillPath`). No papel, só texto. */
 export function ChecklistRows({
   rows,
@@ -665,7 +665,7 @@ export function ChecklistRows({
           const onTime = checklistOnTime(c);
           const late = `${c.pending} ${c.pending === 1 ? 'vencido' : 'vencidos'}`;
           const tabHref = workPath(row.work.id, 'checklist');
-          const tabTitle = `Abrir a aba 3.2 de ${row.work.name} em Checklists de hoje`;
+          const tabTitle = `Abrir a aba 4.2 de ${row.work.name} em Checklists de hoje`;
           const pending = c.pendingList.map(item => ({
             label: `${item.equipment} (${FREQUENCY_LABEL[item.frequency].toLowerCase()})`,
             href: checklistFillPath(row.work.id, item.equipmentId, item.modelId),
@@ -778,7 +778,7 @@ export function ChecklistRows({
           { color: LATE, text: 'vencido hoje' },
           { text: 'NC = itens não conformes nas inspeções do período' },
           ...(screen && total.pending > 0
-            ? [{ text: 'clique no vermelho para abrir a aba 3.2 da obra, e no checklist vencido para preenchê-lo' }]
+            ? [{ text: 'clique no vermelho para abrir a aba 4.2 da obra, e no checklist vencido para preenchê-lo' }]
             : []),
         ]}
       />
@@ -896,7 +896,7 @@ function WorksCell({ works, detail }: { works: readonly PortfolioWork[]; detail:
   );
 }
 
-// ─── Histograma (2.2): série, empresas e funções ────────────────────────────────────────────────────────
+// ─── Histograma (3.2): série, empresas e funções ────────────────────────────────────────────────────────
 
 /** "Efetivo ao longo do período": uma coluna por semana (ou mês), empilhada por obra, com o total em cima. A cor
  * de cada obra é a da série categórica, sempre com a legenda e a dica (obra e valor) ao lado. */
@@ -1055,7 +1055,7 @@ export function CrewRankTable({
   );
 }
 
-// ─── Produtividade (2.3): profissionais × ajudantes e as listas ─────────────────────────────────────────
+// ─── Produtividade (3.3): profissionais × ajudantes e as listas ─────────────────────────────────────────
 
 const PROFESSIONAL = '#1c5cab';
 const HELPER = '#8cc6e4';
@@ -1227,7 +1227,7 @@ export function UnmeasuredTable({ rows, limit, paper }: { rows: PortfolioUnmeasu
   );
 }
 
-// ─── Diário de Obra (2.4) ───────────────────────────────────────────────────────────────────────────────
+// ─── Diário de Obra (3.4) ───────────────────────────────────────────────────────────────────────────────
 
 const SENT = '#2a78d6';
 const DRAFT = '#cde2fb';

@@ -200,7 +200,7 @@ export function stockPortfolioEntries(
 
 // ----- Aba 0 da obra -----
 
-/** O quadro "2.5 · Entradas de nota" da aba 0: os números da obra no período, as divergências por fornecedor e
+/** O quadro "3.5 · Entradas de nota" da aba 0: os números da obra no período, as divergências por fornecedor e
  * TODAS as entradas do período (na tela, 5 e "Ver todas"; no PDF, inteiras). */
 export interface StockEntryBlock {
   from: string;

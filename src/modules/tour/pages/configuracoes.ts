@@ -47,7 +47,7 @@ export const steps: TourStep[] = [
   {
     target: 'config-invite-role',
     title: 'Papel',
-    body: 'Consulta só vê; TST (técnico de segurança do trabalho) lança e finaliza apontamentos na aba 3.1 e consulta o resto; Planejador edita o planejamento; Gestor também cadastra obras, libera vagão em caráter excepcional e reabre vagão terminal; Admin, além disso, usa esta tela e também lança na aba 3.1. Dá para trocar depois, na grade.',
+    body: 'Consulta só vê; TST (técnico de segurança do trabalho) lança e finaliza apontamentos na aba 4.1 e consulta o resto; Planejador edita o planejamento; Gestor também cadastra obras, libera vagão em caráter excepcional e reabre vagão terminal; Admin, além disso, usa esta tela e também lança na aba 4.1. Dá para trocar depois, na grade.',
   },
   {
     target: 'config-users',
@@ -72,7 +72,7 @@ export const steps: TourStep[] = [
   {
     target: 'config-user-role',
     title: 'Papel do usuário',
-    body: 'Troca o papel da pessoa assim que você escolhe outro: Consulta, TST, Planejador, Gestor ou Admin. O TST (técnico de segurança do trabalho) lança e finaliza apontamentos na aba 3.1, Segurança do trabalho, e consulta o resto do sistema; o Admin também lança na aba 3.1. Na sua própria linha o campo fica travado: ninguém tira o próprio acesso de administrador.',
+    body: 'Troca o papel da pessoa assim que você escolhe outro: Consulta, TST, Planejador, Gestor ou Admin. O TST (técnico de segurança do trabalho) lança e finaliza apontamentos na aba 4.1, Segurança do trabalho, e consulta o resto do sistema; o Admin também lança na aba 4.1. Na sua própria linha o campo fica travado: ninguém tira o próprio acesso de administrador.',
   },
   {
     target: 'config-user-works',

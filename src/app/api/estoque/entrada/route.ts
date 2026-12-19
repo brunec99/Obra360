@@ -77,7 +77,7 @@ import { notifyStockEntryDivergence } from '@/infrastructure/email/stock-entry-d
 import { publicOrigin } from '@/infrastructure/public-origin';
 import { logRouteError } from '@/infrastructure/log';
 
-/** Entrada de nota no estoque (aba 2.5), modelo aprovado em 07/12/2026. As regras são de `@/domain/stock-entry`;
+/** Entrada de nota no estoque (aba 3.5), modelo aprovado em 07/12/2026. As regras são de `@/domain/stock-entry`;
  * aqui fica o fluxo, na ordem em que a tela o percorre.
  *
  * - `GET ?workId=`: as entradas da obra (visão "Entradas"). Aberta a quem tem o módulo e a obra, inclusive o

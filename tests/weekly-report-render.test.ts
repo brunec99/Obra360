@@ -124,7 +124,7 @@ export function sampleReport(): WeeklyReport {
     },
     {
       key: 'controles',
-      title: '2 · Controles de obra',
+      title: '3 · Controles de obra',
       columns: ['Terminalidade', 'Histograma', 'Produtividade', 'Estoque'],
       rows: [
         {
@@ -188,7 +188,7 @@ export function sampleReport(): WeeklyReport {
     },
     {
       key: 'sst',
-      title: '3 · SST',
+      title: '4 · SST',
       columns: ['Segurança em aberto', 'Feitos / finalizados', 'Graves em aberto', 'Checklists'],
       rows: [
         {
@@ -346,7 +346,7 @@ test('desenha o modelo aprovado: moldura, saudação, cartões, quem cumpriu, se
   assert.match(email.html, /background:#ffffff;border:1px solid #dde6ed;font-weight:600">Não&nbsp;usa</);
   assert.match(email.html, /background:#eef2f5;border:1px solid #d3dde5">Sem&nbsp;programação</);
   // Seções: título, nota, número com cor e detalhe, notas de rodapé.
-  for (const title of ['1 · Prazo', '2 · Controles de obra', '3 · SST', 'Uso do sistema'])
+  for (const title of ['1 · Prazo', '3 · Controles de obra', '4 · SST', 'Uso do sistema'])
     assert.ok(email.html.includes(`>${title}<`), title);
   assert.match(email.html, />fluxo na semana, retrato no sábado</);
   assert.match(
@@ -420,8 +420,8 @@ test('a versão em texto tem as mesmas seções, uma linha por obra', () => {
     'NÚMEROS DA SEMANA',
     'QUEM CUMPRIU A SEMANA (não usa não reprova)',
     '1 · PRAZO (fluxo na semana, retrato no sábado)',
-    '2 · CONTROLES DE OBRA',
-    '3 · SST',
+    '3 · CONTROLES DE OBRA',
+    '4 · SST',
     'USO DO SISTEMA (pessoas e horas na semana)',
     'O QUE MAIS PEDE ATENÇÃO',
   ]) {
@@ -475,7 +475,7 @@ test('relatório grande encolhe na ordem e cabe no teto', () => {
   );
   assert.match(email.text, /Resumido para caber no e-mail:/);
   // O resto continua: seções, botões e rodapé.
-  for (const title of ['Quem cumpriu a semana', '1 · Prazo', '2 · Controles de obra', '3 · SST', 'O que mais pede atenção'])
+  for (const title of ['Quem cumpriu a semana', '1 · Prazo', '3 · Controles de obra', '4 · SST', 'O que mais pede atenção'])
     assert.ok(email.html.includes(`>${title}<`));
   assert.match(email.html, /Abrir o Dashboard geral nesta semana/);
   assert.match(email.html, /mensagem automática, não responda\./);

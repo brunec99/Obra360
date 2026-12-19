@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { postgrestInList } from '../src/infrastructure/repositories/supabase/stock-repository';
 
 // 01/12/2026, Blentt: nomes com polegada e parênteses embaralhavam a lista do `.in()` do supabase-js e a aba
-// 2.5 não abria. Cada texto vai entre aspas, com as aspas e as barras invertidas de dentro escapadas.
+// 3.5 não abria. Cada texto vai entre aspas, com as aspas e as barras invertidas de dentro escapadas.
 
 test('postgrestInList põe cada texto entre aspas e escapa a aspa da polegada', () => {
   assert.equal(

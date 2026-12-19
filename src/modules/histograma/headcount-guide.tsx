@@ -35,7 +35,7 @@ export const GUIDE_STEPS: { title: string; text: string }[] = [
   },
   {
     title: 'O efetivo alimenta o resto do sistema',
-    text: 'Os gráficos e rankings desta página, a mão de obra do Diário de Obra (2.4), que não vai ao Sienge sem o efetivo do dia, os Dashboards e a Claudia.',
+    text: 'Os gráficos e rankings desta página, a mão de obra do Diário de Obra (3.4), que não vai ao Sienge sem o efetivo do dia, os Dashboards e a Claudia.',
   },
   {
     title: 'O grupo é conferido e o aviso sai por e-mail',

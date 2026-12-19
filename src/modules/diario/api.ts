@@ -11,7 +11,7 @@ import type {
 } from '@/domain/daily-report';
 import type { SiengeUserCheck } from '@/domain/sienge-daily-report';
 
-/** Cliente do Diário de Obra (2.4), 24/11/2026. A tela só fala com `/api/diario/*`: a credencial do Sienge
+/** Cliente do Diário de Obra (3.4), 24/11/2026. A tela só fala com `/api/diario/*`: a credencial do Sienge
  * fica no servidor. Leitura do dia, comandos, URL assinada das fotos (como na terminalidade) e as três
  * chamadas do envio: o diário, uma por foto e a reabertura. Quem guarda o rascunho e a fila do aparelho é
  * `offline-store.ts`; aqui ficam só as chamadas e os erros. */

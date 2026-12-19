@@ -58,7 +58,7 @@ export const steps: TourStep[] = [
   {
     target: 'acessos-modulos',
     title: 'Tempo por módulo',
-    body: 'Os módulos com o número do menu (0 a 3.2, Apoio e as telas fora das obras), maior tempo primeiro, com quantas pessoas usaram cada um. O modo de campo conta no módulo, marcado “campo”, e a janela da Claudia conta para a tela de baixo. Módulo sem uso no período é citado embaixo.',
+    body: 'Os módulos com o número do menu (0 a 4.2, Apoio e as telas fora das obras), maior tempo primeiro, com quantas pessoas usaram cada um. O modo de campo conta no módulo, marcado “campo”, e a janela da Claudia conta para a tela de baixo. Módulo sem uso no período é citado embaixo.',
   },
   {
     target: 'acessos-obras',

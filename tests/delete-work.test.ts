@@ -248,7 +248,7 @@ async function seedWork(db: PGlite, required: Map<string, Columns>, p: string, c
     thumb_path: `${w}/${p}-diario/foto-thumb.jpg`,
     created_by: 'u1',
   });
-  // 0077: as empresas sem ligação com o Sienge da obra (aviso do 2.4) saem pela cascata de work_id.
+  // 0077: as empresas sem ligação com o Sienge da obra (aviso do 3.4) saem pela cascata de work_id.
   await insert('sienge_unlinked_companies', {
     sienge_account: 'atr',
     work_id: w,
@@ -323,6 +323,15 @@ async function seedWork(db: PGlite, required: Map<string, Columns>, p: string, c
     step: 'cotacao',
     created_by: 'u1',
     updated_by: 'u1',
+  });
+  // 0081: as fotos do Controle de custos (aba 2.1) saem pela cascata de work_id; o id é uuid (padrão do banco).
+  await insert('cost_snapshots', {
+    work_id: w,
+    taken_on: '2026-12-21',
+    read_at: STAMP,
+    source: 'semanal',
+    reading: { budget: [], appropriations: [] },
+    summary: { takenOn: '2026-12-21' },
   });
   await insert('safety_photos', {
     id: `${p}-sstphoto`,
@@ -443,6 +452,7 @@ test('delete_work apaga a obra e tudo o que é dela, sem tocar a outra obra', as
       [1, 0],
       'as contratações do cronograma de suprimentos (0078) saem com a obra',
     );
+    assert.deepEqual([before.cost_snapshots, after.cost_snapshots], [1, 0], 'as fotos do controle de custos (0081) saem com a obra');
     assert.equal(
       (await db.query<{ n: number }>("select count(*)::int n from supply_items where id = 'in-aco'")).rows[0].n,
       1,

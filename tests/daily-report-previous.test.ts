@@ -13,7 +13,7 @@ import {
 } from '../src/domain/daily-report';
 import { localDay, type DiaryDay } from '../src/modules/diario/diary-model';
 
-/** Diário de Obra (2.4), 14/12/2026: o que o dia aproveita dos diários anteriores da obra. "Copiar anterior" nos
+/** Diário de Obra (3.4), 14/12/2026: o que o dia aproveita dos diários anteriores da obra. "Copiar anterior" nos
  * equipamentos e a jornada sugerida pelo último diário (pedido de quem preenche: a obra entra às 7h, não às 8h). */
 
 const equip = (over: Partial<DailyEquipment> = {}): DailyEquipment => ({

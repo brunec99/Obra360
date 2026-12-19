@@ -79,7 +79,7 @@ export async function POST(request: Request) {
     if (report.status === 'sent')
       return NextResponse.json({ report, pendingPhotoIds: pendingIds(photos) } satisfies DailySendResult, { headers: dailyHeaders });
 
-    // A mão de obra do diário vem da lista de presença do Histograma (2.2): sem equipe no dia, não vai ao Sienge.
+    // A mão de obra do diário vem da lista de presença do Histograma (3.2): sem equipe no dia, não vai ao Sienge.
     const crews = crewsOfDay((await loadHeadcountRange(workId, report.date, report.date)).entries, report.date);
     const missingCrews = dailyCrewsBlocking(report.date, crews);
     if (missingCrews) return dailyError(missingCrews, 400, { blocking: [missingCrews] });

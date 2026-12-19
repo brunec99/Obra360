@@ -4,7 +4,7 @@ import { logRouteError } from '../../log';
 import { getServiceClient } from './client';
 
 /** Empresas sem ligação com o Sienge (migração 0077, 14/12/2026): uma linha por conta do Sienge, obra e empresa (ou
- * função), mantida pelo agendador (`sienge-unlinked-scheduler.ts`). Alimenta o número no item 2.4 do menu do
+ * função), mantida pelo agendador (`sienge-unlinked-scheduler.ts`). Alimenta o número no item 3.4 do menu do
  * administrador e o e-mail "Aviso de empresa sem ligação com o Sienge". O aviso nunca derruba nada: sem a tabela (0077
  * não aplicada) as leituras devolvem nulo ou vazio e as gravações não fazem nada. */
 
@@ -91,7 +91,7 @@ export async function replaceUnlinkedForWork(
   return true;
 }
 
-/** Quantas empresas da obra estão sem ligação (o número do item 2.4). Nulo sem a tabela ou com erro. */
+/** Quantas empresas da obra estão sem ligação (o número do item 3.4). Nulo sem a tabela ou com erro. */
 export async function countUnlinkedForWork(workId: string): Promise<number | null> {
   const { count, error } = await getServiceClient().from(TABLE).select('company_key', { count: 'exact', head: true }).eq('work_id', workId);
   if (error) {

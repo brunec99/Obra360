@@ -29,7 +29,7 @@ import {
 } from '../src/infrastructure/email/stock-entry-divergence';
 import { outboundEmailProblem } from '../src/infrastructure/email/outbound-email';
 
-/** E-mail "Avisar o Suprimentos" da entrada de nota do Estoque (aba 2.5, regra 9 do modelo de 07/12/2026): a nota
+/** E-mail "Avisar o Suprimentos" da entrada de nota do Estoque (aba 3.5, regra 9 do modelo de 07/12/2026): a nota
  * bipada não bate com o pedido, nada vai ao Sienge, e o Suprimentos e o engenheiro da obra recebem um e-mail por
  * pessoa com as linhas com erro. As linhas do registro saem do domínio de verdade (pareamento e confronto), com os
  * itens do PP 31474 da Mozine (cadastro de unidades do Sienge não lido). Desde 09/12/2026 (unidade de movimento), a

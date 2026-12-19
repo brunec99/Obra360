@@ -44,7 +44,7 @@ import {
 } from './entry-api';
 import { BADGE_TONE, stockTime } from './stock-ui';
 
-/** Entrada de nota da aba 2.5, Estoque (07/12/2026, modelo aprovado, telas A a D).
+/** Entrada de nota da aba 3.5, Estoque (07/12/2026, modelo aprovado, telas A a D).
  *
  * O almoxarife, quase sempre no celular ou com o leitor de mão, bipa a chave de acesso da NF-e (o código de
  * barras CODE-128 da DANFE). A tela confere a chave no próprio navegador (`parseNfeKey`: 44 números, dígito
@@ -488,7 +488,7 @@ export function EntryView(props: {
     return (
       <div className="mx-auto flex w-full max-w-xl flex-col gap-4">
         <div>
-          <p className="eyebrow">Aba 2.5 · Estoque</p>
+          <p className="eyebrow">Aba 3.5 · Estoque</p>
           <h2 className="page-title">Entrada de nota</h2>
         </div>
         <p className={`callout ${data.canEdit ? 'callout-warning' : 'callout-info'}`} role="status">
@@ -538,7 +538,7 @@ export function EntryView(props: {
     <div className="flex w-full flex-col gap-4 lg:gap-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <p className="eyebrow">{step === 'scan' ? 'Aba 2.5 · Estoque' : 'Entrada de nota'}</p>
+          <p className="eyebrow">{step === 'scan' ? 'Aba 3.5 · Estoque' : 'Entrada de nota'}</p>
           <h2 ref={title} tabIndex={-1} className="page-title break-words outline-none">
             {headline}
           </h2>

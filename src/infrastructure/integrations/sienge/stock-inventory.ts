@@ -3,7 +3,7 @@ import { DEFAULT_SIENGE_ACCOUNT, siengeScopedKey, type SiengeAccount } from '../
 import { siengeRequest, SiengeError } from './client';
 import { enviarConsumo, novoContador, type ContadorSienge } from './consumo';
 
-/** Estoque do Sienge para a aba 2.5 (30/11/2026, correção de rumo: a posição vem SEMPRE do Sienge).
+/** Estoque do Sienge para a aba 3.5 (30/11/2026, correção de rumo: a posição vem SEMPRE do Sienge).
  *
  * Duas consultas REST, as duas só de leitura, 200 linhas por página:
  * - `GET /stock-inventories/{costCenterId}/items`: o saldo (`quantity`) e o custo médio (`averagePrice`) de

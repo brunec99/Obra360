@@ -1,4 +1,4 @@
-# Diário de Obra (aba 2.4)
+# Diário de Obra (aba 3.4)
 
 Decidido com o usuário em 24/11/2026, a partir do modelo aprovado no mesmo dia. O diário do dia é
 preenchido no Obra 360 e enviado ao Sienge pela API REST `construction-daily-report`, por um botão, no fim
@@ -79,7 +79,7 @@ precisamos ter uma empresa coringa".
    com a obra ligada a um empreendimento e a lista do Sienge carregada. O topo do Diário mostra o aviso ao
    administrador (empresa, desde quando, pessoas·dia e "Ligar agora") e, a quem envia sem ser administrador, que o
    administrador foi avisado. O agendador do servidor mantém `sienge_unlinked_companies` (0077), que dá o número no
-   item 2.4 do menu do administrador (`GET /api/diario/sem-ligacao`) e o e-mail diário a quem tem a permissão
+   item 3.4 do menu do administrador (`GET /api/diario/sem-ligacao`) e o e-mail diário a quem tem a permissão
    "Aviso de empresa sem ligação com o Sienge". Ligar a empresa tira a linha na hora (`clearUnlinkedCompany`).
 6. **Hora das listas:** `GET /api/diario` traz `presence` (lista da manhã e da tarde do dia, pessoas e hora da última
    mudança, de `presence_lists`), e a conferência mostra.
@@ -106,7 +106,7 @@ precisamos ter uma empresa coringa".
 - **Depois do envio:** o diário enviado diz quando a Folha mudou e quantas pessoas a mais ou a menos
   (`crewsChangedNotice`); com o envio e a mudança em dias diferentes, vai também a data. Se a composição ficou
   igual, não há aviso.
-- **Menu:** o item 2.4 do administrador ganha o número de empresas sem ligação (`work-nav.tsx`, na lateral e na
+- **Menu:** o item 3.4 do administrador ganha o número de empresas sem ligação (`work-nav.tsx`, na lateral e na
   faixa do celular, lido de `GET /api/diario/sem-ligacao` com 10 s de cache). Sem a 0077, nada aparece.
 
 ### Agendador e e-mail (`src/infrastructure/sienge-unlinked-scheduler.ts`)
@@ -137,7 +137,7 @@ precisamos ter uma empresa coringa".
 
 ### Nos dashboards
 
-O quadro do Diário (2.4) na aba 0, no Dashboard geral, nos dois PDFs e no panorama da Claudia mostra "efetivo na
+O quadro do Diário (3.4) na aba 0, no Dashboard geral, nos dois PDFs e no panorama da Claudia mostra "efetivo na
 lista × efetivo no Sienge" nos diários enviados desde 14/12/2026 (os que têm `sent_crews`): quantos foram, quantos no
 coringa, quantos de fora, as listas por empresa e as empresas sem ligação de hoje. Detalhes em `docs/dashboard.md`,
 seção "Mão de obra no Sienge nos dashboards (14/12/2026)". Sem diário com a foto e sem empresa sem ligação, o quadro
@@ -419,7 +419,7 @@ Dois retornos no mesmo dia, 08/12/2026:
 migração. Comunicado enviado em 04/12/2026.
 
 Pedido do usuário em 04/12/2026: "ligar ao diário de obra o histograma obrigando a importação por lá". Junto,
-o Histograma (2.2) passou a aceitar efetivo **só pela lista de presença** copiada (com avulsos); a Folha do
+o Histograma (2.2, hoje 3.2) passou a aceitar efetivo **só pela lista de presença** copiada (com avulsos); a Folha do
 dia virou leitura (ver `docs/histograma.md`).
 
 **Comportamento entregue:**
@@ -433,7 +433,7 @@ dia virou leitura (ver `docs/histograma.md`).
    diário não vai ao Sienge. Dia aberto sem sinal e nunca lido mostra que a mão de obra aparece quando o
    sinal voltar.
 3. **O envio ao Sienge exige mão de obra no dia.** `POST /api/diario/enviar` lê o histograma do dia antes de
-   tudo e, sem equipe, responde 400 com "Monte e copie a lista de presença de DD/MM no Histograma (2.2) antes
+   tudo e, sem equipe, responde 400 com "Monte e copie a lista de presença de DD/MM no Histograma (3.2) antes
    de enviar: a mão de obra do diário vem de lá." (`dailyCrewsBlocking` em `src/domain/daily-report.ts`). A
    tela usa o mesmo texto: ele entra primeiro nos bloqueios da conferência, com o link para a lista; o botão
    "Enviar ao Sienge" fica desabilitado, com o motivo também na barra de baixo (que aparece no celular, onde
@@ -476,7 +476,7 @@ o link e o botão desabilitado com o motivo.
 
 ## O que a tela faz
 
-`/obras/{obraId}/diario`, grupo **2 · Controles de obra** do menu, item **2.4 · Diário de Obra**. O modo de
+`/obras/{obraId}/diario`, grupo **3 · Controles de obra** do menu, item **3.4 · Diário de Obra**. O modo de
 campo fica em `/campo/diario` e funciona sem sinal: o rascunho e as fotos ficam no aparelho e sobem para o
 Obra 360 quando o sinal volta. Subir para o Obra 360 não é enviar ao Sienge.
 
@@ -508,7 +508,7 @@ Obra 360 quando o sinal volta. Subir para o Obra 360 não é enviar ao Sienge.
    clicar em "Enviar ao Sienge".
 2. **Um diário por obra e dia** (`unique (work_id, report_date)`).
 3. **A mão de obra é o histograma do dia.** O diário não guarda equipes: lê as mesmas linhas de
-   `headcount_entries` da aba 2.2. Até 03/12/2026 também gravava (um lançamento só, nas duas telas); desde
+   `headcount_entries` da aba 2.2 (hoje 3.2). Até 03/12/2026 também gravava (um lançamento só, nas duas telas); desde
    04/12/2026 só lê, e o envio exige mão de obra no dia (ver "Mão de obra só da lista de presença").
 4. **Ao Sienge a mão de obra vai por empresa**, somando as funções: uma linha por tipo de equipe do
    Sienge. A função fica só no Obra 360. ATR e Takt (`isOwnCompany`) vão como `DIRECT_LABOR`, as demais

@@ -37,6 +37,7 @@ import {
 } from './portfolio-charts';
 import { SafetyColumns, SafetyConsequencePie, SafetyKpis, SafetyTypePie, SafetyWorksTable } from './safety-charts';
 import { FvsNcsTable } from './fvs-ncs-table';
+import { CostControlRows } from './cost-control-charts';
 import {
   presenceAuthorColumns,
   PresenceAuthorsTable,
@@ -106,7 +107,7 @@ import {
  * folha sem cortar); e a folha "CONTROLES DE OBRA E SST" traz a segunda tabela do comparativo (efetivo, dias
  * lançados, produção medida, cards vencidos, IDP e checklists vencidos), os serviços medidos em mais de uma obra e
  * os quadros de histograma, produtividade e checklist. Desde 01/12/2026 (premissa "todo dado no Dashboard geral") a
- * folha "Controles de obra e SST" leva também o Diário de Obra (2.4) e as listas completas (série do efetivo,
+ * folha "Controles de obra e SST" leva também o Diário de Obra (3.4) e as listas completas (série do efetivo,
  * empresas, funções, serviços medidos, empreiteiros, serviços a medir, ocorrências e equipamentos) e continua em
  * quantas folhas precisar, sem cortar nada (`flowSheets`, no fim do arquivo). Desde 01/12/2026 (etiqueta da
  * restrição) cada obra do Quadro de Restrições tem a linha "Por etiqueta", e com mais de `RESTRICTIONS_SIDE_MAX` obras
@@ -363,7 +364,11 @@ export function PortfolioSheets({
     ),
   });
   // Prazo · Custo · Qualidade · SST e o quadro do custo (01/12/2026), logo depois do resumo, em quantas folhas precisar.
-  const pillarItems = pillarFlowItems(data, shown);
+  // O controle de custos (2.1, 19/12/2026) sai também sem obra com foto, com o estado vazio, para quem tem o módulo e
+  // não o desmarcou, como na tela.
+  const pillarItems = pillarFlowItems(data, module =>
+    module === 'controle-custos' ? Boolean(access[module]) && (!chosen || chosen.has(module)) : shown(module),
+  );
   if (pillarItems.length)
     flowSheets(pillarItems).forEach((bands, index) =>
       sheets.push({
@@ -1270,7 +1275,8 @@ export function milestoneFlowItems(data: PortfolioData): FlowItem[] {
   });
 }
 
-/** Os painéis da folha "Prazo · Custo · Qualidade · SST": o quadro dos pilares e o custo por obra. */
+/** Os painéis da folha "Prazo · Custo · Qualidade · SST": o quadro dos pilares, o controle de custos (2.1, desde
+ * 19/12/2026, a última foto de cada obra) e o custo por obra da visão Custos (1.1). */
 export function pillarFlowItems(data: PortfolioData, shown: (module: PortfolioModule) => boolean): FlowItem[] {
   const items: FlowItem[] = [];
   const pillars = data.pillars;
@@ -1284,6 +1290,23 @@ export function pillarFlowItems(data: PortfolioData, shown: (module: PortfolioMo
       base: 18 + (pillars.rows.length > 1 ? pillarRow(cellsOf(pillars.total)) : 0),
       rows: pillars.rows.map(row => pillarRow(cellsOf(row.cells))),
       render: (from, to, last) => <PillarsTable pillars={pillars} rows={pillars.rows.slice(from, to)} withTotal={last} />,
+    });
+  }
+  if (shown('controle-custos')) {
+    const list = data.rows.filter(row => row.costControl);
+    items.push({
+      key: 'cost-control',
+      span: 3,
+      title: 'Controle de custos (2.1) · orçado, realizado, comprometido e tendência por obra',
+      desc: 'Da última foto semanal de cada obra até o sábado final. Realizado até a data de corte (a última medição fechada da Linha de Balanço); desvio = tendência − orçado, positivo é estouro; IDC dos diretos nas faixas do IDP.',
+      base: CMP_HEAD + (list.length > 1 ? CMP_ROW + 6 : 0) + LEGEND_LINE * 3 + NODATA * 2,
+      rows: list.map(() => CMP_ROW + 6),
+      render: (from, to, last) => (
+        <>
+          <CostControlRows rows={list.slice(from, to)} total={data.costControl} withTotal={last} />
+          {last && <NoDataNote module="controle-custos" data={data} />}
+        </>
+      ),
     });
   }
   if (shown('custo')) {

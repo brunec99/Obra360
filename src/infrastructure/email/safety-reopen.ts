@@ -9,7 +9,7 @@ import {
   enqueueOutboundEmail,
 } from './outbound-email';
 
-/** Aviso aos TSTs quando um apontamento da vistoria de segurança (aba 3.1) é reaberto (09/12/2026, pedido da
+/** Aviso aos TSTs quando um apontamento da vistoria de segurança (aba 4.1) é reaberto (09/12/2026, pedido da
  * equipe de SST: "Quando reabrir o apontamento incluir a justificativa da reabertura e comunicar ao TST via
  * email"). Vai para os TSTs que têm a obra (a mesma marcação e a mesma regra de acesso da aba e do aviso de não
  * conformidade do checklist), menos quem reabriu.
@@ -60,7 +60,7 @@ export interface SafetyReopenInput {
 
 const OBRA360_FOOTER = 'Obra 360 · ATR Incorporadora — mensagem automática, não responda.';
 const RULE =
-  'Aviso automático da vistoria de segurança (aba 3.1): sai quando um apontamento finalizado é reaberto, com a justificativa de quem reabriu, para os TSTs da obra (menos quem reabriu).';
+  'Aviso automático da vistoria de segurança (aba 4.1): sai quando um apontamento finalizado é reaberto, com a justificativa de quem reabriu, para os TSTs da obra (menos quem reabriu).';
 const HEAD = '#0a364d';
 const MUTED = '#59738a';
 const WARN = { fg: '#7a5200', bg: '#fff3d6', line: '#f0d48f' };

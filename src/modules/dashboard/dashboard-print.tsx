@@ -40,6 +40,7 @@ import {
 import { flowSheets } from './extras/extras-summary';
 import { PRESENCE_DETAIL_FLOW, presenceDetailItems, PresencePanel } from './extras/presence-panels';
 import { stockEntryDetailItems, StockEntryPanel } from './extras/stock-entry-panel';
+import { CostControlPanel } from './extras/cost-control-panel';
 import { supplyDetailItems, SupplyPanel, useSupplyPanel } from './panels/supply-panel';
 
 /** O PDF da aba 0 (regra 11 do modelo aprovado): A4 paisagem, cabeçalho igual ao do painel do fechamento
@@ -55,17 +56,17 @@ import { supplyDetailItems, SupplyPanel, useSupplyPanel } from './panels/supply-
  * produtividade, segurança e checklist) vem depois da terminalidade. A folha 1 leva até nove cartões numa linha só.
  *
  * 01/12/2026 (premissa do usuário: todo dado que existe aparece): depois de "Controles de obra e SST", a folha
- * "Diário de Obra" (quadro 2.4) e as folhas "Listas completas", com as listas inteiras do histograma, da
+ * "Diário de Obra" (quadro 3.4) e as folhas "Listas completas", com as listas inteiras do histograma, da
  * produtividade e, quando longas, do diário, em duas colunas por folha e quantas folhas forem precisas
  * (`controlDetailItems` + `flowSheets`). Os quadros da folha "Controles de obra e SST" ficam do tamanho de antes.
  * No mesmo dia (pedido "prazo, custo, qualidade e SST"), o quadro Custo entra na folha da Linha de Balanço e do
  * Quadro de Restrições.
  *
- * 03/12/2026: depois das listas completas dos controles, a folha "Lista de presença" (quadro 2.2 da lista, para quem
+ * 03/12/2026: depois das listas completas dos controles, a folha "Lista de presença" (quadro 3.2 da lista, para quem
  * tem o histograma) e as folhas "Lista de presença · listas completas", com TODAS as tabelas dela em uma coluna larga
  * por folha (`presenceDetailItems` + `PRESENCE_DETAIL_FLOW`); o texto longo quebra em linhas, sem corte.
  *
- * 07/12/2026 (regra 15 da entrada de nota): por último, a folha "Entradas de nota" (quadro 2.5, para quem tem o
+ * 07/12/2026 (regra 15 da entrada de nota): por último, a folha "Entradas de nota" (quadro 3.5, para quem tem o
  * Estoque e só com entrada no período) e, quando as listas passam do que a folha mostra, as folhas "Entradas de nota ·
  * listas completas", com TODOS os fornecedores com divergência e TODAS as entradas do período, em duas colunas
  * (`stockEntryDetailItems` + `flowSheets`). A impressão espera também por esse quadro.
@@ -77,7 +78,12 @@ import { supplyDetailItems, SupplyPanel, useSupplyPanel } from './panels/supply-
  * também por esse quadro.
  *
  * 16/12/2026 (marcos da Linha de Balanço, regra 20 do modelo da Giovanna): logo depois da folha da Linha de Balanço, a
- * folha "Linha de Balanço · próximos marcos", só na obra com marco (`LobMilestonesPanel`). */
+ * folha "Linha de Balanço · próximos marcos", só na obra com marco (`LobMilestonesPanel`).
+ *
+ * 19/12/2026 (módulo 2.1 · Controle de custos): logo depois da folha da Linha de Balanço, do Custo e do Quadro de
+ * Restrições, a folha "Controle de custos" (`CostControlPanel`), só para quem tem o módulo `custos` e só na obra com
+ * leitura do Sienge. O quadro traz os totais e os 5 pacotes de maior estouro, então cabe numa folha sempre; a lista
+ * inteira dos pacotes é o PDF da própria tela 2.1. */
 
 /** Espera máxima pelos quadros (plano de longo prazo, terminalidade, ranking) antes de imprimir assim mesmo. */
 const PANELS_TIMEOUT_MS = 10000;
@@ -128,7 +134,7 @@ function Foot({ dash, page, total, generated }: { dash: DashboardReady; page: nu
       <span>
         Todos os quadros contam até sáb {formatDate(dash.ref.weekEnd)}; nada depois{' '}
         {isWeekly(dash.ref) ? 'da semana analisada' : `do período (${dash.ref.period.label})`}. Ranking das obras e avanço físico consideram
-        a obra inteira, assim como os quadros 1.1 (Linha de Balanço e Custo), 1.4, 2.2, 2.3, 2.4, 2.5, 3.1 e 3.2. Gerado em {generated}
+        a obra inteira, assim como os quadros 1.1 (Linha de Balanço e Custo), 1.4, 3.2, 3.3, 3.4, 3.5, 4.1 e 4.2. Gerado em {generated}
         {dash.actorName ? ` por ${dash.actorName}` : ''}.
       </span>
       <span>
@@ -213,6 +219,7 @@ export function DashboardPrint({ workId, filters }: { workId: string; filters: P
   const balance = panels.balance.status === 'ready' ? panels.balance.data : undefined;
   const restrictions = panels.restrictions.status === 'ready' ? panels.restrictions.data : undefined;
   const cost = panels.cost.status === 'ready' ? panels.cost.data : undefined;
+  const costControl = panels.costControl.status === 'ready' ? panels.costControl.data : undefined;
   const headcount = panels.headcount.status === 'ready' ? panels.headcount.data : undefined;
   const production = panels.production.status === 'ready' ? panels.production.data : undefined;
   const daily = panels.daily.status === 'ready' ? panels.daily.data : undefined;
@@ -347,6 +354,16 @@ export function DashboardPrint({ workId, filters }: { workId: string; filters: P
       </Sheet>
     ));
   }
+  if (costControl)
+    sheets.push((page, total) => (
+      <Sheet key="controle-custos">
+        <Head dash={dash} title="CONTROLE DE CUSTOS" filters={filtersLine} />
+        <div className="dsh-row" style={{ gridTemplateColumns: '1fr' }}>
+          <CostControlPanel data={costControl} variant="paper" ctx={ctx} workId={workId} />
+        </div>
+        <Foot dash={dash} page={page} total={total} generated={generated} />
+      </Sheet>
+    ));
   // Próximos marcos da Linha de Balanço (16/12/2026, pedido da Giovanna, regra 20 do modelo): folha própria, só na obra
   // com marco, porque a folha de cima tem altura fixa e o quadro da Linha de Balanço já a enche. A lista é curta (até
   // cinco marcos, "e mais N" e os cumpridos no período), então cabe numa folha sempre.

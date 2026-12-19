@@ -25,7 +25,7 @@ const correctedBy = (item: PortfolioSafetyItem, date: LocalDate) =>
 const openAt = (item: PortfolioSafetyItem, date: LocalDate) => item.observedOn <= date && !correctedBy(item, date);
 const inRange = (date: string | undefined, from: LocalDate, to: LocalDate) => !!date && date >= from && date <= to;
 
-/** A consequência mais grave da escala (a mesma do cartão "Risco de morte em aberto" da aba 3.1). */
+/** A consequência mais grave da escala (a mesma do cartão "Risco de morte em aberto" da aba 4.1). */
 const DEATH: SafetyConsequence = 'Morte';
 const average = (values: readonly number[]) => values.reduce((sum, days) => sum + days, 0) / values.length;
 

@@ -9,15 +9,15 @@ export const sections: ManualSection[] = [
     id: 'checklist-equipamentos',
     title: 'Checklist de equipamentos: modelos, equipamentos e inspeções',
     summary:
-      'Aba 3.2 (antiga 9): inspeção diária, semanal e mensal; módulo por pessoa; operador pelo QR sem login, com assinatura e fotos; cadastro só com admin.',
+      'Aba 4.2 (antiga 9): inspeção diária, semanal e mensal; módulo por pessoa; operador pelo QR sem login, com assinatura e fotos; cadastro só com admin.',
     keywords: [
       'checklist',
       'checklist de equipamentos',
       'aba 9',
-      'aba 3.2',
-      '3.2',
+      'aba 4.2',
+      '4.2',
       'sst',
-      '3 · sst',
+      '4 · sst',
       'módulo checklist de equipamentos',
       'liberado por pessoa',
       'checklist sumiu do menu',
@@ -56,17 +56,17 @@ export const sections: ManualSection[] = [
       'registrar outra inspeção',
     ],
     screen: 'checklist',
-    body: `## O que é a aba 3.2, Checklist de equipamentos
+    body: `## O que é a aba 4.2, Checklist de equipamentos
 
-É a inspeção periódica dos equipamentos da obra. Fica no grupo **3 · SST** do menu, como aba 3.2, logo abaixo da **Vistoria de segurança** (aba 3.1). Até 12/11/2026 era a aba 9.
+É a inspeção periódica dos equipamentos da obra. Fica no grupo **4 · SST** do menu, como aba 4.2, logo abaixo da **Vistoria de segurança** (aba 4.1). Até 12/11/2026 era a aba 9.
 
 ### Quem pode o quê
 
-- Desde 12/11/2026 a aba é **liberada por pessoa**, como a Vistoria de segurança (aba 3.1): aparece para quem tem a obra e o módulo "Checklist de equipamentos" liberados pelo administrador, em Configurações → Usuários → Módulos (coluna "Checklist de equipamentos"). Antes era aberta a todos com a obra: quem já usava foi mantido (migração 0049) e usuário novo começa sem o módulo.
+- Desde 12/11/2026 a aba é **liberada por pessoa**, como a Vistoria de segurança (aba 4.1): aparece para quem tem a obra e o módulo "Checklist de equipamentos" liberados pelo administrador, em Configurações → Usuários → Módulos (coluna "Checklist de equipamentos"). Antes era aberta a todos com a obra: quem já usava foi mantido (migração 0049) e usuário novo começa sem o módulo.
 - Quem não tem o módulo não vê o item no menu e, pelo endereço, é levado ao Dashboard da obra (aba 0). Para ter acesso, peça a liberação a um administrador.
 - Quem tem o módulo e a obra **consulta**.
 - O **operador do equipamento** preenche pelo **QR colado na máquina**, sem login e sem conta (ver "Checklist pelo QR" abaixo). O link do QR não depende de módulo liberado.
-- Quem é do tipo **TST** e os **administradores** registram, editam e excluem inspeções na tela, e veem o QR de cada equipamento. O TST é o mesmo da aba 3.1, marcado pelo administrador em Configurações → Usuários, e também precisa do módulo liberado: ao marcar alguém como TST, o administrador libera também os módulos "Segurança do trabalho" e "Checklist de equipamentos".
+- Quem é do tipo **TST** e os **administradores** registram, editam e excluem inspeções na tela, e veem o QR de cada equipamento. O TST é o mesmo da aba 4.1, marcado pelo administrador em Configurações → Usuários, e também precisa do módulo liberado: ao marcar alguém como TST, o administrador libera também os módulos "Segurança do trabalho" e "Checklist de equipamentos".
 - **Só administradores** fazem o cadastro: criam e editam modelos, cadastram, renomeiam e desativam equipamentos, escolhem os checklists de cada QR e geram um novo link de QR (desde 12/11/2026, a pedido da equipe de SST, para não haver conflito nas informações). Para o TST, a mensagem é "Só administradores cadastram modelos e equipamentos e trocam o link do QR.".
 
 ### As três peças
@@ -118,15 +118,15 @@ O modelo pode pedir o nº do equipamento ou o pavimento a quem preenche, a perio
 
 ### O que ainda não existe
 
-Preenchimento sem internet, foto presa a um item específico e a abertura automática de um apontamento na aba 3.1 a partir de uma não conformidade.`,
+Preenchimento sem internet, foto presa a um item específico e a abertura automática de um apontamento na aba 4.1 a partir de uma não conformidade.`,
   },
   {
     id: 'checklist-local-liberacao-aviso',
     title: 'Checklist de equipamentos: local, liberação e aviso ao TST',
-    summary: 'Aba 3.2: nº do equipamento ou pavimento na inspeção, periodicidade Liberação e e-mail ao TST quando há item não conforme.',
+    summary: 'Aba 4.2: nº do equipamento ou pavimento na inspeção, periodicidade Liberação e e-mail ao TST quando há item não conforme.',
     keywords: [
       'checklist',
-      'aba 3.2',
+      'aba 4.2',
       'número do equipamento',
       'nº do equipamento',
       'pavimento',
@@ -146,7 +146,7 @@ Preenchimento sem internet, foto presa a um item específico e a abertura autom�
       'técnico de segurança',
     ],
     screen: 'checklist',
-    body: `## Checklist de equipamentos (aba 3.2): local, liberação e aviso ao TST (17/11/2026)
+    body: `## Checklist de equipamentos (aba 4.2): local, liberação e aviso ao TST (17/11/2026)
 
 - **Nº do equipamento ou pavimento:** no modelo, o administrador marca **Pedir o nº do equipamento ou o pavimento a quem preenche**. Serve para o checklist que vale para vários lugares, como "Rede U (piso a piso)" num QR geral. Ao preencher, pela tela ou pelo QR, o campo **Nº do equipamento ou pavimento** fica obrigatório (até 60 caracteres).
 - Com essa opção, o checklist pode ser preenchido **mais de uma vez no período, uma por local**: o 3º pavimento e o 4º pavimento na mesma semana, por exemplo. Desde 20/11/2026 o mesmo local também pode ser repetido (outra pessoa conferiu o mesmo lugar). No quadro, o checklist mostra os locais já feitos; para quem registra, clicar nele abre uma inspeção nova, e as feitas ficam em "Últimas inspeções". No QR, o botão é **Preencher de novo** e a tela lista os locais já feitos. Basta uma inspeção do período com não conformidade para o checklist ficar vermelho.
@@ -158,7 +158,7 @@ Preenchimento sem internet, foto presa a um item específico e a abertura autom�
     id: 'checklist-tratativa-nao-se-aplica',
     title: 'Checklist de equipamentos: tratativa do TST, não se aplica e fotos',
     summary:
-      'Aba 3.2: tratativa do TST nos itens não conformes, "Não se aplica hoje" para equipamento sem uso, seções recolhidas e câmera.',
+      'Aba 4.2: tratativa do TST nos itens não conformes, "Não se aplica hoje" para equipamento sem uso, seções recolhidas e câmera.',
     keywords: [
       'tratativa',
       'tratar não conformidade',
@@ -175,7 +175,7 @@ Preenchimento sem internet, foto presa a um item específico e a abertura autom�
       'checklist',
     ],
     screen: 'checklist',
-    body: `## Checklist de equipamentos (aba 3.2): tratativa do TST, "não se aplica" e fotos (23/11/2026)
+    body: `## Checklist de equipamentos (aba 4.2): tratativa do TST, "não se aplica" e fotos (23/11/2026)
 
 - **Tratativa:** numa inspeção com item não conforme, o TST (ou o administrador) abre **Últimas inspeções → Ver respostas e tratar**, ou clica no checklist vermelho do quadro, e escreve em **Tratativa do TST** o que foi feito ou combinado para cada item (por exemplo, "cobrada da empresa a entrega do manual, prazo dia 30"). **Salvar tratativa** grava com o nome de quem tratou e a hora. Com todos os itens tratados, o checklist sai do vermelho e fica azul, "tratada pelo TST": o equipamento segue liberado com a justificativa. O cartão do topo conta só as não conformidades **sem tratativa**. Apagar o texto e salvar tira a tratativa.
 - **Não se aplica (baixa):** no dia em que o equipamento não é usado (sem serviço em balancim, por exemplo), o TST clica em **Não se aplica hoje** (ou "nesta semana", "por 30 dias" no mensal) no pendente, ou marca vários e usa **Dar baixa: não se aplica** (desde 01/12/2026), e escreve o motivo, que é opcional. O checklist sai da conta de pendentes e vai para **Baixa: não se aplica**. Vale só para aquele período; **Desfazer a baixa** devolve a pendente. Se alguém preencher mesmo assim (pelo QR ou pela tela), a inspeção vale mais que a marca. A liberação não tem essa opção.
@@ -193,7 +193,7 @@ Escrever a tratativa e marcar "não se aplica" é de quem registra inspeção pe
     id: 'checklist-hoje-embargo-relatorio',
     title: 'Checklist de equipamentos: tela do dia, mensal de 30 dias, embargo e PDF',
     summary:
-      'Aba 3.2 (01/12/2026): A fazer × Realizados, baixa em lote, mensal de 30 dias, liberação sem prazo, embargo na 3ª NC seguida e relatório em PDF.',
+      'Aba 4.2 (01/12/2026): A fazer × Realizados, baixa em lote, mensal de 30 dias, liberação sem prazo, embargo na 3ª NC seguida e relatório em PDF.',
     keywords: [
       'checklists de hoje',
       'a fazer',
@@ -216,14 +216,14 @@ Escrever a tratativa e marcar "não se aplica" é de quem registra inspeção pe
       'checklist',
     ],
     screen: 'checklist',
-    body: `## Checklist de equipamentos (aba 3.2): pedidos da equipe de SST de 01/12/2026
+    body: `## Checklist de equipamentos (aba 4.2): pedidos da equipe de SST de 01/12/2026
 
 - **Checklists de hoje:** a seção principal da aba. À esquerda, **A fazer** (o que falta, com **Preencher**); à direita, **Realizados**, primeiro os feitos **hoje** e depois os que seguem **em dia** (semanal da semana, mensal dos últimos 30 dias), com a situação de cada um. Embaixo, recolhidas, **Baixa: não se aplica** e **Liberações**. Os equipamentos (QR, etiquetas e cadastro) ficam em **Equipamentos e QR**, recolhida. O histórico continua em **Últimas inspeções**.
 - **Dar baixa:** quem registra inspeção (TST e admin) marca um ou vários pendentes (ou **Marcar todos**) e usa **Dar baixa: não se aplica**, com um motivo só (opcional). Vale hoje no diário, na semana no semanal e por 30 dias no mensal. Se um dos marcados não puder (já foi preenchido, por exemplo), nada é gravado e a mensagem diz qual.
 - **Mensal:** vence quando a última inspeção passa de **30 dias** (feito em 01/11, vale até 01/12 e vence em 02/12), e não mais na virada do mês. O cartão é **Mensais vencidos**; o pendente diz "vencido desde dd/mm"; o feito diz "vale até dd/mm".
 - **Liberação:** sem prazo e sem cobrança. Não fica pendente, não entra nos cartões, no Dashboard nem no resumo semanal. É registrada quando houver a situação (o equipamento chegou, voltou da manutenção, foi remontado), quantas vezes for preciso, pela tela (**Registrar liberação** / **Nova liberação**) ou pelo QR (**Preencher de novo**). Liberação com não conformidade sem tratativa ainda conta como não conformidade.
 - **Embargo:** quando o mesmo item sai **não conforme em 3 inspeções seguidas** do mesmo equipamento e checklist (e do mesmo local, quando o modelo pede), o sistema manda um **e-mail de embargo** aos **TSTs da obra** e aos **engenheiros da obra**: quem tem a obra e a liberação **Aviso de embargo**, marcada pelo administrador em Configurações → Usuários. O e-mail lista o item, as 3 inspeções (data, operador, descrição e tratativa) e pede a correção com o equipamento embargado; todos recebem e veem a lista de quem recebeu. A tratativa não interrompe a sequência; uma inspeção com o item conforme ou não aplicável, sim. A marca "não se aplica" não conta. Só a 3ª seguida dispara o e-mail (a 4ª não repete). Em **Realizados**, o checklist mostra **Embargo** até uma inspeção sem essa não conformidade. Sem ninguém marcado como engenheiro, o e-mail vai só aos TSTs.
-- **Pelo dashboard (09/12/2026, pedido da equipe de SST):** no Dashboard geral e na aba 0, o vermelho do quadro 3.2 (a barra e "N vencidos") abre esta aba em Checklists de hoje, e o nome de um checklist vencido abre direto o formulário de preenchimento dele. O endereço é /obras/{obraId}/checklist?preencher=<equipamento>&checklist=<modelo>. Se o checklist já foi feito hoje, se a pessoa está em modo de consulta ou se ele não existe mais, a tela avisa e fica em Checklists de hoje.
+- **Pelo dashboard (09/12/2026, pedido da equipe de SST):** no Dashboard geral e na aba 0, o vermelho do quadro 4.2 (a barra e "N vencidos") abre esta aba em Checklists de hoje, e o nome de um checklist vencido abre direto o formulário de preenchimento dele. O endereço é /obras/{obraId}/checklist?preencher=<equipamento>&checklist=<modelo>. Se o checklist já foi feito hoje, se a pessoa está em modo de consulta ou se ele não existe mais, a tela avisa e fica em Checklists de hoje.
 - **Relatório em PDF:** botão **Relatório em PDF** em "Checklists de hoje". Escolha o período (atalhos Este mês, Mês passado, Últimos 30 dias), o equipamento, o checklist, se quer só as inspeções com não conformidade e se inclui as fotos. Abre uma folha A4 com cada inspeção: itens e respostas, descrição das não conformidades, tratativa do TST com quem tratou e quando, observação, fotos e a assinatura do responsável pelo preenchimento. Use "Salvar como PDF" na impressão do navegador. Serve para apresentar à fiscalização.`,
   },
 ];

@@ -28,7 +28,7 @@ import {
   type SiengeBuildInput,
 } from '../src/domain/sienge-daily-report';
 
-/** Diário de Obra (2.4), 24/11/2026: o corpo que vai ao Sienge, os bloqueios e os avisos da conferência. */
+/** Diário de Obra (3.4), 24/11/2026: o corpo que vai ao Sienge, os bloqueios e os avisos da conferência. */
 
 const W = 'obra-1';
 const NOW = '2026-11-24T15:00:00.000Z';

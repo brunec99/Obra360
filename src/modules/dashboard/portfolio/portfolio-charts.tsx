@@ -121,6 +121,7 @@ export const MODULE_FIELD: Record<PortfolioModule, (row: PortfolioRow) => unknow
   'longo-prazo': row => row.longTerm,
   balanco: row => row.balance,
   custo: row => row.cost,
+  'controle-custos': row => row.costControl,
   vagoes: row => row.wagons,
   'medio-prazo': row => row.medium,
   'curto-prazo': row => row.short,
@@ -138,6 +139,7 @@ export const NO_DATA_LABEL: Record<PortfolioModule, string> = {
   'longo-prazo': 'plano de longo prazo',
   balanco: 'Linha de Balanço nem Gantt de legalização',
   custo: 'pacote na Linha de Balanço nem item de custo',
+  'controle-custos': 'foto do controle de custos',
   vagoes: 'vagões',
   'medio-prazo': 'plano de médio prazo',
   'curto-prazo': 'linhas no curto prazo',
@@ -731,7 +733,7 @@ const COLUMNS: Column[] = [
       );
     },
   },
-  // Diário de Obra (2.4), 01/12/2026: dias úteis com diário (enviado ou rascunho) sobre os esperados, com as
+  // Diário de Obra (3.4), 01/12/2026: dias úteis com diário (enviado ou rascunho) sobre os esperados, com as
   // faixas do histograma.
   {
     key: 'diaryDays',

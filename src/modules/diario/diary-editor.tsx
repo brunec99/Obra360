@@ -81,7 +81,7 @@ import {
   useDiaryStore,
 } from './offline-store';
 
-/* O editor do Diário de Obra (2.4), o mesmo na tela logada (`/obras/[obraId]/diario`) e no modo de campo
+/* O editor do Diário de Obra (3.4), o mesmo na tela logada (`/obras/[obraId]/diario`) e no modo de campo
  * (`/campo/diario`). Uma tela por obra e dia. O que a pessoa preenche vai para o aparelho a cada alteração
  * (`offline-store.ts`) e sobe ao servidor 1,5 s depois da última, quando há sinal; sem sinal fica na fila e
  * sobe sozinho quando o sinal volta. Nada vai ao Sienge sem o botão "Enviar ao Sienge", que abre a

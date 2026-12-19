@@ -28,7 +28,7 @@ import {
   type StockViewProps,
 } from './stock-ui';
 
-/** Visão Posição da aba 2.5 (modelo aprovado): os quatro cartões, a tabela de saldos com os filtros e as
+/** Visão Posição da aba 3.5 (modelo aprovado): os quatro cartões, a tabela de saldos com os filtros e as
  * últimas movimentações. O saldo de cada linha é o do Sienge (`stockPosition` chega à razão por
  * `stockLedgerOf`); por linha, quem tem o módulo define o mínimo da obra. Não existe "Ajustar contagem": a
  * API do Sienge não tem ajuste, e o acerto de contagem é lançado no Sienge. */

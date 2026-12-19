@@ -10,7 +10,7 @@ import {
 } from './outbound-email';
 
 /** E-mail "Aviso de empresa sem ligação com o Sienge" (14/12/2026, regra 9 do modelo "sugerir, avisar e confirmar"):
- * quando a lista de presença de uma obra que envia o Diário de Obra (2.4) ao Sienge traz uma empresa (ou, na obra por
+ * quando a lista de presença de uma obra que envia o Diário de Obra (3.4) ao Sienge traz uma empresa (ou, na obra por
  * função, uma função) sem tipo de equipe (ou insumo) no Sienge, quem tem a permissão "Aviso de empresa sem ligação com o
  * Sienge" e a obra recebe um e-mail com as empresas novas, no máximo um por dia: o agendador
  * (`sienge-unlinked-scheduler.ts`) junta as empresas novas de todas as obras da pessoa num e-mail só, e a chave de

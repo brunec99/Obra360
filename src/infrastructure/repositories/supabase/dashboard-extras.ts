@@ -1,4 +1,5 @@
 import { hasSectionAccess, type ModuleAccess } from '../../../application/module-access';
+import { costControlReport } from '../../../domain/cost-control';
 import { CHECKLIST_WINDOW_DAYS, shiftDay } from '../../../domain/equipment-checklist';
 import type { StockEntryRecord } from '../../../domain/stock-entry';
 import { buildStockEntryBlock, stockEntrySince } from '../../../domain/stock-entry-report';
@@ -14,9 +15,16 @@ import {
 import type { DashboardExtrasResponse, ExtrasCell, ExtrasKey, ExtrasRange, WorkExtras } from '../../../modules/dashboard/extras/types';
 import { buildSafetyBlock } from '../../../modules/dashboard/portfolio/safety';
 import { buildPresenceBlock } from '../../../modules/dashboard/presence-panel';
+import {
+  costControlBlockFromReport,
+  costControlBlockFromSnapshot,
+  type CostSnapshotPair,
+} from '../../../modules/dashboard/cost-control-block';
 import type { PortfolioSafetyItem } from '../../../modules/dashboard/portfolio/types';
 import { logRouteError } from '../../log';
 import { ChecklistUnavailableError, loadChecklist } from './checklist-repository';
+import { CostControlUnavailableError, loadLatestReading } from './cost-control-repository';
+import { listLatestCostSnapshots } from './cost-portfolio';
 import { DailyReportUnavailableError, loadDailyRange, loadSiengeBuildingId } from './daily-report-repository';
 import { HeadcountUnavailableError, loadHeadcountRange } from './headcount-repository';
 import { loadLobWithCosts, LobUnavailableError } from './lob-repository';
@@ -40,7 +48,12 @@ import { listStockEntriesForWorks, StockEntryUnavailableError } from './stock-en
  * Linha de Balanço é lida uma vez por obra e serve o IDP e o custo; a segurança vem numa leitura para todas as
  * obras. Cada célula devolve a própria falha: migração ausente vira
  * `unavailable` (e as obras seguintes nem consultam), outra falha vira `error` só nela. Nada aqui lança por causa
- * de uma obra. */
+ * de uma obra.
+ *
+ * 19/12/2026: o Controle de custos (2.1, `costControl`), só para quem tem o módulo `custos`. As fotos de todas as obras
+ * vêm em duas consultas leves (`listLatestCostSnapshots`, sem a leitura inteira do Sienge); com `costControlLive` (a
+ * aba 0) e o período chegando a hoje, a célula é montada na hora como a tela 2.1, com a Linha de Balanço já lida para
+ * o IDP e a última leitura do Sienge. Obra sem foto até o fim do período: célula `absent`. */
 
 const ROUTE = 'GET /api/dashboard/extras';
 /** Quantas obras são lidas ao mesmo tempo (cada uma faz até sete leituras em paralelo). Em 01/12/2026, com o
@@ -59,6 +72,7 @@ export const EXTRAS_ERRORS: Record<ExtrasKey, string> = {
   presence: 'Não foi possível carregar a lista de presença.',
   safety: 'Não foi possível carregar os apontamentos de segurança.',
   stockEntries: 'Não foi possível carregar as entradas de nota.',
+  costControl: 'Não foi possível carregar o controle de custos.',
 };
 /** A seção de `module-access` que libera cada célula. */
 export const EXTRAS_SECTIONS: Record<ExtrasKey, string> = {
@@ -70,11 +84,14 @@ export const EXTRAS_SECTIONS: Record<ExtrasKey, string> = {
   cost: 'longo-prazo',
   checklist: 'checklist',
   daily: 'diario',
-  // A lista de presença (03/12/2026) é do Histograma (2.2): segue o acesso a ele, e só quem o tem recebe os nomes.
+  // A lista de presença (03/12/2026) é do Histograma (3.2): segue o acesso a ele, e só quem o tem recebe os nomes.
   presence: 'histograma',
   safety: 'seguranca',
-  // As entradas de nota (07/12/2026) são do Estoque (2.5).
+  // As entradas de nota (07/12/2026) são do Estoque (3.5).
   stockEntries: 'estoque',
+  // O Controle de custos (2.1, 19/12/2026) é liberado por pessoa, como o Estoque: sem o módulo a célula nem vem, então
+  // nenhum real da 2.1 sai do servidor para quem não o tem.
+  costControl: 'custos',
 };
 const EXTRAS_KEYS = Object.keys(EXTRAS_SECTIONS) as ExtrasKey[];
 
@@ -179,6 +196,10 @@ export interface DashboardExtrasRequest {
   /** Põe os reais no bloco de custo (`CostBlock.money`). A rota passa `role !== 'viewer'`, a regra da visão Custos
    * (`GET /api/lob`); sem o campo, o bloco sai só com percentuais e contagens. */
   money?: boolean;
+  /** Controle de custos (2.1, 19/12/2026): monta a célula NA HORA, como a aba 2.1 (Linha de Balanço atual + última
+   * leitura do Sienge), quando o período chega a hoje. A rota passa `true` só com uma obra (a aba 0); sem isso, e num
+   * período passado, a célula é o resumo da última foto até o fim do período (Dashboard geral, resumo semanal). */
+  costControlLive?: boolean;
   /** Quem pede, para os registros de erro. */
   actorId: string;
   label?: string;
@@ -219,11 +240,43 @@ export async function readDashboardExtras(request: DashboardExtrasRequest): Prom
     return result;
   };
 
+  // Uma leitura da Linha de Balanço (com os custos) por obra serve o IDP, o custo e o controle de custos; só acontece
+  // se uma dessas células for pedida.
+  const lobReads = new Map<string, ReturnType<typeof loadLobWithCosts>>();
+  const lobOf = (workId: string) => {
+    let read = lobReads.get(workId);
+    if (!read) lobReads.set(workId, (read = loadLobWithCosts(workId)));
+    return read;
+  };
+  // Controle de custos (19/12/2026): as fotos de todas as obras numa leitura só, até o fim do período (ou hoje), lidas
+  // na primeira célula que pedir. A falha (ou a migração 0081 ausente) chega a cada célula pelo `readCell`.
+  const costUntil = range.end < range.today ? range.end : range.today;
+  let snapshotsRead: Promise<Map<string, CostSnapshotPair>> | undefined;
+  const snapshots = () => (snapshotsRead ??= listLatestCostSnapshots(workIds, costUntil));
+  const costLive = request.costControlLive === true && range.end >= range.today;
+  const readCostControl = async (workId: string) => {
+    const pair = (await snapshots()).get(workId);
+    // Nenhuma foto até o fim do período: a obra ainda não usa a 2.1 (a primeira leitura é sempre de alguém).
+    if (!pair) return undefined;
+    if (!costLive) {
+      // A aba 0 num período passado diz os nomes dos pacotes de maior estouro; o Dashboard geral não lê a Linha de
+      // Balanço só para isso.
+      const names = request.costControlLive
+        ? new Map((await lobOf(workId)).data.services.map(service => [service.id, service.name] as const))
+        : undefined;
+      return costControlBlockFromSnapshot(pair, names);
+    }
+    try {
+      const [lob, reading] = await Promise.all([lobOf(workId), loadLatestReading(workId)]);
+      const report = costControlReport({ lob: lob.data, reading, today: range.today });
+      return costControlBlockFromReport(report, { today: range.today, latest: pair.latest, previous: pair.previous });
+    } catch (cause) {
+      throw cause instanceof LobUnavailableError ? new CostControlUnavailableError() : cause;
+    }
+  };
+
   const readWork = async (workId: string): Promise<WorkExtras> => {
-    // Uma leitura da Linha de Balanço (com os custos) serve o IDP e o custo; só acontece se uma das duas células
-    // for pedida.
-    let lobRead: ReturnType<typeof loadLobWithCosts> | undefined;
-    const readLob = () => (lobRead ??= loadLobWithCosts(workId));
+    const readLob = () => lobOf(workId);
     const readLobWithCosts = async () => {
       try {
         const read = await readLob();
@@ -233,7 +286,7 @@ export async function readDashboardExtras(request: DashboardExtrasRequest): Prom
         throw cause instanceof LobUnavailableError ? new CostUnavailableError() : cause;
       }
     };
-    const [headcount, production, restrictions, lob, cost, checklist, daily, presence] = await Promise.all([
+    const [headcount, production, restrictions, lob, cost, checklist, daily, presence, costControl] = await Promise.all([
       cell('headcount', workId, HeadcountUnavailableError, async () => {
         const { entries, lastDay } = await loadHeadcountRange(workId, range.start, range.end);
         return buildHeadcountBlock(entries, range, { lastDay });
@@ -266,6 +319,7 @@ export async function readDashboardExtras(request: DashboardExtrasRequest): Prom
       cell('presence', workId, PresenceDashboardUnavailableError, async () =>
         buildPresenceBlock(await loadPresenceRange(workId, range.start, range.end), range),
       ),
+      cell('costControl', workId, CostControlUnavailableError, () => readCostControl(workId)),
     ]);
     return {
       workId,
@@ -277,6 +331,7 @@ export async function readDashboardExtras(request: DashboardExtrasRequest): Prom
       ...(checklist ? { checklist } : {}),
       ...(daily ? { daily } : {}),
       ...(presence ? { presence } : {}),
+      ...(costControl ? { costControl } : {}),
     };
   };
   const readSafety = async (): Promise<Map<string, NonNullable<WorkExtras['safety']>> | undefined> => {

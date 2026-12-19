@@ -16,7 +16,7 @@ import {
 import { headcountKey, isOwnCompany } from './headcount';
 import type { SiengeDailyMode } from './sienge-account';
 
-/** Diário de Obra (2.4), 24/11/2026: montagem pura do que vai ao Sienge. O servidor usa no envio e a tela
+/** Diário de Obra (3.4), 24/11/2026: montagem pura do que vai ao Sienge. O servidor usa no envio e a tela
  * usa na conferência antes de enviar, para as duas mostrarem exatamente o mesmo corpo, os mesmos bloqueios
  * e os mesmos avisos. Formato da especificação oficial (Swagger `construction-daily-report-v1`):
  *

@@ -31,6 +31,8 @@ import { buildPresenceBlock } from '../../modules/dashboard/presence-panel';
 import type { PresenceInput } from '../../application/use-cases/agent-presence-report';
 import { createRestrictionLoader } from './restrictions';
 import { readSupplyPortfolio } from '../repositories/supabase/supply-portfolio';
+import { CostControlUnavailableError, loadCostControl } from '../repositories/supabase/cost-control-repository';
+import type { CostRead } from '../../application/use-cases/agent-cost-report';
 import { composePortfolio, portfolioRange, portfolioText } from '../../modules/dashboard/portfolio/compose';
 
 /** Dados da Claudia geral (08/11/2026). Cada ferramenta pede só a obra e o módulo de que precisa, e o
@@ -221,7 +223,7 @@ export function createAgentDataLoader(access: LoaderAccess): AgentDataLoader {
       if (!developer && !modules.includes('longo-prazo')) return null;
       return listLobHistory(workId, limit);
     },
-    // Estoque (aba 2.5, 30/11/2026): só para quem tem o módulo liberado, como a rota /api/estoque. A posição
+    // Estoque (aba 3.5, 30/11/2026): só para quem tem o módulo liberado, como a rota /api/estoque. A posição
     // vem do Sienge, pela mesma leitura (e a mesma memória de 15 minutos) da tela; obra que o Sienge não
     // deixou ler volta com a situação em `sienge`, e o relatório diz o motivo.
     stock: memo(async (workId: string) => {
@@ -229,7 +231,7 @@ export function createAgentDataLoader(access: LoaderAccess): AgentDataLoader {
       if (!hasSectionAccess('estoque', { developer, modules })) return null;
       return orUnavailable(() => readStock(workId, { actorId: profile.id }), StockUnavailableError);
     }),
-    // Entradas de nota (aba 2.5, 07/12/2026): o mesmo recorte do estoque (a visão "Entradas" abre para quem tem o
+    // Entradas de nota (aba 3.5, 07/12/2026): o mesmo recorte do estoque (a visão "Entradas" abre para quem tem o
     // módulo, inclusive o papel consulta). Vêm do banco do Obra 360, dos últimos 90 dias; sem a migração 0069 a
     // resposta diz que a entrada de nota não está disponível, e o resto do estoque sai normalmente.
     stockEntries: memo(async (workId: string): Promise<StockEntriesState | null> => {
@@ -247,7 +249,7 @@ export function createAgentDataLoader(access: LoaderAccess): AgentDataLoader {
       guard(workId);
       return readFvs(await fvsKey(workId), request);
     },
-    // Lista de presença (Histograma 2.2, 03/12/2026): só para quem tem o histograma, como a célula dos dashboards, e
+    // Lista de presença (Histograma 3.2, 03/12/2026): só para quem tem o histograma, como a célula dos dashboards, e
     // com as mesmas contas (`buildPresenceBlock`). Sem lista nenhuma no período, o bloco vem ausente.
     presence: async (workId: string, period: PresenceInput) => {
       guard(workId);
@@ -257,6 +259,21 @@ export function createAgentDataLoader(access: LoaderAccess): AgentDataLoader {
       const block = buildPresenceBlock(source, { start: period.start, end: period.end, today });
       return { ...period, ...(block ? { block } : {}) };
     },
+    // Controle de custos (aba 2.1, 19/12/2026): só para quem tem o módulo `custos` (admin tem tudo), como a rota
+    // `/api/custos` e a célula dos dashboards; sem ele, `null` e a resposta diz que não está disponível, sem número
+    // nenhum. A montagem é a da tela (`loadCostControl`). Sem a migração 0081 ou sem as tabelas da Linha de Balanço,
+    // também `null`.
+    costControl: memo(async (workId: string): Promise<CostRead | null> => {
+      guard(workId);
+      if (!hasSectionAccess('custos', { developer, modules })) return null;
+      try {
+        const view = await loadCostControl(workId, today);
+        return { report: view.report, history: view.history, readAt: view.readAt, siengeLinked: view.siengeLinked };
+      } catch (cause) {
+        if (cause instanceof CostControlUnavailableError || cause instanceof LobUnavailableError) return null;
+        throw cause;
+      }
+    }),
     supply: () => supplyOf(''),
     workSettings: async (workId: string) => {
       guard(workId);

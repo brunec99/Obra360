@@ -9,7 +9,7 @@ import type {
   StockEntryRequest,
 } from '../../domain/stock-entry';
 
-/** Aba 2.5, Entrada de nota (07/12/2026, modelo aprovado): acesso da tela à rota `/api/estoque/entrada`.
+/** Aba 3.5, Entrada de nota (07/12/2026, modelo aprovado): acesso da tela à rota `/api/estoque/entrada`.
  * Mesmo desenho de `./api.ts` (`cache: 'no-store'`, a frase de erro do servidor vai pronta para a tela), com
  * duas diferenças que a entrada pede:
  *

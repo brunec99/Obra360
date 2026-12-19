@@ -47,6 +47,7 @@ import {
   type ExtrasPanelContext,
 } from './extras/panels';
 import { PresencePanel } from './extras/presence-panels';
+import { CostControlPanel, costControlSubtitle } from './extras/cost-control-panel';
 import { StockEntryModule } from './extras/stock-entry-panel';
 import { SupplyModule, useSupplyPanel } from './panels/supply-panel';
 
@@ -59,20 +60,22 @@ import { SupplyModule, useSupplyPanel } from './panels/supply-panel';
  * 12/11/2026 (modelo "Dashboards completos e resumo semanal"): onze quadros, na ordem do menu. Os seis novos
  * (Linha de Balanço e legalização, Quadro de Restrições, histograma, produtividade, segurança e checklist)
  * ficam em `extras/panels.tsx` e não seguem o recorte de empreiteiro nem de pavimento.
- * 01/12/2026 (premissa do usuário: todo dado que existe aparece): doze quadros, com o 2.4, Diário de Obra, e as
+ * 01/12/2026 (premissa do usuário: todo dado que existe aparece): doze quadros, com o 3.4, Diário de Obra, e as
  * listas inteiras do histograma e da produtividade (5 itens e "Ver todas (N)"). No mesmo dia, pedido "prazo, custo,
  * qualidade e SST": o quadro Custo (orçamento e valor agregado da visão Custos da 1.1) e os quadros em grupos,
  * com um título por grupo (Prazo, Custo, Controles de obra, Qualidade, SST; `PANEL_GROUPS`).
- * 03/12/2026: o quadro da lista de presença (2.2, `PresencePanel` em `extras/presence-panels.tsx`) em Controles de
+ * 03/12/2026: o quadro da lista de presença (3.2, `PresencePanel` em `extras/presence-panels.tsx`) em Controles de
  * obra, logo depois do histograma, para quem tem o histograma.
- * 07/12/2026 (regra 15 da entrada de nota): o quadro 2.5 · Entradas de nota (`StockEntryModule`, em
+ * 07/12/2026 (regra 15 da entrada de nota): o quadro 3.5 · Entradas de nota (`StockEntryModule`, em
  * `extras/stock-entry-panel.tsx`) em Controles de obra, logo depois do Diário de Obra, para quem tem o Estoque e só
  * com entrada registrada no período. Não é um `DashboardModule` (ver `use-dashboard-data.ts`): não entra em
  * "Quadros" nem em "Módulos sem dados".
  * 15/12/2026 (cronograma de suprimentos, regra 15): o quadro "Suprimentos da obra" (`SupplyModule`, em
  * `panels/supply-panel.tsx`) no fim do grupo Prazo, para quem tem o módulo Suprimentos ou o Longo prazo e só na obra
  * que está no cronograma; como as entradas de nota, fica fora de "Quadros" e de "Módulos sem dados". É o retrato de
- * hoje: não segue o período nem os filtros. */
+ * hoje: não segue o período nem os filtros.
+ * 19/12/2026: o quadro 2.1 · Controle de custos (`CostControlPanel`, em `extras/cost-control-panel.tsx`) abre o grupo
+ * Custo, para quem tem o módulo `custos`; o link do quadro vai para a aba 2.1 da obra. */
 
 export function Text({ segments }: { segments: Segment[] }) {
   return (
@@ -201,6 +204,8 @@ function subtitleOf(key: keyof DashboardPanels, panels: DashboardPanels, dash: D
           : 'sem medição fechada até a data';
       return `Visão Custos · ${weightingText(d)} · ${measurement} · ${d.servicesWithCost} de ${plural(d.services, 'pacote', 'pacotes')} com custo · Sienge ${d.siengeLinked ? 'ligado' : 'não ligado'}`;
     }
+    case 'costControl':
+      return panels.costControl.status === 'ready' ? costControlSubtitle(panels.costControl.data) : '';
     case 'restrictions': {
       const d = panels.restrictions.status === 'ready' ? panels.restrictions.data : undefined;
       if (!d) return '';
@@ -245,6 +250,10 @@ function panelBody(key: keyof DashboardPanels, panels: DashboardPanels, workId: 
       return panels.balance.status === 'ready' ? <BalancePanel data={panels.balance.data} variant="screen" ctx={ctx} /> : null;
     case 'cost':
       return panels.cost.status === 'ready' ? <CostPanel data={panels.cost.data} variant="screen" ctx={ctx} /> : null;
+    case 'costControl':
+      return panels.costControl.status === 'ready' ? (
+        <CostControlPanel data={panels.costControl.data} variant="screen" ctx={ctx} workId={workId} />
+      ) : null;
     case 'restrictions':
       return panels.restrictions.status === 'ready' ? (
         <RestrictionsPanel data={panels.restrictions.data} variant="screen" ctx={ctx} />
@@ -367,14 +376,14 @@ const HELP = (
       primeiras linhas e &quot;Ver todas&quot; abre o resto; no PDF elas saem inteiras, nas folhas &quot;Listas completas&quot;.
     </p>
     <p>
-      <strong>Lista de presença.</strong> Para quem tem o histograma, o quadro 2.2 · Lista de presença conta as listas copiadas para o grupo
+      <strong>Lista de presença.</strong> Para quem tem o histograma, o quadro 3.2 · Lista de presença conta as listas copiadas para o grupo
       no período (vale a última cópia de cada lista; rascunho nunca copiado fica de fora), os dias úteis sem lista, os presentes por dia (a
       lista da manhã ou, sem ela, a da tarde), as marcas ✅ ⭕ ❌ 🟡 por dia e por empresa (❌ inclui quem não tem cadastro), quem trabalhou
       bloqueado, as marcas trocadas à mão pelo almoxarife com o motivo, as listas vistas no grupo do WhatsApp (com ou sem código e as
       pessoas a conferir) e os e-mails à SST. No PDF ela tem folha própria e as tabelas saem inteiras.
     </p>
     <p>
-      <strong>Entradas de nota.</strong> Para quem tem o Estoque, o quadro 2.5 · Entradas de nota mostra as notas bipadas na aba 2.5 e
+      <strong>Entradas de nota.</strong> Para quem tem o Estoque, o quadro 3.5 · Entradas de nota mostra as notas bipadas na aba 3.5 e
       registradas no período: lançadas no Sienge (com o valor), divergentes (o confronto com o pedido não bateu e o Suprimentos foi avisado;
       a mesma nota avisada de novo conta uma vez), falhas no lançamento e recusadas pelo Sienge, excluídas (a nota de compra excluída no
       Sienge e a exclusão conferida; não contam como lançadas) e os dias da emissão da nota ao registro da entrada (média e máximo das
@@ -635,7 +644,7 @@ export function DashboardOverview({
         )}
       </div>
       <p data-tour="dash-rodape" className="dsh-foot-note">
-        Ranking das obras, avanço físico e os quadros 1.1 (Linha de Balanço e legalização, Custo), 1.4, 2.2, 2.3, 2.4, 2.5, 3.1 e 3.2
+        Ranking das obras, avanço físico e os quadros 1.1 (Linha de Balanço e legalização, Custo), 1.4, 3.2, 3.3, 3.4, 3.5, 4.1 e 4.2
         consideram sempre a obra inteira; o recorte por empreiteiro e pavimento vale nos demais quadros. Suprimentos da obra é o retrato de
         hoje, fora do período. Nada aqui se edita: os links levam à aba de origem.{' '}
         {dash.unavailable.length > 0 && (

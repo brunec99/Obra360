@@ -24,7 +24,7 @@ import { excludeStockEntry, listStockEntries } from './entry-api';
 import { formatNfeKeyGroups } from './entry-view';
 import { BADGE_TONE, formatStockWhen, stockTime } from './stock-ui';
 
-/** Visão "Entradas" da aba 2.5 (07/12/2026, modelo aprovado, tela E): as entradas de nota da obra, como o
+/** Visão "Entradas" da aba 3.5 (07/12/2026, modelo aprovado, tela E): as entradas de nota da obra, como o
  * Obra 360 as gravou (tabela `stock_entries`), da mais nova para a mais antiga. O filtro mostra as situações
  * de quem acompanha, com a contagem de cada uma (Divergente, Falha no lançamento, Lançada no Sienge, Excluída),
  * e "Todas"; "Recusada pelo Sienge" e "Lançando" só aparecem em "Todas", porque não pedem ação de ninguém

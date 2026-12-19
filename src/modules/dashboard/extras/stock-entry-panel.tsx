@@ -19,7 +19,7 @@ import {
   type Variant,
 } from './panels';
 
-/** Quadro "2.5 · Entradas de nota" da aba 0 (07/12/2026, regra 15 do modelo da entrada de nota): os números da obra
+/** Quadro "3.5 · Entradas de nota" da aba 0 (07/12/2026, regra 15 do modelo da entrada de nota): os números da obra
  * no período escolhido, nas duas saídas dos quadros de 12/11 (`screen` é o corpo do módulo na tela, `paper` o painel
  * da folha "Entradas de nota" do PDF). O bloco chega pronto de `GET /api/dashboard/extras?entradas=1`
  * (`buildStockEntryBlock`): nada é contado aqui.
@@ -159,8 +159,8 @@ export function StockEntryPanel({ data, variant, ctx }: { data: StockEntryBlock;
   return (
     <Frame
       variant={variant}
-      title="Aba 2.5 · Entradas de nota"
-      desc={`Notas bipadas na aba 2.5 e registradas de ${dayMonth(data.from)} a ${dayMonth(data.to)}: lançadas no Sienge, divergentes (avisadas ao Suprimentos), falhas no lançamento e excluídas (nota de compra excluída no Sienge e exclusão conferida aqui). Dias = da emissão da nota ao registro da entrada.`}
+      title="Aba 3.5 · Entradas de nota"
+      desc={`Notas bipadas na aba 3.5 e registradas de ${dayMonth(data.from)} a ${dayMonth(data.to)}: lançadas no Sienge, divergentes (avisadas ao Suprimentos), falhas no lançamento e excluídas (nota de compra excluída no Sienge e exclusão conferida aqui). Dias = da emissão da nota ao registro da entrada.`}
       columns="wide"
       more={
         // A lista ocupa a largura toda, na tela e no papel.
@@ -232,7 +232,7 @@ export function stockEntryDetailItems(data: StockEntryBlock, ctx: Pick<ExtrasPan
     items.push({
       kind: 'table',
       key: 'entradas-fornecedores',
-      title: `2.5 Entradas de nota · ${plural(suppliers.rows.length, 'fornecedor com divergência', 'fornecedores com divergência')}`,
+      title: `3.5 Entradas de nota · ${plural(suppliers.rows.length, 'fornecedor com divergência', 'fornecedores com divergência')}`,
       desc: `Todos os fornecedores com nota divergente ${ctx.periodIn}: divergentes (a mesma nota avisada de novo conta uma vez) e lançadas.`,
       table: suppliers,
     });
@@ -240,7 +240,7 @@ export function stockEntryDetailItems(data: StockEntryBlock, ctx: Pick<ExtrasPan
     items.push({
       kind: 'table',
       key: 'entradas-registros',
-      title: `2.5 Entradas de nota · ${plural(entries.rows.length, 'registro', 'registros')}`,
+      title: `3.5 Entradas de nota · ${plural(entries.rows.length, 'registro', 'registros')}`,
       desc: `Todas as entradas registradas ${ctx.periodIn}, da mais nova para a mais antiga. Dias = da emissão da nota ao registro.`,
       table: entries,
     });
@@ -248,7 +248,7 @@ export function stockEntryDetailItems(data: StockEntryBlock, ctx: Pick<ExtrasPan
 }
 
 /** O quadro inteiro na tela da aba 0, com o mesmo cabeçalho dos outros (`ModuleCard`): número, nome, a linha de
- * resumo e "Abrir aba 2.5 →", que vai direto à visão "Entradas" do estoque. Sem quadro para quem não tem o módulo ou
+ * resumo e "Abrir aba 3.5 →", que vai direto à visão "Entradas" do estoque. Sem quadro para quem não tem o módulo ou
  * sem entrada no período. */
 export function StockEntryModule({ workId, state, ctx }: { workId: string; state: PanelState<StockEntryBlock>; ctx: ExtrasPanelContext }) {
   if (state.status === 'absent') return null;
@@ -266,12 +266,12 @@ export function StockEntryModule({ workId, state, ctx }: { workId: string; state
       <div className="dsh-mod-h">
         <h3 id="dash-entradas-de-nota">
           <span className="n" aria-hidden>
-            2.5
+            3.5
           </span>
           Entradas de nota
           {subtitle && <span className="sub">{subtitle}</span>}
         </h3>
-        <Link href={`${workPath(workId, 'estoque')}?ver=entradas`}>Abrir aba 2.5 →</Link>
+        <Link href={`${workPath(workId, 'estoque')}?ver=entradas`}>Abrir aba 3.5 →</Link>
       </div>
       {state.status === 'loading' && (
         <div className="dsh-mod-b unavailable" role="status">

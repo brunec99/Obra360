@@ -18,7 +18,7 @@ export const steps: TourStep[] = [
   {
     target: 'work-nav',
     title: 'As abas da obra',
-    body: 'O menu é dividido em grupos numerados. Em "1 · Prazo", as abas seguem o planejamento do macro para a semana: longo prazo (1.1), médio prazo (1.2) e curto prazo (1.3), mais o Quadro de Restrições (1.4). Depois vêm "2 · Controles de obra" (2.1 a 2.3) e "3 · SST" (3.1 e 3.2). Abaixo deles, em Apoio, ficam o modelo federado, os arquivos IFC, as dívidas, as integrações e as configurações da obra.',
+    body: 'O menu é dividido em grupos numerados. Em "1 · Prazo", as abas seguem o planejamento do macro para a semana: longo prazo (1.1), médio prazo (1.2) e curto prazo (1.3), mais o Quadro de Restrições (1.4). Depois vêm "2 · Custo" (2.1), "3 · Controles de obra" (3.1 a 3.6) e "4 · SST" (4.1 e 4.2). Abaixo deles, em Apoio, ficam o modelo federado, os arquivos IFC, as dívidas, as integrações e as configurações da obra.',
   },
   {
     target: 'modo-reuniao',

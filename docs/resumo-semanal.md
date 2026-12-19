@@ -32,7 +32,7 @@ recomendações. As regras 12 a 20 de 12/11 continuam valendo onde o modelo novo
 2. Só admins com a chave "Resumo semanal" (hoje, só o usuário).
 3. Entram todos os módulos que têm dado: longo prazo e legalização (1.1), médio prazo (1.2), curto prazo (1.3),
    Quadro de Restrições (1.4), terminalidade (2.1), histograma (2.2), produtividade (2.3), Diário de Obra (2.4),
-   estoque (2.5), segurança (3.1), checklist (3.2) e o uso do sistema. Vagões e FVS ficam de fora. Obra sem dado
+   estoque (2.5), segurança (3.1), checklist (3.2) e o uso do sistema (números do menu de 01/12/2026; desde 19/12/2026 o 2.x é 3.x e o 3.x é 4.x). Vagões e FVS ficam de fora. Obra sem dado
    numa seção sai da tabela e entra em "Sem dado de…".
 4. Ordem: frase, oito cartões, "Quem cumpriu a semana", Prazo, Controles de obra, SST, Uso do sistema, atenção.
    Uma tabela por grupo do menu, com até quatro indicadores.
@@ -120,7 +120,7 @@ com os testes, e o modelo antigo continua registrado no Takt Hub.
 
 ## Entradas de nota no resumo (07/12/2026; publicado como V1.22.1)
 
-Regra 15 do modelo "Entrada de nota" da aba 2.5 ([Estoque](estoque.md#entrada-de-nota-07122026)): o resumo ganhou a
+Regra 15 do modelo "Entrada de nota" da aba 2.5 (hoje 3.5; [Estoque](estoque.md#entrada-de-nota-07122026)): o resumo ganhou a
 seção **"Entradas de nota (2.5)"**, em Controles de obra, só com as obras que tiveram entrada de nota na semana
 (registro em `stock_entries`, pelo dia em que a entrada foi registrada). Colunas: Lançadas (o valor no detalhe),
 Divergentes (os fornecedores no detalhe), Falhas (as recusadas pelo Sienge no detalhe) e Emissão → entrada (média de

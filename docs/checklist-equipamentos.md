@@ -2,6 +2,8 @@
 
 > **12/11/2026:** a aba 9 passou a ser a **3.2** e a tela logada deixou de ser aberta a todos: é liberada por pessoa (módulo `checklist`). O QR do operador não muda. O código do operador pelo QR foi publicado em `df1e428`. Ver [Menu numerado e liberações](menu-e-liberacoes-2026-11-12.md).
 
+> **19/12/2026:** com o grupo 2 · Custo no menu, a SST virou o grupo 4 e a 3.2 passou a ser a **4.2**.
+
 Entregue em 11/11/2026, a pedido do usuário ("vamos desenvolver um módulo de checklist diário, semanal e
 mensal de equipamentos"; "checklist permita que o tst edite"). Fica no grupo **SST** do menu, abaixo da
 vistoria de segurança.
@@ -189,7 +191,7 @@ De 23/11/2026:
 - **O local é uma opção do modelo**, e não um campo solto em toda inspeção: "Pedir o nº do equipamento ou o pavimento a quem preenche". Com ela ligada, o campo é obrigatório. Motivo: só assim o sistema sabe que aquele checklist se repete por local.
 - **Com local, o checklist se repete no período, uma vez por local.** Sem isso, o "Rede U (piso a piso)" semanal aceitaria um pavimento só por semana pelo QR. Os demais modelos seguem como antes.
 - **A liberação vale para sempre**, por equipamento (e por local, se o modelo pede): não há "liberar de novo" a não ser excluindo a inspeção.
-- **Quem recebe o aviso são os TSTs com a obra** (`profiles.tst` e a obra em `work_ids`, a mesma lista da aba 3.1), menos quem registrou. Admin que não é TST não recebe. Obra sem TST marcado não avisa ninguém.
+- **Quem recebe o aviso são os TSTs com a obra** (`profiles.tst` e a obra em `work_ids`, a mesma lista da aba 4.1), menos quem registrou. Admin que não é TST não recebe. Obra sem TST marcado não avisa ninguém.
 - **Só a inspeção nova avisa.** Editar uma inspeção e acrescentar uma não conformidade não envia e-mail.
 
 ### Como funciona

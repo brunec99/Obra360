@@ -18,7 +18,7 @@ import {
   enqueueOutboundEmail,
 } from './outbound-email';
 
-/** E-mail "Avisar o Suprimentos" da entrada de nota do Estoque (aba 2.5, regra 9 do modelo de 07/12/2026): quando
+/** E-mail "Avisar o Suprimentos" da entrada de nota do Estoque (aba 3.5, regra 9 do modelo de 07/12/2026): quando
  * a nota bipada não bate com o pedido de compra, "Salvar entrada" fica travado, nada vai ao Sienge, e o botão
  * "Avisar o Suprimentos" grava a divergência (`stock_entries`, situação `divergent`) e chama este aviso. Ele vai
  * para quem tem a obra e a permissão "Aviso de divergência de nota" (`STOCK_ENTRY_NOTICE_PERMISSION`): o
@@ -93,7 +93,7 @@ export interface StockEntryDivergenceInput {
  * a V1.37.2, de 16/12/2026). */
 const OBRA360_FOOTER = 'Obra 360 · ATR Incorporadora — mensagem automática, não responda.';
 const RULE =
-  'Aviso automático da entrada de nota do Estoque (aba 2.5): sai quando o almoxarife toca em "Avisar o Suprimentos" numa nota que não bate com o pedido de compra. Vai para quem tem a obra e a permissão "Aviso de divergência de nota".';
+  'Aviso automático da entrada de nota do Estoque (aba 3.5): sai quando o almoxarife toca em "Avisar o Suprimentos" numa nota que não bate com o pedido de compra. Vai para quem tem a obra e a permissão "Aviso de divergência de nota".';
 
 const HEAD = '#0a364d';
 const MUTED = '#59738a';

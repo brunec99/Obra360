@@ -483,6 +483,30 @@ test('Estoque (30/11/2026): liberado por pessoa, com tela, APIs e folha de etiqu
   assert.deepEqual(normalizeModules(['checklist', 'estoque', 'diario']), ['diario', 'estoque', 'checklist']);
 });
 
+test('Controle de custos (19/12/2026): aba 2.1, liberada por pessoa, com tela e APIs', () => {
+  const nobody = { developer: false, modules: [] };
+  const custos = { developer: false, modules: ['custos'] };
+  assert.ok((RESTRICTED_SECTIONS as readonly string[]).includes('custos'));
+  assert.equal(grantableSection('custos'), true);
+  assert.equal(MODULES.find(m => m.section === 'custos')?.label, 'Controle de custos');
+  assert.equal(hasSectionAccess('custos', nobody), false);
+  assert.equal(hasSectionAccess('custos', custos), true);
+  assert.equal(hasSectionAccess('custos', { developer: true, modules: [] }), true);
+  assert.equal(restrictedPageRedirect('/obras/obra-1/custos'), '/obras/obra-1/dashboard');
+  assert.equal(restrictedSectionOf('/obras/obra-1/custos'), 'custos');
+  for (const path of ['/api/custos', '/api/custos/obra', '/api/custos/sienge']) {
+    assert.equal(isRestrictedApi(path), true, path);
+    assert.deepEqual(sectionsForApi(path), ['custos'], path);
+    assert.equal(hasApiAccess(path, custos), true, path);
+    assert.equal(hasApiAccess(path, nobody), false, path);
+    // Ter o longo prazo (de onde vem a visão Custos da Linha de Balanço) não abre o Controle de custos.
+    assert.equal(hasApiAccess(path, { developer: false, modules: ['longo-prazo'] }), false, path);
+  }
+  assert.equal(isRestrictedApi('/api/custosx'), false);
+  // Na grade de usuários, a coluna fica entre Quadro de Restrições (1.4) e Terminalidade (3.1), na ordem do menu.
+  assert.deepEqual(normalizeModules(['terminalidade', 'custos', 'restricoes']), ['restricoes', 'custos', 'terminalidade']);
+});
+
 test('Suprimentos (15/12/2026, antes Compras): a chave segue `compras`; as APIs são /api/suprimentos, e o longo prazo abre só a da obra', () => {
   const nobody = { developer: false, modules: [] };
   const compras = { developer: false, modules: ['compras'] };

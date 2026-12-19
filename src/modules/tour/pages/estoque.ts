@@ -1,6 +1,6 @@
 import type { TourStep } from '../tours';
 
-/** Tour da aba 2.5, Estoque (30/11/2026, modelo aprovado "Estoque"; reescrito no mesmo dia, quando a posição
+/** Tour da aba 3.5, Estoque (30/11/2026, modelo aprovado "Estoque"; reescrito no mesmo dia, quando a posição
  * passou a vir sempre do Sienge). Os alvos ficam na tela do estoque (`src/modules/estoque/`): o alternador das
  * visões (`stock-views`), a linha "Lido do Sienge às…" ou, quando a leitura falha, o aviso com o motivo
  * (`stock-source`, nos dois casos), os cartões (`stock-cards`), os filtros da tabela da posição
@@ -18,7 +18,7 @@ import type { TourStep } from '../tours';
  * para todos que têm o módulo). Textos curtos pelo mesmo motivo dos cartões. */
 export const steps: TourStep[] = [
   {
-    title: 'Aba 2.5 · Estoque',
+    title: 'Aba 3.5 · Estoque',
     body: 'O almoxarifado da obra, com a posição lida do Sienge: saldo e custo médio de cada insumo são os do centro de custo da obra, e o Obra 360 não guarda saldo próprio. A entrada é pela nota fiscal ("Entrada de nota") e a saída pode ser bipada ("Bipar saída"): as duas são lançadas no Sienge. Aqui ficam também o mínimo por obra, os códigos de barras e as análises.',
   },
   {

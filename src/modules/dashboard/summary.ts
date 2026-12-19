@@ -6,10 +6,10 @@ import type { KpiCard, PanelSummary, Segment } from './model';
  * vencidas); a da frase segue a leitura da obra (semana, avanço, frentes, plano do mês, terminalidade).
  *
  * 12/11/2026 (modelo "Dashboards completos e resumo semanal", regra 9): até nove cartões, em duas linhas.
- * Entram "Efetivo médio" (`efetivo`, aba 2.2), "Cards vencidos" (`cards`, aba 1.4) e "Segurança em aberto"
- * (`seguranca`, aba 3.1), depois dos seis de antes; a frase ganha só a oração do efetivo, no fim.
+ * Entram "Efetivo médio" (`efetivo`, aba 3.2), "Cards vencidos" (`cards`, aba 1.4) e "Segurança em aberto"
+ * (`seguranca`, aba 4.1), depois dos seis de antes; a frase ganha só a oração do efetivo, no fim.
  * `restricoes` continua sendo o cartão das restrições dos vagões; o do Kanban é `cards`.
- * 01/12/2026: o Diário de Obra (2.4) entrou como quadro, sem cartão nem oração: o topo fica nos nove cartões. */
+ * 01/12/2026: o Diário de Obra (3.4) entrou como quadro, sem cartão nem oração: o topo fica nos nove cartões. */
 export type SummaryKey = 'curto' | 'longo' | 'takt' | 'medio' | 'terminalidade' | 'restricoes' | 'efetivo' | 'cards' | 'seguranca';
 const KPI_ORDER: SummaryKey[] = ['curto', 'longo', 'takt', 'medio', 'terminalidade', 'restricoes', 'efetivo', 'cards', 'seguranca'];
 const SENTENCE_ORDER: SummaryKey[] = ['curto', 'longo', 'takt', 'restricoes', 'medio', 'terminalidade', 'efetivo'];

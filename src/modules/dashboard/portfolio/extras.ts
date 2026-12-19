@@ -7,6 +7,7 @@ import type { DashboardPeriod } from '../period';
 import type {
   ChecklistBlock,
   CostBlock,
+  CostControlBlock,
   DailyBlock,
   DashboardExtrasResponse,
   ExtrasCell,
@@ -43,23 +44,26 @@ import type {
 } from './types';
 
 /** Quadros de 12/11/2026 no Dashboard geral (modelo aprovado "Dashboards completos e resumo semanal", regras 1 a
- * 11): Linha de Balanço e legalização (1.1), Quadro de Restrições (1.4), histograma (2.2), produtividade (2.3) e
- * checklist de equipamentos (3.2). Os blocos chegam prontos de `GET /api/dashboard/extras` para o período (a
+ * 11): Linha de Balanço e legalização (1.1), Quadro de Restrições (1.4), histograma (3.2), produtividade (3.3) e
+ * checklist de equipamentos (4.2). Os blocos chegam prontos de `GET /api/dashboard/extras` para o período (a
  * legalização, do planejamento já carregado); aqui fica o que o geral faz com eles: o estado de cada quadro na
  * obra, os totais, as faixas de cor, os serviços medidos em mais de uma obra, os responsáveis com mais cards
  * vencidos, os dois cartões novos e a oração do efetivo na frase. Tudo puro; a tela (`use-portfolio-data.ts`) e
  * o servidor da Claudia (`compose.ts`) usam igual.
  *
  * Desde 01/12/2026 (premissa do usuário: "adicione ao dashboard geral TODOS os campos que existam"): o Diário de
- * Obra (2.4) entra como os demais módulos da rota, e histograma, produtividade e diário ganham as listas
+ * Obra (3.4) entra como os demais módulos da rota, e histograma, produtividade e diário ganham as listas
  * completas somando as obras (série do efetivo, empresas, funções, serviços medidos, empreiteiros, serviços a
- * medir, ocorrências e equipamentos por tipo). Desde 03/12/2026, a lista de presença (2.2, `presenca`) também,
- * com a soma das obras em `presencePortfolioOf` (`../presence-panel.ts`). */
+ * medir, ocorrências e equipamentos por tipo). Desde 03/12/2026, a lista de presença (3.2, `presenca`) também,
+ * com a soma das obras em `presencePortfolioOf` (`../presence-panel.ts`). Desde 19/12/2026, o controle de custos (2.1,
+ * `controle-custos`): a última foto semanal de cada obra, com a soma em `costControlPortfolioOf`
+ * (`../cost-control-block.ts`); a célula só vem para quem tem o módulo `custos`. */
 
 /** Os módulos que dependem da rota dos quadros novos (o `balanco` também lê o planejamento). */
 export const EXTRA_ROUTE_MODULES: PortfolioModule[] = [
   'balanco',
   'custo',
+  'controle-custos',
   'restricoes',
   'histograma',
   'presenca',
@@ -82,6 +86,7 @@ export interface ExtraSources {
   checklist: PortfolioSource<ChecklistBlock>;
   daily: PortfolioSource<DailyBlock>;
   cost: PortfolioSource<CostBlock>;
+  costControl: PortfolioSource<CostControlBlock>;
   presence: PortfolioSource<PresenceBlock>;
   reasons: Partial<Record<PortfolioModule, string>>;
 }
@@ -93,6 +98,7 @@ export const HIDDEN_EXTRAS: ExtraSources = {
   checklist: { status: 'hidden' },
   daily: { status: 'hidden' },
   cost: { status: 'hidden' },
+  costControl: { status: 'hidden' },
   presence: { status: 'hidden' },
   reasons: {},
 };
@@ -100,6 +106,7 @@ export const HIDDEN_EXTRAS: ExtraSources = {
 const UNAVAILABLE_REASON: Partial<Record<PortfolioModule, string>> = {
   balanco: 'A Linha de Balanço não está disponível neste ambiente.',
   custo: 'O custo da Linha de Balanço não está disponível neste ambiente.',
+  'controle-custos': 'O controle de custos não está disponível neste ambiente.',
   restricoes: 'O Quadro de Restrições não está disponível neste ambiente.',
   histograma: 'O histograma não está disponível neste ambiente.',
   produtividade: 'O controle de produtividade não está disponível neste ambiente.',
@@ -153,6 +160,7 @@ export function extraSources({ state, entry, inPeriod, shown, legalization }: Ex
     checklist: pick('checklist', e => e.checklist),
     daily: pick('diario', e => e.daily),
     cost: pick('custo', e => e.cost),
+    costControl: pick('controle-custos', e => e.costControl),
     presence: pick('presenca', e => e.presence),
     reasons,
   };
@@ -484,7 +492,7 @@ export function crewSeriesOf(rows: readonly PortfolioRow[]): PortfolioCrewSeries
 }
 
 /** Empresas (ou funções) do histograma somando as obras, pareadas por `headcountKey` (sem acento nem caixa), como
- * a aba 2.2 junta as grafias. Média por dia = soma das médias de cada obra nos dias em que esteve; pico = o maior
+ * a aba 3.2 junta as grafias. Média por dia = soma das médias de cada obra nos dias em que esteve; pico = o maior
  * efetivo num dia numa obra só. Todas, da que tem mais homens-dia para a que tem menos. */
 function crewRankOf(rows: readonly PortfolioRow[], items: (block: HeadcountBlock) => readonly HeadcountRankItem[]): PortfolioCrewRank {
   type Cell = PortfolioCrewRank['rows'][number]['byWork'][number];

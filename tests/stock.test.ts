@@ -26,7 +26,7 @@ import {
   type StockSiengeBalance,
 } from '../src/domain/stock';
 
-/** Aba 2.5, Estoque (30/11/2026): as contas do domínio — custo médio ponderado, posição, análises e a
+/** Aba 3.5, Estoque (30/11/2026): as contas do domínio — custo médio ponderado, posição, análises e a
  * matriz do Dashboard geral. */
 
 const W = 'obra-1';

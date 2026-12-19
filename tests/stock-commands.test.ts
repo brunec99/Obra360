@@ -30,7 +30,7 @@ import {
   stockSearchFilter,
 } from '../src/infrastructure/repositories/supabase/stock-repository';
 
-/** Aba 2.5, Estoque (30/11/2026): forma e regras dos comandos, o que a tela aplica depois de gravar e a
+/** Aba 3.5, Estoque (30/11/2026): forma e regras dos comandos, o que a tela aplica depois de gravar e a
  * conversão das linhas do banco. */
 
 const W = 'obra-1';

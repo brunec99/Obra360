@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ACCESS_SCREENS,
+  accessScreen,
   deviceOfUserAgent,
   formatDuration,
   formatDurationLong,
   previousRange,
   relativeMoment,
   resolveAccessPeriod,
+  screenLabel,
   screenOfPath,
   sessionRange,
   type AccessPayload,
@@ -34,13 +36,18 @@ test('o endereço diz a tela e a obra; impressão e rotas desconhecidas não con
   assert.deepEqual(screenOfPath('/obras/w-1/configuracoes'), { screen: 'configuracoes', workId: 'w-1', field: false });
   assert.deepEqual(screenOfPath('/campo/seguranca', 'w-2'), { screen: 'seguranca', workId: 'w-2', field: true });
   assert.deepEqual(screenOfPath('/campo/terminalidade'), { screen: 'terminalidade', workId: null, field: true });
-  // 24/11/2026: Diário de Obra (2.4), com modo de campo.
+  // 24/11/2026: Diário de Obra (3.4), com modo de campo.
   assert.deepEqual(screenOfPath('/obras/w-1/diario'), { screen: 'diario', workId: 'w-1', field: false });
   assert.deepEqual(screenOfPath('/campo/diario', 'w-2'), { screen: 'diario', workId: 'w-2', field: true });
-  // 30/11/2026: Estoque (2.5), sem modo de campo; a aba Estoque do Dashboard geral conta como Dashboard geral.
+  // 30/11/2026: Estoque (3.5), sem modo de campo; a aba Estoque do Dashboard geral conta como Dashboard geral.
   assert.deepEqual(screenOfPath('/obras/w-1/estoque'), { screen: 'estoque', workId: 'w-1', field: false });
   assert.equal(screenOfPath('/campo/estoque', 'w-2'), null);
   assert.deepEqual(screenOfPath('/dashboard/estoque'), { screen: 'dashboard-geral', workId: null, field: false });
+  // 19/12/2026: Controle de custos (2.1), o grupo 2 · Custo do menu, sem modo de campo.
+  assert.deepEqual(screenOfPath('/obras/w-1/custos'), { screen: 'custos', workId: 'w-1', field: false });
+  assert.equal(screenOfPath('/campo/custos', 'w-2'), null);
+  assert.equal(screenLabel('custos'), '2.1 Controle de custos');
+  assert.equal(accessScreen('custos').group, 'custo');
   // 09/12/2026: a aba Compras conta no módulo `compras`, para a aba Acessos medir quem usa o módulo. Desde 15/12/2026
   // a aba é Suprimentos (cronograma de suprimentos); o endereço antigo, que redireciona, conta na mesma tela.
   assert.deepEqual(screenOfPath('/dashboard/suprimentos'), { screen: 'compras', workId: null, field: false });
@@ -202,7 +209,7 @@ test('cartões, frase e quem está no sistema agora', () => {
   );
   assert.equal(
     view.sentence.map(s => s.text).join(''),
-    '3 de 6 pessoas entraram no Obra 360 nos últimos 7 dias e somaram 3 h 20 min de uso ativo. O módulo com mais tempo foi 1.3 Curto prazo (35%), seguido de 3.1 Vistoria de segurança (25%). 3 pessoas não entraram; 1 delas nunca entrou.',
+    '3 de 6 pessoas entraram no Obra 360 nos últimos 7 dias e somaram 3 h 20 min de uso ativo. O módulo com mais tempo foi 1.3 Curto prazo (35%), seguido de 4.1 Vistoria de segurança (25%). 3 pessoas não entraram; 1 delas nunca entrou.',
   );
 });
 
@@ -227,7 +234,7 @@ test('tabela por pessoa: quem entrou por tempo, depois quem não entrou e por fi
     [
       ['1.3 Curto prazo', 70],
       ['1.4 Quadro de Restrições', 20],
-      ['2.2 Histograma', 10],
+      ['3.2 Histograma', 10],
     ],
   );
   assert.equal(carla.groups.find(g => g.group === 'prazo')?.seconds, 90 * 60);
@@ -237,7 +244,7 @@ test('tabela por pessoa: quem entrou por tempo, depois quem não entrou e por fi
   assert.equal(renata.roleLabel, 'TST');
   assert.equal(renata.topScreens[0].fieldShare, 1);
   assert.deepEqual(renata.devices, { desktop: 0, mobile: 70 * 60 });
-  assert.equal(renata.last?.where, '3.1 Vistoria de segurança (campo)');
+  assert.equal(renata.last?.where, '4.1 Vistoria de segurança (campo)');
   assert.equal(view.people[2].worksLabel, 'todas as obras');
   const otavio = view.people[3];
   assert.deepEqual([otavio.active, otavio.never, otavio.last?.source], [false, false, 'usage']);
@@ -338,7 +345,7 @@ test('detalhe da pessoa: sessões da mais recente para a mais antiga, com obras 
     ],
   );
   const field = personDetail(payload(), {}, 'renata');
-  assert.equal(field.sessions[0].works[0].screens[0].label, '3.1 Vistoria de segurança (campo)');
+  assert.equal(field.sessions[0].works[0].screens[0].label, '4.1 Vistoria de segurança (campo)');
   assert.deepEqual(field.sessions[0].devices, ['mobile']);
 });
 

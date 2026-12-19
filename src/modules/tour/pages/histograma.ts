@@ -7,7 +7,7 @@ import type { TourStep } from '../tours';
  * papel consulta, porque o alvo não está na tela. */
 export const steps: TourStep[] = [
   {
-    title: 'Aba 2.2 · Histograma de mão de obra',
+    title: 'Aba 3.2 · Histograma de mão de obra',
     body: 'O efetivo de cada dia, por empresa e função, no lugar da planilha "ATR Histograma". Desde 04/12/2026 ele entra só pela lista de presença: o almoxarife marca quem está na obra em cada turno e copia a lista para o grupo da obra.',
   },
   {
@@ -43,7 +43,7 @@ export const steps: TourStep[] = [
   {
     target: 'headcount-day',
     title: 'Efetivo do dia',
-    body: 'O dia escolhido na lista de presença, por empresa, função e quantidade. Só para ver: é o que a lista copiada escreveu e a mão de obra do Diário de Obra (2.4). Para mudar, corrija a lista e copie de novo.',
+    body: 'O dia escolhido na lista de presença, por empresa, função e quantidade. Só para ver: é o que a lista copiada escreveu e a mão de obra do Diário de Obra (3.4). Para mudar, corrija a lista e copie de novo.',
   },
   {
     target: 'headcount-chart',

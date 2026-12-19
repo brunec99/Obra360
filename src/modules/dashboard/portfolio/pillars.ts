@@ -21,8 +21,8 @@ import type { PillarCell, PillarKey, PortfolioPillars, PortfolioRow, PortfolioTo
  * - Qualidade: a terminalidade (pendências em aberto e abertas/resolvidas no período), crítico quando o em aberto
  *   cresceu no período, como o quadro da terminalidade pinta a variação. A FVS ainda não está no Obra 360 e, por pedido do
  *   usuário (01/12/2026), não ganha marcador na tela.
- * - SST: apontamentos em aberto, há mais de 7 dias e com risco de morte (segurança, aba 3.1) e checklists vencidos
- *   hoje (aba 3.2); crítico com qualquer um dos três últimos, como os quadros de origem pintam.
+ * - SST: apontamentos em aberto, há mais de 7 dias e com risco de morte (segurança, aba 4.1) e checklists vencidos
+ *   hoje (aba 4.2); crítico com qualquer um dos três últimos, como os quadros de origem pintam.
  *
  * Pilar sem nenhum módulo mostrado (sem acesso ou desmarcado) ou sem dado em nenhuma obra fica fora; obra sem dado
  * do pilar mostra "—". Puro. */

@@ -13,7 +13,7 @@ import { Callout, Empty, StatCard } from '@/modules/planejamento/ui';
 import { AbcBoard, Board, ValueBars, WeeksChart, WeeksLegend, weeksInThousands } from './analysis-charts';
 import { BADGE_TONE, Segmented, type StockViewProps } from './stock-ui';
 
-/** Visão Análises da aba 2.5 (modelo aprovado): quanto há, quanto vale e para onde está indo. Tudo vem de
+/** Visão Análises da aba 3.5 (modelo aprovado): quanto há, quanto vale e para onde está indo. Tudo vem de
  * `stockAnalysis` do domínio: posição, valor, curva ABC e parados são de hoje (saldo × custo médio do
  * Sienge); entradas, saídas e cobertura são do período escolhido, dentro dos `STOCK_MOVEMENT_WINDOW_DAYS`
  * dias de movimentos lidos. O Sienge não informa quem retirou: o quadro das saídas agrupa pelo tipo de

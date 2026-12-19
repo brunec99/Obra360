@@ -30,7 +30,7 @@ export interface HeadcountData {
   entries: HeadcountEntry[];
 }
 
-/** `sentDiaryDays`: dias cujo Diário de Obra (2.4) já foi enviado ao Sienge; a tela avisa ao editar esses dias. */
+/** `sentDiaryDays`: dias cujo Diário de Obra (3.4) já foi enviado ao Sienge; a tela avisa ao editar esses dias. */
 export type HeadcountResponse = ({ available: true; canEdit: boolean; sentDiaryDays?: string[] } & HeadcountData) | { available: false };
 
 export const HEADCOUNT_LIMITS = { name: 80, note: 300, quantity: 500 } as const;

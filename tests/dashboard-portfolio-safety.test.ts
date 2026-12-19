@@ -318,12 +318,13 @@ test('tipos com mais apontamentos no período, somando as obras pelo id (regra 7
 test('a segurança é um dos quatorze quadros, do geral e da aba 0 (regra 2 de 06/11, regra 1 de 12/11)', () => {
   assert.deepEqual(moduleInfo('seguranca'), {
     id: 'seguranca',
-    number: '3.1',
+    number: '4.1',
     label: 'Segurança do trabalho',
     section: 'seguranca',
     path: 'seguranca',
   });
-  assert.equal(DASHBOARD_MODULES.length, 14);
+  // 15 desde 19/12/2026: o controle de custos (2.1).
+  assert.equal(DASHBOARD_MODULES.length, 15);
   assert.ok(DASHBOARD_MODULES.some(m => m.id === 'seguranca'));
   assert.deepEqual([...(parsePortfolioParams({ quadros: 'seguranca,curto-prazo,xyz' }).modules ?? [])], ['seguranca', 'curto-prazo']);
 });

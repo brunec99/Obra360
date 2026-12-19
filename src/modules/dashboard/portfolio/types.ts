@@ -4,9 +4,11 @@ import type { LongTermPlanDocument } from '@/domain/long-term-plan';
 import type { SafetyItem, SafetyType } from '@/domain/safety';
 import type { TerminalityData } from '@/domain/terminality';
 import type { DailyEquipmentStatus, DailyShiftKey, DailyWeather } from '@/domain/daily-report';
+import type { CostControlPortfolio } from '../cost-control-block';
 import type {
   ChecklistBlock,
   CostBlock,
+  CostControlBlock,
   DailyBlock,
   HeadcountBlock,
   LegalizationBlock,
@@ -171,12 +173,15 @@ export interface PortfolioRow {
   headcount?: HeadcountBlock;
   production?: ProductionBlock;
   checklist?: ChecklistBlock;
-  /** Diário de Obra (2.4), desde 01/12/2026 (premissa do usuário: todo dado no Dashboard geral). */
+  /** Diário de Obra (3.4), desde 01/12/2026 (premissa do usuário: todo dado no Dashboard geral). */
   daily?: DailyBlock;
   /** Custo (1.1, visão Custos da Linha de Balanço), desde 01/12/2026 (pedido "prazo, custo, qualidade e SST"). Os
    * reais (`money`) não vêm para o papel consulta. */
   cost?: CostBlock;
-  /** Lista de presença (2.2), desde 03/12/2026 (premissa do usuário: todo dado no Dashboard geral). */
+  /** Controle de custos (2.1), desde 19/12/2026: a última foto semanal da obra até o fim do período, só para quem tem
+   * o módulo `custos` (sem ele a rota nem manda a célula, e o campo fica ausente). */
+  costControl?: CostControlBlock;
+  /** Lista de presença (3.2), desde 03/12/2026 (premissa do usuário: todo dado no Dashboard geral). */
   presence?: PresenceBlock;
   /** Empreiteiros ligados ao Hub (10/12/2026, pendência C5 da etapa 1): empresas do cadastro "Empreiteiros e equipes"
    * sem mão de obra própria e, delas, as ligadas ao empreiteiro do portal; retrato de hoje, da rota do geral. Ausente =
@@ -230,7 +235,7 @@ export interface PortfolioTotals {
      * entre todas, na obra `oldestWork`; a média pondera pelos finalizados de cada obra. */
     death: PortfolioSafetyDeath & { works: number; oldestWork?: PortfolioWork };
   };
-  /** Histograma (2.2): o efetivo médio das obras somado e os dias úteis lançados sobre os esperados. */
+  /** Histograma (3.2): o efetivo médio das obras somado e os dias úteis lançados sobre os esperados. */
   headcount: {
     works: number;
     /** Soma do efetivo médio por dia útil de cada obra. */
@@ -245,7 +250,7 @@ export interface PortfolioTotals {
     /** Linhas do período com "Observação" preenchida, somando as obras (01/12/2026). */
     notes: number;
   };
-  /** Produtividade (2.3): a parcela medida é ponderada pelas linhas (Σ medidas ÷ Σ linhas). */
+  /** Produtividade (3.3): a parcela medida é ponderada pelas linhas (Σ medidas ÷ Σ linhas). */
   production: {
     works: number;
     entries: number;
@@ -285,7 +290,7 @@ export interface PortfolioTotals {
     legalizationWorks: number;
     legalizationLate: number;
   };
-  /** Checklist de equipamentos (3.2): devidos e vencidos são os de hoje. */
+  /** Checklist de equipamentos (4.2): devidos e vencidos são os de hoje. */
   checklist: {
     works: number;
     equipment: number;
@@ -317,7 +322,7 @@ export interface PortfolioTotals {
     /** Obras com o bloco e nenhum pacote com custo apropriado. */
     withoutCost: PortfolioWork[];
   };
-  /** Diário de Obra (2.4), 01/12/2026: tudo somado entre as obras; os dias com diário são Σ/Σ, como no histograma. */
+  /** Diário de Obra (3.4), 01/12/2026: tudo somado entre as obras; os dias com diário são Σ/Σ, como no histograma. */
   daily: {
     works: number;
     reports: number;
@@ -560,8 +565,10 @@ export interface PortfolioData {
   dailyEquipment: PortfolioDailyEquipment;
   /** Mão de obra no Sienge (14/12/2026): as empresas de fora e as do coringa, somando as obras. */
   dailyCrew: PortfolioDailyCrew;
-  /** Lista de presença (2.2), desde 03/12/2026: as contas somando as obras e TODAS as linhas de cada obra. */
+  /** Lista de presença (3.2), desde 03/12/2026: as contas somando as obras e TODAS as linhas de cada obra. */
   presence: PortfolioPresence;
+  /** Controle de custos (2.1), desde 19/12/2026: as somas das obras com foto e as com medição velha ou estouro. */
+  costControl: CostControlPortfolio;
   /** Por módulo, as obras do período sem dado dele ("Sem plano de longo prazo: …"). */
   noData: Record<PortfolioModule, PortfolioWork[]>;
 }

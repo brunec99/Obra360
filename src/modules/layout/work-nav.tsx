@@ -8,12 +8,13 @@ import { hasSectionAccess } from '@/application/module-access';
 import { workPath } from '@/shared/format';
 import { FVS_URL } from '@/domain/fvs';
 
-/** As telas da obra e o menu (12/11/2026, a pedido do usuário): o dashboard (0) no topo e três grupos
- * numerados — 1 Prazo, 2 Controles de obra (até o 2.5, Estoque, de 30/11/2026, e o 2.6, FVS, link para o sistema à parte, de
- * 01/12/2026), 3 SST —, com as telas em 1.1, 1.2 … 3.2. `number` é esse
- * código: aparece no menu, na faixa do celular e no cabeçalho de cada tela ("Aba 1.3"). Até 11/11/2026 as
- * abas tinham número corrido (1 longo, 2 vagões, 3 médio, 4 curto, 5 terminalidade, 6 segurança, 7
- * histograma, 8 produtividade, 9 checklist); comentários e documentos antigos ainda usam esses números.
+/** As telas da obra e o menu (12/11/2026, a pedido do usuário): o dashboard (0) no topo e os grupos numerados —
+ * 1 Prazo, 2 Custo (desde 19/12/2026, com o 2.1, Controle de custos), 3 Controles de obra (até o 3.5, Estoque, de
+ * 30/11/2026, e o 3.6, FVS, link para o sistema à parte, de 01/12/2026), 4 SST —, com as telas em 1.1, 1.2 … 4.2.
+ * `number` é esse código: aparece no menu, na faixa do celular e no cabeçalho de cada tela ("Aba 1.3"). Até
+ * 11/11/2026 as abas tinham número corrido (1 longo, 2 vagões, 3 médio, 4 curto, 5 terminalidade, 6 segurança, 7
+ * histograma, 8 produtividade, 9 checklist); comentários e documentos antigos ainda usam esses números. Até
+ * 18/12/2026, antes do grupo Custo, os Controles de obra eram o grupo 2 (2.1 a 2.6) e a SST, o 3 (3.1 e 3.2).
  * O planejamento de vagão (antiga aba 2) saiu do menu (`menu: false`): abre por dentro do longo prazo e
  * leva o código dele. O Quadro de Restrições (1.4) é o Kanban que era a "Lista de pendência" da aba 2. */
 export const WORK_TABS = [
@@ -69,10 +70,19 @@ export const WORK_TABS = [
     label: 'Quadro de Restrições',
     hint: 'Kanban · Prazos · Conversa',
   },
+  // 19/12/2026: orçado, realizado e tendência de cada pacote da Linha de Balanço, com o Sienge. Liberado por pessoa.
+  {
+    section: 'custos',
+    group: 'custo',
+    number: '2.1',
+    short: 'Custos',
+    label: 'Controle de custos',
+    hint: 'Orçado · Realizado · Tendência',
+  },
   {
     section: 'terminalidade',
     group: 'controles',
-    number: '2.1',
+    number: '3.1',
     short: 'Terminalidade',
     label: 'Terminalidade',
     hint: 'Pendências por apartamento · Fotos',
@@ -80,7 +90,7 @@ export const WORK_TABS = [
   {
     section: 'histograma',
     group: 'controles',
-    number: '2.2',
+    number: '3.2',
     short: 'Histograma',
     label: 'Histograma de mão de obra',
     hint: 'Efetivo diário · Empresa · Função',
@@ -88,7 +98,7 @@ export const WORK_TABS = [
   {
     section: 'produtividade',
     group: 'controles',
-    number: '2.3',
+    number: '3.3',
     short: 'Produtividade',
     label: 'Controle de produtividade',
     hint: 'Serviço · Equipe · Produção por homem-dia',
@@ -97,7 +107,7 @@ export const WORK_TABS = [
   {
     section: 'diario',
     group: 'controles',
-    number: '2.4',
+    number: '3.4',
     short: 'Diário',
     label: 'Diário de Obra',
     hint: 'Clima · Atividades · Envio ao Sienge',
@@ -106,7 +116,7 @@ export const WORK_TABS = [
   {
     section: 'estoque',
     group: 'controles',
-    number: '2.5',
+    number: '3.5',
     short: 'Estoque',
     label: 'Estoque',
     hint: 'Almoxarifado · Saldo do Sienge · Análises',
@@ -115,7 +125,7 @@ export const WORK_TABS = [
   {
     section: 'seguranca',
     group: 'sst',
-    number: '3.1',
+    number: '4.1',
     short: 'Segurança',
     label: 'Segurança do trabalho',
     nav: 'Vistoria de segurança',
@@ -124,27 +134,28 @@ export const WORK_TABS = [
   {
     section: 'checklist',
     group: 'sst',
-    number: '3.2',
+    number: '4.2',
     short: 'Checklist',
     label: 'Checklist de equipamentos',
     hint: 'Diário · Semanal · Mensal',
   },
 ] as const;
 
-/** Grupos do menu da obra: o dashboard sozinho no topo, depois os três grupos numerados. */
+/** Grupos do menu da obra: o dashboard sozinho no topo, depois os quatro grupos numerados (o Custo, 2, desde 19/12/2026). */
 export const WORK_GROUPS = [
   { id: 'geral', number: null, label: null },
   { id: 'prazo', number: 1, label: 'Prazo' },
-  { id: 'controles', number: 2, label: 'Controles de obra' },
-  { id: 'sst', number: 3, label: 'SST' },
+  { id: 'custo', number: 2, label: 'Custo' },
+  { id: 'controles', number: 3, label: 'Controles de obra' },
+  { id: 'sst', number: 4, label: 'SST' },
 ] as const;
 
 /** A FVS (01/12/2026): o sistema de Fichas de Verificação de Serviço fica à parte, no Hub de Engenharia do Thiago, com
- * o mesmo login do Portal. O item fecha o grupo 2 · Controles de obra e abre a FVS numa aba nova; quem usou a FVS
+ * o mesmo login do Portal. O item fecha o grupo 3 · Controles de obra e abre a FVS numa aba nova; quem usou a FVS
  * há pouco naquele navegador entra direto, quem não usou passa pelo Portal. Fica visível a todos: a liberação por
  * pessoa da FVS é do Portal, não do Obra 360. Não é uma aba do Obra 360 (fora de WORK_TABS, sem rota nem
- * cabeçalho "Aba 2.6"). */
-export const FVS_ITEM = { number: '2.6', label: 'FVS', hint: 'Fichas · NCs · PQT', href: FVS_URL } as const;
+ * cabeçalho "Aba 3.6"). */
+export const FVS_ITEM = { number: '3.6', label: 'FVS', hint: 'Fichas · NCs · PQT', href: FVS_URL } as const;
 
 /** Telas de apoio: alimentam as abas, mas não são um nível de planejamento. */
 export const SUPPORT = [
@@ -190,7 +201,7 @@ export function PortfolioLink() {
 }
 
 /** Empresas da lista de presença sem ligação com o Sienge (14/12/2026, regra 6 do modelo "empresa sem ligação"): o
- * número âmbar no item 2.4, só para o administrador (é ele quem liga, no Diário de Obra → "Ligações com o Sienge"). O
+ * número âmbar no item 3.4, só para o administrador (é ele quem liga, no Diário de Obra → "Ligações com o Sienge"). O
  * agendador do servidor mantém a contagem; aqui é uma leitura leve por obra e por troca de tela, que a lateral e a
  * faixa do celular dividem (`UNLINKED_REUSE_MS`). O coringa não zera o número; ligar zera. Falha não mostra nada. */
 const UNLINKED_REUSE_MS = 10_000;
@@ -228,7 +239,7 @@ function useUnlinkedCount(workId: string | undefined, enabled: boolean): number 
   return enabled && read && read.workId === workId ? read.count : 0;
 }
 
-/** O número âmbar do item 2.4 (ver `useUnlinkedCount`). */
+/** O número âmbar do item 3.4 (ver `useUnlinkedCount`). */
 function UnlinkedBadge({ count, spaced = true }: { count: number; spaced?: boolean }) {
   if (count <= 0) return null;
   const text = `${count} ${count === 1 ? 'empresa' : 'empresas'} da lista de presença sem ligação com o Sienge`;
@@ -270,7 +281,7 @@ function useWork() {
     isActive: (section: string) => (menu.some(t => t.section === section) ? section === activeSection : isActive(section)),
     tabs: menu,
     support,
-    /** O número do item 2.4 (só o administrador; zero = nada a mostrar). */
+    /** O número do item 3.4 (só o administrador; zero = nada a mostrar). */
     unlinked,
   };
 }

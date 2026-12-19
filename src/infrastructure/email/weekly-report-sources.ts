@@ -45,9 +45,9 @@ import { composeWeeklySummary } from './weekly-summary';
  *   os mesmos passos do `portfolio` da Claudia geral: planejamento, `readPortfolioSources`, `portfolioRange`,
  *   `readDashboardExtras` e `composePortfolio`. Planejamento e fontes são lidos UMA vez para as duas semanas; os
  *   quadros de controles (`readDashboardExtras`), uma vez por semana, porque dependem do intervalo;
- * - `diary`: Diário de Obra (2.4), dias úteis com diário enviado ao Sienge (`daily_reports.status = 'sent'`, o mesmo
+ * - `diary`: Diário de Obra (3.4), dias úteis com diário enviado ao Sienge (`daily_reports.status = 'sent'`, o mesmo
  *   "Enviado" da tela; o envio grava `sent_at` junto e a reabertura limpa os dois);
- * - `stock`: Estoque (2.5), lotes de saída lançados no Sienge (`stock_exits.status = 'sent'`, pela `movement_date`,
+ * - `stock`: Estoque (3.5), lotes de saída lançados no Sienge (`stock_exits.status = 'sent'`, pela `movement_date`,
  *   o dia de Brasília do lançamento) e, só na semana do relatório, os itens abaixo do mínimo pela posição do Sienge;
  * - `entries` (07/12/2026, regra 15 da entrada de nota): as entradas de nota do Estoque, pelo dia de Brasília do
  *   registro (`stock_entries.created_at`, `listStockEntriesForWorks` desde a segunda da semana anterior), só das
@@ -107,7 +107,7 @@ export function weekRange(monday: LocalDate, today: LocalDate): ExtrasRange {
   return { start, end: addDays(start, 5), today };
 }
 
-// ─── Diário de Obra (2.4) ────────────────────────────────────────────────────────────────────────────
+// ─── Diário de Obra (3.4) ────────────────────────────────────────────────────────────────────────────
 
 export interface DiaryRow {
   work_id: string;
@@ -175,7 +175,7 @@ export async function readDiaryRows(
   return { rows, usedBefore: new Set(before.filter(item => item.found).map(item => item.workId)) };
 }
 
-// ─── Estoque (2.5) ───────────────────────────────────────────────────────────────────────────────────
+// ─── Estoque (3.5) ───────────────────────────────────────────────────────────────────────────────────
 
 export interface StockExitRow {
   work_id: string;
@@ -308,7 +308,7 @@ export async function readStockBelowMinimum(
   return new Map(results.filter(item => item !== undefined));
 }
 
-// ─── Entradas de nota (2.5), 07/12/2026 ──────────────────────────────────────────────────────────────
+// ─── Entradas de nota (3.5), 07/12/2026 ──────────────────────────────────────────────────────────────
 
 /** As entradas de nota de cada obra na semana `range` (segunda a sábado), pelo dia de Brasília do registro: só as
  * obras de `workIds` com alguma entrada na semana têm a chave (`stockEntryWeekOf`). Puro. */

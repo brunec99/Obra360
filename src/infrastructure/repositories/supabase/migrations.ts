@@ -483,6 +483,14 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
       'A entrada de nota do módulo 2.5 (Estoque) fica indisponível: não avisa o Suprimentos nem lança a nota no Sienge. Posição, saída bipada, movimentações e análises seguem normais.',
     critical: false,
   },
+  {
+    migration: '0081_cost_control',
+    label: 'Controle de custos: fotos das leituras do Sienge (orçamento atual e parcelas do contas a pagar) por obra e por dia',
+    probe: { kind: 'table', table: 'cost_snapshots' },
+    effect:
+      'A aba 2.1 (Controle de custos) fica indisponível: não lê o Sienge, não grava a foto semanal nem manda o e-mail de segunda-feira. O resto segue normal.',
+    critical: false,
+  },
 ];
 
 export type MigrationStatus = { migration: string; label: string; effect: string; critical: boolean; applied: boolean; detail?: string };

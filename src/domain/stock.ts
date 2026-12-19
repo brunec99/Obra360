@@ -1,4 +1,4 @@
-/** Aba 2.5, Estoque: o almoxarifado da obra. Vive fora do snapshot do planejamento (migrações 0061 e
+/** Aba 3.5, Estoque: o almoxarifado da obra. Vive fora do snapshot do planejamento (migrações 0061 e
  * 0062), com API própria em /api/estoque.
  *
  * Correção de rumo de 30/11/2026 (decisão do dono do produto): A POSIÇÃO DO ESTOQUE VEM SEMPRE DO SIENGE.

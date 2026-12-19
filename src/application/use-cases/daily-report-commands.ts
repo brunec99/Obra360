@@ -25,7 +25,7 @@ import {
 import { cleanHeadcountName, HEADCOUNT_LIMITS, headcountKey, isIsoDate, type HeadcountEntry } from '../../domain/headcount';
 import { isDailyTime, isSiengeUserCodeFormat } from '../../domain/sienge-daily-report';
 
-/** Regras do Diário de Obra (2.4), 24/11/2026. Mesmo desenho do histograma (`headcount-commands.ts`): o
+/** Regras do Diário de Obra (3.4), 24/11/2026. Mesmo desenho do histograma (`headcount-commands.ts`): o
  * comando chega como JSON, `parseDailyReportCommand` confere a forma, `planDailyReportCommand` aplica as
  * regras sobre o que a rota carregou e devolve só o que gravar. Puro, sem banco e sem Sienge: a rota
  * carrega, planeja e aplica. Toda recusa de regra sai como erro com mensagem pronta para o usuário. */

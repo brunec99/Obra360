@@ -3,13 +3,13 @@ import type { SiengeAccount, SiengeDailyMode } from './sienge-account';
 import type { UnlinkedCompany } from './sienge-crew-match';
 import type { SiengeCrewLine } from './sienge-daily-report';
 
-/** Diário de Obra (2.4), 24/11/2026. O diário do dia é preenchido no Obra 360 e enviado ao Sienge pela API
+/** Diário de Obra (3.4), 24/11/2026. O diário do dia é preenchido no Obra 360 e enviado ao Sienge pela API
  * REST `construction-daily-report`, com o botão "Enviar" (decisão do usuário: nada sai sozinho).
  *
  * Decisões que este arquivo fixa:
  * - Um diário por obra e dia (`unique (work_id, report_date)`).
  * - A mão de obra do diário É o histograma do dia (`headcount_entries`): o diário não guarda equipes, lê as
- *   linhas da aba 2.2. Desde 04/12/2026 o diário só LÊ: quem preenche o dia é a lista de presença copiada no
+ *   linhas da aba 3.2. Desde 04/12/2026 o diário só LÊ: quem preenche o dia é a lista de presença copiada no
  *   Histograma, e o envio ao Sienge exige mão de obra no dia (`dailyCrewsBlocking`). Ao Sienge ela vai por
  *   empresa (tipo de equipe), somando as funções.
  * - Depois de enviado, o diário fica travado. O Sienge não tem rota para corrigir clima, jornada,
@@ -231,10 +231,10 @@ export interface DailyReportPlanData {
   localIds: string[];
 }
 
-/** A mão de obra do diário vem da lista de presença do Histograma (2.2), 04/12/2026: sem equipe no dia, o envio ao
+/** A mão de obra do diário vem da lista de presença do Histograma (3.2), 04/12/2026: sem equipe no dia, o envio ao
  * Sienge para com este motivo (a rota de envio e a conferência da tela usam o mesmo texto). */
 export const dailyCrewsMissingMessage = (date: string) =>
-  `Monte e copie a lista de presença de ${formatDay(date, false)} no Histograma (2.2) antes de enviar: a mão de obra do diário vem de lá.`;
+  `Monte e copie a lista de presença de ${formatDay(date, false)} no Histograma (3.2) antes de enviar: a mão de obra do diário vem de lá.`;
 export const dailyCrewsBlocking = (date: string, crews: readonly DailyCrew[]): string | null =>
   crews.some(crew => crew.quantity > 0) ? null : dailyCrewsMissingMessage(date);
 

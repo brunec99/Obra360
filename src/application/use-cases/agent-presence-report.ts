@@ -10,7 +10,7 @@ import {
 import type { AgentToolSpec } from './agent-tools';
 import type { ModuleReportEntry } from './agent-module-reports';
 
-/** `consultar_lista_presenca` (03/12/2026): a Claudia geral lê a lista de presença do Histograma (2.2), pela premissa
+/** `consultar_lista_presenca` (03/12/2026): a Claudia geral lê a lista de presença do Histograma (3.2), pela premissa
  * do usuário de 01/12/2026 (todo dado que existe vai aos dashboards, ao PDF e à Claudia). As contas são as dos
  * dashboards (`buildPresenceBlock` e os textos de `src/modules/dashboard/presence-panel.ts`), então a resposta sai com
  * os mesmos números da aba 0 e do Dashboard geral. Funções puras: a despachante (`agent-global-tools.ts`) resolve a
@@ -32,7 +32,7 @@ const LIST_LIMITS = [Number.POSITIVE_INFINITY, 80, 40, 20, 10, 5];
 export const PRESENCE_TOOL_SPEC: AgentToolSpec = {
   name: 'consultar_lista_presenca',
   description:
-    'Lista de presença do Histograma (aba 2.2, visão "Lista de presença"), de uma obra ou de todas, num período: listas copiadas para o grupo por dia e turno (vale a última cópia de cada lista; rascunho nunca copiado fica fora das contas e é listado à parte), dias úteis sem lista, presentes por dia (a lista da manhã ou, sem ela, a da tarde), marcas ✅ liberado, ⭕ com ressalva, ❌ bloqueado ou sem cadastro e 🟡 falta integração por dia e por empresa (em pessoas-dia), quem trabalhou bloqueado (❌ ou 🟡 em qualquer lista copiada, com os dias e o motivo), as marcas trocadas à mão pelo almoxarife (de qual marca para qual, motivo e quem marcou; "liberou" = de ❌/🟡 para ✅/⭕, o caso que manda e-mail à SST), as listas vistas nos grupos do WhatsApp (com código = geradas pelo módulo, sem código = digitadas à mão, e as pessoas a conferir) e os e-mails à SST. São os mesmos números do quadro 2.2 · Lista de presença da aba 0 e do Dashboard geral. Com "todas" as obras sai a linha de resumo de cada uma e a soma, sem nomes; os nomes e as listas inteiras são de uma obra por vez. Só lê: a lista se monta, se marca e se copia na própria aba 2.2. Sem período, valem as 4 últimas semanas (da segunda-feira de 3 semanas atrás até hoje).',
+    'Lista de presença do Histograma (aba 3.2, visão "Lista de presença"), de uma obra ou de todas, num período: listas copiadas para o grupo por dia e turno (vale a última cópia de cada lista; rascunho nunca copiado fica fora das contas e é listado à parte), dias úteis sem lista, presentes por dia (a lista da manhã ou, sem ela, a da tarde), marcas ✅ liberado, ⭕ com ressalva, ❌ bloqueado ou sem cadastro e 🟡 falta integração por dia e por empresa (em pessoas-dia), quem trabalhou bloqueado (❌ ou 🟡 em qualquer lista copiada, com os dias e o motivo), as marcas trocadas à mão pelo almoxarife (de qual marca para qual, motivo e quem marcou; "liberou" = de ❌/🟡 para ✅/⭕, o caso que manda e-mail à SST), as listas vistas nos grupos do WhatsApp (com código = geradas pelo módulo, sem código = digitadas à mão, e as pessoas a conferir) e os e-mails à SST. São os mesmos números do quadro 3.2 · Lista de presença da aba 0 e do Dashboard geral. Com "todas" as obras sai a linha de resumo de cada uma e a soma, sem nomes; os nomes e as listas inteiras são de uma obra por vez. Só lê: a lista se monta, se marca e se copia na própria aba 3.2. Sem período, valem as 4 últimas semanas (da segunda-feira de 3 semanas atrás até hoje).',
   input_schema: {
     type: 'object',
     properties: {

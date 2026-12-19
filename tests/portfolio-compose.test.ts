@@ -307,12 +307,13 @@ test('sem período escolhido: Mensal no mês da semana apurada mais recente, com
   assert.equal(composed.totals.short.fulfilled, 61);
   // Todos os quadros: ninguém escondido, a Aurora sem longo prazo, sem vagões, sem médio prazo e sem terminalidade.
   // Desde 12/11/2026 são onze quadros, desde 01/12/2026 treze (Diário de Obra e custo) e, desde 03/12/2026, quatorze
-  // (lista de presença); os que vêm da rota dos quadros novos ficam escondidos aqui porque o teste não passa `extras`.
+  // (lista de presença) e, desde 19/12/2026, quinze (controle de custos); os que vêm da rota dos quadros novos ficam
+  // escondidos aqui porque o teste não passa `extras`.
   assert.deepEqual(
     composed.shown,
     PORTFOLIO_MODULES.map(m => m.id),
   );
-  assert.equal(composed.shown.length, 14);
+  assert.equal(composed.shown.length, 15);
   const aurora = composed.rows.find(row => row.work.id === 'obra-2')!;
   assert.deepEqual(
     PORTFOLIO_MODULES.map(m => aurora.status[m.id].kind),
@@ -323,6 +324,8 @@ test('sem período escolhido: Mensal no mês da semana apurada mais recente, com
       'absent',
       'absent',
       'ready',
+      'hidden',
+      // Controle de custos (19/12/2026), da rota dos quadros novos: escondido sem `extras`.
       'hidden',
       'absent',
       'hidden',

@@ -41,7 +41,7 @@ A lista de obras continua sendo a página inicial do sistema.
 
 - O item e o botão aparecem para quem tem **duas obras ou mais** liberadas (com uma só não há o que comparar), e **sempre** para admin e desenvolvedor.
 - Cada pessoa vê **as mesmas obras da lista de obras**, e nenhuma outra.
-- Os quadros e as colunas seguem os **módulos liberados**, como na aba 0: longo prazo, vagões, médio prazo, curto prazo, terminalidade e segurança do trabalho para quem o admin liberou (curto prazo e terminalidade entraram nessa regra em 08/11/2026 e a segurança do trabalho em 12/11/2026; admin e desenvolvedor veem todos). Módulo que você não pode abrir não aparece nem vira coluna. A segurança aparece para quem tem o módulo "Segurança do trabalho" liberado, como a aba 3.1 (antes de 12/11/2026, para todos com a obra), e não só para TST e admin.
+- Os quadros e as colunas seguem os **módulos liberados**, como na aba 0: longo prazo, vagões, médio prazo, curto prazo, terminalidade e segurança do trabalho para quem o admin liberou (curto prazo e terminalidade entraram nessa regra em 08/11/2026 e a segurança do trabalho em 12/11/2026; admin e desenvolvedor veem todos). Módulo que você não pode abrir não aparece nem vira coluna. A segurança aparece para quem tem o módulo "Segurança do trabalho" liberado, como a aba 4.1 (antes de 12/11/2026, para todos com a obra), e não só para TST e admin.
 - O papel "Consulta" também vê a página e gera o PDF, como nas outras telas de leitura.
 
 ## A página, de cima para baixo
@@ -163,8 +163,8 @@ Até nove números consolidados, em duas linhas (até seis antes da segurança d
 - **Atrás no físico** (aba 1.1): quantas obras com medição estão abaixo do planejado no sábado final, e a pior.
 - **Takt vencido** (Planejamento de vagão): vagões com o período vencido sem serem terminais, somando as obras, no sábado final.
 - **Restrições vencidas** (Planejamento de vagão): restrições abertas com o limite de resolução vencido, somando as obras, no sábado final.
-- **Pendências em aberto** (aba 2.1): em aberto no sábado final, somando as obras, com a diferença para o início do período e quantas foram abertas e resolvidas nele.
-- **Apontamentos de segurança em aberto** (aba 3.1): em aberto no sábado final, somando as obras, com a seta da diferença para o início do período e a dica "N feitos e N finalizados no período · N obras".
+- **Pendências em aberto** (aba 3.1): em aberto no sábado final, somando as obras, com a diferença para o início do período e quantas foram abertas e resolvidas nele.
+- **Apontamentos de segurança em aberto** (aba 4.1): em aberto no sábado final, somando as obras, com a seta da diferença para o início do período e a dica "N feitos e N finalizados no período · N obras".
 
 Cada cartão diz também se o número é **o que aconteceu no período** ou **o retrato do sábado final** (seção "Longo prazo, vagões, médio prazo e terminalidade no Dashboard geral").
 
@@ -306,23 +306,23 @@ No sábado final: os vagões de cada obra por status (não iniciado, em produç�
 
 O plano vivo do mês do sábado final, em cada obra: tarefas concluídas, em andamento e não iniciadas (só as tarefas de detalhe, sem os resumos), **atrasadas** (término previsto antes do sábado e menos de 100%), a **variação do término contra a linha de base** em dias úteis (sem linha de base, não aparece) e as **equipes superalocadas**.
 
-## Terminalidade (aba 2.1)
+## Terminalidade (aba 3.1)
 
 - **Abertas × resolvidas no período**, por obra.
 - **Em aberto no sábado final** e a diferença para a véspera do período (subiu ou desceu). A conta fecha: em aberto no início + abertas − resolvidas = em aberto no fim.
-- **% resolvidas** desde a primeira pendência da obra até o sábado final, como a aba 2.1 mostra.
+- **% resolvidas** desde a primeira pendência da obra até o sábado final, como a aba 3.1 mostra.
 - **Tempo médio até a correção**, em dias, das pendências resolvidas no período. Sem resolvida no período, "—". No consolidado, a média pesa cada obra pelo número de pendências resolvidas.
 - **Responsáveis terceiros com mais pendências em aberto**, somando as obras: até 6 responsáveis, com quantas pendências cada um tem em cada obra. O nome é o digitado no "Responsável terceiro" de cada obra, pareado sem acento nem maiúscula e mostrado na grafia que tem mais pendências; as pendências sem responsável ficam juntas em "Sem responsável".
 
-As fotos das pendências não são carregadas nesta página; elas ficam na aba 2.1 de cada obra.
+As fotos das pendências não são carregadas nesta página; elas ficam na aba 3.1 de cada obra.
 
-## Segurança do trabalho (aba 3.1)
+## Segurança do trabalho (aba 4.1)
 
-O quadro 6 compara a vistoria dos técnicos de segurança (TST) das obras. Existe desde 06/11/2026 no Dashboard geral e, desde 12/11/2026, também na aba 0 de cada obra. Desde 12/11/2026 aparece só para quem tem o módulo "Segurança do trabalho" liberado (antes, para todos com a obra), como a aba 3.1, e entra ou sai pela chave "Segurança" de "Quadros".
+O quadro 6 compara a vistoria dos técnicos de segurança (TST) das obras. Existe desde 06/11/2026 no Dashboard geral e, desde 12/11/2026, também na aba 0 de cada obra. Desde 12/11/2026 aparece só para quem tem o módulo "Segurança do trabalho" liberado (antes, para todos com a obra), como a aba 4.1, e entra ou sai pela chave "Segurança" de "Quadros".
 
 Que data conta:
 
-- **Feitos**: pela data do apontamento, dentro do período (a mesma data do filtro de período da aba 3.1).
+- **Feitos**: pela data do apontamento, dentro do período (a mesma data do filtro de período da aba 4.1).
 - **Finalizados**: pela data de correção, dentro do período.
 - **Em aberto**: o retrato do sábado final, apontado até ele e não finalizado até ele, com a variação contra a véspera do período. A conta fecha: em aberto no início + feitos − finalizados = em aberto no fim.
 - **Abertos há mais de 7 dias**: em aberto no sábado final com mais de 7 dias desde a data do apontamento, contados até o sábado final, ou até hoje se o período ainda está em andamento.
@@ -339,7 +339,7 @@ O quadro (redesenhado em 23/11/2026, a pedido da equipe de SST), de cima para ba
 
 **Risco de morte** são os apontamentos com "Risco: consequência" igual a "Morte". "Em aberto" é o retrato do sábado final; "mais antigo" diz há quantos dias o mais antigo deles espera (contados até o sábado final, ou até hoje se o período ainda está em andamento); "finalizados" e "dias para resolver" são os finalizados no período. O cartão "Risco de morte em aberto" mostra o total em aberto, o mais antigo entre todas as obras (com o código da obra) e em quantas obras há algum; sem nenhum aberto, mostra quantos foram finalizados no período. O cartão "Média de dias para resolver risco de morte" (desde 09/12/2026, pedido do usuário) mostra a média de dias entre o apontamento e a correção dos apontamentos com risco de morte finalizados no período, somando as obras (cada obra pesa pelos finalizados dela), com uma casa decimal; a linha de baixo diz quantos finalizados entraram na conta ("dos 4 finalizados no período") e, sem nenhum finalizado no período, o cartão mostra "—". É o mesmo número da coluna "Dias para resolver" do grupo "Risco de morte" na linha "Todas as obras" da tabela.
 
-Embaixo, as obras sem nenhum apontamento até o fim do período. Com um empreiteiro escolhido no topo, o quadro continua mostrando a vistoria inteira das obras que ficam na tela e avisa "sem recorte de empreiteiro" no subtítulo: a vistoria não registra a empresa responsável. A segurança não muda o estado da obra. As fotos dos apontamentos não são carregadas aqui; ficam na aba 3.1.`,
+Embaixo, as obras sem nenhum apontamento até o fim do período. Com um empreiteiro escolhido no topo, o quadro continua mostrando a vistoria inteira das obras que ficam na tela e avisa "sem recorte de empreiteiro" no subtítulo: a vistoria não registra a empresa responsável. A segurança não muda o estado da obra. As fotos dos apontamentos não são carregadas aqui; ficam na aba 4.1.`,
   },
   {
     id: 'dashboard-geral-controles-e-sst',
@@ -366,7 +366,7 @@ Embaixo, as obras sem nenhum apontamento até o fim do período. Com um empreite
     screen: 'dashboard-geral',
     body: `## O que entrou em 12/11/2026
 
-Cinco quadros novos no Dashboard geral, além da segurança, que já existia: **Linha de Balanço e legalização** (1.1), **Quadro de Restrições** (1.4), **Histograma** (2.2), **Produtividade** (2.3) e **Checklist de equipamentos** (3.2). Cada um aparece para quem tem o módulo liberado (a Linha de Balanço e a legalização seguem o longo prazo) e pode ser ligado e desligado em "Quadros". Obra que não usa o módulo mostra "—" na tabela e é citada embaixo do quadro.
+Cinco quadros novos no Dashboard geral, além da segurança, que já existia: **Linha de Balanço e legalização** (1.1), **Quadro de Restrições** (1.4), **Histograma** (3.2), **Produtividade** (3.3) e **Checklist de equipamentos** (4.2). Cada um aparece para quem tem o módulo liberado (a Linha de Balanço e a legalização seguem o longo prazo) e pode ser ligado e desligado em "Quadros". Obra que não usa o módulo mostra "—" na tabela e é citada embaixo do quadro.
 
 Esses quadros **não seguem o filtro de Empreiteiro**: mostram sempre a obra inteira, e o subtítulo do quadro avisa quando há empreiteiro escolhido.
 
@@ -385,8 +385,8 @@ Esses quadros **não seguem o filtro de Empreiteiro**: mostram sempre a obra int
 - **Quadro de Restrições**: por obra, os cards em aberto por coluna (a fazer, fazendo, pausado), os vencidos, os de começo atrasado (ainda em "A fazer" depois do "começar até") e, embaixo, concluídos e criados no período e, desde 01/12/2026, a linha **"Por etiqueta"** (abertos de cada etiqueta e, em vermelho, os vencidos; na linha "Todas", somando as obras). Também desde 01/12/2026, a tabela **"Cards em aberto por etiqueta, somando as obras"**: uma linha por etiqueta (MAT = material, EQP = equipamento comprado ou locado, desde 09/12/2026, MO = mão de obra, SST = segurança do trabalho, Método e, quando alguma obra tem card antigo sem etiqueta, "Sem etiqueta"), com os abertos, os vencidos e cada obra como "vencidos/abertos"; as cinco etiquetas aparecem sempre, mesmo com zero. Depois, os responsáveis com mais cards vencidos somando as obras. O retrato é no fim do período, ou hoje quando o período está em andamento; pausado conta como aberto.
 - **Histograma de mão de obra**: o efetivo médio de cada obra em barras, próprio (ATR e Takt) × empreiteiros, o pico, os dias lançados e os dias que faltaram; a última linha soma as obras.
 - **Controle de produtividade**: por obra, lançamentos com produção medida × a medir, homens-dia e dias lançados; e **"Serviços medidos em mais de uma obra"**, com a produção por homem-dia de cada obra lado a lado. O serviço só pareia quando tem o mesmo nome (sem acento nem maiúscula) e a mesma unidade, porque o nome é digitado em cada obra; não há meta por serviço, então a tabela não pinta de bom ou ruim, só destaca a maior de cada linha.
-- **Lista de presença** (2.2, desde 03/12/2026, logo depois do histograma, só para quem tem o histograma): o resumo das obras em cartões (listas copiadas de manhã e à tarde, dias úteis com lista sobre os esperados, presentes por dia somando as médias, quem trabalhou bloqueado, marcas à mão e quantas liberaram, listas vistas no grupo com e sem código, pessoas a conferir, e-mails à SST e rascunhos não copiados) e as marcas ✅ ⭕ ❌ 🟡 em pessoas-dia; a tabela por obra com tudo isso e a última lista; os presentes por dia com as obras lado a lado (T = só havia a lista da tarde); as empresas somando as obras; e, com a obra, todas as pessoas que trabalharam com ❌ ou 🟡 (dias e motivo), as marcas trocadas à mão (motivo e quem marcou) e por almoxarife, as listas vistas no grupo, as pessoas a conferir e os rascunhos. Vale a última cópia de cada lista, e o rascunho fica fora das contas. A lista não entra no estado da obra nem no Comparativo.
-- **Checklist de equipamentos**: por obra, equipamentos ativos, checklists em dia × vencidos e os itens não conformes (NC). Em dia e vencidos são **sempre os de hoje** (diário de hoje, semanal desta semana, mensal deste mês), como na aba 3.2; o período muda só as inspeções e as não conformidades. Desde 09/12/2026 (pedido da equipe de SST), na tela o vermelho de cada obra (a barra e "N vencidos") abre a aba 3.2 dela em Checklists de hoje, e o nome de cada checklist em "vencidos hoje" abre direto o preenchimento daquele checklist; no PDF é só texto.
+- **Lista de presença** (3.2, desde 03/12/2026, logo depois do histograma, só para quem tem o histograma): o resumo das obras em cartões (listas copiadas de manhã e à tarde, dias úteis com lista sobre os esperados, presentes por dia somando as médias, quem trabalhou bloqueado, marcas à mão e quantas liberaram, listas vistas no grupo com e sem código, pessoas a conferir, e-mails à SST e rascunhos não copiados) e as marcas ✅ ⭕ ❌ 🟡 em pessoas-dia; a tabela por obra com tudo isso e a última lista; os presentes por dia com as obras lado a lado (T = só havia a lista da tarde); as empresas somando as obras; e, com a obra, todas as pessoas que trabalharam com ❌ ou 🟡 (dias e motivo), as marcas trocadas à mão (motivo e quem marcou) e por almoxarife, as listas vistas no grupo, as pessoas a conferir e os rascunhos. Vale a última cópia de cada lista, e o rascunho fica fora das contas. A lista não entra no estado da obra nem no Comparativo.
+- **Checklist de equipamentos**: por obra, equipamentos ativos, checklists em dia × vencidos e os itens não conformes (NC). Em dia e vencidos são **sempre os de hoje** (diário de hoje, semanal desta semana, mensal deste mês), como na aba 4.2; o período muda só as inspeções e as não conformidades. Desde 09/12/2026 (pedido da equipe de SST), na tela o vermelho de cada obra (a barra e "N vencidos") abre a aba 4.2 dela em Checklists de hoje, e o nome de cada checklist em "vencidos hoje" abre direto o preenchimento daquele checklist; no PDF é só texto.
 
 ## Cartões, frase e estado da obra
 
@@ -441,7 +441,7 @@ Pilar sem dado na obra mostra "—"; pilar cujo módulo a pessoa não pode abrir
 
 Vem da visão **Custos** da Linha de Balanço (aba 1.1). Por obra: % físico real × planejado na última medição fechada (no peso vigente), orçamento carregado, % apropriado aos pacotes, pacotes com custo sobre os pacotes com blocos, itens do orçamento sem pacote e se a obra está ligada ao Sienge; e, quando o orçamento estiver apropriado e o peso for por custo, o **valor agregado** (orçamento × % real), o **valor planejado** (orçamento × % planejado) e o desvio. A linha "Todas" soma os reais. **Os reais só aparecem para quem não é do papel consulta**, a mesma regra da visão Custos; o consulta vê percentuais e contagens. Em 01/12/2026 nenhuma obra tinha o orçamento apropriado aos pacotes (o do Sienge estava carregado, todo "sem pacote"), então o quadro mostra o orçamento carregado e 0% apropriado, com o aviso de que o valor agregado aparece depois da apropriação. O custo não muda o estado da obra (Em dia, Atenção, Crítico). No Comparativo, as colunas "VA − VP" e "Apropriado".
 
-## Diário de Obra (2.4)
+## Diário de Obra (3.4)
 
 Por obra: diários do período (enviados ao Sienge, rascunhos e recusados pelo Sienge), a pílula de dias úteis com diário sobre os esperados (mesmas regras e cores dos dias lançados do histograma), dias que faltaram, último diário e último enviado; clima por dia (o pior entre os turnos) e chuva acumulada; turnos; atividades (quantas vieram do curto prazo); ocorrências e equipamentos por tipo, somando as obras; equipamentos por situação; fotos e quantas faltam ir ao Sienge; e a linha "Todas". Diário abaixo de 70% dos dias conta como "Atenção" no estado da obra. No Comparativo, a coluna "Dias com diário".
 
@@ -518,7 +518,7 @@ O PDF da aba 0 de cada obra também passou a mostrar a escala e o período no ca
       'meta de ppc por obra',
       'exportar para planilha',
       'segurança diferente da aba 6',
-      'segurança diferente da aba 3.1',
+      'segurança diferente da aba 4.1',
       'segurança do trabalho não aparece',
       'módulo segurança do trabalho',
       'quadro de segurança sumiu',
@@ -571,12 +571,12 @@ Grafias diferentes de um mesmo nome ("Elétrica S. José" e "Elétrica São Jos�
 
 A segurança do trabalho não se recorta por empreiteiro: a vistoria não registra a empresa responsável. Com o recorte, o quadro de segurança mostra a vistoria inteira das obras que continuam na tela e diz "sem recorte de empreiteiro".
 
-## "O número da segurança é diferente da aba 3.1"
+## "O número da segurança é diferente da aba 4.1"
 
-- **O período**: o geral usa semanas inteiras (outubro de 2026 = 05/10 a 31/10); o filtro de período da aba 3.1 usa as datas exatas de "Início" e "Término".
-- **Finalizados**: o geral conta pela data de correção dentro do período; o filtro da aba 3.1 é sempre pela data do apontamento. Um apontamento de setembro finalizado em outubro é finalizado de outubro aqui, e não aparece na aba 3.1 filtrada em outubro.
-- **Abertos há mais de 7 dias**: aqui, contados até o sábado final do período (ou até hoje, se o período está em andamento); na aba 3.1, sempre até hoje.
-- **Os filtros da aba 3.1** (situação, tipo, consequência, probabilidade, local, busca) não existem no geral: aqui entra a vistoria inteira de cada obra.
+- **O período**: o geral usa semanas inteiras (outubro de 2026 = 05/10 a 31/10); o filtro de período da aba 4.1 usa as datas exatas de "Início" e "Término".
+- **Finalizados**: o geral conta pela data de correção dentro do período; o filtro da aba 4.1 é sempre pela data do apontamento. Um apontamento de setembro finalizado em outubro é finalizado de outubro aqui, e não aparece na aba 4.1 filtrada em outubro.
+- **Abertos há mais de 7 dias**: aqui, contados até o sábado final do período (ou até hoje, se o período está em andamento); na aba 4.1, sempre até hoje.
+- **Os filtros da aba 4.1** (situação, tipo, consequência, probabilidade, local, busca) não existem no geral: aqui entra a vistoria inteira de cada obra.
 
 ## "A segurança do trabalho não aparece"
 
@@ -584,7 +584,7 @@ A segurança do trabalho não se recorta por empreiteiro: a vistoria não regist
 - Desde 12/11/2026 o quadro, as colunas e o cartão de segurança só aparecem para quem tem o módulo "Segurança do trabalho" liberado (Configurações → Usuários → Módulos). Quem já usava a vistoria foi mantido; usuário novo começa sem. Peça a liberação a um administrador.
 - No geral, confira a chave "Segurança" em "Quadros".
 - Obra sem nenhum apontamento até o fim do período mostra "—" nas colunas de segurança e é citada embaixo do quadro.
-- "A segurança do trabalho não está disponível neste ambiente." quer dizer que o banco ainda não tem a aba 3.1; se a leitura falhar, só o quadro de segurança fica indisponível e o resto da página abre normalmente.
+- "A segurança do trabalho não está disponível neste ambiente." quer dizer que o banco ainda não tem a aba 4.1; se a leitura falhar, só o quadro de segurança fica indisponível e o resto da página abre normalmente.
 
 ## O que ainda não existe
 

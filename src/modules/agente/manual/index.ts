@@ -10,6 +10,7 @@ import { sections as longoPrazo } from './longo-prazo';
 import { sections as vagoes } from './vagoes';
 import { sections as medioPrazo } from './medio-prazo';
 import { sections as curtoPrazo } from './curto-prazo';
+import { sections as custos } from './custos';
 import { sections as terminalidade } from './terminalidade';
 import { sections as seguranca } from './seguranca';
 import { sections as histograma } from './histograma';
@@ -43,6 +44,8 @@ export const MANUAL_SECTIONS: readonly ManualSection[] = [
   ...vagoes,
   ...medioPrazo,
   ...curtoPrazo,
+  // 19/12/2026: o Controle de custos (2.1), grupo 2 · Custo do menu.
+  ...custos,
   ...terminalidade,
   ...seguranca,
   ...histograma,
@@ -65,23 +68,26 @@ export const SCREEN_LABEL: Readonly<Record<string, string>> = {
   // 15/12/2026: o cronograma de suprimentos é a aba Suprimentos do Dashboard geral, liberada pelo módulo Suprimentos
   // (chave "compras", a da central de compras de 09/12/2026, que ele substituiu).
   compras: 'Suprimentos (aba do Dashboard geral; cronograma de suprimentos, módulo Suprimentos)',
-  // 12/11/2026: numeração do menu em grupos (1 Prazo, 2 Controles de obra, 3 SST). O vagão não tem número.
+  // 12/11/2026: numeração do menu em grupos (1 Prazo, 2 Controles de obra, 3 SST); desde 19/12/2026, 1 Prazo, 2 Custo,
+  // 3 Controles de obra e 4 SST. O vagão não tem número.
   'longo-prazo': 'Aba 1.1 · Cronograma de longo prazo',
   vagoes: 'Planejamento de vagão (abre pela aba 1.1; antiga aba 2)',
   'medio-prazo': 'Aba 1.2 · Cronograma de médio prazo',
   'curto-prazo': 'Aba 1.3 · Cronograma de curto prazo',
   restricoes: 'Aba 1.4 · Quadro de Restrições (antiga Lista de pendência)',
-  terminalidade: 'Aba 2.1 · Terminalidade',
-  histograma: 'Aba 2.2 · Histograma de mão de obra',
-  produtividade: 'Aba 2.3 · Controle de produtividade',
+  // 19/12/2026: orçado, realizado e tendência por pacote. Não é a visão Custos da Linha de Balanço (aba 1.1).
+  custos: 'Aba 2.1 · Controle de custos',
+  terminalidade: 'Aba 3.1 · Terminalidade',
+  histograma: 'Aba 3.2 · Histograma de mão de obra',
+  produtividade: 'Aba 3.3 · Controle de produtividade',
   // 24/11/2026: o diário do dia, enviado ao Sienge por botão.
-  diario: 'Aba 2.4 · Diário de Obra',
+  diario: 'Aba 3.4 · Diário de Obra',
   // 30/11/2026: o almoxarifado da obra, com a posição lida do Sienge.
-  estoque: 'Aba 2.5 · Estoque',
-  // 01/12/2026: a FVS é um sistema à parte; o item 2.6 do menu só abre o link.
-  fvs: '2.6 · FVS (sistema à parte, aberto pelo menu)',
-  seguranca: 'Aba 3.1 · Segurança do trabalho (Vistoria de segurança)',
-  checklist: 'Aba 3.2 · Checklist de equipamentos',
+  estoque: 'Aba 3.5 · Estoque',
+  // 01/12/2026: a FVS é um sistema à parte; o item 3.6 do menu só abre o link.
+  fvs: '3.6 · FVS (sistema à parte, aberto pelo menu)',
+  seguranca: 'Aba 4.1 · Segurança do trabalho (Vistoria de segurança)',
+  checklist: 'Aba 4.2 · Checklist de equipamentos',
   federacao: 'Apoio · Modelo federado',
   ifc: 'Apoio · Arquivos IFC',
   dividas: 'Apoio · Dívidas',
@@ -214,23 +220,26 @@ const SCREEN_NAMES: Readonly<Record<string, readonly string[]>> = {
     'tempo de uso',
     'uso do sistema',
   ],
-  // Só os números novos (12/11/2026): "aba 1" sozinho casaria com "aba 1.2" e "aba 2" com "aba 2.1". Quem
-  // perguntar pelo número antigo é atendido pela tabela de correspondência do manual geral.
+  // Só os números novos (12/11/2026; desde 19/12/2026 com o grupo 2 · Custo): "aba 1" sozinho casaria com "aba 1.2" e
+  // "aba 3" com "aba 3.1". Quem perguntar pelo número antigo é atendido pela tabela de correspondência do manual geral.
   'longo-prazo': ['longo prazo', 'aba 1.1'],
   vagoes: ['vagoes', 'vagao', 'planejamento de vagao'],
   'medio-prazo': ['medio prazo', 'cronograma do mes', 'plano do mes', 'aba 1.2'],
   'curto-prazo': ['curto prazo', 'planilha da semana', 'planilha semanal', 'aba 1.3'],
   restricoes: ['quadro de restricoes', 'restricoes', 'lista de pendencia', 'kanban', 'aba 1.4'],
-  terminalidade: ['terminalidade', 'aba 2.1'],
-  seguranca: ['seguranca do trabalho', 'aba 3.1', 'tst', 'vistoria de seguranca'],
-  histograma: ['histograma', 'aba 2.2', 'efetivo', 'mao de obra'],
-  produtividade: ['controle de produtividade', 'produtividade', 'aba 2.3', 'controle da producao'],
+  // 19/12/2026. "custos" sozinho casaria com a "visão Custos" da Linha de Balanço (aba 1.1), e "aba 2.1" até 18/12/2026
+  // era a Terminalidade (hoje 3.1): quem citar o número antigo cai na tabela de correspondência do manual geral.
+  custos: ['controle de custos', 'aba 2.1'],
+  terminalidade: ['terminalidade', 'aba 3.1'],
+  seguranca: ['seguranca do trabalho', 'aba 4.1', 'tst', 'vistoria de seguranca'],
+  histograma: ['histograma', 'aba 3.2', 'efetivo', 'mao de obra'],
+  produtividade: ['controle de produtividade', 'produtividade', 'aba 3.3', 'controle da producao'],
   // Só o nome inteiro: "diario" sozinho casaria com "efetivo diario" e "checklist diario".
-  diario: ['diario de obra', 'aba 2.4'],
-  estoque: ['estoque', 'almoxarifado', 'aba 2.5'],
+  diario: ['diario de obra', 'aba 3.4'],
+  estoque: ['estoque', 'almoxarifado', 'aba 3.5'],
   // 15/12/2026: "suprimentos" sozinho casaria com o "Avisar o Suprimentos" da entrada de nota do estoque.
   compras: ['cronograma de suprimentos', 'aba suprimentos', 'macrofluxo padrao', 'central de compras', 'aba compras'],
-  checklist: ['checklist de equipamentos', 'checklist', 'aba 3.2', 'inspecao de equipamento'],
+  checklist: ['checklist de equipamentos', 'checklist', 'aba 4.2', 'inspecao de equipamento'],
   federacao: ['modelo federado', 'federacao', 'federado'],
   ifc: ['arquivos ifc', 'ifc'],
   dividas: ['dividas', 'divida'],

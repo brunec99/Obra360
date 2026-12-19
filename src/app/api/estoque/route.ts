@@ -25,7 +25,7 @@ const responseError = (error: string, status: number) => NextResponse.json({ err
  * tela só esconde botões, quem barra é o POST). Empreiteiros e Locais da obra seguem junto para a saída
  * bipada, e `exit` traz o que ela precisa (tipos de saída e linhas de detalhe e marca) ou o motivo de estar
  * indisponível (obra sem saída no Sienge, movimentos não lidos, migração 0063 não aplicada). Sem a
- * migração 0061 ou a 0062 responde "indisponível": só a aba 2.5 fica fora. */
+ * migração 0061 ou a 0062 responde "indisponível": só a aba 3.5 fica fora. */
 export async function GET(request: NextRequest) {
   const gate = await requireModuleAccess('estoque');
   if (gate.error) return gate.error;

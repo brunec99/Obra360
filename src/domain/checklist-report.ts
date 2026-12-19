@@ -9,7 +9,7 @@ import {
   type ChecklistRun,
 } from './equipment-checklist';
 
-/** Relatório em PDF do checklist de equipamentos (aba 3.2, 01/12/2026, pedido da equipe de SST: "Relatório em PDF
+/** Relatório em PDF do checklist de equipamentos (aba 4.2, 01/12/2026, pedido da equipe de SST: "Relatório em PDF
  * do checklist preenchido: ter opção de importar o preenchimento diário com foto e assinatura bem como as
  * tratativas quando solicitado para apresentar em fiscalização"). As inspeções de um período, agrupadas por
  * equipamento, cada uma com as respostas, as fotos, a assinatura do operador e a tratativa do TST de cada não

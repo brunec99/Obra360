@@ -16,7 +16,7 @@ import { localDay, workdayCoverage } from './extras/blocks';
 import type { ExtrasRange, WorkdayCoverage } from './extras/types';
 import type { PortfolioWork } from './portfolio/types';
 
-/** Lista de presença (Histograma 2.2, 03/12/2026) nos dashboards, no PDF e na Claudia, pela premissa do usuário de
+/** Lista de presença (Histograma 3.2, 03/12/2026) nos dashboards, no PDF e na Claudia, pela premissa do usuário de
  * 01/12/2026 ("adicione ao dashboard geral TODOS os campos que existam"). As contas puras ficam aqui: o bloco de uma
  * obra no período (`buildPresenceBlock`, que o servidor monta para `GET /api/dashboard/extras`), a soma das obras no
  * Dashboard geral (`presencePortfolioOf`) e os textos que a tela, o PDF e a Claudia compartilham. Sem React e sem

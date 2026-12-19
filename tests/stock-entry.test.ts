@@ -51,7 +51,7 @@ import {
   type UnitOfMovement,
 } from '../src/domain/stock-entry';
 
-/** Domínio da entrada de nota do Estoque (aba 2.5, modelo de 07/12/2026): chave da NF-e, leitura tolerante do JSON
+/** Domínio da entrada de nota do Estoque (aba 3.5, modelo de 07/12/2026): chave da NF-e, leitura tolerante do JSON
  * do Sienge, pedidos e entregas, nota repetida, pareamento (regra 6), confronto (regras 7 a 9), corpo das duas
  * gravações no Sienge (regra 10), pedido da rota e indicadores. Os pedidos usam os dados reais do PP 31474 da Mozine
  * (STROBELETRO): item 1, Tubo de Cobre 66mm 2.1/2", 20 m a R$ 300,77; item 2, Tampa de Ferro Fundido 40x60cm com
@@ -1046,7 +1046,7 @@ test('buildInvoiceHeader: documento NFE, compra, a chave nas observações e dat
     movementTypeId: STOCK_ENTRY_MOVEMENT_TYPE,
     movementDate: '2026-12-07',
     issueDate: '2026-12-04',
-    notes: `Chave de acesso da NF-e: ${KEY}. Entrada conferida ao pedido 31474 e lançada pelo Obra 360 (aba 2.5) por Silvio Tito.`,
+    notes: `Chave de acesso da NF-e: ${KEY}. Entrada conferida ao pedido 31474 e lançada pelo Obra 360 (aba 3.5) por Silvio Tito.`,
   });
   assert.equal(STOCK_ENTRY_DOCUMENT_ID, 'NFE');
   assert.equal(STOCK_ENTRY_MOVEMENT_TYPE, 1);

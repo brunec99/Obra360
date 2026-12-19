@@ -41,7 +41,23 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.39.1',
+    date: '2026-12-19',
+    level: 'feature',
+    title: 'Controle de custos (2.1): orçado, realizado e tendência por pacote, a partir do Sienge',
+    changes: [
+      'Novo grupo “2 · Custo” no menu da obra, com a tela 2.1 Controle de custos. Cada pacote da Linha de Balanço mostra o orçado atual do Sienge, o realizado, o comprometido, o quanto foi medido e a tendência de custo final. Primeira obra: Tauá.',
+      'A tendência segue a medição: com 10% ou mais medido, realizado ÷ medido; com menos, o maior entre orçado e realizado + comprometido; pacote concluído, realizado + comprometido. O corte é a última medição fechada da Linha de Balanço, e “Realizado até hoje” mostra o que entrou depois.',
+      'Os custos indiretos (os que se repartem por dez pacotes ou mais) ficam num bloco próprio, com o gasto mês a mês e a tendência pelo tempo que falta. O que tem lançamento fora dos pacotes e o que não tem ligação com o orçamento aparecem em separado.',
+      'Avisos por pacote: saldo contratado maior que o que falta, contratado acima do orçado e gasto sem medição. Um clique no pacote abre os itens do orçamento e os documentos do Sienge.',
+      'Toda segunda-feira às 7h o Sienge é lido, a foto da semana fica guardada (“Semana a semana”) e sai um e-mail aos administradores e a quem tem a 2.1 da obra. “Atualizar do Sienge” lê de novo na hora, até uma vez por hora. Tem PDF e tour.',
+      'A tela 2.1 é liberada por pessoa, como o Estoque. Os números de custo aparecem também no Dashboard da obra e no PDF dele, no Dashboard geral, no resumo de sábado e na Claudia, só para quem tem a 2.1.',
+      'Menu renumerado: Controles de obra passa a 3 (3.1 Terminalidade a 3.6 FVS) e SST passa a 4 (4.1 Segurança do trabalho e 4.2 Checklist de equipamentos). As telas e as liberações não mudaram, só o número.',
+    ],
+  },
+  {
     version: '1.38.1',
+    commit: 'b81495196228',
     date: '2026-12-17',
     level: 'feature',
     title: 'Linha de Balanço: desfazer tudo, lançar depois de um serviço, tipos de ligação, marcos e cenários',

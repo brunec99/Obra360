@@ -1,4 +1,4 @@
-# Estoque (aba 2.5)
+# Estoque (aba 3.5)
 
 É o almoxarifado da obra. **A posição do estoque vem sempre do Sienge**: saldo e custo médio de cada insumo
 são os do centro de custo da obra, e o Obra 360 não guarda saldo próprio. Por cima do Sienge, o Obra 360
@@ -69,7 +69,7 @@ do `npm audit`) pode sair depois de 06/12/2026.
 
 ## O que a tela faz
 
-`/obras/{obraId}/estoque`, grupo **2 · Controles de obra** do menu, item **2.5 · Estoque**. Uma página só. A
+`/obras/{obraId}/estoque`, grupo **3 · Controles de obra** do menu, item **3.5 · Estoque**. Uma página só. A
 visão aberta fica no endereço (`?ver=`).
 
 - **Linha da leitura** (ao lado do alternador): "Lido do Sienge às HH:MM · centro de custo N · nova leitura a
@@ -608,7 +608,7 @@ paralelo, por posse de arquivo; o núcleo das regras, a rota e a casca da aba fi
 
 #### Fluxo e contrato
 
-- **Botão "Entrada de nota"** no cabeçalho da aba 2.5, ao lado de "Bipar saída", para quem movimenta o estoque
+- **Botão "Entrada de nota"** no cabeçalho da aba 2.5 (hoje 3.5), ao lado de "Bipar saída", para quem movimenta o estoque
   (módulo e obra liberados, papel diferente de consulta) numa obra ligada ao Sienge. Não depende da leitura da
   posição: a tela lê a nota e os pedidos por conta própria. Abre por `?ver=entrada`.
 - **Visão "Entradas"** (`?ver=entradas`), ao lado de Posição, Movimentações e Análises: as notas que passaram pela
@@ -1101,7 +1101,7 @@ tela em qualquer aba.
 
 ## Correção: aba 2.5 do Blentt não abria (01/12/2026, V1.8.2)
 
-**Sintoma:** a aba 2.5 do Blentt respondia "Não foi possível carregar o estoque da obra" (502), enquanto a
+**Sintoma:** a aba 2.5 (hoje 3.5) do Blentt respondia "Não foi possível carregar o estoque da obra" (502), enquanto a
 leitura do Sienge do centro de custo 35 funcionava (218 saldos, 1.206 movimentos em 90 dias, ~18 s).
 
 **Causa:** a leitura liga cada insumo citado pelo Sienge ao cadastro da empresa (`syncSiengeStockItems`).

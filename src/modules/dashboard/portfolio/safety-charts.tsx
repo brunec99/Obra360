@@ -7,13 +7,13 @@ import { pct, plural, signedDays } from '../model';
 import { oneDecimal, SAFETY_CONSEQUENCE_COLORS, safetyGrave } from './portfolio-charts';
 import type { PortfolioRow, PortfolioSafetyDeath, PortfolioSafetyTypes, PortfolioTotals } from './types';
 
-/** O quadro "3.1 Segurança do trabalho" do Dashboard geral, redesenhado em 23/11/2026 a pedido da equipe de SST
+/** O quadro "4.1 Segurança do trabalho" do Dashboard geral, redesenhado em 23/11/2026 a pedido da equipe de SST
  * ("não está muito claro e didático"; "colunas e gráfico de pizza"; "os dias de risco de morte no geral e não
  * somente no campo da obra"). No lugar das três listas de barras com os números numa linha só de texto:
  * 1. sete cartões com o nome de cada número por extenso, os dois últimos "Risco de morte em aberto" e, desde
  *    09/12/2026 (pedido do usuário), "Média de dias para resolver risco de morte";
  * 2. colunas de feitos × finalizados por obra, com o valor em cima de cada coluna;
- * 3. duas pizzas (a rosca da aba 3.1) dos feitos no período, somando as obras: por consequência e por tipo;
+ * 3. duas pizzas (a rosca da aba 4.1) dos feitos no período, somando as obras: por consequência e por tipo;
  * 4. uma tabela por obra, com título em cada coluna, a linha "Todas as obras" e o risco de morte de cada obra.
  * Os mesmos componentes servem à tela e à folha do PDF; as regras de cálculo são as de `safety.ts`. */
 

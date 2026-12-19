@@ -71,7 +71,7 @@ import type {
  * 01/12/2026 (premissa do usuário: todo dado que existe aparece, nada de histograma e produtividade ficava de
  * fora no Dashboard geral, e a aba 0 tem os mesmos quadros): o histograma ganha as tabelas de TODAS as empresas e
  * funções e as observações; a produtividade, TODOS os serviços medidos (com melhor e pior lançamento), os homens-dia
- * de profissionais e ajudantes, os empreiteiros, os serviços a medir e as observações; e entra o quadro 2.4,
+ * de profissionais e ajudantes, os empreiteiros, os serviços a medir e as observações; e entra o quadro 3.4,
  * Diário de Obra (`DailyPanel`). Na tela as listas mostram 5 itens e "Ver todas (N)"; no PDF os quadros do
  * histograma e da produtividade continuam do tamanho de antes, o diário tem folha própria e as listas inteiras
  * saem nas folhas "Listas completas" (`controlDetailItems` + `DetailColumn`, quebradas por `flowColumns`).
@@ -294,7 +294,7 @@ function Expandable<T>({
 
 export const NAME = (label: string): GridColumn => ({ label, width: 'minmax(0, 1fr)', kind: 'txt' });
 
-/** Empresas ou funções do histograma (2.2): homens-dia, dias presentes, média nos dias presentes e pico. */
+/** Empresas ou funções do histograma (3.2): homens-dia, dias presentes, média nos dias presentes e pico. */
 function rankTable(label: string, first: string, items: readonly HeadcountRankItem[], withOwn: boolean): GridTable {
   return {
     label,
@@ -323,7 +323,7 @@ function rankTable(label: string, first: string, items: readonly HeadcountRankIt
 export const companiesTable = (data: HeadcountBlock) => rankTable('Empresas do histograma', 'Empresa', data.companies, true);
 export const rolesTable = (data: HeadcountBlock) => rankTable('Funções do histograma', 'Função', data.roles, false);
 
-/** Serviços medidos da produtividade (2.3): quantidade, lançamentos medidos, homens-dia, produção por homem-dia e
+/** Serviços medidos da produtividade (3.3): quantidade, lançamentos medidos, homens-dia, produção por homem-dia e
  * o melhor e o pior lançamento, na unidade do serviço. */
 export function servicesTable(data: ProductionBlock): GridTable {
   return {
@@ -849,7 +849,7 @@ export function RestrictionsPanel({ data, variant, ctx }: { data: RestrictionsBl
   );
 }
 
-// ─── 2.2 · Histograma ───────────────────────────────────────────────────────────────────────────────
+// ─── 3.2 · Histograma ───────────────────────────────────────────────────────────────────────────────
 export function HeadcountPanel({ data, variant, ctx }: { data: HeadcountBlock; variant: Variant; ctx: ExtrasPanelContext }) {
   const paper = variant === 'paper';
   const none = data.manDays === 0;
@@ -862,7 +862,7 @@ export function HeadcountPanel({ data, variant, ctx }: { data: HeadcountBlock; v
   return (
     <Frame
       variant={variant}
-      title="Aba 2.2 · Histograma de mão de obra"
+      title="Aba 3.2 · Histograma de mão de obra"
       desc={`Efetivo lançado ${ctx.periodIn}, até ${dayMonth(ctx.end)}. A média conta só os dias úteis lançados.`}
       columns={3}
       ctx={ctx}
@@ -881,7 +881,7 @@ export function HeadcountPanel({ data, variant, ctx }: { data: HeadcountBlock; v
             </Block>
             <Block
               title="Funções"
-              desc={`Todas as funções lançadas ${ctx.periodIn} (coluna Função da aba 2.2), na mesma ordem e com as mesmas contas.`}
+              desc={`Todas as funções lançadas ${ctx.periodIn} (coluna Função da aba 3.2), na mesma ordem e com as mesmas contas.`}
             >
               {data.roles.length ? (
                 <ScreenTable table={rolesTable(data)} gender="f" />
@@ -938,7 +938,7 @@ export function HeadcountPanel({ data, variant, ctx }: { data: HeadcountBlock; v
   );
 }
 
-// ─── 2.3 · Produtividade ────────────────────────────────────────────────────────────────────────────
+// ─── 3.3 · Produtividade ────────────────────────────────────────────────────────────────────────────
 export function ProductionPanel({ data, variant, ctx }: { data: ProductionBlock; variant: Variant; ctx: ExtrasPanelContext }) {
   const paper = variant === 'paper';
   const services = data.services.slice(0, SCREEN_ROWS);
@@ -946,7 +946,7 @@ export function ProductionPanel({ data, variant, ctx }: { data: ProductionBlock;
   return (
     <Frame
       variant={variant}
-      title="Aba 2.3 · Controle de produtividade"
+      title="Aba 3.3 · Controle de produtividade"
       desc={`Lançamentos ${ctx.periodIn}, até ${dayMonth(ctx.end)}. Produção em branco é "a medir", não zero.`}
       ctx={ctx}
       more={
@@ -954,7 +954,7 @@ export function ProductionPanel({ data, variant, ctx }: { data: ProductionBlock;
           <>
             <Block
               title="Empreiteiros"
-              desc={`Todos os empreiteiros (coluna Empreiteiro da aba 2.3) com lançamento ${ctx.periodIn}, por homens-dia: lançamentos, quantos já medidos e serviços diferentes.`}
+              desc={`Todos os empreiteiros (coluna Empreiteiro da aba 3.3) com lançamento ${ctx.periodIn}, por homens-dia: lançamentos, quantos já medidos e serviços diferentes.`}
             >
               {data.contractors.length ? (
                 <ScreenTable table={contractorsTable(data)} gender="m" />
@@ -1037,7 +1037,7 @@ export function ProductionPanel({ data, variant, ctx }: { data: ProductionBlock;
   );
 }
 
-// ─── 2.4 · Diário de Obra ───────────────────────────────────────────────────────────────────────────
+// ─── 3.4 · Diário de Obra ───────────────────────────────────────────────────────────────────────────
 /** Clima do dia, do melhor para o pior, e situação dos equipamentos, com as cores da paleta dos gráficos (a
  * legenda escreve o nome ao lado de cada cor). Exportadas para o Dashboard geral usar as mesmas. */
 export const DAILY_WEATHER_COLORS: Record<DailyWeather, string> = {
@@ -1163,7 +1163,7 @@ export function CrewBlocks({ crew, paper, ctx }: { crew: DailyCrewBlock; paper: 
   );
 }
 
-/** O quadro 2.4 (01/12/2026): todos os campos do `DailyBlock`. Na tela, duas faixas de blocos; no PDF, um painel
+/** O quadro 3.4 (01/12/2026): todos os campos do `DailyBlock`. Na tela, duas faixas de blocos; no PDF, um painel
  * na folha "Diário de Obra", com as ocorrências e os equipamentos por tipo até `DAILY_PAPER_ROWS` (a lista
  * inteira, quando passa disso, vai para "Listas completas"). Desde 14/12/2026, com a seção `crew`, a terceira faixa
  * "Mão de obra no Sienge" (`CrewBlocks`); no papel, o sexto bloco do painel. */
@@ -1207,8 +1207,8 @@ export function DailyPanel({ data, variant, ctx }: { data: DailyBlock; variant: 
   return (
     <Frame
       variant={variant}
-      title="Aba 2.4 · Diário de Obra"
-      desc={`Diários com data ${ctx.periodIn}, até ${dayMonth(ctx.end)}: um por dia, enviado ao Sienge ou em rascunho. A mão de obra do diário é o histograma (2.2).`}
+      title="Aba 3.4 · Diário de Obra"
+      desc={`Diários com data ${ctx.periodIn}, até ${dayMonth(ctx.end)}: um por dia, enviado ao Sienge ou em rascunho. A mão de obra do diário é o histograma (3.2).`}
       columns={3}
       paperColumns={3}
       ctx={ctx}
@@ -1312,7 +1312,7 @@ export function DailyPanel({ data, variant, ctx }: { data: DailyBlock; variant: 
   );
 }
 
-// ─── 3.1 · Segurança do trabalho ────────────────────────────────────────────────────────────────────
+// ─── 4.1 · Segurança do trabalho ────────────────────────────────────────────────────────────────────
 /** A linha de baixo do "Risco de morte em aberto" da aba 0: há quantos dias o mais antigo espera (até o sábado
  * final, ou até hoje no período em andamento), como no Dashboard geral. */
 export function deathOpenHint(death: PortfolioSafety['death']): string {
@@ -1343,7 +1343,7 @@ export function SafetyPanel({ data, variant, ctx }: { data: PortfolioSafety; var
   return (
     <Frame
       variant={variant}
-      title="Aba 3.1 · Segurança do trabalho"
+      title="Aba 4.1 · Segurança do trabalho"
       desc={`Apontamentos da vistoria feitos e finalizados ${ctx.periodIn}; em aberto em ${refDay}.`}
       columns={3}
       ctx={ctx}
@@ -1413,8 +1413,8 @@ export function SafetyPanel({ data, variant, ctx }: { data: PortfolioSafety; var
   );
 }
 
-// ─── 3.2 · Checklist de equipamentos ────────────────────────────────────────────────────────────────
-/** Na tela, com a obra (`workId`), "N vencidos hoje" abre a aba 3.2 em "Checklists de hoje" e cada item de "Vencidos
+// ─── 4.2 · Checklist de equipamentos ────────────────────────────────────────────────────────────────
+/** Na tela, com a obra (`workId`), "N vencidos hoje" abre a aba 4.2 em "Checklists de hoje" e cada item de "Vencidos
  * hoje" abre o preenchimento dele (09/12/2026, pedido da equipe de SST, o mesmo do Dashboard geral). */
 export function ChecklistPanel({
   data,
@@ -1435,7 +1435,7 @@ export function ChecklistPanel({
   return (
     <Frame
       variant={variant}
-      title="Aba 3.2 · Checklist de equipamentos"
+      title="Aba 4.2 · Checklist de equipamentos"
       desc={`Checklists devidos hoje (o quadro de vencidos é sempre o de hoje) e as inspeções feitas ${ctx.periodIn}.`}
       ctx={ctx}
     >
@@ -1451,7 +1451,7 @@ export function ChecklistPanel({
             tone={data.pending > 0 ? 'bad' : data.due > 0 ? 'good' : undefined}
             hint={
               links && data.pending > 0 ? (
-                <Link href={workPath(links, 'checklist')} title="Abrir a aba 3.2 em Checklists de hoje">
+                <Link href={workPath(links, 'checklist')} title="Abrir a aba 4.2 em Checklists de hoje">
                   {lateHint}
                 </Link>
               ) : (
@@ -1531,8 +1531,8 @@ export type DetailItem =
 export const detailFlowItem = (item: DetailItem): FlowItem =>
   item.kind === 'table' ? { rows: item.table.rows.length, overhead: 4, split: true } : { rows: 0, overhead: 3, split: false };
 
-/** As listas inteiras dos controles de obra presentes, na ordem do menu: 2.2 (empresas, funções, observações),
- * 2.3 (observações, serviços medidos, empreiteiros, serviços a medir) e 2.4 (ocorrências e equipamentos por tipo,
+/** As listas inteiras dos controles de obra presentes, na ordem do menu: 3.2 (empresas, funções, observações),
+ * 3.3 (observações, serviços medidos, empreiteiros, serviços a medir) e 3.4 (ocorrências e equipamentos por tipo,
  * só quando passam do que a folha do diário mostra; desde 14/12/2026, as empresas de fora e no coringa do Sienge,
  * quando juntas passam de `CREW_PAPER_ROWS`). Lista vazia não entra; um módulo sem nenhuma lista e sem observação
  * também não. */
@@ -1548,20 +1548,20 @@ export function controlDetailItems(
   if (headcount && (headcount.companies.length || headcount.roles.length || headcount.notes)) {
     table(
       'empresas',
-      `2.2 Histograma · ${plural(headcount.companies.length, 'empresa', 'empresas')}`,
+      `3.2 Histograma · ${plural(headcount.companies.length, 'empresa', 'empresas')}`,
       `Todas as empresas lançadas ${ctx.periodIn}, por homens-dia. Dias = dias com a empresa na obra; média = pessoas por dia nesses dias; pico = o maior dia.`,
       companiesTable(headcount),
     );
     table(
       'funcoes',
-      `2.2 Histograma · ${plural(headcount.roles.length, 'função', 'funções')}`,
-      `Todas as funções lançadas ${ctx.periodIn} (coluna Função da aba 2.2), com as mesmas contas das empresas.`,
+      `3.2 Histograma · ${plural(headcount.roles.length, 'função', 'funções')}`,
+      `Todas as funções lançadas ${ctx.periodIn} (coluna Função da aba 3.2), com as mesmas contas das empresas.`,
       rolesTable(headcount),
     );
     items.push({
       kind: 'note',
       key: 'histograma-obs',
-      title: '2.2 Histograma · Observações',
+      title: '3.2 Histograma · Observações',
       text: headcount.notes
         ? `${plural(headcount.notes, 'linha', 'linhas')} do histograma ${ctx.periodIn} com "Observação" preenchida (falta, atestado, day off).`
         : `Nenhuma linha do histograma ${ctx.periodIn} com "Observação" preenchida.`,
@@ -1571,26 +1571,26 @@ export function controlDetailItems(
     items.push({
       kind: 'note',
       key: 'produtividade-obs',
-      title: '2.3 Produtividade · Observações',
+      title: '3.3 Produtividade · Observações',
       text: production.notes
         ? `${plural(production.notes, 'linha', 'linhas')} da produtividade ${ctx.periodIn} com "Obs." preenchida (trecho, pavimento, motivo de parada).`
         : `Nenhuma linha da produtividade ${ctx.periodIn} com "Obs." preenchida.`,
     });
     table(
       'servicos',
-      `2.3 Produtividade · ${plural(production.services.length, 'serviço medido', 'serviços medidos')}`,
+      `3.3 Produtividade · ${plural(production.services.length, 'serviço medido', 'serviços medidos')}`,
       'Por H-dia = produção total ÷ homens-dia das linhas medidas (não é a RUP); melhor e pior = o maior e o menor num lançamento; Lanç. = lançamentos medidos.',
       servicesTable(production),
     );
     table(
       'empreiteiros',
-      `2.3 Produtividade · ${plural(production.contractors.length, 'empreiteiro', 'empreiteiros')}`,
+      `3.3 Produtividade · ${plural(production.contractors.length, 'empreiteiro', 'empreiteiros')}`,
       `Todos os empreiteiros com lançamento ${ctx.periodIn}, por homens-dia: lançamentos, quantos já medidos e serviços diferentes.`,
       contractorsTable(production),
     );
     table(
       'a-medir',
-      `2.3 Produtividade · ${plural(production.unmeasured.length, 'serviço a medir', 'serviços a medir')}`,
+      `3.3 Produtividade · ${plural(production.unmeasured.length, 'serviço a medir', 'serviços a medir')}`,
       `Serviços com lançamento ainda sem produção ${ctx.periodIn}, por homens-dia.`,
       unmeasuredTable(production),
     );
@@ -1599,14 +1599,14 @@ export function controlDetailItems(
     if (daily.eventTypes.length > DAILY_PAPER_ROWS)
       table(
         'ocorrencias',
-        `2.4 Diário de Obra · ${plural(daily.eventTypes.length, 'tipo de ocorrência', 'tipos de ocorrência')}`,
+        `3.4 Diário de Obra · ${plural(daily.eventTypes.length, 'tipo de ocorrência', 'tipos de ocorrência')}`,
         `Todos os tipos de ocorrência lançados nos diários ${ctx.periodIn}, do mais frequente ao menos.`,
         eventsTable(daily),
       );
     if (daily.equipmentTypes.length > DAILY_PAPER_ROWS)
       table(
         'equipamentos',
-        `2.4 Diário de Obra · ${plural(daily.equipmentTypes.length, 'tipo de equipamento', 'tipos de equipamento')}`,
+        `3.4 Diário de Obra · ${plural(daily.equipmentTypes.length, 'tipo de equipamento', 'tipos de equipamento')}`,
         `Todos os equipamentos dos diários ${ctx.periodIn}: quantidade × dias e quantos quebrados, do mais usado ao menos.`,
         equipmentTable(daily),
       );
@@ -1615,13 +1615,13 @@ export function controlDetailItems(
     if (crew && crew.excludedCompanies.length + crew.wildcardCompanies.length > CREW_PAPER_ROWS) {
       table(
         'sienge-de-fora',
-        `2.4 Diário de Obra · ${plural(crew.excludedCompanies.length, 'empresa de fora', 'empresas de fora')} do Sienge`,
+        `3.4 Diário de Obra · ${plural(crew.excludedCompanies.length, 'empresa de fora', 'empresas de fora')} do Sienge`,
         `Empresas da lista de presença que não foram ao Sienge ${ctx.periodIn} (sem ligação, sem nome igual e sem coringa), por pessoas·dia, ${CREW_SCOPE}.`,
         crewCompaniesTable(crew, 'excluded'),
       );
       table(
         'sienge-coringa',
-        `2.4 Diário de Obra · ${plural(crew.wildcardCompanies.length, 'empresa no coringa', 'empresas no coringa')} do Sienge`,
+        `3.4 Diário de Obra · ${plural(crew.wildcardCompanies.length, 'empresa no coringa', 'empresas no coringa')} do Sienge`,
         `Empresas que foram ao Sienge no tipo coringa da conta ${ctx.periodIn}, por pessoas·dia, ${CREW_SCOPE}.`,
         crewCompaniesTable(crew, 'wildcard'),
       );

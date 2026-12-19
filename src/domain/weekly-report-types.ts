@@ -21,19 +21,19 @@ import type { PortfolioData } from '../modules/dashboard/portfolio/types';
 
 // ─── Fontes (o que a leitura do banco entrega) ──────────────────────────────────────────────────────
 
-/** Diário de Obra (2.4) de uma obra na semana: os dias úteis com diário enviado ao Sienge (`daily_reports.sent_at`
+/** Diário de Obra (3.4) de uma obra na semana: os dias úteis com diário enviado ao Sienge (`daily_reports.sent_at`
  * preenchido, pela `report_date`). `absent` = a obra nunca teve diário (sai "Não usa"); `unavailable` = a leitura
  * falhou (sai "Indisponível"). Os dias esperados seguem `workdayCoverage` (segunda a sexta, sem feriado nacional,
  * até a véspera de hoje). */
 export type DiaryWeek = { kind: 'absent' } | { kind: 'unavailable' } | { kind: 'ready'; coverage: WorkdayCoverage };
 
-/** Estoque (2.5) de uma obra na semana: saídas lançadas no Sienge na semana e, quando a posição do Sienge foi
+/** Estoque (3.5) de uma obra na semana: saídas lançadas no Sienge na semana e, quando a posição do Sienge foi
  * lida, os itens com mínimo cadastrado abaixo dele (`belowMinimum` ausente = posição não lida; o e-mail cala).
  * `absent` = a obra não usa o estoque (nenhum item, saída nem mínimo cadastrado). */
 export type StockWeek =
   { kind: 'absent' } | { kind: 'unavailable' } | { kind: 'ready'; exits: number; belowMinimum?: number; belowMinimumItems?: string[] };
 
-/** Entradas de nota do Estoque (2.5) de uma obra na semana (07/12/2026, regra 15 do modelo da entrada de nota), pelo
+/** Entradas de nota do Estoque (3.5) de uma obra na semana (07/12/2026, regra 15 do modelo da entrada de nota), pelo
  * dia de Brasília em que cada entrada foi registrada, de segunda a sábado (`summarizeStockEntries`):
  * - `launched`: notas lançadas no Sienge; `launchedValue`: a soma dos totais delas;
  * - `divergent`: notas divergentes (o confronto com o pedido não bateu e o Suprimentos foi avisado; a mesma nota
@@ -131,13 +131,14 @@ export interface ReportRoutineRow {
 }
 
 /** Uma tabela por grupo do menu (regra 4): Prazo, Controles de obra, SST e Uso do sistema e, desde 07/12/2026, as
- * Entradas de nota do Estoque (2.5), logo depois dos Controles de obra (só as obras com entrada na semana); desde
+ * Entradas de nota do Estoque (3.5), logo depois dos Controles de obra (só as obras com entrada na semana); desde
  * 15/12/2026, Suprimentos (cronograma de suprimentos, regra 15; no lugar das Compras previstas de 09/12), depois das
  * entradas: uma linha por contratação, as próximas a começar, com a obra e o insumo na coluna da obra (retrato de
  * hoje). Até 4 colunas de indicadores além da obra. Obra sem nenhum dado na seção fica fora de `rows` e entra em
  * `footnotes` ("Sem dado de prazo: Bioma, Sonatta."), assim como a legalização, que só algumas obras têm. */
 export interface ReportSection {
-  key: 'prazo' | 'controles' | 'entradas' | 'suprimentos' | 'sst' | 'uso';
+  /** `custo` (19/12/2026): a seção "2 · Custo", com o controle de custos (2.1) de cada obra. */
+  key: 'prazo' | 'custo' | 'controles' | 'entradas' | 'suprimentos' | 'sst' | 'uso';
   title: string;
   /** Texto pequeno à direita do título ("fluxo na semana, retrato no sábado"). */
   note?: string;

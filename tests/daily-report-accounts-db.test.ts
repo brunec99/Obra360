@@ -72,7 +72,7 @@ const mutation = (over: Partial<DailyReportMutation>): DailyReportMutation => ({
 });
 const link = (crewTypeId: number | null) =>
   mutation({ companyLink: { companyKey: 'mestre de obra', company: 'Mestre de obra', crewTypeId } });
-// Só as gravações nas ligações: desde 14/12/2026 ligar uma empresa também a tira do aviso do 2.4 (0077), à parte.
+// Só as gravações nas ligações: desde 14/12/2026 ligar uma empresa também a tira do aviso do 3.4 (0077), à parte.
 const writes = () => requests.filter(request => request.method !== 'GET' && request.table !== 'sienge_unlinked_companies');
 const clears = () => requests.filter(request => request.method === 'DELETE' && request.table === 'sienge_unlinked_companies');
 

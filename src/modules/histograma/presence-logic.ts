@@ -21,7 +21,7 @@ import {
   type PresenceShift,
 } from '@/domain/presence';
 
-/** Contas da tela da lista de presença (03/12/2026, Histograma 2.2 → "Lista de presença"). As regras da lista
+/** Contas da tela da lista de presença (03/12/2026, Histograma 3.2 → "Lista de presença"). As regras da lista
  * (marca, mensagem, totais, releitura do portal) estão em `src/domain/presence.ts`; aqui ficam só os gestos da
  * tela sobre o rascunho (marcar, repetir, avulso, trocar à mão) e os textos do histórico, puros para os testes. */
 

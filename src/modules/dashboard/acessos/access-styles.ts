@@ -5,7 +5,7 @@
  * - `.ac-kpis` contêiner dos seis cartões; `.dsh-kpis.ac6` dois por linha no celular, três na largura média e os
  *   seis numa linha quando a área do conteúdo é larga (consulta de contêiner, porque a lateral muda a largura);
  * - `.ac-up .ac-down .ac-eq` a seta do comparativo; `.ac-live` a bolinha verde de "agora";
- * - `.ac-g-*` as cores dos grupos do menu (dash, prazo, ctrl, sst, adm) e `.ac-g-work` a das obras;
+ * - `.ac-g-*` as cores dos grupos do menu (dash, prazo, custo, ctrl, sst, adm) e `.ac-g-work` a das obras;
  * - `.ac-xscroll` rolagem de lado das tabelas, também contêiner (o detalhe usa `100cqw` para ficar na parte
  *   visível); `table.ac-table` a tabela "Por pessoa": coluna da pessoa fixa, títulos que ordenam, `tr.link` linha
  *   que abre o detalhe, `tr.off` quem não entrou (apagado), `tr.ac-detail` o detalhe aberto embaixo;
@@ -38,6 +38,7 @@ export const ACCESS_STYLE = `
 /* Grupos do menu */
 .dsh .ac-g-dash { background: #6366f1; }
 .dsh .ac-g-prazo { background: #2a78d6; }
+.dsh .ac-g-custo { background: #65a30d; }
 .dsh .ac-g-ctrl { background: #0d9488; }
 .dsh .ac-g-sst { background: #d97706; }
 .dsh .ac-g-adm { background: #94a3b8; }

@@ -82,7 +82,7 @@ export const embargoRecipientLabel = (person: Pick<ChecklistEmbargoRecipient, 'n
 const OBRA360_FOOTER = 'Obra 360 · ATR Incorporadora — mensagem automática, não responda.';
 const INSTRUCTION =
   'Corrigir o item e manter o equipamento embargado até a correção. O equipamento volta a ser liberado com uma inspeção sem essa não conformidade.';
-const RULE = `Aviso automático do checklist de equipamentos (aba 3.2): sai quando um item é apontado como não conforme em ${EMBARGO_STREAK} inspeções seguidas do mesmo equipamento, checklist e local. A tratativa do TST sozinha não libera o equipamento.`;
+const RULE = `Aviso automático do checklist de equipamentos (aba 4.2): sai quando um item é apontado como não conforme em ${EMBARGO_STREAK} inspeções seguidas do mesmo equipamento, checklist e local. A tratativa do TST sozinha não libera o equipamento.`;
 
 const HEAD = '#0a364d';
 const MUTED = '#59738a';

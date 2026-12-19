@@ -12,7 +12,7 @@ A FVS (Fichas de Verificação de Serviço) é o sistema de qualidade das obras:
 
 **Atualização de 01/12/2026, noite:** o Thiago trocou a chave (a antiga, que tinha ido por e-mail, não vale mais) e pôs a nova `FVS_OBRA360_TOKEN` direto no `.env` do servidor, na produção e na homologação, sem passar por e-mail. Ele também preencheu o código do Sienge nas seis obras da FVS (Atmos 32, Essenza 33, Mozine 34, Blentt 35, Brizz 40 e Bioma 44) e aceitou a regra das datas de liberação (seção "Próximas etapas"). Com isso a leitura pela Claudia foi juntada ao `main` e sai na **V1.12.1** (o número V1.6.1 previsto abaixo foi usado por outra publicação). Tauá e Sonatta seguem sem código até terem o empreendimento ligado no Obra 360, e continuam ligadas pela sigla e pelo nome.
 
-**Situação em 01/12/2026 (tarde):** o item 2.6 do menu foi **publicado como V1.5.1**. A leitura pela Claudia (parte 1) está pronta e guardada no ramo `fvs-claudia` do GitHub. Ela **não foi publicada** porque o PUBLICAR.md proíbe publicar código que usa variável nova antes de ela estar no `.env` do servidor, e o Thiago ainda não confirmou a `FVS_OBRA360_TOKEN`. Quando ele confirmar, junte o ramo ao `main`, devolva à seção do manual (`src/modules/agente/manual/fvs.ts`) as partes "O que a Claudia lê da FVS" e "Quando a Claudia não consegue ler", que estão no ramo, e publique como V1.6.1 (funcionalidade nova).
+**Situação em 01/12/2026 (tarde):** o item 2.6 do menu (hoje 3.6) foi **publicado como V1.5.1**. A leitura pela Claudia (parte 1) está pronta e guardada no ramo `fvs-claudia` do GitHub. Ela **não foi publicada** porque o PUBLICAR.md proíbe publicar código que usa variável nova antes de ela estar no `.env` do servidor, e o Thiago ainda não confirmou a `FVS_OBRA360_TOKEN`. Quando ele confirmar, junte o ramo ao `main`, devolva à seção do manual (`src/modules/agente/manual/fvs.ts`) as partes "O que a Claudia lê da FVS" e "Quando a Claudia não consegue ler", que estão no ramo, e publique como V1.6.1 (funcionalidade nova).
 
 ### 1. A Claudia lê a FVS (`consultar_fvs`): juntada ao `main` na V1.12.1
 
@@ -32,7 +32,7 @@ Arquivos: `src/domain/fvs.ts` (tipos, rótulos, ligação, caminho do local), `s
 
 ### 2. Item "2.6 · FVS" no menu da obra: publicado (V1.5.1)
 
-No fim do grupo **2 · Controles de obra**, abre `fvs.atrincorporadora.com.br` numa aba nova (`FVS_ITEM`, em `src/modules/layout/work-nav.tsx`). Não é aba do Obra 360: sem rota, sem cabeçalho, fora de `WORK_TABS` e da faixa do celular. Aparece para todos, porque a liberação por pessoa da FVS é do Portal. Quem usou a FVS há pouco naquele navegador entra direto; quem não usou passa pelo Portal.
+No fim do grupo **3 · Controles de obra** (item 3.6 desde 19/12/2026), abre `fvs.atrincorporadora.com.br` numa aba nova (`FVS_ITEM`, em `src/modules/layout/work-nav.tsx`). Não é aba do Obra 360: sem rota, sem cabeçalho, fora de `WORK_TABS` e da faixa do celular. Aparece para todos, porque a liberação por pessoa da FVS é do Portal. Quem usou a FVS há pouco naquele navegador entra direto; quem não usou passa pelo Portal.
 
 ### 3. Resposta ao Thiago
 
@@ -58,7 +58,7 @@ Rascunho no Gmail (não enviado até a publicação da V1.5.1): pede a variável
 
 ## Proposta de UX do campo e fim da terminalidade do Obra 360 (07/12/2026)
 
-**Decisões do usuário (07/12/2026):** (1) a ordem do campo da FVS deve virar obra → local → o que fazer ali → ficha, em vez de começar pelo catálogo de 170 fichas; (2) a **terminalidade do Obra 360 (2.1) será desligada**, por repetir a Terminalização da FVS, e a FVS passa a ser a única lista de pendências, com a vistoria avulsa (apontamento) aberta à equipe de obra; (3) a proposta vai por e-mail ao Thiago (AIRON Labs), com o Bruno Wissner (Qualidade) em cópia.
+**Decisões do usuário (07/12/2026):** (1) a ordem do campo da FVS deve virar obra → local → o que fazer ali → ficha, em vez de começar pelo catálogo de 170 fichas; (2) a **terminalidade do Obra 360 (2.1, hoje 3.1) será desligada**, por repetir a Terminalização da FVS, e a FVS passa a ser a única lista de pendências, com a vistoria avulsa (apontamento) aberta à equipe de obra; (3) a proposta vai por e-mail ao Thiago (AIRON Labs), com o Bruno Wissner (Qualidade) em cópia.
 
 **O que foi feito:** as telas da FVS foram conferidas ao vivo em 07/12/2026 (admin e campo, só leitura, nada gravado), junto com o manual da FVS na Central de Inteligência (16/11/2026), os e-mails do aditivo 015 e a resposta do Wissner sobre a PQT Rev.01. A proposta foi publicada como página privada, "FVS no campo: proposta de UX" (`https://claude.ai/artifact/QXajCxA5h8pdh5MY5QDGSP`), com: como está hoje (evidências), regras numeradas A (ordem do campo), B (ficha), C (FVS abertas), D (pendências), E (ajustes), F (levas e responsáveis) e G (decisões em aberto), e cinco telas de modelo com dados do Atmos. O usuário compartilhou a página e aprovou o envio: o **e-mail foi enviado ao Thiago em 07/12/2026**, com o Wissner em cópia (assunto "FVS: proposta de UX do campo e uma lista só de pendências"). Aguarda a estimativa por leva e as respostas de G1 a G4.
 

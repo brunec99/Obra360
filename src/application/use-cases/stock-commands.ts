@@ -13,7 +13,7 @@ import {
   type StockMinimum,
 } from '../../domain/stock';
 
-/** Regras da aba 2.5, Estoque (30/11/2026). Mesmo desenho do histograma (`headcount-commands.ts`): o comando
+/** Regras da aba 3.5, Estoque (30/11/2026). Mesmo desenho do histograma (`headcount-commands.ts`): o comando
  * chega como JSON, `parseStockCommand` confere a forma, `planStockCommand` aplica as regras e devolve só o
  * que gravar. Puro, sem banco: a rota carrega, planeja e aplica. Toda recusa sai como erro com mensagem
  * pronta para o usuário.

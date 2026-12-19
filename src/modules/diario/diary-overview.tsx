@@ -6,7 +6,7 @@ import { usePlanning } from '@/modules/planejamento/planning-provider';
 import { LoadState, Missing } from '@/modules/planejamento/ui';
 import { DiaryEditor } from './diary-editor';
 
-/** Aba 2.4, Diário de Obra (24/11/2026): o cabeçalho da aba e o editor, que é o mesmo do modo de campo
+/** Aba 3.4, Diário de Obra (24/11/2026): o cabeçalho da aba e o editor, que é o mesmo do modo de campo
  * (`/campo/diario`). O planejamento só entra aqui para dizer o nome da obra e conferir o acesso; o diário tem
  * leitura e gravação próprias (`/api/diario/*`), fora do snapshot. */
 export function DiaryOverview({ workId, initialDate }: { workId: string; initialDate?: string }) {
@@ -31,7 +31,7 @@ export function DiaryOverview({ workId, initialDate }: { workId: string; initial
               sobe sozinho quando o sinal volta.
             </p>
             <p>
-              A mão de obra vem da lista de presença do Histograma (2.2): o almoxarife marca quem está na obra, copia a lista, e o efetivo
+              A mão de obra vem da lista de presença do Histograma (3.2): o almoxarife marca quem está na obra, copia a lista, e o efetivo
               do dia aparece aqui. O diário não edita a mão de obra; para mudar, corrija a lista do dia e copie de novo. Sem mão de obra no
               dia, o diário não vai ao Sienge.
             </p>

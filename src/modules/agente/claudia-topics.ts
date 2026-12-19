@@ -96,6 +96,8 @@ export const SCREEN_NAMES: Readonly<Record<string, string>> = {
   'medio-prazo': 'Médio prazo',
   'curto-prazo': 'Curto prazo',
   restricoes: 'Quadro de Restrições',
+  // 19/12/2026: aba 2.1, grupo 2 · Custo.
+  custos: 'Controle de custos',
   terminalidade: 'Terminalidade',
   seguranca: 'Segurança do trabalho',
   histograma: 'Histograma',
@@ -116,6 +118,7 @@ const WORK_SECTIONS = new Set([
   'medio-prazo',
   'curto-prazo',
   'restricoes',
+  'custos',
   'terminalidade',
   'seguranca',
   'histograma',

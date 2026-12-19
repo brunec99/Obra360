@@ -10,7 +10,7 @@ import {
 import { siengeRequest } from './client';
 import { enviarConsumo, novoContador } from './consumo';
 
-/** Insumos do Sienge para o cadastro do Estoque (aba 2.5, 30/11/2026). O admin clica em "Importar do
+/** Insumos do Sienge para o cadastro do Estoque (aba 3.5, 30/11/2026). O admin clica em "Importar do
  * Sienge" e os insumos do orçamento do empreendimento ligado à obra entram no cadastro da empresa
  * (`stock_items`), pela chave `sienge_code`. Cada insumo traz também o `id` numérico, o mesmo `resourceId`
  * das linhas do estoque do Sienge, gravado em `sienge_resource_id` (migração 0062).

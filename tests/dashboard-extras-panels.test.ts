@@ -56,7 +56,7 @@ import type {
 
 /** Quadros de 12/11/2026 na aba 0: as faixas dos dias lançados, os três cartões novos do resumo e a
  * renderização dos seis quadros, na tela e no papel, com dados de exemplo (os do modelo aprovado).
- * 01/12/2026: o quadro 2.4 (Diário de Obra), as listas inteiras do histograma e da produtividade ("Ver todas" na
+ * 01/12/2026: o quadro 3.4 (Diário de Obra), as listas inteiras do histograma e da produtividade ("Ver todas" na
  * tela) e as folhas "Listas completas" do PDF, com a quebra por altura fixa de linha (`flowColumns`). */
 
 const coverage = (launched: number, expected: number, missing: string[] = []): WorkdayCoverage => ({
@@ -495,7 +495,7 @@ test('quadros com recorte ativo avisam que mostram a obra inteira; sem dado, diz
 
   const clean = render(createElement(ChecklistPanel, { data: { ...checklist, pending: 0, pendingList: [] }, variant: 'screen', ctx }));
   assert.match(clean, /Nenhum checklist vencido hoje/);
-  // Com a obra, na tela (09/12/2026, pedido da equipe de SST): "4 vencidos hoje" abre a aba 3.2 e cada item de
+  // Com a obra, na tela (09/12/2026, pedido da equipe de SST): "4 vencidos hoje" abre a aba 4.2 e cada item de
   // "Vencidos hoje" abre o preenchimento dele; sem a obra ou no papel, nada é link.
   const linked = render(createElement(ChecklistPanel, { data: checklist, variant: 'screen', ctx, workId: 'w1' }));
   assert.match(linked, /<a [^>]*href="\/obras\/w1\/checklist"[^>]*>4 vencidos hoje<\/a>/);
@@ -507,12 +507,12 @@ test('quadros com recorte ativo avisam que mostram a obra inteira; sem dado, diz
   assert.doesNotMatch(render(createElement(ChecklistPanel, { data: checklist, variant: 'screen', ctx })), /<a /);
 });
 
-test('2.4 Diário de Obra: todos os campos, na tela e no papel', () => {
+test('3.4 Diário de Obra: todos os campos, na tela e no papel', () => {
   for (const variant of ['screen', 'paper'] as const) {
     const html = render(createElement(DailyPanel, { data: daily, variant, ctx }));
     assert.match(html, variant === 'paper' ? /^<div class="dsh-panel dsh-xp">/ : /^<div class="dsh-mod-b /);
     assert.match(html, /Diários da semana/);
-    if (variant === 'paper') assert.match(html, /<h3>Aba 2\.4 · Diário de Obra<\/h3>/);
+    if (variant === 'paper') assert.match(html, /<h3>Aba 3\.4 · Diário de Obra<\/h3>/);
     // Diários do período: enviados, rascunhos e recusados.
     assert.match(html, /17 enviados · 3 em rascunho/);
     assert.match(html, /Enviados ao Sienge/);
@@ -569,7 +569,7 @@ test('2.4 Diário de Obra: todos os campos, na tela e no papel', () => {
   assert.match(quiet, /nenhuma recusa/);
 });
 
-test('2.4 no papel: ocorrências e equipamentos até o limite da folha, o resto nas listas completas', () => {
+test('3.4 no papel: ocorrências e equipamentos até o limite da folha, o resto nas listas completas', () => {
   const many = {
     ...daily,
     eventTypes: Array.from({ length: DAILY_PAPER_ROWS + 3 }, (_, index) => ({ label: `Ocorrência ${index + 1}`, count: 30 - index })),
@@ -590,7 +590,7 @@ test('2.4 no papel: ocorrências e equipamentos até o limite da folha, o resto 
   assert.deepEqual(controlDetailItems({ daily }, ctx), []);
 });
 
-test('2.2 histograma: todas as empresas e funções com as contas, observações e "Ver todas" na tela', () => {
+test('3.2 histograma: todas as empresas e funções com as contas, observações e "Ver todas" na tela', () => {
   const screen = render(createElement(HeadcountPanel, { data: headcount, variant: 'screen', ctx }));
   assert.match(screen, /role="table" aria-label="Empresas do histograma"/);
   assert.match(screen, /role="table" aria-label="Funções do histograma"/);
@@ -620,7 +620,7 @@ test('2.2 histograma: todas as empresas e funções com as contas, observações
   assert.equal(SCREEN_ROWS, 5);
 });
 
-test('2.3 produtividade: serviços com melhor e pior, profissionais × ajudantes, empreiteiros e a medir', () => {
+test('3.3 produtividade: serviços com melhor e pior, profissionais × ajudantes, empreiteiros e a medir', () => {
   const screen = render(createElement(ProductionPanel, { data: production, variant: 'screen', ctx }));
   assert.match(screen, /role="table" aria-label="Serviços medidos"/);
   assert.match(screen, /2\.100 m²/);
@@ -699,11 +699,11 @@ test('listas completas no papel: a continuação repete o título e o cabeçalho
   const [first, second] = flowColumns(items.map(detailFlowItem), { ...DETAIL_FLOW, capacity: 8 });
   const html1 = render(createElement(DetailColumn, { items, pieces: first }));
   assert.match(html1, /^<div class="dsh-panel dsh-xd">/);
-  assert.match(html1, /2\.2 Histograma · 7 empresas<\/h5>/);
+  assert.match(html1, /3\.2 Histograma · 7 empresas<\/h5>/);
   assert.match(html1, /Empreiteira D/);
   assert.doesNotMatch(html1, /Empreiteira E/);
   const html2 = render(createElement(DetailColumn, { items, pieces: second }));
-  assert.match(html2, /2\.2 Histograma · 7 empresas \(continuação\)<\/h5>/);
+  assert.match(html2, /3\.2 Histograma · 7 empresas \(continuação\)<\/h5>/);
   assert.match(html2, /role="columnheader"/);
   assert.match(html2, /Empreiteira E/);
   assert.match(html2, /Empreiteira G/);
@@ -772,7 +772,7 @@ test('1.1 Custo: orçamento carregado e % apropriado antes do valor agregado; co
   assert.match(partial, /hoje 30 de 42/);
 });
 
-test('2.4 sem ocorrência nem equipamento no período: a faixa some e o quadro diz isso numa linha', () => {
+test('3.4 sem ocorrência nem equipamento no período: a faixa some e o quadro diz isso numa linha', () => {
   const html = render(
     createElement(DailyPanel, {
       data: {
@@ -794,7 +794,7 @@ test('2.4 sem ocorrência nem equipamento no período: a faixa some e o quadro d
   assert.match(html, /nenhuma na semana/);
 });
 
-// ─── 2.4 · Mão de obra no Sienge (14/12/2026) ────────────────────────────────────────────────────────
+// ─── 3.4 · Mão de obra no Sienge (14/12/2026) ────────────────────────────────────────────────────────
 
 const crew: DailyCrewBlock = {
   reports: 3,
@@ -821,7 +821,7 @@ test('mão de obra no Sienge, textos: "47 de 52 (90%) · 5 no coringa · 5 de fo
   assert.equal(crewSummaryText({ listed: 0, toSienge: 0, wildcard: 0, excluded: 0 }), 'nenhuma pessoa na lista no envio');
 });
 
-test('2.4 mão de obra no Sienge: na tela, a terceira faixa com os números, "De fora" e "No coringa"; no papel, um bloco', () => {
+test('3.4 mão de obra no Sienge: na tela, a terceira faixa com os números, "De fora" e "No coringa"; no papel, um bloco', () => {
   const screen = render(createElement(DailyPanel, { data: { ...daily, crew }, variant: 'screen', ctx }));
   assert.equal(screen.match(/class="dsh-mod-b /g)?.length, 3);
   assert.match(screen, /Mão de obra no Sienge/);
@@ -852,7 +852,7 @@ test('2.4 mão de obra no Sienge: na tela, a terceira faixa com os números, "De
   assert.doesNotMatch(render(createElement(DailyPanel, { data: daily, variant: 'screen', ctx })), /Mão de obra no Sienge/);
 });
 
-test('2.4 mão de obra no Sienge: todos foram (verde, ninguém de fora); só empresas sem ligação; listas longas no PDF', () => {
+test('3.4 mão de obra no Sienge: todos foram (verde, ninguém de fora); só empresas sem ligação; listas longas no PDF', () => {
   const all: DailyCrewBlock = {
     reports: 1,
     listed: 24,
@@ -903,7 +903,7 @@ test('2.4 mão de obra no Sienge: todos foram (verde, ninguém de fora); só emp
       ['sienge-coringa', 2],
     ],
   );
-  assert.match(items[0].title, /2\.4 Diário de Obra · 6 empresas de fora do Sienge/);
+  assert.match(items[0].title, /3\.4 Diário de Obra · 6 empresas de fora do Sienge/);
 });
 
 test('aba 0, risco de morte: a idade do mais antigo e quantos finalizados entram na média (09/12/2026)', () => {

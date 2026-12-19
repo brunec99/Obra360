@@ -44,9 +44,12 @@ test('acesso: cada célula segue o módulo dela; a Linha de Balanço segue o lon
   assert.deepEqual([...allowedExtras(some, false)], ['headcount', 'lob', 'cost']);
   assert.deepEqual([...allowedExtras(some, true)], ['headcount', 'lob', 'cost', 'safety']);
   assert.deepEqual([...allowedExtras({ developer: false, modules: [] }, true)], []);
-  assert.equal(allowedExtras({ developer: true, modules: [] }, true).size, 8);
-  assert.equal(allowedExtras('all', false).size, 7);
-  assert.equal(allowedExtras('all', true).size, 8);
+  // Mais um desde 19/12/2026: o controle de custos (2.1), que só o módulo `custos` libera.
+  assert.equal(allowedExtras({ developer: true, modules: [] }, true).size, 9);
+  assert.equal(allowedExtras('all', false).size, 8);
+  assert.equal(allowedExtras('all', true).size, 9);
+  assert.equal(allowedExtras(some, true).has('costControl'), false);
+  assert.deepEqual([...allowedExtras({ developer: false, modules: ['custos'] }, false)], ['costControl']);
 });
 
 test('consulta (01/12/2026): os reais do custo nunca vêm da URL', () => {

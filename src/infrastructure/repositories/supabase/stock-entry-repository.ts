@@ -4,7 +4,7 @@ import { toSiengeAccount } from '../../../domain/sienge-account';
 import { getServiceClient } from './client';
 import { postgrestInList } from './stock-repository';
 
-/** Registro de cada entrada de nota da aba 2.5 (tabela `stock_entries`, migração 0069), 07/12/2026.
+/** Registro de cada entrada de nota da aba 3.5 (tabela `stock_entries`, migração 0069), 07/12/2026.
  *
  * Mesmo desenho do registro da saída bipada (`stock_exits`, 0063, em `stock-repository.ts`): o Obra 360 não tem
  * saldo próprio, a posição é sempre a do Sienge. O que fica aqui é UMA LINHA POR TENTATIVA de salvar ou de avisar,

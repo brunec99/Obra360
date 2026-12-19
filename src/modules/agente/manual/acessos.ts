@@ -98,8 +98,9 @@ O módulo vem da tela aberta, com o número do menu:
 
 - **0** Dashboard da obra.
 - **1.1** Longo prazo e **1.1** Vagões; **1.2** Médio prazo; **1.3** Curto prazo; **1.4** Quadro de Restrições.
-- **2.1** Terminalidade; **2.2** Histograma; **2.3** Produtividade.
-- **3.1** Vistoria de segurança; **3.2** Checklist de equipamentos.
+- **2.1** Controle de custos (desde 19/12/2026).
+- **3.1** Terminalidade; **3.2** Histograma; **3.3** Produtividade; **3.4** Diário de Obra; **3.5** Estoque.
+- **4.1** Vistoria de segurança; **4.2** Checklist de equipamentos.
 - **Apoio**: Modelo federado, Arquivos IFC, Dívidas, Integrações e Configurações da obra.
 - **Fora das obras**: Lista de obras, Dashboard geral, Configurações e Agente de IA.
 
@@ -186,7 +187,7 @@ Abre ordenada por tempo ativo, maior primeiro. Clique no título de qualquer col
 - **Sessões**.
 - **Tempo ativo**.
 - **Por dia de uso**: o tempo médio nos dias em que a pessoa entrou.
-- **Onde passa o tempo**: uma barra dividida pelos grupos do menu (Dashboards e lista de obras, 1 Prazo, 2 Controles de obra, 3 SST, Apoio e administração) e os 3 módulos com mais tempo.
+- **Onde passa o tempo**: uma barra dividida pelos grupos do menu (Dashboards e lista de obras, 1 Prazo, 2 Custo, 3 Controles de obra, 4 SST, Apoio e administração) e os 3 módulos com mais tempo.
 - **Aparelho**.
 
 Quem não entrou no período fica no fim da tabela, apagado, com a data do último acesso ou "Nunca entrou".

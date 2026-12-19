@@ -62,7 +62,7 @@ import type {
  *
  * Desde 01/12/2026 (premissa do usuário: todo dado que existe no sistema aparece no Dashboard geral) as listas
  * saem inteiras, sem corte (empresas, funções, serviços, empreiteiros, tipos de ocorrência e de equipamento): a
- * tela que mostra menos corta na hora de desenhar. Entrou também o Diário de Obra (2.4, `buildDailyBlock`). */
+ * tela que mostra menos corta na hora de desenhar. Entrou também o Diário de Obra (3.4, `buildDailyBlock`). */
 
 const MISSING_LIMIT = 31;
 const WEEKLY_SERIES_MAX = 16;
@@ -115,7 +115,7 @@ function lastDayOf(days: readonly string[], range: ExtrasRange, options?: BlockO
   return last;
 }
 
-// ─── Histograma (2.2), regra 4 ───────────────────────────────────────────────────────────────────────
+// ─── Histograma (3.2), regra 4 ───────────────────────────────────────────────────────────────────────
 
 export function buildHeadcountBlock(
   entries: readonly HeadcountEntry[],
@@ -168,7 +168,7 @@ const rankItem = (row: ReturnType<typeof headcountRanking>[number], own: boolean
   own,
 });
 
-// ─── Produtividade (2.3), regra 5 ────────────────────────────────────────────────────────────────────
+// ─── Produtividade (3.3), regra 5 ────────────────────────────────────────────────────────────────────
 
 export function buildProductionBlock(
   entries: readonly ProductionEntry[],
@@ -249,7 +249,7 @@ export function buildProductionBlock(
   };
 }
 
-// ─── Diário de Obra (2.4), 01/12/2026 ────────────────────────────────────────────────────────────────
+// ─── Diário de Obra (3.4), 01/12/2026 ────────────────────────────────────────────────────────────────
 
 /** O que a leitura por intervalo do diário informa além das linhas: o último dia com diário e o último com
  * diário enviado ao Sienge até o fim do período (`null` = nenhum; ausente = sai dos próprios diários). */
@@ -612,7 +612,7 @@ export function buildCostBlock(
   };
 }
 
-// ─── Checklist de equipamentos (3.2), regra 8 ────────────────────────────────────────────────────────
+// ─── Checklist de equipamentos (4.2), regra 8 ────────────────────────────────────────────────────────
 
 /** O quadro de vencidos é o de hoje (`range.today`), como a aba; inspeções e não conformidades são as do
  * período. Sem equipamento ativo e sem inspeção até o fim do período, sem dado. */

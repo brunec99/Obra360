@@ -24,7 +24,7 @@ export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'no-store' };
 const responseError = (error: string, status: number) => NextResponse.json({ error }, { status, headers });
 
-/** Um comando da aba 2.5 por requisição. `?workId=` é a obra aberta na tela. Carrega o que é do Obra 360
+/** Um comando da aba 3.5 por requisição. `?workId=` é a obra aberta na tela. Carrega o que é do Obra 360
  * no estoque da obra (cadastro citado e mínimos) e as linhas do cadastro que o comando cita
  * (`stockCommandNeeds`), aplica as regras (`planStockCommand`), grava e devolve só o que mudou
  * (`stockApplied`): a tela aplica a mesma mutação no que já tem, sem reler o Sienge. Quem é do papel

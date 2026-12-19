@@ -11,7 +11,7 @@ import type { UnlinkedRow } from './repositories/supabase/sienge-unlinked-reposi
  * 1. confere cada obra ativa ligada a um empreendimento do Sienge (com a conta configurada no servidor): as empresas
  *    (ou funções, na obra por função) da lista de presença dos últimos 30 dias sem ligação nem nome igual no Sienge
  *    (`unlinkedCompanies`; o coringa não conta como ligação) vão para `sienge_unlinked_companies` (migração 0077), que
- *    alimenta o número no item 2.4 do menu do administrador. Obra cujo Sienge não respondeu fica como estava; obra
+ *    alimenta o número no item 3.4 do menu do administrador. Obra cujo Sienge não respondeu fica como estava; obra
  *    que deixou de enviar (inativa, sem empreendimento) tem as linhas apagadas;
  * 2. põe na fila de e-mail do Obra 360 (`outbound_emails`, entregue pelo n8n da ATR; até a V1.37.2, a do Takt Hub) o
  *    e-mail das empresas ainda não avisadas para quem tem a permissão "Aviso de empresa sem ligação com o Sienge" e a

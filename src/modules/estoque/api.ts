@@ -13,7 +13,7 @@ import type {
 import type { StockAppropriationResponse, StockExitRequest, StockExitResponse, StockExitSetup } from '@/domain/stock-exit';
 import { applyStockMutation } from '@/application/use-cases/stock-commands';
 
-/** Aba 2.5, Estoque: acesso da tela às rotas /api/estoque. Mesmo desenho de `histograma/api.ts`. A posição
+/** Aba 3.5, Estoque: acesso da tela às rotas /api/estoque. Mesmo desenho de `histograma/api.ts`. A posição
  * vem do Sienge: `sienge` diz como foi a leitura e, fora do `ok`, `data` traz só o cadastro e os mínimos. */
 
 export interface StockView extends StockData {

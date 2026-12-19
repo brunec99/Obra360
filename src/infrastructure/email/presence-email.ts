@@ -94,7 +94,7 @@ const SMALL = `font-size:12px;color:${MUTED}`;
 const LAYOUT = 'role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"';
 const FOOTER = 'Obra 360 · ATR Incorporadora — mensagem automática, não responda.';
 const RULE =
-  'Aviso automático da lista de presença (Histograma 2.2): sai só quando alguém que não está liberado no portal de documentação aparece como liberado, pela marca trocada à mão na tela ou pelo texto da lista no grupo da obra.';
+  'Aviso automático da lista de presença (Histograma 3.2): sai só quando alguém que não está liberado no portal de documentação aparece como liberado, pela marca trocada à mão na tela ou pelo texto da lista no grupo da obra.';
 
 const markText = (mark: PresenceFlag['expectedMark']) => (mark ? `${MARK_EMOJI[mark]} ${MARK_LABEL[mark]}` : 'não achado no portal');
 const listLabel = (input: Pick<PresenceEmailInput, 'day' | 'shift'>) =>

@@ -11,14 +11,14 @@ export const sections: ManualSection[] = [
     id: 'seguranca-visao-geral',
     title: 'Segurança do trabalho: para que serve e quem pode o quê',
     summary:
-      'Aba 3.1 (antiga 6): vistoria dos TSTs, módulo por pessoa, quem grava (TST e admin) e o histórico da planilha SST (selo "Planilha").',
+      'Aba 4.1 (antiga 6): vistoria dos TSTs, módulo por pessoa, quem grava (TST e admin) e o histórico da planilha SST (selo "Planilha").',
     keywords: [
       'segurança do trabalho',
       'aba 6',
-      'aba 3.1',
-      '3.1',
+      'aba 4.1',
+      '4.1',
       'sst',
-      '3 · sst',
+      '4 · sst',
       'módulo segurança do trabalho',
       'liberado por pessoa',
       'quem vê a vistoria de segurança',
@@ -35,11 +35,11 @@ export const sections: ManualSection[] = [
       'ordem da tela',
     ],
     screen: 'seguranca',
-    body: `## O que é a aba 3.1, Segurança do trabalho ("Vistoria de segurança")
+    body: `## O que é a aba 4.1, Segurança do trabalho ("Vistoria de segurança")
 
-É a vistoria de segurança da obra feita pelos técnicos de segurança do trabalho (TST), no formato da planilha "SST - Controle geral" usada antes. Cada linha é um apontamento: um risco encontrado na vistoria, com tipo, risco (consequência e probabilidade), descrição, local, data e foto. O processo é o da aba 2.1, Terminalidade: o apontamento fica aberto até ser finalizado com a foto da correção e a data em que foi corrigido.
+É a vistoria de segurança da obra feita pelos técnicos de segurança do trabalho (TST), no formato da planilha "SST - Controle geral" usada antes. Cada linha é um apontamento: um risco encontrado na vistoria, com tipo, risco (consequência e probabilidade), descrição, local, data e foto. O processo é o da aba 3.1, Terminalidade: o apontamento fica aberto até ser finalizado com a foto da correção e a data em que foi corrigido.
 
-No menu da obra, renumerado em 12/11/2026, ela aparece como **"Vistoria de segurança"**, aba **3.1**, a primeira do grupo **3 · SST**, logo acima do Checklist de equipamentos (aba 3.2). Antes era a aba 6 e ficava logo abaixo da Terminalidade.
+No menu da obra, renumerado em 12/11/2026, ela aparece como **"Vistoria de segurança"**, aba **4.1**, a primeira do grupo **4 · SST**, logo acima do Checklist de equipamentos (aba 4.2). Antes era a aba 6 e ficava logo abaixo da Terminalidade.
 
 Desde 12/11/2026 a aba é **liberada por pessoa**: aparece para quem tem a obra e o módulo "Segurança do trabalho" liberados pelo administrador, em Configurações → Usuários → Módulos (coluna "Segurança do trabalho"). Antes era aberta a todos com a obra: quem já usava foi mantido (migração 0049) e usuário novo começa sem o módulo. Quem não tem o módulo não vê o item no menu e, pelo endereço, é levado ao Dashboard da obra (aba 0). O botão "?" ("Como funciona") do cabeçalho explica a tela, e "Como usar a lista", ao lado do título "Apontamentos", resume a ordem, a classificação, os filtros e os cliques.
 
@@ -200,7 +200,7 @@ O que acontece ao reabrir:
 
 - O apontamento volta para os abertos e os "Dias para resolver" voltam a contar desde a data do apontamento. Para finalizar de novo basta uma nova data: a foto da correção que ficou já atende à exigência (junte outra se o serviço foi refeito).
 - Ficam gravados no apontamento a justificativa, quando, quem reabriu e quantas vezes ele já foi reaberto. Na janela do apontamento aparece a caixa âmbar "Reaberto em dd/mm/aaaa hh:mm por Fulano" (ou "Última reabertura", depois de finalizado de novo; "· reaberto N vezes" a partir da segunda) com a justificativa. Na lista, o "Aberto" ganha a marca "reaberto" (passe o mouse para ler a justificativa); no celular e no PDF, a linha "Reaberto: …".
-- **E-mail aos TSTs**: os TSTs da obra (marcados como TST, com a obra liberada) recebem "Apontamento de segurança reaberto: Tipo (Local) · Obra", com a justificativa em destaque, o risco, a data do apontamento, quando tinha sido finalizado e por quem, quando e por quem foi reaberto, a descrição, o "como tinha sido corrigido" e o botão "Abrir o apontamento", que abre a aba 3.1 já com o apontamento aberto. Quem reabriu não recebe. Se a obra não tem TST marcado, ninguém recebe. Uma falha no e-mail não desfaz a reabertura.
+- **E-mail aos TSTs**: os TSTs da obra (marcados como TST, com a obra liberada) recebem "Apontamento de segurança reaberto: Tipo (Local) · Obra", com a justificativa em destaque, o risco, a data do apontamento, quando tinha sido finalizado e por quem, quando e por quem foi reaberto, a descrição, o "como tinha sido corrigido" e o botão "Abrir o apontamento", que abre a aba 4.1 já com o apontamento aberto. Quem reabriu não recebe. Se a obra não tem TST marcado, ninguém recebe. Uma falha no e-mail não desfaz a reabertura.
 - Sem justificativa o servidor recusa: "Escreva a justificativa da reabertura." (mais de 1.000 caracteres: "A justificativa da reabertura passa de 1000 caracteres.").
 
 Use "Reabrir" quando o risco voltou ou a correção foi recusada na vistoria seguinte.
@@ -421,11 +421,11 @@ Depois, um bloco por grupo, aberto pela faixa azul com o título, repetido em ca
     screen: 'seguranca',
     body: `## Para que serve
 
-"/campo/seguranca" ("Segurança em campo") é a vistoria feita para o celular no canteiro: baixa-se a obra com sinal e, depois, tudo funciona sem internet. Nele o TST lança apontamento com foto, junta foto, finaliza com a foto da correção e reabre. Editar, editar em lote, excluir e cadastrar tipos ficam na aba 3.1, no computador. Quem não é TST vê a lista, os filtros e as fotos, com o aviso "Só técnicos de segurança (TST) lançam e finalizam apontamentos." e os nomes dos TSTs da obra; nada entra na fila.
+"/campo/seguranca" ("Segurança em campo") é a vistoria feita para o celular no canteiro: baixa-se a obra com sinal e, depois, tudo funciona sem internet. Nele o TST lança apontamento com foto, junta foto, finaliza com a foto da correção e reabre. Editar, editar em lote, excluir e cadastrar tipos ficam na aba 4.1, no computador. Quem não é TST vê a lista, os filtros e as fotos, com o aviso "Só técnicos de segurança (TST) lançam e finalizam apontamentos." e os nomes dos TSTs da obra; nada entra na fila.
 
 ## Como abrir e baixar a obra (com sinal)
 
-1. Na aba 3.1, toque em "Usar no celular, sem sinal", ou digite "/campo/seguranca" no navegador do celular, com o mesmo login.
+1. Na aba 4.1, toque em "Usar no celular, sem sinal", ou digite "/campo/seguranca" no navegador do celular, com o mesmo login.
 2. Na primeira vez aparece "Prepare com sinal": toque em "Carregar minhas obras". A lista mostra o seu nome, com "(TST)" se você for TST ou "(admin)" se for administrador.
 3. Toque na obra ("Toque para baixar e usar sem sinal"): ela é baixada com as fotos dos apontamentos abertos e passa a mostrar "Pronta sem sinal · N abertos". Daí em diante abre mesmo em modo avião. As fotos do histórico finalizado só aparecem com sinal.
 4. Com sinal, "Atualizar a obra com o que está no servidor", no fim da lista, traz o que foi lançado no computador e em outros celulares, sem perder a fila do aparelho.
@@ -462,8 +462,8 @@ A fila sobe sozinha, na ordem em que foi lançada: ao abrir a tela com sinal, qu
     keywords: [
       'não vejo novo apontamento',
       'aba 6',
-      'aba 3.1',
-      '3.1',
+      'aba 4.1',
+      '4.1',
       'segurança sumiu do menu',
       'não vejo a vistoria de segurança',
       'módulo não liberado',
@@ -490,11 +490,11 @@ Esses botões são só do TST e do admin. O aviso "Consulta: só os técnicos de
 
 ## A aba sumiu do menu (ou o endereço abre o Dashboard da obra)
 
-Desde 12/11/2026 a Vistoria de segurança (aba 3.1, antiga aba 6) e o Checklist de equipamentos (aba 3.2, antiga aba 9) são liberados por pessoa. Quem já usava foi mantido; usuário novo começa sem. Sem o módulo "Segurança do trabalho", o item não aparece no menu, o endereço leva ao Dashboard da obra (aba 0) e os quadros de segurança dos dashboards também não aparecem. Peça a liberação a um administrador (Configurações → Usuários → Módulos, coluna "Segurança do trabalho").
+Desde 12/11/2026 a Vistoria de segurança (aba 4.1, antiga aba 6) e o Checklist de equipamentos (aba 4.2, antiga aba 9) são liberados por pessoa. Quem já usava foi mantido; usuário novo começa sem. Sem o módulo "Segurança do trabalho", o item não aparece no menu, o endereço leva ao Dashboard da obra (aba 0) e os quadros de segurança dos dashboards também não aparecem. Peça a liberação a um administrador (Configurações → Usuários → Módulos, coluna "Segurança do trabalho").
 
 ## Sou TST e não consigo gravar
 
-- A aba nem aparece: o TST também precisa do módulo "Segurança do trabalho" liberado (e do "Checklist de equipamentos", para a aba 3.2). Peça ao administrador.
+- A aba nem aparece: o TST também precisa do módulo "Segurança do trabalho" liberado (e do "Checklist de equipamentos", para a aba 4.2). Peça ao administrador.
 - "Você não tem acesso a esta obra.": a obra também precisa estar liberada para você na grade de acessos.
 - "Só técnicos de segurança (TST) e administradores lançam e finalizam apontamentos.": o seu papel deixou de ser TST, ou a tela foi aberta antes da troca; recarregue.
 - No modo de campo, a marcação vale a partir da próxima vez que a obra for baixada ou atualizada.
@@ -531,7 +531,7 @@ Ele fica na coluna "Ações", presa na borda direita da tabela, em verde, só pa
 
 - Os apontamentos com o selo "Planilha" vieram da planilha **sem fotos, por enquanto**, e os que já estavam corrigidos entraram finalizados sem foto da correção. Não é erro: anexar as fotos da planilha é uma etapa posterior, feita pela equipe de desenvolvimento.
 - As obras "My Sunset" e "Amariles" não tiveram o histórico importado, porque não existem no sistema. Se forem cadastradas e precisarem do histórico, peça a importação à equipe de desenvolvimento.
-- Linhas novas na planilha também entram só por nova importação, a pedido; ela não duplica nem sobrescreve o que o TST já corrigiu na tela. O caminho normal agora é lançar direto na aba 3.1.
+- Linhas novas na planilha também entram só por nova importação, a pedido; ela não duplica nem sobrescreve o que o TST já corrigiu na tela. O caminho normal agora é lançar direto na aba 4.1.
 
 ## Outras mensagens
 

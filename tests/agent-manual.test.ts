@@ -81,14 +81,14 @@ test('toda tela do sistema tem ao menos uma seção do manual, e o índice lista
   // 15000 para 15500 em 12/11/2026 (tarde): a seção do resumo semanal por e-mail e os quadros novos dos dashboards.
   // 15500 para 16000 em 17/11/2026: a seção do local, da liberação e do aviso ao TST no checklist de equipamentos.
   // 16000 para 16500 em 23/11/2026: a seção da tratativa do TST e do "não se aplica" no checklist de equipamentos.
-  // 16500 para 17000 em 24/11/2026: a tela do Diário de Obra (2.4), com cinco seções.
+  // 16500 para 17000 em 24/11/2026: a tela do Diário de Obra (3.4), com cinco seções.
   // 17000 para 17500 em 25/11/2026: as seções do pacote (mover e editar) e do histórico da Linha de Balanço.
-  // 17500 para 19000 em 30/11/2026: a tela do Estoque (2.5), com nove seções.
+  // 17500 para 19000 em 30/11/2026: a tela do Estoque (3.5), com nove seções.
   // 19000 para 19500 em 01/12/2026: a seção dos pilares, do custo, do Diário e das listas completas do Dashboard geral.
   // 19500 para 20000 em 01/12/2026 (noite): a seção da tela do dia, do mensal de 30 dias, do embargo e do PDF no checklist.
   // 20000 para 20500 em 02/12/2026: a seção das Informações do projeto (data de início) no médio prazo.
   // 20500 para 21000 em 03/12/2026: as seções de atualizar pelo fluxo e de imprimir a Linha de Balanço.
-  // 21000 para 21500 em 07/12/2026: as seções da entrada de nota e da visão Entradas do Estoque (2.5).
+  // 21000 para 21500 em 07/12/2026: as seções da entrada de nota e da visão Entradas do Estoque (3.5).
   // 21500 para 22000 em 09/12/2026: a tela da central de compras (aba Compras do Dashboard geral), com três seções.
   // 22000 para 22500 em 09/12/2026 (noite): a seção das NCs da FVS no curto prazo (1.3).
   // 22500 para 23000 em 11/12/2026: a seção do local das tarefas no médio prazo (1.2).
@@ -96,7 +96,8 @@ test('toda tela do sistema tem ao menos uma seção do manual, e o índice lista
   // 15/12/2026: a central de compras virou o cronograma de suprimentos (quatro seções, tela "compras") e entrou a seção
   // do quadro "Suprimentos da obra" da aba 0; coube nos 23500.
   // 23500 para 24000 em 16/12/2026: as seções de desfazer e refazer e de marcos e tipos de ligação da Linha de Balanço.
-  assert.ok(index.length <= 24000, `índice grande demais: ${index.length} caracteres`);
+  // 24000 para 24500 em 19/12/2026: a tela do Controle de custos (2.1), no grupo novo 2 · Custo do menu.
+  assert.ok(index.length <= 24500, `índice grande demais: ${index.length} caracteres`);
 });
 
 test('busca pelo id exato e pelo id dentro da frase devolve só aquela seção', () => {

@@ -6,7 +6,7 @@ import { countUnlinkedForWork } from '@/infrastructure/repositories/supabase/sie
 
 export const runtime = 'nodejs';
 
-/** O número do item 2.4 do menu (14/12/2026, regra 6 do modelo "empresa sem ligação"): quantas empresas da lista de
+/** O número do item 3.4 do menu (14/12/2026, regra 6 do modelo "empresa sem ligação"): quantas empresas da lista de
  * presença da obra (`?workId=`) estão sem ligação com o Sienge, como o agendador do servidor
  * (`sienge-unlinked-scheduler.ts`) deixou na tabela da migração 0077. Só o administrador vê (é ele quem liga). Não
  * chama o Sienge: é uma contagem no banco, barata para o menu pedir a cada troca de tela. `count` nulo = a tabela

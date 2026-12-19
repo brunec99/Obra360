@@ -17,6 +17,7 @@ import { usePortfolio } from './use-portfolio-data';
 import { PORTFOLIO_STYLE } from './portfolio-styles';
 import { SafetyColumns, SafetyConsequencePie, SafetyKpis, SafetyTypePie, SafetyWorksTable } from './safety-charts';
 import { WeeklySummaryButton } from '../weekly/send-button';
+import { CostControlRows } from './cost-control-charts';
 import { DashboardTabs, type DashboardExtraTab } from '../dashboard-tabs';
 import {
   CardOwnersList,
@@ -101,7 +102,7 @@ import {
  * seguem o recorte de empreiteiro, e o subtítulo de cada um diz isso. O botão do resumo semanal por e-mail fica ao
  * lado de "Gerar PDF" (ele mesmo se esconde para quem não é admin).
  * Desde 01/12/2026 (premissa do usuário: "adicione ao dashboard geral TODOS os campos que existam"): o grupo
- * "Controles de obra" tem histograma (2.2), produtividade (2.3) e o Diário de Obra (2.4), um quadro por linha em
+ * "Controles de obra" tem histograma (3.2), produtividade (3.3) e o Diário de Obra (3.4), um quadro por linha em
  * largura total (as tabelas completas não cabem em meia tela), cada um com blocos dois a dois; as tabelas longas
  * mostram as dez primeiras linhas e o botão "Ver todas (N)". Nenhum cartão novo no topo.
  * Abas (15/11/2026, modelo "Aba Acessos no Dashboard geral"): para admin, "Obras" (esta tela) e "Acessos" logo
@@ -125,7 +126,7 @@ const HELP = (
       prazo, pendências e apontamentos de segurança em aberto e o avanço acumulado são o retrato no sábado final.
     </p>
     <p>
-      <strong>Segurança do trabalho (aba 3.1).</strong> Feitos contam pela data do apontamento e finalizados pela data de correção; o
+      <strong>Segurança do trabalho (aba 4.1).</strong> Feitos contam pela data do apontamento e finalizados pela data de correção; o
       histórico importado da planilha conta igual. Em aberto, abertos há mais de 7 dias e risco de morte em aberto são o retrato no sábado
       final (no período em andamento, os dias contam até hoje). A vistoria não registra a empresa, então o quadro não tem recorte de
       empreiteiro.
@@ -135,7 +136,7 @@ const HELP = (
       (segunda a sexta, fora feriado nacional, até ontem) com lançamento no histograma e na produtividade, e com diário no Diário de Obra:
       90% ou mais em verde, 70% a 89% em âmbar, abaixo em vermelho. Histograma, produtividade e diário trazem tudo o que foi lançado no
       período: empresas, funções, serviços, empreiteiros, clima, ocorrências, equipamentos e fotos, somando as obras; tabela longa mostra as
-      dez primeiras linhas e “Ver todas”. A lista de presença (2.2) soma as listas copiadas para o grupo (vale a última cópia; rascunho fica
+      dez primeiras linhas e “Ver todas”. A lista de presença (3.2) soma as listas copiadas para o grupo (vale a última cópia; rascunho fica
       de fora), os dias sem lista, os presentes por dia (manhã, ou a tarde sem a manhã), as marcas ✅ ⭕ ❌ 🟡 por obra, dia e empresa, quem
       trabalhou bloqueado, as marcas trocadas à mão com o motivo, as listas vistas no grupo (com ou sem código e as pessoas a conferir) e os
       e-mails à SST; os nomes aparecem só para quem tem o histograma. Cards vencidos e o IDP da Linha de Balanço são o retrato no fim do
@@ -352,12 +353,17 @@ function Ready({
   const lowerBoards = (['longo-prazo', 'balanco', 'vagoes', 'medio-prazo', 'restricoes'] as const).filter(m => boards[m].kind !== 'hidden');
   // Cabeçalhos de grupo (01/12/2026, pedido "prazo, custo, qualidade e SST"): só os grupos com algum quadro.
   const prazoShown = boards['curto-prazo'].kind !== 'hidden' || lowerBoards.length > 0;
-  const custoShown = boards.custo.kind !== 'hidden';
+  // Controle de custos (2.1, 19/12/2026): quem tem o módulo e não o desmarcou vê o quadro mesmo sem obra com foto (o
+  // estado vazio diz por quê), porque hoje só o Tauá tem leitura do Sienge; `moduleBoard` esconderia o quadro.
+  const costControlAllowed = access['controle-custos'] && (!chosen || chosen.has('controle-custos'));
+  const costControlBoard: ModuleBoard =
+    boards['controle-custos'].kind === 'hidden' && costControlAllowed ? { kind: 'ready' } : boards['controle-custos'];
+  const custoShown = boards.custo.kind !== 'hidden' || costControlBoard.kind !== 'hidden';
   const qualidadeShown = boards.terminalidade.kind !== 'hidden';
   const controlBoards = (['histograma', 'presenca', 'produtividade', 'diario'] as const).filter(m => boards[m].kind !== 'hidden');
-  const extrasShown = (['balanco', 'custo', 'restricoes', 'histograma', 'presenca', 'produtividade', 'diario', 'checklist'] as const).some(
-    m => boards[m].kind !== 'hidden',
-  );
+  const extrasShown = (
+    ['balanco', 'custo', 'controle-custos', 'restricoes', 'histograma', 'presenca', 'produtividade', 'diario', 'checklist'] as const
+  ).some(m => boards[m].kind !== 'hidden');
   // Regra 3 do modelo de 12/11/2026: empreiteiro não recorta os quadros novos; cada um avisa no subtítulo.
   const whole = params.companies ? ' · obra inteira, sem recorte de empreiteiro' : '';
   const earlyWorks = data.rows.some(row => row.short?.early && row.short.current.percent !== undefined);
@@ -740,31 +746,64 @@ function Ready({
 
         {custoShown && (
           <>
-            <GroupHead id="custo" title="Custo" range="1.1, visão Custos da Linha de Balanço" />
+            <GroupHead
+              id="custo"
+              title="Custo"
+              range={
+                boards.custo.kind !== 'hidden' && costControlBoard.kind !== 'hidden'
+                  ? '1.1, visão Custos da Linha de Balanço, e 2.1, Controle de custos'
+                  : costControlBoard.kind !== 'hidden'
+                    ? '2.1, Controle de custos'
+                    : '1.1, visão Custos da Linha de Balanço'
+              }
+            />
             <div data-tour="geral-custo">
-              <Board
-                module="custo"
-                subtitle={`${totals.cost.withMeasurement ? `em ${end} · ` : ''}${plural(totals.cost.works, 'obra', 'obras')}${whole}`}
-                board={boards.custo}
-              >
-                <div className="dsh-mod-b">
-                  <div className="dsh-blk">
-                    <h5>Físico real × planejado e orçamento por obra</h5>
-                    <p className="dsh-d">
-                      Na última medição fechada até o sábado final, no peso vigente (custo quando todo pacote com blocos tem custo; senão,
-                      duração). Com os reais: orçamento carregado, a parte apropriada aos pacotes e, quando houver orçamento apropriado,
-                      valor agregado (VA) × valor planejado (VP). Sem permissão para ver valores, só percentuais e contagens.
-                    </p>
-                    <CostRows rows={data.rows} total={totals.cost} />
-                    <NoDataNote module="custo" data={data} />
+              {costControlBoard.kind !== 'hidden' && (
+                <Board
+                  module="controle-custos"
+                  subtitle={`última foto até ${end} · ${plural(data.costControl.works, 'obra', 'obras')}${whole}`}
+                  board={costControlBoard}
+                >
+                  <div className="dsh-mod-b">
+                    <div className="dsh-blk">
+                      <h5>Orçado, realizado, comprometido e tendência por obra</h5>
+                      <p className="dsh-d">
+                        Da última foto semanal de cada obra até o sábado final (a leitura do Sienge de segunda às 7h ou do botão
+                        &quot;Atualizar do Sienge&quot;). Realizado até a data de corte, a última medição fechada da Linha de Balanço;
+                        desvio = tendência − orçado, positivo em vermelho; IDC dos diretos nas faixas do IDP. Só as obras em que você tem a
+                        aba 2.1.
+                      </p>
+                      <CostControlRows rows={data.rows} total={data.costControl} />
+                      <NoDataNote module="controle-custos" data={data} />
+                    </div>
                   </div>
-                </div>
-              </Board>
+                </Board>
+              )}
+              {boards.custo.kind !== 'hidden' && (
+                <Board
+                  module="custo"
+                  subtitle={`${totals.cost.withMeasurement ? `em ${end} · ` : ''}${plural(totals.cost.works, 'obra', 'obras')}${whole}`}
+                  board={boards.custo}
+                >
+                  <div className="dsh-mod-b">
+                    <div className="dsh-blk">
+                      <h5>Físico real × planejado e orçamento por obra</h5>
+                      <p className="dsh-d">
+                        Na última medição fechada até o sábado final, no peso vigente (custo quando todo pacote com blocos tem custo; senão,
+                        duração). Com os reais: orçamento carregado, a parte apropriada aos pacotes e, quando houver orçamento apropriado,
+                        valor agregado (VA) × valor planejado (VP). Sem permissão para ver valores, só percentuais e contagens.
+                      </p>
+                      <CostRows rows={data.rows} total={totals.cost} />
+                      <NoDataNote module="custo" data={data} />
+                    </div>
+                  </div>
+                </Board>
+              )}
             </div>
           </>
         )}
 
-        {controlBoards.length > 0 && <GroupHead id="controles" title="Controles de obra" range="2.2 a 2.4" />}
+        {controlBoards.length > 0 && <GroupHead id="controles" title="Controles de obra" range="3.2 a 3.4" />}
         {controlBoards.length > 0 && (
           <div data-tour="geral-controles" className="pf-ctrl">
             {boards.histograma.kind !== 'hidden' && (
@@ -802,7 +841,7 @@ function Ready({
                   </div>
                   <div className="dsh-blk">
                     <h5>Funções, somando as obras</h5>
-                    <p className="dsh-d">Todas as funções do período (coluna Função da aba 2.2), com as mesmas contas das empresas.</p>
+                    <p className="dsh-d">Todas as funções do período (coluna Função da aba 3.2), com as mesmas contas das empresas.</p>
                     <CrewRankTable kind="funcao" rows={data.crewRoles.rows} limit={LONG_LIST_SHOWN} />
                   </div>
                 </div>
@@ -1014,7 +1053,7 @@ function Ready({
 
         {qualidadeShown && (
           <>
-            <GroupHead id="qualidade" title="Qualidade" range="2.1" />
+            <GroupHead id="qualidade" title="Qualidade" range="3.1" />
             <div data-tour="geral-qualidade">
               {boards.terminalidade.kind !== 'hidden' && (
                 <Board
@@ -1043,7 +1082,7 @@ function Ready({
           </>
         )}
 
-        {sstShown && <GroupHead id="sst" title="SST" range="3.1 e 3.2" />}
+        {sstShown && <GroupHead id="sst" title="SST" range="4.1 e 4.2" />}
         {safetyShown && (
           <div data-tour="geral-seguranca">
             <Board
@@ -1104,7 +1143,7 @@ function Ready({
                 <div className="dsh-blk">
                   <h5>Checklists de hoje e não conformidades do período</h5>
                   <p className="dsh-d">
-                    Em dia × vencidos são os de hoje (diário de hoje, semanal desta semana, mensal deste mês), como na aba 3.2. Inspeções e
+                    Em dia × vencidos são os de hoje (diário de hoje, semanal desta semana, mensal deste mês), como na aba 4.2. Inspeções e
                     itens não conformes são os do período.
                   </p>
                   <ChecklistRows rows={data.rows} total={totals.checklist} variant="screen" />

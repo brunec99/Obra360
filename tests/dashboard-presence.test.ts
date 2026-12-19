@@ -370,7 +370,7 @@ test('PDF da aba 0: as tabelas inteiras, com o motivo longo em linhas de continu
   for (const piece of ['Listas copiadas', 'Trabalharam bloqueados', 'Bruno Reis', 'Zé Almoxarife', 'Rascunhos não copiados'])
     assert.ok(screen.includes(piece), `tela sem "${piece}"`);
   const paper = renderToStaticMarkup(createElement(PresencePanel, { data: b, variant: 'paper', ctx }));
-  assert.ok(paper.includes('Aba 2.2 · Lista de presença') && paper.includes('Maiores empresas'));
+  assert.ok(paper.includes('Aba 3.2 · Lista de presença') && paper.includes('Maiores empresas'));
   assert.ok(!paper.includes('Bruno Reis'), 'no papel os nomes ficam nas folhas das listas completas');
 });
 
@@ -392,7 +392,8 @@ test('Dashboard geral: a célula da lista de presença vira o quadro "presenca",
   assert.deepEqual([...allowedExtras(histograma, false)], ['headcount']);
   assert.deepEqual([...allowedExtras(histograma, false, true)], ['headcount', 'presence']);
   assert.ok(!allowedExtras({ developer: false, modules: ['produtividade'] }, true, true).has('presence'));
-  assert.equal(allowedExtras({ developer: true, modules: [] }, true, true).size, 9);
+  // 10 desde 19/12/2026: o controle de custos (2.1).
+  assert.equal(allowedExtras({ developer: true, modules: [] }, true, true).size, 10);
 });
 
 test('Claudia: consultar_lista_presenca confere o período, lê uma obra com tudo e "todas" sem nomes', async () => {

@@ -34,6 +34,14 @@ import type {
 } from './weekly-report-types';
 import type { LegalizationBlock } from '../modules/dashboard/extras/types';
 import type { PortfolioRow, PortfolioShort } from '../modules/dashboard/portfolio/types';
+import {
+  costCpiText,
+  costCpiTone,
+  costMoneyShort,
+  costSignedMoney,
+  costVarianceShare,
+  costVarianceTone,
+} from '../modules/dashboard/cost-control-block';
 
 /** Relatório semanal por e-mail (01/12/2026, modelo aprovado "Relatório semanal do Obra 360", 13 regras): das
  * fontes da semana (`WeeklyReportSources`) para o relatório pronto para desenhar (`WeeklyReport`). Puro e sem IA
@@ -65,7 +73,7 @@ import type { PortfolioRow, PortfolioShort } from '../modules/dashboard/portfoli
  *   as etiquetas com card em aberto e os vencidos de cada uma ("de 12 em aberto: MAT 5 (2 vencidas), Método 7"); as
  *   zeradas ficam de fora para caber na célula (nos dashboards as quatro aparecem sempre). O ponto de atenção das
  *   restrições vencidas diz as etiquetas dos vencidos, somando as obras ("6 restrições vencidas (MAT 4, SST 2); …").
- * - Entradas de nota (07/12/2026, regra 15 do modelo da entrada de nota): seção própria "Entradas de nota (2.5)",
+ * - Entradas de nota (07/12/2026, regra 15 do modelo da entrada de nota): seção própria "Entradas de nota (3.5)",
  *   logo depois de Controles de obra, só com as obras que registraram entrada na semana (a obra sem entrada não vai
  *   para "Sem dado de…": a entrada de nota é nova e ainda não é usada em todas). Colunas: lançadas (com o valor),
  *   divergentes (com os fornecedores), falhas no lançamento (com as recusadas pelo Sienge) e dias da emissão à
@@ -86,7 +94,13 @@ import type { PortfolioRow, PortfolioShort } from '../modules/dashboard/portfoli
  *   (com a necessidade e a antecedência), situação (com o prazo da etapa ou os dias até o "começar até"), etapa
  *   registrada (com o responsável e a próxima ação) e "cotar junto". As notas trazem as contratações por situação, o
  *   "cotar junto", o que passou das dez, as sem data por obra e a legenda. É a aba Suprimentos aberta sem filtro:
- *   material e equipamento, sem "serviço iniciado". Atrasadas e as de até 30 dias viram o ponto de atenção 4b. */
+ *   material e equipamento, sem "serviço iniciado". Atrasadas e as de até 30 dias viram o ponto de atenção 4b.
+ * - 2 · Custo (19/12/2026, módulo 2.1 · Controle de custos): seção entre Prazo e Controles de obra com a última foto
+ *   semanal de cada obra até o sábado (`PortfolioRow.costControl`, a mesma do Dashboard geral): orçado, realizado até o
+ *   corte, comprometido, tendência com o desvio, IDC e a data de corte com o dia da foto e o aviso de medição velha.
+ *   O resumo vai só a administradores (`loadWeeklyRecipients`), que têm todo módulo, e por isso o Dashboard geral da
+ *   semana é lido com `access: 'all'`; se um dia for a quem não é admin, a célula precisa seguir o módulo `custos` de
+ *   cada um. Sem obra com foto, a seção some. Valores nominais, sem INCC. */
 
 /** Mais de 10 p.p. atrás do planejado fica vermelho (faixas do Dashboard geral, regra 7). */
 export const PHYSICAL_BAD_PP = 10;
@@ -752,7 +766,7 @@ const checklistColumn: Column = {
   },
 };
 
-// ─── Entradas de nota (2.5), 07/12/2026 ───────────────────────────────────────────────────────────────
+// ─── Entradas de nota (3.5), 07/12/2026 ───────────────────────────────────────────────────────────────
 
 /** "STROBEL ELETRO (2), MADEBRAL": os fornecedores com divergência, o número só quando passa de uma nota. */
 const supplierList = (rows: readonly { supplier: string; divergent: number }[]) =>
@@ -822,7 +836,7 @@ function entriesSection(list: readonly WorkContext[]): ReportSection | undefined
   }
   return {
     key: 'entradas',
-    title: 'Entradas de nota (2.5)',
+    title: 'Entradas de nota (3.5)',
     note: 'notas registradas na semana',
     columns: ['Lançadas', 'Divergentes', 'Falhas', 'Emissão → entrada'],
     rows: used.map(item => ({ work: item.name, cells: entryCells(item.entries) })),
@@ -1003,6 +1017,90 @@ function supplySection(supply: SupplyPortfolioResponse | undefined): ReportSecti
   };
 }
 
+// ─── 2 · Custo (19/12/2026) ─────────────────────────────────────────────────────────────────────────
+
+const COST_TONE: Record<'good' | 'warn' | 'bad' | 'neutral', ReportTone | undefined> = {
+  good: 'ok',
+  warn: 'warn',
+  bad: 'bad',
+  neutral: undefined,
+};
+const costOf = (work: WorkContext) => work.row?.costControl;
+const costBudgetColumn: Column = {
+  label: 'Orçado',
+  fill: work => {
+    const block = costOf(work);
+    return block ? filled(costMoneyShort(block.totals.budget)) : empty();
+  },
+};
+const costActualColumn: Column = {
+  label: 'Realizado',
+  fill: work => {
+    const block = costOf(work);
+    if (!block) return empty();
+    const t = block.totals;
+    return block.cutDate
+      ? filled(costMoneyShort(t.actualAtCut), { detail: `até o corte · ${costMoneyShort(t.actual)} até a leitura` })
+      : filled(costMoneyShort(t.actual), { detail: 'sem medição fechada' });
+  },
+};
+const costCommittedColumn: Column = {
+  label: 'Comprometido',
+  fill: work => {
+    const block = costOf(work);
+    return block ? filled(costMoneyShort(block.totals.committed)) : empty();
+  },
+};
+const costForecastColumn: Column = {
+  label: 'Tendência',
+  fill: work => {
+    const block = costOf(work);
+    if (!block) return empty();
+    const t = block.totals;
+    const share = costVarianceShare(t.variance, t.budget);
+    const tone = COST_TONE[costVarianceTone(t.variance)];
+    return filled(costMoneyShort(t.forecast), {
+      detail: `desvio ${costSignedMoney(t.variance)}${share ? ` (${share})` : ''}`,
+      ...(tone ? { detailTone: tone } : {}),
+    });
+  },
+};
+const costCpiColumn: Column = {
+  label: 'IDC',
+  fill: work => {
+    const block = costOf(work);
+    if (!block) return empty();
+    const tone = COST_TONE[costCpiTone(block.totals.cpi)];
+    return filled(costCpiText(block.totals.cpi), { ...(tone ? { tone } : {}) });
+  },
+};
+const costCutColumn: Column = {
+  label: 'Corte',
+  fill: work => {
+    const block = costOf(work);
+    if (!block) return empty();
+    const photo = `foto ${dayMonth(block.takenOn)}`;
+    const stale = block.measurementStale && block.measurementAgeDays !== null;
+    return filled(block.cutDate ? dayMonth(block.cutDate) : 'sem corte', {
+      detail: stale ? `medição com ${block.measurementAgeDays} dias · ${photo}` : photo,
+      ...(stale ? { detailTone: 'warn' as const } : {}),
+    });
+  },
+};
+const COST_NOTE =
+  'Do Sienge (orçamento atual e parcelas do contas a pagar apropriadas), ligado aos pacotes da Linha de Balanço; realizado até a data de corte (a última medição fechada); desvio = tendência − orçado, positivo é estouro. Valores nominais, sem INCC.';
+
+function costSection(list: readonly WorkContext[]): ReportSection | undefined {
+  if (!list.some(work => costOf(work))) return undefined;
+  return sectionOf(
+    { key: 'custo', title: '2 · Custo', note: 'controle de custos (2.1), última foto até o sábado' },
+    [costBudgetColumn, costActualColumn, costCommittedColumn, costForecastColumn, costCpiColumn, costCutColumn],
+    list,
+    'Sem controle de custos',
+    [COST_NOTE],
+  );
+}
+
 function sectionsOf(
   list: readonly WorkContext[],
   usage: UsageWeek | undefined,
@@ -1018,8 +1116,9 @@ function sectionsOf(
       'Sem dado de prazo',
       [legalization, milestones].filter((note): note is string => !!note),
     ),
+    costSection(list),
     sectionOf(
-      { key: 'controles', title: '2 · Controles de obra' },
+      { key: 'controles', title: '3 · Controles de obra' },
       [terminalityColumn, headcountColumn, productionColumn, stockColumn],
       list,
       'Sem dado de controles',
@@ -1027,7 +1126,7 @@ function sectionsOf(
     entriesSection(list),
     supplySection(supply),
     sectionOf(
-      { key: 'sst', title: '3 · SST' },
+      { key: 'sst', title: '4 · SST' },
       [safetyOpenColumn, safetyFlowColumn, deathColumn, checklistColumn],
       list,
       'Sem apontamento nem checklist',

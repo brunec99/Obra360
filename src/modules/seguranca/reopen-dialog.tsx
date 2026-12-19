@@ -10,7 +10,7 @@ import { isSafetyConflict } from './api';
 
 const errorText = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
 
-/** Reabre um apontamento finalizado da aba 3.1 (pedido da Renata, SST, 09/12/2026): a justificativa é
+/** Reabre um apontamento finalizado da aba 4.1 (pedido da Renata, SST, 09/12/2026): a justificativa é
  * obrigatória, fica gravada no apontamento e vai por e-mail aos TSTs da obra (o servidor envia depois de
  * gravar; quem reabriu não recebe). Reabrir apaga a data e o "como foi corrigido"; as fotos da correção ficam.
  * Num 409 (outra gravação chegou antes) avisa e fecha, para a lista recarregar. */

@@ -427,7 +427,7 @@ export function TasksSection({
 
 /* ---------- Mão de obra ---------- */
 
-/** A mão de obra do dia, só para ler (04/12/2026): vem da lista de presença copiada no Histograma (2.2), que preenche
+/** A mão de obra do dia, só para ler (04/12/2026): vem da lista de presença copiada no Histograma (3.2), que preenche
  * o efetivo do dia. O diário não edita; para mudar, a pessoa abre a lista do dia, corrige e copia de novo. */
 export function CrewsSection({
   crews,
@@ -464,7 +464,7 @@ export function CrewsSection({
       note={`${totals.people} ${totals.people === 1 ? 'pessoa' : 'pessoas'}`}
     >
       <Hint>
-        Vem da lista de presença do Histograma (2.2): o almoxarife marca quem está na obra e copia a lista, e o efetivo do dia aparece aqui.
+        Vem da lista de presença do Histograma (3.2): o almoxarife marca quem está na obra e copia a lista, e o efetivo do dia aparece aqui.
         Para mudar, corrija a lista do dia lá e copie de novo. Ao Sienge vai uma linha por empresa, com o total de pessoas.
       </Hint>
       {groups.length === 0 ? (

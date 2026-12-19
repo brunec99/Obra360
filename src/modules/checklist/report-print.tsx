@@ -19,7 +19,7 @@ import {
   type ChecklistReportResponse,
 } from '@/domain/checklist-report';
 
-/** Relatório em PDF do checklist de equipamentos (aba 3.2, 01/12/2026, pedido da equipe de SST para apresentar em
+/** Relatório em PDF do checklist de equipamentos (aba 4.2, 01/12/2026, pedido da equipe de SST para apresentar em
  * fiscalização). A4 retrato, no desenho do PDF da vistoria de segurança: a faixa com os logos, o período e os
  * filtros, os cartões de totais e, por equipamento, cada inspeção num bloco que não se parte entre folhas, com as
  * respostas, a tratativa do TST de cada não conformidade, as fotos e a assinatura do operador. As marcas "não se

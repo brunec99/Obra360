@@ -8,12 +8,14 @@ import { addDays } from './validation';
  * e os formatos de tempo. As contas da tela ficam em `access-report.ts`. Funções puras. */
 
 /** Grupos da barra "Onde passa o tempo", na ordem do menu. */
-export type AccessGroup = 'dash' | 'prazo' | 'ctrl' | 'sst' | 'adm';
+export type AccessGroup = 'dash' | 'prazo' | 'custo' | 'ctrl' | 'sst' | 'adm';
 export const ACCESS_GROUPS: readonly { id: AccessGroup; label: string }[] = [
   { id: 'dash', label: 'Dashboards e lista de obras' },
   { id: 'prazo', label: '1 Prazo' },
-  { id: 'ctrl', label: '2 Controles de obra' },
-  { id: 'sst', label: '3 SST' },
+  // 19/12/2026: o grupo Custo entrou no menu como 2; Controles de obra e SST passaram a 3 e 4.
+  { id: 'custo', label: '2 Custo' },
+  { id: 'ctrl', label: '3 Controles de obra' },
+  { id: 'sst', label: '4 SST' },
   { id: 'adm', label: 'Apoio e administração' },
 ];
 
@@ -41,13 +43,14 @@ export const ACCESS_SCREENS: readonly AccessScreen[] = [
   { key: 'medio-prazo', number: '1.2', label: 'Médio prazo', group: 'prazo' },
   { key: 'curto-prazo', number: '1.3', label: 'Curto prazo', group: 'prazo' },
   { key: 'restricoes', number: '1.4', label: 'Quadro de Restrições', group: 'prazo' },
-  { key: 'terminalidade', number: '2.1', label: 'Terminalidade', group: 'ctrl' },
-  { key: 'histograma', number: '2.2', label: 'Histograma', group: 'ctrl' },
-  { key: 'produtividade', number: '2.3', label: 'Produtividade', group: 'ctrl' },
-  { key: 'diario', number: '2.4', label: 'Diário de Obra', group: 'ctrl' },
-  { key: 'estoque', number: '2.5', label: 'Estoque', group: 'ctrl' },
-  { key: 'seguranca', number: '3.1', label: 'Vistoria de segurança', group: 'sst' },
-  { key: 'checklist', number: '3.2', label: 'Checklist de equipamentos', group: 'sst' },
+  { key: 'custos', number: '2.1', label: 'Controle de custos', group: 'custo' },
+  { key: 'terminalidade', number: '3.1', label: 'Terminalidade', group: 'ctrl' },
+  { key: 'histograma', number: '3.2', label: 'Histograma', group: 'ctrl' },
+  { key: 'produtividade', number: '3.3', label: 'Produtividade', group: 'ctrl' },
+  { key: 'diario', number: '3.4', label: 'Diário de Obra', group: 'ctrl' },
+  { key: 'estoque', number: '3.5', label: 'Estoque', group: 'ctrl' },
+  { key: 'seguranca', number: '4.1', label: 'Vistoria de segurança', group: 'sst' },
+  { key: 'checklist', number: '4.2', label: 'Checklist de equipamentos', group: 'sst' },
   { key: 'federacao', label: 'Modelo federado', group: 'adm' },
   { key: 'ifc', label: 'Arquivos IFC', group: 'adm' },
   { key: 'dividas', label: 'Dívidas', group: 'adm' },

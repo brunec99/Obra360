@@ -9,14 +9,14 @@ export const sections: ManualSection[] = [
   {
     id: 'histograma-visao-geral',
     title: 'Histograma de mão de obra: para que serve e quem pode o quê',
-    summary: 'Aba 2.2 (antiga 7): efetivo diário pela lista de presença, o guia, de onde vem cada dado e como ler.',
+    summary: 'Aba 3.2 (antiga 7): efetivo diário pela lista de presença, o guia, de onde vem cada dado e como ler.',
     keywords: [
       'histograma',
       'aba 7',
-      'aba 2.2',
-      '2.2',
+      'aba 3.2',
+      '3.2',
       'controles de obra',
-      '2 · controles de obra',
+      '3 · controles de obra',
       'módulo histograma',
       'efetivo',
       'mão de obra',
@@ -41,9 +41,9 @@ export const sections: ManualSection[] = [
       'efetivo do dia',
     ],
     screen: 'histograma',
-    body: `## O que é a aba 2.2, Histograma de mão de obra
+    body: `## O que é a aba 3.2, Histograma de mão de obra
 
-É o efetivo de cada dia da obra: quantas pessoas de cada **função**, de cada **empresa**, estavam na obra num **dia**. Substituiu a planilha "ATR Histograma" e fica no grupo **2 · Controles de obra** do menu, como aba 2.2 (até 12/11/2026 era a aba 7).
+É o efetivo de cada dia da obra: quantas pessoas de cada **função**, de cada **empresa**, estavam na obra num **dia**. Substituiu a planilha "ATR Histograma" e fica no grupo **3 · Controles de obra** do menu, como aba 3.2 (até 12/11/2026 era a aba 7).
 
 **Desde 04/12/2026 o efetivo entra só pela lista de presença.** O almoxarife marca quem está na obra em cada turno (manhã e tarde), entre os funcionários da obra no portal de documentação, ou põe um avulso (nome, empresa e função). A lista copiada vira o efetivo do dia. Não existe mais lançar empresa, função e quantidade à mão, nem "Repetir o último dia" (a antiga Folha do dia de lançar saiu).
 
@@ -51,7 +51,7 @@ export const sections: ManualSection[] = [
 
 - O módulo é liberado por pessoa, por um administrador (Configurações → Usuários → Módulos).
 - Quem tem o módulo e a obra **monta e copia a lista de presença**. O papel **consulta** só vê a lista e os gráficos.
-- A **mão de obra do Diário de Obra (aba 2.4)** vem daqui e no diário é só leitura: para mudar, corrige-se a lista do dia e copia-se de novo. Desde 04/12/2026 o diário não é enviado ao Sienge se o dia não tem efetivo (ou seja, sem a lista do dia copiada).
+- A **mão de obra do Diário de Obra (aba 3.4)** vem daqui e no diário é só leitura: para mudar, corrige-se a lista do dia e copia-se de novo. Desde 04/12/2026 o diário não é enviado ao Sienge se o dia não tem efetivo (ou seja, sem a lista do dia copiada).
 
 ### O que a tela mostra (uma página só, de cima para baixo)
 
@@ -118,7 +118,7 @@ O endereço /obras/{obraId}/histograma?dia=AAAA-MM-DD abre a página já no dia 
     screen: 'histograma',
     body: `## Como entra o efetivo do dia
 
-Desde 04/12/2026 o efetivo entra **só pela lista de presença**, no alto da aba 2.2. Não há mais formulário de empresa, função e quantidade, nem "Repetir o último dia", nem edição ou exclusão de linha do efetivo: a antiga Folha do dia de lançar à mão saiu, por decisão do Bruno. Pedido de lançar à mão (por uma aba aberta antes da mudança) é recusado com a explicação.
+Desde 04/12/2026 o efetivo entra **só pela lista de presença**, no alto da aba 3.2. Não há mais formulário de empresa, função e quantidade, nem "Repetir o último dia", nem edição ou exclusão de linha do efetivo: a antiga Folha do dia de lançar à mão saiu, por decisão do Bruno. Pedido de lançar à mão (por uma aba aberta antes da mudança) é recusado com a explicação.
 
 1. Monte a lista do turno: marque quem está na obra entre os funcionários do portal; quem não está no portal entra por **Avulso** (nome, empresa e função). **Repetir a lista** traz as mesmas pessoas da lista anterior.
 2. Clique em **Copiar a mensagem** e cole no grupo da obra.
@@ -155,7 +155,7 @@ Os lançamentos antigos da planilha entram por importação, feita pelo administ
   {
     id: 'histograma-lista-presenca',
     title: 'Lista de presença: marcar quem está na obra, marcas do portal, troca à mão, cópia e e-mail',
-    summary: 'Lista de presença (2.2): marcas do portal, troca à mão, copiar para o grupo, e-mail e efetivo do dia.',
+    summary: 'Lista de presença (3.2): marcas do portal, troca à mão, copiar para o grupo, e-mail e efetivo do dia.',
     keywords: [
       'lista de presença',
       'lista de presenca',
@@ -184,7 +184,7 @@ Os lançamentos antigos da planilha entram por importação, feita pelo administ
     screen: 'histograma',
     body: `## Lista de presença (desde 03/12/2026)
 
-Desde 04/12/2026 a lista fica no alto da aba 2.2, logo abaixo do guia, e é a **única entrada do efetivo** (até então havia um seletor Efetivo | Lista de presença e a Folha do dia de lançar à mão). O almoxarife marca quem está na obra em cada turno, e a marca da documentação de cada pessoa vem do **portal de documentação** (o app de SST do Hub de Engenharia). Ele copia a mensagem pronta e cola no grupo da obra no WhatsApp; o Obra 360 não posta nada no WhatsApp. O endereço /obras/{obraId}/histograma?dia=AAAA-MM-DD abre a lista já no dia.
+Desde 04/12/2026 a lista fica no alto da aba 3.2, logo abaixo do guia, e é a **única entrada do efetivo** (até então havia um seletor Efetivo | Lista de presença e a Folha do dia de lançar à mão). O almoxarife marca quem está na obra em cada turno, e a marca da documentação de cada pessoa vem do **portal de documentação** (o app de SST do Hub de Engenharia). Ele copia a mensagem pronta e cola no grupo da obra no WhatsApp; o Obra 360 não posta nada no WhatsApp. O endereço /obras/{obraId}/histograma?dia=AAAA-MM-DD abre a lista já no dia.
 
 ### Quem pode o quê
 
@@ -233,7 +233,7 @@ A VM do Bruno lê os grupos das obras pelo WhatsApp dele e manda ao Obra 360 a l
 
 ### A lista vira o efetivo do dia
 
-Ao copiar, a lista vira o **efetivo do dia**: empresa × função × quantidade de pessoas, **contando os bloqueados**, que estão na obra esperando no refeitório. Vale a lista da manhã; a da tarde só conta quando o dia não tem lista da manhã copiada. Desde 04/12/2026 o dia fica **igual à lista**: qualquer outra linha daquele dia (de cópia anterior, da planilha ou lançada à mão antes da mudança) sai. A janela "Mensagem pronta" avisa quantas linhas o efetivo do dia ficou tendo, e o quadro "Efetivo do dia", abaixo da lista, mostra o resultado. Esse efetivo é a mão de obra do Diário de Obra (2.4).
+Ao copiar, a lista vira o **efetivo do dia**: empresa × função × quantidade de pessoas, **contando os bloqueados**, que estão na obra esperando no refeitório. Vale a lista da manhã; a da tarde só conta quando o dia não tem lista da manhã copiada. Desde 04/12/2026 o dia fica **igual à lista**: qualquer outra linha daquele dia (de cópia anterior, da planilha ou lançada à mão antes da mudança) sai. A janela "Mensagem pronta" avisa quantas linhas o efetivo do dia ficou tendo, e o quadro "Efetivo do dia", abaixo da lista, mostra o resultado. Esse efetivo é a mão de obra do Diário de Obra (3.4).
 
 ### Histórico
 

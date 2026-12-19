@@ -8,7 +8,7 @@ export const steps: TourStep[] = [
   {
     target: 'work-nav',
     title: 'Seções da obra',
-    body: 'Toda a navegação da obra fica aqui na lateral: as abas numeradas, nos grupos "1 · Prazo", "2 · Controles de obra" e "3 · SST", e, em Apoio, o modelo federado, os arquivos IFC, as dívidas, as integrações e as configurações da obra. Só aparecem as seções liberadas para o seu acesso.',
+    body: 'Toda a navegação da obra fica aqui na lateral: as abas numeradas, nos grupos "1 · Prazo", "2 · Custo", "3 · Controles de obra" e "4 · SST", e, em Apoio, o modelo federado, os arquivos IFC, as dívidas, as integrações e as configurações da obra. Só aparecem as seções liberadas para o seu acesso.',
   },
   {
     target: 'modo-reuniao',

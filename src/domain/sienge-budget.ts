@@ -22,7 +22,7 @@ export interface SiengeSheet {
 export interface SiengeBudgetLine {
   sheetId: number;
   /** Identificador numérico do item dentro da unidade construtiva (`id` da resposta, que vem como texto
-   * "348"). É o `sheetItemId` que a apropriação de um movimento de estoque exige (saída bipada da aba 2.5);
+   * "348"). É o `sheetItemId` que a apropriação de um movimento de estoque exige (saída bipada da aba 3.5);
    * a visão Custos não o usa. Ausente quando a resposta não o traz. */
   itemId?: number;
   /** Código gravado no item de custo: unidade construtiva + código da EAP. */

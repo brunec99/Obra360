@@ -9,7 +9,7 @@ export const sections: ManualSection[] = [
   {
     id: 'fvs-sistema',
     title: 'FVS: onde fica, o que a Claudia lê dela e de onde vêm as datas',
-    summary: 'Item 2.6 do menu abre a FVS (sistema à parte); a Claudia lê fichas, NCs, liberações e PQT; datas digitadas na FVS.',
+    summary: 'Item 3.6 do menu abre a FVS (sistema à parte); a Claudia lê fichas, NCs, liberações e PQT; datas digitadas na FVS.',
     keywords: [
       'fvs',
       'ficha de verificação',
@@ -37,7 +37,7 @@ A FVS (Fichas de Verificação de Serviço) é o sistema de qualidade da obra: a
 
 ### Como abrir
 
-No menu da obra, no grupo **2 · Controles de obra**, o item **2.6 · FVS** (com o ícone de link) abre a FVS numa aba nova do navegador. Quem usou a FVS há pouco naquele navegador entra direto; quem não usou passa pelo Portal e clica na FVS. O item aparece para todos; se a FVS não abrir, a liberação da pessoa é pedida no Portal.
+No menu da obra, no grupo **3 · Controles de obra**, o item **3.6 · FVS** (com o ícone de link) abre a FVS numa aba nova do navegador. Quem usou a FVS há pouco naquele navegador entra direto; quem não usou passa pelo Portal e clica na FVS. O item aparece para todos; se a FVS não abrir, a liberação da pessoa é pedida no Portal.
 
 ### O que a Claudia lê da FVS
 

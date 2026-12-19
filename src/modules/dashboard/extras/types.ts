@@ -1,5 +1,6 @@
 import type { DailyEquipmentStatus, DailyShiftKey, DailyWeather } from '@/domain/daily-report';
 import type { LocalDate } from '@/domain/entities';
+import type { CostPackageAlert, CostTrendRule } from '@/domain/cost-control-types';
 import type { ChecklistFrequency } from '@/domain/equipment-checklist';
 import type { LobBaselineDuration, LobDuration } from '@/domain/lob-agent-summary';
 import type { LobMilestoneSummary } from '@/domain/lob-milestone-report';
@@ -10,8 +11,8 @@ import type { PortfolioSafety } from '../portfolio/types';
 import type { PresenceBlock } from '../presence-panel';
 
 /** Quadros novos dos dashboards (12/11/2026, modelo aprovado "Dashboards completos e resumo semanal"): Linha de
- * Balanço e legalização (1.1), Quadro de Restrições (1.4), histograma (2.2), produtividade (2.3), segurança
- * (3.1, que a aba 0 não tinha) e checklist de equipamentos (3.2). Este arquivo é o contrato entre o cálculo no
+ * Balanço e legalização (1.1), Quadro de Restrições (1.4), histograma (3.2), produtividade (3.3), segurança
+ * (4.1, que a aba 0 não tinha) e checklist de equipamentos (4.2). Este arquivo é o contrato entre o cálculo no
  * servidor (`blocks.ts`, `GET /api/dashboard/extras`), a aba 0, o Dashboard geral e o resumo semanal por e-mail.
  * Só tipos.
  *
@@ -44,7 +45,7 @@ export interface ExtrasSeriesPoint {
   value: number;
 }
 
-/** Histograma (2.2), regra 4: as contas são as da aba (`headcountSummary`). */
+/** Histograma (3.2), regra 4: as contas são as da aba (`headcountSummary`). */
 export interface HeadcountBlock {
   manDays: number;
   /** Média de pessoas por dia útil lançado no período. */
@@ -62,7 +63,7 @@ export interface HeadcountBlock {
   /** Desde 01/12/2026 (premissa "todo dado no Dashboard geral"): TODAS as empresas do período, da que tem mais
    * homens-dia para a que tem menos (até então, só as 5 primeiras; a aba 0 continua mostrando 5). */
   companies: HeadcountRankItem[];
-  /** 01/12/2026: TODAS as funções do período (coluna Função da aba 2.2), na mesma ordem. */
+  /** 01/12/2026: TODAS as funções do período (coluna Função da aba 3.2), na mesma ordem. */
   roles: HeadcountRankItem[];
   /** 01/12/2026: linhas do período com "Observação" preenchida (falta, atestado, day off). */
   notes: number;
@@ -82,7 +83,7 @@ export interface HeadcountRankItem {
   own: boolean;
 }
 
-/** Produtividade (2.3), regra 5. */
+/** Produtividade (3.3), regra 5. */
 export interface ProductionBlock {
   entries: number;
   measured: number;
@@ -109,7 +110,7 @@ export interface ProductionBlock {
   /** 01/12/2026: homens-dia de profissionais e de ajudantes (somam `manDays`). */
   professionals: number;
   helpers: number;
-  /** 01/12/2026: TODOS os empreiteiros (coluna Empreiteiro da aba 2.3) com lançamento no período, por homens-dia. */
+  /** 01/12/2026: TODOS os empreiteiros (coluna Empreiteiro da aba 3.3) com lançamento no período, por homens-dia. */
   contractors: { key: string; name: string; entries: number; measured: number; manDays: number; services: number }[];
   /** 01/12/2026: TODOS os serviços com lançamento ainda a medir no período, por homens-dia. */
   unmeasured: { key: string; name: string; entries: number; manDays: number }[];
@@ -117,7 +118,7 @@ export interface ProductionBlock {
   notes: number;
 }
 
-/** Diário de Obra (2.4), 01/12/2026 (premissa do usuário: todo dado no Dashboard geral). Fluxo do período: um
+/** Diário de Obra (3.4), 01/12/2026 (premissa do usuário: todo dado no Dashboard geral). Fluxo do período: um
  * diário por obra e dia (`daily_reports`); a mão de obra do diário é o histograma, que tem quadro próprio. Desde
  * 14/12/2026, `crew` diz como essa mão de obra foi ao Sienge nos diários enviados. */
 export interface DailyBlock {
@@ -293,6 +294,78 @@ export interface CostBlock {
   };
 }
 
+/** Controle de custos (aba 2.1, grupo "2 · Custo", 19/12/2026; regras 1 a 10 em `domain/cost-control-types.ts`): o
+ * orçado atual do Sienge, o realizado e o comprometido (parcelas do contas a pagar apropriadas) e a tendência pelo
+ * quanto foi medido, por pacote da Linha de Balanço. Não é o `CostBlock` (visão Custos da 1.1): este vem da leitura
+ * do Sienge gravada em `cost_snapshots` (migração 0081). Só para quem tem o módulo `custos` (admin sempre): a célula
+ * nem vem para os outros, então nenhum real sai do servidor.
+ *
+ * Duas bases, ditas em `basis`:
+ * - `tela`: montado agora como a aba 2.1 (Linha de Balanço atual + última leitura do Sienge), na aba 0 quando o
+ *   período chega a hoje. Traz os pacotes de maior estouro com a regra da tendência e os avisos;
+ * - `foto`: o resumo da última foto gravada até o fim do período (Dashboard geral, resumo semanal, aba 0 de um período
+ *   passado). A foto não guarda os avisos nem a regra de cada pacote: só os números. */
+export interface CostControlBlock {
+  basis: 'tela' | 'foto';
+  /** Dia da foto usada (na `tela`, o da última leitura) e quando o Sienge foi lido (ISO). */
+  takenOn: LocalDate;
+  readAt: string;
+  /** Origem da foto: o botão "Atualizar do Sienge" ou a leitura de segunda-feira às 7h. */
+  source?: 'manual' | 'semanal';
+  /** Data de corte (regra 3) = a última medição fechada; nula sem medição fechada. */
+  cutDate: LocalDate | null;
+  measurementNumber: number | null;
+  /** Dias da medição de corte até `asOf` (hoje na `tela`, o dia da foto na `foto`); nulo sem medição. */
+  measurementAgeDays: number | null;
+  /** Regra 6: medição com mais de 7 dias em `asOf`. */
+  measurementStale: boolean;
+  asOf: LocalDate;
+  /** Totais da obra (todos os blocos; agregado e IDC só dos pacotes diretos). */
+  totals: CostControlTotals;
+  /** Pacotes diretos com dinheiro (linhas da tabela da 2.1). */
+  packages: number;
+  indirect: { budget: number; actual: number; committed: number; forecast: number };
+  /** Os pacotes com maior estouro (tendência − orçado positiva), do maior para o menor, até 5. Na `foto` só quando
+   * os nomes dos pacotes puderam ser lidos (aba 0); sem regra nem avisos. */
+  topOverruns?: CostControlPackage[];
+  /** Só na `tela`: pacotes com algum aviso e a contagem de cada aviso. */
+  alertCount?: number;
+  alerts?: { 'saldo-maior-que-falta': number; 'contratado-acima-do-orcado': number; 'gasto-sem-medicao': number };
+  /** Só na `tela`: o aviso de gasto baixo dos indiretos (média mensal abaixo da metade do orçado por mês). */
+  indirectLowBurn?: boolean;
+  /** Só na `tela`: orçado e realizado + comprometido fora dos pacotes e sem pacote (regra 9). */
+  outside?: { budget: number; spent: number };
+  unlinked?: { budget: number; spent: number };
+  /** A foto anterior a `takenOn`, para a variação da tendência; ausente sem foto anterior. */
+  previous?: { takenOn: LocalDate; forecast: number; variance: number };
+}
+
+/** Os totais de `CostTotals` (`domain/cost-control-types.ts`), repetidos aqui para o contrato dos quadros. */
+export interface CostControlTotals {
+  budget: number;
+  actualAtCut: number;
+  actual: number;
+  committed: number;
+  earned: number;
+  cpi: number | null;
+  forecast: number;
+  variance: number;
+}
+
+/** Um pacote no quadro (os de maior estouro). */
+export interface CostControlPackage {
+  serviceId: string;
+  name: string;
+  budget: number;
+  forecast: number;
+  variance: number;
+  /** % medido na data de corte (0 a 1). */
+  measured: number;
+  /** Regra da tendência (regra 4) e avisos; só na `tela`. */
+  rule?: CostTrendRule;
+  alerts?: CostPackageAlert[];
+}
+
 /** Gantt de legalização (1.1), regra 7. Calculado no cliente (e no servidor da Claudia) a partir do planejamento
  * já carregado, por `buildLegalizationBlock` (`legalization.ts`). */
 export interface LegalizationBlock {
@@ -308,7 +381,7 @@ export interface LegalizationBlock {
   lateDays: number;
 }
 
-/** Checklist de equipamentos (3.2), regra 8. O quadro de vencidos é sempre o de hoje (a aba não tem retrato por
+/** Checklist de equipamentos (4.2), regra 8. O quadro de vencidos é sempre o de hoje (a aba não tem retrato por
  * data); inspeções e não conformidades são as do período. */
 export interface ChecklistBlock {
   equipment: number;
@@ -336,19 +409,22 @@ export interface WorkExtras {
   /** Custo (orçamento e valor agregado), desde 01/12/2026. */
   cost?: ExtrasCell<CostBlock>;
   checklist?: ExtrasCell<ChecklistBlock>;
-  /** Diário de Obra (2.4), desde 01/12/2026. */
+  /** Diário de Obra (3.4), desde 01/12/2026. */
   daily?: ExtrasCell<DailyBlock>;
-  /** Lista de presença (Histograma 2.2), desde 03/12/2026; só quando a leitura pede (`includePresence`). O bloco e as
+  /** Lista de presença (Histograma 3.2), desde 03/12/2026; só quando a leitura pede (`includePresence`). O bloco e as
    * contas estão em `../presence-panel.ts`. */
   presence?: ExtrasCell<PresenceBlock>;
   /** Só quando a leitura pede (`includeSafety`): a aba 0 pede; o Dashboard geral já recebe a segurança pela
    * rota `GET /api/dashboard/obras`. */
   safety?: ExtrasCell<PortfolioSafety>;
-  /** Entradas de nota do Estoque (2.5), desde 07/12/2026 (regra 15 da entrada de nota): os números da obra no período,
+  /** Entradas de nota do Estoque (3.5), desde 07/12/2026 (regra 15 da entrada de nota): os números da obra no período,
    * as divergências por fornecedor e todas as entradas dele (`StockEntryBlock`, `domain/stock-entry-report.ts`). Só
    * quando a leitura pede (`includeStockEntries`, a aba 0) e para quem tem o módulo Estoque; `absent` = nenhuma
    * entrada registrada no período; `unavailable` = falta a migração 0069. */
   stockEntries?: ExtrasCell<StockEntryBlock>;
+  /** Controle de custos (2.1), desde 19/12/2026: só para quem tem o módulo `custos`; `absent` = a obra nunca leu o
+   * Sienge na 2.1 (nenhuma foto até o fim do período); `unavailable` = falta a migração 0081. */
+  costControl?: ExtrasCell<CostControlBlock>;
 }
 
 /** Resposta de `GET /api/dashboard/extras?de=&ate=[&obra=][&seguranca=1][&entradas=1]`. Os blocos já vêm calculados para o
@@ -360,4 +436,14 @@ export interface DashboardExtrasResponse {
 
 /** O que cada módulo novo precisa em `WorkExtras` (o módulo `balanco` junta `lob` e a legalização do cliente). */
 export type ExtrasKey =
-  'headcount' | 'production' | 'restrictions' | 'lob' | 'cost' | 'checklist' | 'daily' | 'presence' | 'safety' | 'stockEntries';
+  | 'headcount'
+  | 'production'
+  | 'restrictions'
+  | 'lob'
+  | 'cost'
+  | 'checklist'
+  | 'daily'
+  | 'presence'
+  | 'safety'
+  | 'stockEntries'
+  | 'costControl';

@@ -10,7 +10,7 @@ import {
 } from '../src/infrastructure/integrations/sienge/stock-resources';
 import { itemDeConsumo, novoContador } from '../src/infrastructure/integrations/sienge/consumo';
 
-/** Aba 2.5, Estoque (30/11/2026): importação dos insumos do Sienge para o cadastro — o que entra da
+/** Aba 3.5, Estoque (30/11/2026): importação dos insumos do Sienge para o cadastro — o que entra da
  * resposta do Sienge, o que a importação grava e a janela de 60 minutos entre leituras. Nada de rede. */
 
 const NOW = '2026-11-30T15:00:00.000Z';

@@ -63,7 +63,7 @@ export const steps: TourStep[] = [
   {
     target: 'geral-quadros',
     title: 'Quadros',
-    body: 'Escolhe quais módulos entram na tela e no PDF: as colunas da tabela, os cartões e os quadros de cada módulo seguem a escolha. São treze, na ordem do menu (1.1 a 3.2), e só aparecem os módulos que você pode abrir: todos dependem da liberação do admin (a Linha de Balanço, a legalização e o custo seguem o longo prazo).',
+    body: 'Escolhe quais módulos entram na tela e no PDF: as colunas da tabela, os cartões e os quadros de cada módulo seguem a escolha. São treze, na ordem do menu (1.1 a 4.2), e só aparecem os módulos que você pode abrir: todos dependem da liberação do admin (a Linha de Balanço, a legalização e o custo seguem o longo prazo).',
   },
   {
     target: 'geral-escopo',
@@ -118,27 +118,27 @@ export const steps: TourStep[] = [
   {
     target: 'geral-controles',
     title: 'Controles de obra: histograma e produtividade',
-    body: 'No histograma (aba 2.2), o efetivo médio por dia útil lançado de cada obra, próprio × empreiteiros, homens-dia, pico, observações e os dias úteis com lançamento sobre os esperados; o efetivo ao longo do período empilhado por obra; e todas as empresas e funções somando as obras. Na produtividade (aba 2.3), lançamentos medidos × a medir, homens-dia de profissionais × ajudantes, “Serviços medidos em mais de uma obra”, todos os serviços medidos (com o melhor e o pior lançamento), os empreiteiros e os serviços a medir. Tabela longa mostra as dez primeiras linhas e “Ver todas”. Dia útil é de segunda a sexta, fora feriado nacional, e o dia de hoje ainda não conta como falta.',
+    body: 'No histograma (aba 3.2), o efetivo médio por dia útil lançado de cada obra, próprio × empreiteiros, homens-dia, pico, observações e os dias úteis com lançamento sobre os esperados; o efetivo ao longo do período empilhado por obra; e todas as empresas e funções somando as obras. Na produtividade (aba 3.3), lançamentos medidos × a medir, homens-dia de profissionais × ajudantes, “Serviços medidos em mais de uma obra”, todos os serviços medidos (com o melhor e o pior lançamento), os empreiteiros e os serviços a medir. Tabela longa mostra as dez primeiras linhas e “Ver todas”. Dia útil é de segunda a sexta, fora feriado nacional, e o dia de hoje ainda não conta como falta.',
   },
   {
     target: 'geral-diario',
     title: 'Diário de Obra',
-    body: 'O Diário de Obra (aba 2.4) comparando as obras: diários enviados ao Sienge × rascunhos (os recusados pelo Sienge em vermelho), os dias úteis com diário sobre os esperados, o último diário e o último enviado; o clima de cada obra e a chuva acumulada; a tabela por obra com turnos, atividades (quantas vieram do curto prazo), ocorrências, equipamentos por situação, fotos pendentes no Sienge e chuva; e as ocorrências e os equipamentos por tipo, somando as obras.',
+    body: 'O Diário de Obra (aba 3.4) comparando as obras: diários enviados ao Sienge × rascunhos (os recusados pelo Sienge em vermelho), os dias úteis com diário sobre os esperados, o último diário e o último enviado; o clima de cada obra e a chuva acumulada; a tabela por obra com turnos, atividades (quantas vieram do curto prazo), ocorrências, equipamentos por situação, fotos pendentes no Sienge e chuva; e as ocorrências e os equipamentos por tipo, somando as obras.',
   },
   {
     target: 'geral-qualidade',
     title: 'Qualidade: terminalidade',
-    body: 'Sob o cabeçalho Qualidade, a terminalidade (aba 2.1): pendências abertas × resolvidas no período, o em aberto no sábado final e os responsáveis terceiros com mais pendências.',
+    body: 'Sob o cabeçalho Qualidade, a terminalidade (aba 3.1): pendências abertas × resolvidas no período, o em aberto no sábado final e os responsáveis terceiros com mais pendências.',
   },
   {
     target: 'geral-seguranca',
     title: 'Segurança do trabalho',
-    body: 'A vistoria dos TSTs (aba 3.1) comparando as obras. Em cima, sete cartões somando as obras, os dois últimos do risco de morte: em aberto (com há quantos dias o mais antigo espera) e a média de dias para resolver os finalizados no período. Depois, colunas de feitos × finalizados por obra e duas pizzas dos feitos no período: por consequência (graves = Morte + Severa) e por tipo. Embaixo, a tabela por obra, com o risco de morte de cada uma. Feitos contam pela data do apontamento e finalizados pela data de correção; em aberto, abertos há mais de 7 dias e risco de morte em aberto são o retrato do sábado final. A vistoria não registra empresa, então o filtro de empreiteiro não recorta este quadro.',
+    body: 'A vistoria dos TSTs (aba 4.1) comparando as obras. Em cima, sete cartões somando as obras, os dois últimos do risco de morte: em aberto (com há quantos dias o mais antigo espera) e a média de dias para resolver os finalizados no período. Depois, colunas de feitos × finalizados por obra e duas pizzas dos feitos no período: por consequência (graves = Morte + Severa) e por tipo. Embaixo, a tabela por obra, com o risco de morte de cada uma. Feitos contam pela data do apontamento e finalizados pela data de correção; em aberto, abertos há mais de 7 dias e risco de morte em aberto são o retrato do sábado final. A vistoria não registra empresa, então o filtro de empreiteiro não recorta este quadro.',
   },
   {
     target: 'geral-checklist',
     title: 'Checklist de equipamentos',
-    body: 'O checklist da aba 3.2 comparando as obras: equipamentos ativos, checklists em dia × vencidos e os itens não conformes das inspeções do período. Em dia e vencidos são sempre os de hoje (diário de hoje, semanal desta semana, mensal deste mês), como na aba; o período escolhido só muda as inspeções e as não conformidades. Clique no vermelho de uma obra (a barra ou “N vencidos”) para abrir a aba 3.2 dela em Checklists de hoje, e no nome de um checklist vencido para abrir o preenchimento dele.',
+    body: 'O checklist da aba 4.2 comparando as obras: equipamentos ativos, checklists em dia × vencidos e os itens não conformes das inspeções do período. Em dia e vencidos são sempre os de hoje (diário de hoje, semanal desta semana, mensal deste mês), como na aba; o período escolhido só muda as inspeções e as não conformidades. Clique no vermelho de uma obra (a barra ou “N vencidos”) para abrir a aba 4.2 dela em Checklists de hoje, e no nome de um checklist vencido para abrir o preenchimento dele.',
   },
   {
     target: 'geral-pdf',

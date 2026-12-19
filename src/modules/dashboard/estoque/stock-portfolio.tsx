@@ -23,7 +23,7 @@ import { DashboardTabs, type DashboardExtraTab } from '../dashboard-tabs';
 
 /** Aba "Estoque" do Dashboard geral (30/11/2026, modelo aprovado "Dashboard geral — estoque por obra"). De cima
  * para baixo, como no modelo: cabeçalho, as abas, um cartão por obra (abaixo do mínimo, zerados e valor em
- * estoque, com link para a aba 2.5 da obra) e a matriz insumo × obra com busca, categoria e "só com alerta".
+ * estoque, com link para a aba 3.5 da obra) e a matriz insumo × obra com busca, categoria e "só com alerta".
  * Toda conta vem de `stockMatrix` (domain/stock.ts); aqui só se filtra e desenha. Nada se edita.
  *
  * A posição de cada obra vem do Sienge. A obra que não pôde ser lida (sem empreendimento ligado, estoque não
@@ -302,7 +302,7 @@ function Entries({ works, entries }: { works: PortfolioWorks; entries?: StockPor
         )}
       </h2>
       <p className="mt-0.5 text-xs text-slate-500">
-        Notas bipadas na aba 2.5: lançadas no Sienge, divergentes (avisadas ao Suprimentos), falhas no lançamento e excluídas (a nota de
+        Notas bipadas na aba 3.5: lançadas no Sienge, divergentes (avisadas ao Suprimentos), falhas no lançamento e excluídas (a nota de
         compra foi excluída no Sienge e a exclusão conferida aqui). Insumo fora do estoque = o Sienge lançou a nota e baixou o pedido sem
         dar entrada do insumo (regra do cadastro do insumo no Sienge). Dias = da emissão da nota ao registro da entrada.
       </p>

@@ -15,7 +15,9 @@ import { DEFAULT_SIENGE_ACCOUNT, type SiengeAccount } from '@/domain/sienge-acco
  *
  * Autenticação Basic com o usuário de API do Painel de Integrações do Sienge (não é o login de uma
  * pessoa). As rotas usadas aqui são as REST (`/v1`), com teto de 200 requisições por minuto; as de
- * dados em massa (`/bulk-data`), que têm cota diária pequena, ficam de fora de propósito.
+ * dados em massa (`/bulk-data`), que têm cota diária pequena, ficam de fora de propósito. A exceção, desde
+ * 19/12/2026, é `siengeBulkRequest`, só para as parcelas do contas a pagar do Controle de custos (aba 2.1): uma
+ * chamada por leitura, sem repetição automática a não ser uma vez em erro de rede.
  *
  * Nasceu só de leitura (orçamento). Em 24/11/2026 ganhou gravação (`siengeRequest` com `method`), para o
  * Diário de Obra. A regra que separa as duas: leitura tem nova tentativa em falha passageira; GRAVAÇÃO
@@ -218,6 +220,78 @@ export async function siengeRequest(contador: ContadorSienge, path: string, opti
     else await pause(attempt);
   }
   throw last ?? new SiengeError(messageFor(502), 502);
+}
+
+/** Tempo da chamada de dados em massa. Em 19/12/2026 as parcelas do Tauá (2.011, 4,7 MB) vieram em 1,5 s; a folga é
+ * para o Sienge lento numa obra grande. */
+const BULK_TIMEOUT_MS = 120_000;
+
+function bulkMessageFor(status: number) {
+  if (status === 401) return messageFor(401);
+  if (status === 403)
+    return 'O usuário de API do Sienge não tem esta consulta em massa (bulk-data) liberada. Libere no Painel de Integrações do Sienge.';
+  if (status === 429) return 'A cota diária de consultas em massa do Sienge acabou. Tente de novo amanhã.';
+  return 'O Sienge não conseguiu atender a consulta em massa.';
+}
+
+export interface SiengeBulkOptions {
+  /** Devolve `null` no 404, em vez de erro: no `/outcome`, 404 é "parcelas não encontradas" no período. */
+  emptyOn404?: boolean;
+  timeoutMs?: number;
+}
+
+/** Uma chamada à API de dados em massa do Sienge (`/bulk-data/v1`, 19/12/2026), com a mesma credencial Basic da conta
+ * (`siengeConfigFromEnv` → `accountEnv`), o mesmo intervalo entre chamadas e a mesma contagem de consumo das REST.
+ *
+ * A cota diária do bulk-data é pequena (20 chamadas por dia na ATR) e cada TENTATIVA conta: por isso NÃO há nova
+ * tentativa em 429, 5xx nem tempo esgotado (o Sienge pode ter processado e cobrado a chamada). A única repetição é uma
+ * vez quando a conexão nem chegou a acontecer (erro de rede antes de qualquer resposta). Devolve o JSON. */
+export async function siengeBulkRequest(
+  contador: ContadorSienge,
+  path: string,
+  query: Record<string, string | number | boolean | undefined> = {},
+  options: SiengeBulkOptions = {},
+): Promise<unknown> {
+  const config = siengeConfigFromEnv(process.env, contador.account);
+  if (!config) throw new SiengeError(siengeNotConfiguredMessage(contador.account), 503);
+  const url = new URL(`https://api.sienge.com.br/${config.subdomain}/public/api/bulk-data/v1${path}`);
+  for (const [key, value] of Object.entries(query)) if (value !== undefined) url.searchParams.set(key, String(value));
+  const authorization = `Basic ${Buffer.from(`${config.user}:${config.password}`).toString('base64')}`;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    await throttle(contador.account);
+    contador.conta();
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        headers: { Authorization: authorization, Accept: 'application/json' },
+        cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.timeout(options.timeoutMs ?? BULK_TIMEOUT_MS),
+      });
+    } catch (cause) {
+      const timedOut = cause instanceof Error && (cause.name === 'TimeoutError' || cause.name === 'AbortError');
+      if (timedOut) throw new SiengeError('O Sienge demorou demais para responder a consulta em massa. Tente de novo mais tarde.', 504);
+      if (attempt === 1) {
+        await pause(attempt);
+        continue;
+      }
+      throw new SiengeError('Não foi possível conectar ao Sienge. Tente novamente.', 502);
+    }
+    if (response.ok) {
+      const text = await response.text().catch(() => '');
+      try {
+        return JSON.parse(text);
+      } catch {
+        throw new SiengeError('O Sienge devolveu uma resposta que não foi possível ler.', 502, response.status);
+      }
+    }
+    const { status } = response;
+    if (status === 404 && options.emptyOn404) return null;
+    // Período ou parâmetro recusado (400/422): o texto do Sienge diz o quê.
+    const said = status === 400 || status === 422 ? await clientMessageOf(response) : '';
+    throw new SiengeError(said || bulkMessageFor(status), status === 429 ? 429 : said ? 422 : 502, status);
+  }
+  throw new SiengeError('Não foi possível conectar ao Sienge. Tente novamente.', 502);
 }
 
 /** Leitura simples, como o orçamento sempre usou: devolve só o JSON. */

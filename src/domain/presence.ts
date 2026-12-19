@@ -1,6 +1,6 @@
 import { cleanHeadcountName, headcountKey, isOwnCompany } from './headcount';
 
-/** Lista de presença com a documentação (03/12/2026, Histograma 2.2, fase 1). O almoxarife marca quem está na obra
+/** Lista de presença com a documentação (03/12/2026, Histograma 3.2, fase 1). O almoxarife marca quem está na obra
  * no turno; a marca de cada pessoa vem do portal de documentação (app SST do Hub de Engenharia, lido pela consulta
  * `sst_colaboradores_obra` da `fvs-consulta-obra360`); ele copia a mensagem pronta e cola no grupo da obra. O e-mail
  * à responsável de SST sai só quando alguém que não está liberado aparece como liberado: pela marca trocada à mão na

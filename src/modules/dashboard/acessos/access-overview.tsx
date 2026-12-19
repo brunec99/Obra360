@@ -71,7 +71,7 @@ const HELP = (
       nunca somam mais que o relógio.
     </p>
     <p>
-      <strong>Módulo.</strong> Vem da tela aberta, com o número do menu (0 a 3.2, Vagões e as telas de Apoio). Lista de obras, Dashboard
+      <strong>Módulo.</strong> Vem da tela aberta, com o número do menu (0 a 4.2, Vagões e as telas de Apoio). Lista de obras, Dashboard
       geral, Configurações e Agente de IA somam em "Fora das obras". O modo de campo da terminalidade e da segurança conta no módulo,
       marcado "campo"; o tempo com a janela da Claudia aberta conta para a tela que está embaixo.
     </p>
