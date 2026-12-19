@@ -181,16 +181,36 @@ A Dreamis reestruturou o orçamento depois de 06/12: renumerou códigos e separo
   repositório).
 - Com a ligação nova, o IDP do Tauá pelo custo mudou, porque os pesos dos pacotes mudaram.
 
+## Achado: empreendimento 6 "(TAUÁ) - ADM" (19/12/2026)
+
+O usuário aprovou somar o empreendimento 6 aos indiretos, na hipótese de que a folha e a administração da obra
+estivessem lá, porque os indiretos gastam por mês bem menos que o orçado. A conferência mostrou outra coisa:
+
+- A planilha de orçamento do empreendimento 6 existe (UC1) e está vazia: não há orçado.
+- As parcelas do empreendimento 6 (uma chamada ao bulk `/outcome`, `buildingId=6`) não têm rateio por orçamento
+  (`buildingsCosts` vazio). A apropriação é só por centro de custo e categoria financeira.
+- O conteúdo é o custo de incorporação da SPE, desde 2023: taxa de incorporação, transferências entre contas,
+  permuta, corretagem e comissões, potencial construtivo e outorga, marketing, decorado, projetos, impostos e
+  cartório. As categorias de obra (insumos, mão de obra, empreitada) são uma parte pequena, e a folha da equipe
+  quase não aparece.
+- Por isso **não foi somado**. Somar levaria custo de incorporação, sem orçado, para dentro dos indiretos da obra.
+- Os indiretos seguem abaixo do orçado por mês. A explicação provável é que a equipe própria seja paga fora do
+  Sienge da Dreamis, mas isso não foi conferido.
+
 ## Pendências
 
 - [x] Aprovação do modelo da tela (19/12/2026).
 - [x] Ligação nova do Tauá aprovada e gravada (19/12/2026), com o DARF e o polimento.
-- [ ] Decidir se o empreendimento 6 do Sienge da Dreamis, "(TAUÁ) - ADM", entra nos indiretos. Hoje a leitura é só do
-      empreendimento ligado à obra (1), e os indiretos gastam bem menos que o orçado por mês.
+- [x] Empreendimento 6 do Sienge da Dreamis, "(TAUÁ) - ADM": conferido em 19/12/2026 e **não somado** (ver "Achado:
+      empreendimento 6" abaixo).
 - [x] Migração 0081 aplicada no `takt-hub` em 19/12/2026 (tabela, RLS e grant conferidos no catálogo).
 - [x] Módulo `custos` liberado a Antoni, Gustavo e Alice (Takt, só o Tauá) em 19/12/2026.
 - [ ] Liberar ao Gabriel da Takt, que ainda não tem perfil: ele precisa entrar uma vez pelo Portal.
-- [ ] Publicar (V1.39.1) e fazer a primeira leitura do Tauá.
+- [x] Primeira leitura do Tauá em 19/12/2026, 16h46 de Brasília (foto 1, "manual", em nome do Bruno), pela mesma
+      função do "Atualizar do Sienge", rodada da máquina local contra o banco de produção. Os totais bateram com o
+      modelo corrigido. Com ela, a obra entra na leitura de segunda-feira.
+- [x] Publicado como **V1.39.1** em 19/12/2026, commit `f73d029f95d5` (CI e imagem verdes, rotas novas respondem 401
+      sem login).
 - [ ] Conferir logado: tela, PDF, a leitura de segunda-feira e o e-mail.
 - [ ] Depois do uso: rever o abatimento de adiantamento e a margem de 2% do "gasto sem medição"; ligar as demais obras
       (conta ATR) quando a ligação de cada uma estiver conferida; INCC.
