@@ -649,6 +649,7 @@ test('foto semanal: resumo compacto do relatório', () => {
     totals: report.totals,
     packages: [{ serviceId: 'A', budget: 1000, actual: 400, committed: 100, measured: 0.5, forecast: 800 }],
     indirect: { budget: 0, actual: 0, committed: 0, forecast: 0 },
+    overBudgetItems: 0,
   });
   assert.equal(report.totals.forecast, 800);
   assert.equal(report.totals.cpi, 1.25);

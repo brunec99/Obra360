@@ -3,6 +3,7 @@ import {
   normalizeSheetItems,
   normalizeSheets,
   type SiengeBudget,
+  type SiengeBudgetGroup,
   type SiengeBudgetLine,
   type SiengeEnterprise,
   type SiengeSheetSummary,
@@ -335,17 +336,20 @@ async function readBudget(contador: ContadorSienge, buildingId: number): Promise
   const sheets = normalizeSheets(await collect(contador, `/building-cost-estimations/${buildingId}/sheets`));
   const summaries: SiengeSheetSummary[] = [];
   const linesBySheet = new Map<number, SiengeBudgetLine[]>();
+  const groupsBySheet = new Map<number, SiengeBudgetGroup[]>();
   const queue = [...sheets];
   const worker = async () => {
     for (let sheet = queue.shift(); sheet; sheet = queue.shift()) {
       const read = normalizeSheetItems(sheet, await collect(contador, `/building-cost-estimations/${buildingId}/sheets/${sheet.id}/items`));
       summaries.push(read.summary);
       linesBySheet.set(sheet.id, read.lines);
+      groupsBySheet.set(sheet.id, read.groups);
     }
   };
   await Promise.all([worker(), worker(), worker()]);
   summaries.sort((a, b) => a.id - b.id);
   const lines = summaries.flatMap(summary => linesBySheet.get(summary.id) ?? []);
+  const groups = summaries.flatMap(summary => groupsBySheet.get(summary.id) ?? []);
   const total = Math.round(summaries.reduce((sum, summary) => sum + summary.total, 0) * 100) / 100;
-  return { buildingId, sheets: summaries, lines, total, readAt: new Date().toISOString() };
+  return { buildingId, sheets: summaries, lines, groups, total, readAt: new Date().toISOString() };
 }

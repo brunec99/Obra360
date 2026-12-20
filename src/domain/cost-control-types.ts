@@ -81,6 +81,12 @@ export interface CostReading {
   endDate: LocalDate;
   budget: CostBudgetLine[];
   appropriations: CostAppropriation[];
+  /** Unidades construtivas do orçamento (V1.40.1), para a visão por linha do orçamento dar nome às UCs; ausente nas
+   * leituras de antes (a tela mostra "Unidade construtiva N"). */
+  sheets?: { id: number; description: string }[];
+  /** Agrupadores da EAP do orçamento (V1.40.1), para a mesma visão dar nome aos grupos; ausente nas leituras de antes
+   * (a tela mostra só o código). */
+  groups?: { sheetId: number; wbsCode: string; description: string }[];
 }
 
 /** Regra 4 aplicada a um pacote. */
@@ -184,6 +190,89 @@ export interface CostTotals {
   variance: number;
 }
 
+// ─── Visão "Por linha do orçamento" (V1.40.1, 19/12/2026) ───────────────────────
+//
+// Pedido do usuário depois da V1.39.1: "tem que ser por linha do orçamento… EAP do orçamento e daí o realizado e o
+// comprometido… só queria um botão para separar uma coisa da outra". Modelo aprovado ("Aplique") com as regras:
+//  1. O botão "Por pacote | Por linha do orçamento" troca só a tabela principal; na visão por orçamento saem os blocos
+//     que só existem por pacote (indiretos, fora dos pacotes, sem pacote), porque a árvore mostra todas as linhas.
+//  2. Realizado até hoje; saldo = orçado − realizado − comprometido.
+//  3. "Acima do orçado" quando realizado + comprometido passa do orçado com 5% de folga (a do aviso dos pacotes).
+//  4. A árvore é a EAP do Sienge: unidade construtiva › grupos › item, na ordem do código.
+//  5. O item mostra o pacote da Linha de Balanço pela ligação: um ou mais pacotes, "indireto (N pacotes)", "fora dos
+//     pacotes" (linha da ligação sem pacote) ou "sem pacote" (a ligação não alcança o item).
+//  6. Item com orçado zero e com lançamento aparece no lugar dele; código de uma unidade construtiva que não está no
+//     orçamento vai para "Sem linha no orçamento", no fim.
+// Colunas pedidas pelo usuário ao aplicar (19/12/2026): tendência, % físico executado, % financeiro realizado e a
+// diferença entre os dois. Como cada uma vira conta está em `cost-budget-tree.ts`.
+
+/** Como o item do orçamento cai na ligação com a Linha de Balanço (regra 5). */
+export type CostBudgetLinkKind = 'pacote' | 'indireto' | 'fora' | 'sem-pacote';
+export interface CostBudgetItemLink {
+  kind: CostBudgetLinkKind;
+  /** Pacotes que recebem o item, na ordem da Linha de Balanço (vazio no indireto, que diz quantos em `count`). */
+  packages: { serviceId: string; name: string; color: string }[];
+  /** Quantos pacotes distintos recebem o item. */
+  count: number;
+}
+
+export type CostBudgetNodeKind = 'unidade' | 'grupo' | 'item' | 'sem-linha';
+
+/** Uma linha da árvore do orçamento: unidade construtiva, grupo da EAP ou item (folha). */
+export interface CostBudgetNode {
+  /** Único na árvore: "UC5" (unidade), "UC5 02.001" (grupo), "item:UC5 02.001.002.001" (item), "sem-linha". */
+  key: string;
+  kind: CostBudgetNodeKind;
+  /** 0 = unidade construtiva (e "Sem linha no orçamento"), 1 = primeiro nível da EAP, e assim por diante. */
+  level: number;
+  /** "UC5 02.001" no grupo e no item, "UC5" na unidade, vazio em "Sem linha no orçamento". */
+  code: string;
+  /** Nome do Sienge; vazio no grupo quando a leitura é de antes da V1.40.1. */
+  description: string;
+  budget: number;
+  /** Realizado até a data de corte (entra no % financeiro e na tendência). Sem medição fechada, até hoje. */
+  actualAtCut: number;
+  /** Realizado até hoje (coluna Realizado e saldo). */
+  actual: number;
+  committed: number;
+  /** Orçado − realizado até hoje − comprometido. */
+  balance: number;
+  /** % físico executado (0 a 1) na data de corte; nulo quando nada na linha tem medição. */
+  physical: number | null;
+  /** % financeiro realizado (0 a 1) = realizado até o corte ÷ orçado; nulo sem orçado. */
+  financial: number | null;
+  /** % financeiro − % físico (fração; positivo = gasto à frente do executado); nulo quando falta um dos dois. */
+  gap: number | null;
+  forecast: number;
+  /** Tendência − orçado (positivo = estouro). */
+  variance: number;
+  /** Regra 3. */
+  overBudget: boolean;
+  /** Só no item: a regra da tendência (a mesma dos pacotes). */
+  rule?: CostTrendRule;
+  /** Só no item. */
+  link?: CostBudgetItemLink;
+  /** Só no item: os documentos do Sienge apropriados a ele, do maior valor ao menor. */
+  documents?: CostDocumentShare[];
+  /** Grupos e unidades: os filhos na ordem do código. */
+  children?: CostBudgetNode[];
+}
+
+export interface CostBudgetTree {
+  /** Unidades construtivas em ordem, e "Sem linha no orçamento" no fim quando houver. */
+  nodes: CostBudgetNode[];
+  /** Soma das unidades (a linha de total da tabela); `key` "total". */
+  total: CostBudgetNode;
+  /** Itens com a etiqueta "acima do orçado". */
+  overBudgetItems: number;
+  /** Itens (folhas) na árvore. */
+  itemCount: number;
+  /** A leitura trouxe os nomes dos grupos (leitura feita na V1.40.1 ou depois). */
+  named: boolean;
+  /** Avanço físico da obra na data de corte (agregado ÷ orçado dos pacotes diretos): é o % físico dos itens indiretos. */
+  workPhysical: number | null;
+}
+
 /** O que a tela 2.1 mostra (montado na hora, com a Linha de Balanço atual e a última leitura do Sienge). */
 export interface CostControlReport {
   /** Sem leitura do Sienge ainda: a tela mostra o botão "Atualizar do Sienge" e nada mais. */
@@ -211,6 +300,8 @@ export interface CostControlReport {
   unlinked: CostBucket;
   /** Pacotes com algum aviso, para o cartão de alertas. */
   alertCount: number;
+  /** Visão "Por linha do orçamento" (V1.40.1). */
+  budgetTree: CostBudgetTree;
 }
 
 /** O resumo que fica de cada foto semanal (para o gráfico da tendência semana a semana). */
@@ -223,6 +314,8 @@ export interface CostSnapshotSummary {
   totals: CostTotals;
   packages: { serviceId: string; budget: number; actual: number; committed: number; measured: number; forecast: number }[];
   indirect: { budget: number; actual: number; committed: number; forecast: number };
+  /** Itens do orçamento acima do orçado na foto (V1.40.1); ausente nas fotos de antes. */
+  overBudgetItems?: number;
 }
 
 /** Constantes das regras (um lugar só, para a tela e o manual citarem os mesmos números). */
@@ -242,6 +335,8 @@ export const COST_RULES = {
   /** Aviso "gasto sem medição" só com realizado acima de 2% do orçado do pacote (19/12/2026: compra antecipada miúda,
    * como a primeira remessa de material, não enche a tela de aviso). Pacote sem orçado avisa com qualquer realizado. */
   noMeasurementSpendMin: 0.02,
+  /** Visão por linha do orçamento (V1.40.1): diferença entre o % financeiro e o % físico que pinta a célula (5 pontos). */
+  gapTolerance: 0.05,
   /** "Atualizar do Sienge" no máximo uma vez por hora por obra (a cota do bulk-data é pequena). */
   refreshMinIntervalMs: 60 * 60 * 1000,
 } as const;

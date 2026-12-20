@@ -24,7 +24,8 @@ import type { CostControlBlock } from './types';
  * quem tem o módulo `custos`: o quadro nem existe para os outros. Dois blocos: os totais da obra na data de corte
  * (orçado, realizado até o corte e até hoje, comprometido, tendência e desvio, IDC, corte e avisos) e os 5 pacotes de
  * maior estouro. As cores são as da tela 2.1 (desvio positivo em vermelho; IDC nas faixas do IDP), sempre com o texto
- * junto. Não segue o recorte de empreiteiro nem de pavimento (é a obra inteira). */
+ * junto. Não segue o recorte de empreiteiro nem de pavimento (é a obra inteira). V1.40.1: o cartão "Itens acima do
+ * orçado" (visão "Por linha do orçamento" da 2.1), com "—" na foto de antes da V1.40.1. */
 
 const TONE_CLASS: Partial<Record<Tone, string>> = { good: 't-good', warn: 't-warn', bad: 't-bad' };
 const toneClass = (tone: Tone) => TONE_CLASS[tone] ?? '';
@@ -132,6 +133,16 @@ export function CostControlPanel({
               tone={data.alertCount ? 'warn' : undefined}
             />
           )}
+          <Mini
+            label="Itens acima do orçado"
+            value={data.overBudgetItems === null ? '—' : data.overBudgetItems.toLocaleString('pt-BR')}
+            hint={
+              data.overBudgetItems === null
+                ? 'foto de antes da visão por linha do orçamento'
+                : 'linhas do orçamento com realizado + comprometido acima do orçado'
+            }
+            tone={data.overBudgetItems ? 'warn' : undefined}
+          />
         </div>
         {stale && <p className="dsh-callout warn">A {stale}. Feche a medição na aba 1.1 para atualizar o corte.</p>}
         {data.indirectLowBurn && (

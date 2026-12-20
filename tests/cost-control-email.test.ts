@@ -1,14 +1,17 @@
+import { costBudgetTree, emptyBudgetTree } from '../src/domain/cost-budget-tree';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { CostBucket, CostControlReport, CostPackageRow } from '../src/domain/cost-control-types';
+import type { CostAppropriation, CostBucket, CostControlReport, CostPackageRow } from '../src/domain/cost-control-types';
 import {
   brl,
+  brlThousand,
   costControlEmail,
   costControlEmailKey,
   costControlLink,
   costEmailRecipients,
   COST_CONTROL_EMAIL_KIND,
   cpiText,
+  overBudgetItems,
   signedBrl,
   topOverruns,
 } from '../src/domain/cost-control-email';
@@ -80,6 +83,7 @@ function report(overrides: Partial<CostControlReport> = {}): CostControlReport {
     outside: bucket(),
     unlinked: bucket(),
     alertCount: 2,
+    budgetTree: emptyBudgetTree(),
     ...overrides,
   };
 }
@@ -155,6 +159,83 @@ test('abaixo do orçado, sem estouro, sem aviso e sem endereço https', () => {
   assert.ok(!email.text.includes('Realizado até hoje'), 'igual ao do corte, não repete');
   assert.ok(!email.text.includes('Abrir o Controle de custos'));
   assert.ok(!email.html.includes('<a href'));
+});
+
+/** Árvore do orçamento com quatro itens acima do orçado (saldos −120 mil, −50 mil, −2,5 mil e −800) e um dentro. */
+function overTree() {
+  let bill = 0;
+  const spend = (wbsCode: string, amount: number): CostAppropriation => ({
+    kind: 'realizado',
+    date: '2026-12-10',
+    sheetId: 5,
+    wbsCode,
+    itemName: `Item ${wbsCode}`,
+    amount,
+    document: `NFSE ${++bill}`,
+    documentType: 'NFSE',
+    documentName: 'NOTA FISCAL DE SERVIÇO ELETRONICA',
+    creditor: 'Empreiteira Alfa',
+    billId: bill,
+    installmentId: 1,
+  });
+  const budget = (wbsCode: string, description: string, amount: number) => ({
+    sheetId: 5,
+    wbsCode,
+    code: `UC5 ${wbsCode}`,
+    description,
+    amount,
+  });
+  return costBudgetTree({
+    reading: {
+      account: 'dreamis',
+      buildingId: 1,
+      readAt: '2026-12-21T10:05:00.000Z',
+      startDate: '2025-01-01',
+      endDate: '2026-12-21',
+      budget: [
+        budget('01.001', 'Concreto', 1_000_000),
+        budget('01.002', 'Aço', 100_000),
+        budget('01.003', 'Forma', 10_000),
+        budget('01.004', 'Pintura', 50_000),
+      ],
+      appropriations: [
+        spend('01.001', 1_120_000),
+        spend('01.002', 150_000),
+        spend('01.003', 12_500),
+        spend('01.004', 10_000),
+        spend('02.001', 800),
+      ],
+    },
+    cutDate: '2026-12-18',
+    workPhysical: null,
+    routing: () => ({ link: { kind: 'sem-pacote', packages: [], count: 0 }, physical: null }),
+  });
+}
+
+test('itens do orçamento acima do orçado: a contagem e os 3 piores pelo saldo, em R$ mil (V1.40.1)', () => {
+  assert.equal(brlThousand(-120_000), '−R$ 120 mil');
+  assert.equal(brlThousand(-1_234_567), '−R$ 1.235 mil');
+  assert.equal(brlThousand(-2_500), '−R$ 2,5 mil');
+  assert.equal(brlThousand(-20), 'R$ 0,0 mil');
+  const tree = overTree();
+  assert.equal(tree.overBudgetItems, 4);
+  const withTree = report({ budgetTree: tree });
+  assert.deepEqual(
+    overBudgetItems(withTree).map(node => node.code),
+    ['UC5 01.001', 'UC5 01.002', 'UC5 01.003'],
+  );
+  const email = costControlEmail({ ...base, report: withTree });
+  assert.match(email.text, /4 itens do orçamento acima do orçado \(realizado \+ comprometido passa do orçado com 5% de folga\)/);
+  assert.match(
+    email.text,
+    /- UC5 01\.001 Concreto: saldo −R\$ 120 mil\n- UC5 01\.002 Aço: saldo −R\$ 50 mil\n- UC5 01\.003 Forma: saldo −R\$ 2,5 mil/,
+  );
+  assert.ok(!email.text.includes('UC5 02.001'), 'só os 3 piores');
+  assert.ok(email.html.includes('4 itens do orçamento acima do orçado') && email.html.includes('UC5 01.001 Concreto: saldo −R$ 120 mil'));
+  // Nenhum acima do orçado (ou leitura sem a árvore): a linha não sai.
+  const none = costControlEmail({ ...base, report: report() });
+  assert.ok(!none.text.includes('acima do orçado ('), none.text);
+  assert.ok(!none.text.includes('itens do orçamento'), none.text);
 });
 
 test('link só com https e chave por segunda-feira, obra e pessoa', () => {

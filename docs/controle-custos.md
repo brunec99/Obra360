@@ -197,6 +197,77 @@ estivessem lá, porque os indiretos gastam por mês bem menos que o orçado. A c
 - Os indiretos seguem abaixo do orçado por mês. A explicação provável é que a equipe própria seja paga fora do
   Sienge da Dreamis, mas isso não foi conferido.
 
+## Visão "Por linha do orçamento" (V1.40.1, 19/12/2026)
+
+Pedido do usuário depois da V1.39.1: ver o controle por linha do orçamento, com a EAP do Sienge, o realizado e o
+comprometido, mantendo a visão por pacote e com um botão para separar uma da outra. O modelo (prancha "2.1 · Por
+linha do orçamento", com os números da leitura de 19/12) foi aprovado com "Aplique". Ao aplicar, o usuário pediu mais
+quatro colunas: tendência por linha, % físico executado, % financeiro realizado e a diferença entre eles.
+
+**Como funciona:**
+
+- **Botão:** "Por pacote | Por linha do orçamento" acima da tabela (`cost-control-overview.tsx`).
+  - A escolha fica no navegador (`localStorage`, chave `obra360.custos.visao`), e a tela abre na última visão usada.
+  - O botão troca só a tabela: cartões, avisos e "Semana a semana" ficam.
+  - Na visão por orçamento saem os indiretos, "Fora dos pacotes" e "Sem pacote", porque a árvore já mostra todas as
+    linhas.
+- **Árvore:** `src/domain/cost-budget-tree.ts` (`costBudgetTree`), montada dentro de `costControlReport` e entregue em
+  `report.budgetTree`.
+  - Os níveis são unidade construtiva › grupos da EAP › item, na ordem do código.
+  - Item com orçado zero e com lançamento (o DARF) aparece no lugar dele.
+  - Lançamento numa unidade construtiva que não está no orçamento vai para "Sem linha no orçamento", no fim.
+- **Colunas, regra por regra:**
+  - **Realizado:** até hoje.
+  - **Saldo:** orçado − realizado − comprometido.
+  - **"Acima do orçado":** realizado + comprometido passa do orçado com a folga de 5% dos avisos dos pacotes.
+  - **Pacote** (só no item): o pacote da Linha de Balanço pela ligação. "Indireto (N pacotes)" quando o item é repartido
+    em 10 ou mais pacotes; "Fora dos pacotes" quando a linha da ligação não tem pacote; "Sem pacote" quando a ligação
+    não alcança o item.
+  - **% físico:**
+    - item ligado a pacotes: o medido de cada pacote na data de corte, pesado pela fração que cada um recebe do item;
+    - item indireto: o avanço físico da obra (agregado ÷ orçado dos pacotes diretos);
+    - item fora dos pacotes ou sem pacote: vazio;
+    - grupos: a média dos itens que têm % físico, pesada pelo orçado.
+  - **% financeiro:** realizado até o corte ÷ orçado. É o mesmo par de datas do IDC. Sem medição fechada, entra o
+    realizado até hoje.
+  - **Diferença:** % financeiro − % físico, em pontos percentuais. Passou de 5 pontos à frente, vermelho; passou de 5
+    pontos atrás, verde (constante `COST_RULES.gapTolerance`).
+  - **Tendência:** a regra dos pacotes (`costTrend`, agora no mesmo arquivo da árvore e usada pelos dois) com o % físico
+    da linha. Nos grupos, é a soma das linhas.
+  - **Desvio:** tendência − orçado.
+- **A soma das tendências das linhas não bate com o cartão, e isso é esperado.**
+  - No cartão, cada pacote é uma conta só e os indiretos vão pelo tempo.
+  - Na árvore, cada linha tem a sua conta, e a linha ainda sem lançamento fica com o orçado.
+  - No Tauá, com a leitura de 19/12, a árvore soma cerca de 13% a mais que o cartão.
+  - A tela escreve essa diferença embaixo da tabela, e a ajuda e o PDF explicam.
+- **Tela:** `src/modules/custos/budget-table.tsx`, com textos e filtros em `budget-format.ts`.
+  - Abre fechada nas unidades.
+  - "Abrir até" abre tudo num nível; o clique no grupo abre ou fecha; o clique no item mostra o pacote, a conta do
+    % físico, a da tendência e os documentos do Sienge.
+  - A busca (código ou descrição, sem acento) e os filtros "Só com lançamento" e "Só acima do orçado" abrem o que
+    acharam.
+  - A ajuda ganhou a lista "Visão por linha do orçamento", e o tour ganhou três passos.
+- **PDF:** imprime a visão aberta (`cost-print.tsx`, prop `view`). Na visão por orçamento, sai cada unidade, o primeiro
+  nível dela e os itens acima do orçado com o caminho de grupos (`budgetPrintRows`).
+- **Nomes dos grupos:**
+  - A leitura do Sienge passa a guardar `sheets` e `groups` (`CostReading`), tirados do mesmo orçamento REST, sem
+    chamada a mais. `normalizeSheetItems` devolve os agrupadores, e `SiengeBudget.groups` os junta.
+  - A rota `/api/sienge/budget` da visão Custos tira esse campo, e a resposta dela não mudou.
+  - Leituras de antes mostram os grupos só pelo código e um aviso na tela.
+- **Foto semanal:** `CostSnapshotSummary.overBudgetItems`, o número de itens acima do orçado. Fotos antigas não têm
+  o campo.
+- **Resposta da rota:** no Tauá, `GET /api/custos` passou de cerca de 270 KB para 900 KB sem compressão, cerca de
+  100 KB com gzip. O Next comprime por padrão.
+
+**Validações:**
+
+- Testes em `tests/cost-budget-tree.test.ts`: árvore, colunas, grupos, indireto, leitura antiga, sem medição, filtros,
+  textos, linhas do PDF e agrupadores do Sienge.
+- Com os dados reais do Tauá, lidos do banco sem gravar: os totais da árvore batem com os cartões em orçado, realizado
+  e comprometido. Há 668 itens, 38 deles acima do orçado.
+- Conferido no navegador, com as rotas simuladas e a leitura real, nas duas visões, em 1440 px e 390 px: busca, item
+  aberto, filtro, a visão guardada depois de recarregar, a ajuda e o PDF. Sem erro no console.
+
 ## Pendências
 
 - [x] Aprovação do modelo da tela (19/12/2026).
@@ -212,5 +283,7 @@ estivessem lá, porque os indiretos gastam por mês bem menos que o orçado. A c
 - [x] Publicado como **V1.39.1** em 19/12/2026, commit `f73d029f95d5` (CI e imagem verdes, rotas novas respondem 401
       sem login).
 - [ ] Conferir logado: tela, PDF, a leitura de segunda-feira e o e-mail.
+- [ ] Visão por linha do orçamento (V1.40.1): nova leitura do Tauá depois da publicação, para os nomes dos grupos
+      aparecerem; conferir logado.
 - [ ] Depois do uso: rever o abatimento de adiantamento e a margem de 2% do "gasto sem medição"; ligar as demais obras
       (conta ATR) quando a ligação de cada uma estiver conferida; INCC.

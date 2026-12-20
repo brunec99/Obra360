@@ -10,6 +10,8 @@ import { useToast } from '@/modules/layout/toast';
 import { workPath } from '@/shared/format';
 import { CostRefreshError, useCostControl, type CostControlData } from './api';
 import { BucketTables } from './bucket-tables';
+import { COST_VIEW_LABEL, COST_VIEW_STORAGE_KEY, parseCostView, type CostTableView } from './budget-format';
+import { BudgetTable } from './budget-table';
 import { CostHelp } from './cost-help';
 import { COST_PRINT_LOGOS, CostControlPrint } from './cost-print';
 import {
@@ -33,7 +35,12 @@ import { PackageTable } from './package-table';
  *
  * Estados: obra sem ligação com o Sienge (aponta para Configurações da obra), sem leitura ainda (só o botão e o que ele
  * faz), migração ausente, erro de carga e a tela cheia. "Gerar PDF" segue o PDF das Medições: monta a folha
- * (`cost-print.tsx`) no <body> e abre a impressão do navegador. */
+ * (`cost-print.tsx`) no <body> e abre a impressão do navegador.
+ *
+ * V1.40.1 (19/12/2026): o botão "Por pacote | Por linha do orçamento" troca só a tabela principal (regra 1 da visão por
+ * orçamento): na visão por orçamento entra a árvore da EAP (`budget-table.tsx`) no lugar dos pacotes, dos indiretos e
+ * dos blocos de fora; cartões, avisos e "Semana a semana" ficam. A escolha fica guardada no navegador e o PDF imprime a
+ * visão aberta. */
 
 /** Espera máxima pelos logos antes de abrir a impressão. */
 const PDF_IMAGES_TIMEOUT_MS = 3000;
@@ -49,7 +56,69 @@ const DAY = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit',
 const TIME = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Sao_Paulo' });
 const stamp = (date: Date) => `Gerado em ${DAY.format(date)} às ${TIME.format(date)}`;
 
-function Report({ workId, data, today, weekly }: { workId: string; data: CostControlData; today: string; weekly: string }) {
+const VIEWS: CostTableView[] = ['pacote', 'orcamento'];
+
+/** O botão das duas visões (o mesmo desenho do Estoque). */
+function ViewSwitch({ value, onChange }: { value: CostTableView; onChange: (view: CostTableView) => void }) {
+  return (
+    <div
+      role="group"
+      aria-label="Visão da tabela"
+      data-tour="custos-visao"
+      className="inline-flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1"
+    >
+      {VIEWS.map(view => (
+        <button
+          key={view}
+          type="button"
+          aria-pressed={value === view}
+          onClick={() => onChange(view)}
+          className={`min-h-9 rounded-md px-3.5 py-1.5 text-sm font-semibold transition-colors ${value === view ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+        >
+          {COST_VIEW_LABEL[view]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A visão da tabela guardada no navegador (regra 8); a tela abre "Por pacote" até ler o que ficou guardado. */
+function useCostView(): [CostTableView, (view: CostTableView) => void] {
+  const [view, setView] = useState<CostTableView>('pacote');
+  useEffect(() => {
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- lido depois da montagem para o servidor e o navegador desenharem igual
+      setView(parseCostView(window.localStorage.getItem(COST_VIEW_STORAGE_KEY)));
+    } catch {
+      // Navegador sem armazenamento (modo privado restrito): fica "Por pacote".
+    }
+  }, []);
+  const choose = (next: CostTableView) => {
+    setView(next);
+    try {
+      window.localStorage.setItem(COST_VIEW_STORAGE_KEY, next);
+    } catch {
+      // Sem armazenamento, a escolha vale só nesta visita.
+    }
+  };
+  return [view, choose];
+}
+
+function Report({
+  workId,
+  data,
+  today,
+  weekly,
+  view,
+  onView,
+}: {
+  workId: string;
+  data: CostControlData;
+  today: string;
+  weekly: string;
+  view: CostTableView;
+  onView: (view: CostTableView) => void;
+}) {
   const { report } = data;
   const notices = costNotices(report);
   const note = indirectVarianceNote(report);
@@ -99,9 +168,16 @@ function Report({ workId, data, today, weekly }: { workId: string; data: CostCon
       </section>
       {note && <p className="-mt-2 text-xs leading-5 text-slate-500">{note}</p>}
 
-      <PackageTable workId={workId} report={report} />
-      <IndirectSection report={report} today={today} />
-      <BucketTables outside={report.outside} unlinked={report.unlinked} />
+      <ViewSwitch value={view} onChange={onView} />
+      {view === 'orcamento' ? (
+        <BudgetTable report={report} />
+      ) : (
+        <>
+          <PackageTable workId={workId} report={report} />
+          <IndirectSection report={report} today={today} />
+          <BucketTables outside={report.outside} unlinked={report.unlinked} />
+        </>
+      )}
       <HistorySection history={data.history} nextReading={weekly} />
     </div>
   );
@@ -115,6 +191,7 @@ export function CostControlOverview({ workId }: { workId: string }) {
   const [retrying, setRetrying] = useState(false);
   // "printing" monta a folha no <body> e abre a impressão do navegador; volta a "idle" no afterprint.
   const [pdf, setPdf] = useState<'idle' | 'printing'>('idle');
+  const [tableView, setTableView] = useCostView();
   // Relógio da tela: anda quando a hora da próxima leitura chega (o botão volta a valer sem recarregar) e a cada leitura.
   const [now, setNow] = useState(() => Date.now());
 
@@ -218,7 +295,7 @@ export function CostControlOverview({ workId }: { workId: string }) {
       workId={workId}
       section="custos"
       helpTitle="Como funciona: controle de custos"
-      description="Orçado, realizado e tendência por pacote · dinheiro do Sienge, avanço das medições da Linha de Balanço"
+      description="Orçado, realizado e tendência por pacote ou por linha do orçamento · dinheiro do Sienge, avanço das medições da Linha de Balanço"
       help={<CostHelp />}
     >
       {hasReading && (
@@ -229,7 +306,11 @@ export function CostControlOverview({ workId }: { workId: string }) {
             className="button-ghost min-h-11"
             data-tour="custos-pdf"
             onClick={() => (pdf === 'printing' ? window.print() : setPdf('printing'))}
-            title="Resumo, pacotes, indiretos, blocos de fora e fotos semanais em PDF (A4 deitado)"
+            title={
+              tableView === 'orcamento'
+                ? 'Resumo, linhas do orçamento (unidades, nível 1 e itens acima do orçado) e fotos semanais em PDF (A4 deitado)'
+                : 'Resumo, pacotes, indiretos, blocos de fora e fotos semanais em PDF (A4 deitado)'
+            }
           >
             <FileText size={15} aria-hidden />
             Gerar PDF
@@ -311,6 +392,7 @@ export function CostControlOverview({ workId }: { workId: string }) {
     pdf === 'printing' && typeof document !== 'undefined'
       ? createPortal(
           <CostControlPrint
+            view={tableView}
             report={view.report}
             history={view.history}
             readAt={view.readAt}
@@ -331,7 +413,7 @@ export function CostControlOverview({ workId }: { workId: string }) {
         {release ? ` · nova leitura liberada ${release}` : ''} · próxima leitura automática: {weekly}
         {!view.canRefresh ? ' · seu perfil só consulta' : ''}
       </p>
-      <Report workId={workId} data={view} today={today} weekly={weekly} />
+      <Report workId={workId} data={view} today={today} weekly={weekly} view={tableView} onView={setTableView} />
       {pdfSheet}
     </>
   );

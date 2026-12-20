@@ -22,9 +22,11 @@
  * Dinheiro somado sem arredondar e arredondado a centavos só no fim, em cada linha e em cada total: o total sai da
  * soma sem arredondar (o realizado total bate com o do Sienge no centavo), e por isso a soma das linhas mostradas
  * pode diferir dele em centavos, como em qualquer relatório com repartição. */
+import { costBudgetTree, costTrend, emptyBudgetTree, type CostBudgetRouting } from './cost-budget-tree';
 import {
   COST_RULES,
   type CostAppropriation,
+  type CostBudgetItemLink,
   type CostBucket,
   type CostControlReport,
   type CostDocumentShare,
@@ -222,18 +224,6 @@ function documentShares(acc: Acc): CostDocumentShare[] {
 
 // ─── Regra 4: tendência e avisos do pacote ──────────────────────────────────────
 
-/** Tendência do pacote pelo % medido na data de corte (0 a 1). */
-function packageTrend(m: { budget: number; actual: number; actualAtCut: number; committed: number }, measured: number) {
-  const contracted = m.actual + m.committed;
-  if (measured >= COST_RULES.doneMin) return { rule: 'concluido' as const, forecast: contracted };
-  if (measured >= COST_RULES.measuredMin) {
-    // Sem realizado até o corte a divisão daria zero (o gasto ainda não foi emitido): cai no mesmo piso do pouco medido.
-    if (m.actualAtCut <= 0) return { rule: 'medido-sem-realizado' as const, forecast: Math.max(m.budget, contracted) };
-    return { rule: 'medido' as const, forecast: m.actualAtCut / measured };
-  }
-  return { rule: measured > 0 ? ('pouco-medido' as const) : ('sem-medicao' as const), forecast: Math.max(m.budget, contracted) };
-}
-
 /** Avisos do pacote. "Saldo maior que o que falta" e "contratado acima do orçado" podem vir juntos e dizem coisas
  * diferentes: o primeiro olha o comprometido contra o que falta executar (depende do % medido), o segundo o total
  * contratado contra o orçado inteiro (não depende da medição). Com o realizado igual ao valor agregado eles coincidem;
@@ -379,6 +369,7 @@ export function costControlReport(input: { lob: LobData; reading: CostReading | 
       outside: emptyBucket(),
       unlinked: emptyBucket(),
       alertCount: 0,
+      budgetTree: emptyBudgetTree(),
     };
   }
 
@@ -486,12 +477,13 @@ export function costControlReport(input: { lob: LobData; reading: CostReading | 
   });
   let directEarned = 0;
   let directAtCut = 0;
+  let directBudget = 0;
   for (const service of [...lob.services].sort((a, b) => a.orderIndex - b.orderIndex)) {
     const acc = packageAccs.get(service.id);
     if (!acc) continue;
     const activities = activitiesOf.get(service.id);
     const measured = cutDate ? measuredOf(activities, closedPercents) : 0;
-    const { rule, forecast } = packageTrend(acc, measured);
+    const { rule, forecast } = costTrend(acc, measured);
     const bucket = bucketOf(acc, forecast, describe);
     // Pacote sem dinheiro nenhum (marco, serviço fora do orçamento) não entra na tabela.
     if (bucket.budget === 0 && bucket.actual === 0 && bucket.committed === 0) continue;
@@ -499,6 +491,7 @@ export function costControlReport(input: { lob: LobData; reading: CostReading | 
     raw.push(rawOf(acc, forecast));
     directEarned += earned;
     directAtCut += acc.actualAtCut;
+    directBudget += acc.budget;
     packages.push({
       serviceId: service.id,
       name: service.name,
@@ -548,6 +541,56 @@ export function costControlReport(input: { lob: LobData; reading: CostReading | 
     variance: money(total('forecast') - total('budget')),
   };
 
+  // Visão "Por linha do orçamento" (V1.40.1): cada item com o pacote da ligação e o % físico pela medição dos pacotes.
+  const workPhysical = cutDate && directBudget > 0 ? Math.round((directEarned / directBudget) * 1e6) / 1e6 : null;
+  const serviceMeasured = new Map<LobId, number>();
+  const measuredOfService = (id: LobId) => {
+    let value = serviceMeasured.get(id);
+    if (value === undefined) serviceMeasured.set(id, (value = measuredOf(activitiesOf.get(id), closedPercents)));
+    return value;
+  };
+  const routing = (sheetId: number, wbsCode: string): CostBudgetRouting => {
+    const target = costTargetCodes(linkage, sheetId, wbsCode);
+    if (!target) return { link: { kind: 'sem-pacote', packages: [], count: 0 }, physical: null };
+    const rows = target.codes.flatMap(code => {
+      const link = linkage.get(code)!;
+      return link.rows.map(row => ({ row, indirect: link.indirect }));
+    });
+    const weight = sum(rows.map(r => r.row.amount));
+    const hit = new Set<LobId>();
+    let indirectRows = false;
+    let measuredWeight = 0;
+    let measuredSum = 0;
+    for (const { row, indirect: isIndirect } of rows) {
+      const share = weight > 0 ? row.amount / weight : 1 / rows.length;
+      if (isIndirect) {
+        indirectRows = true;
+        if (row.serviceId) hit.add(row.serviceId);
+        if (workPhysical !== null) {
+          measuredWeight += share;
+          measuredSum += share * workPhysical;
+        }
+      } else if (row.serviceId && services.has(row.serviceId)) {
+        hit.add(row.serviceId);
+        if (cutDate) {
+          measuredWeight += share;
+          measuredSum += share * measuredOfService(row.serviceId);
+        }
+      }
+    }
+    const physical = measuredWeight > 0 ? measuredSum / measuredWeight : null;
+    let link: CostBudgetItemLink;
+    if (indirectRows) link = { kind: 'indireto', packages: [], count: hit.size };
+    else if (hit.size) {
+      const list = [...hit]
+        .map(id => services.get(id)!)
+        .sort((a, b) => a.orderIndex - b.orderIndex)
+        .map(service => ({ serviceId: service.id, name: service.name, color: service.color }));
+      link = { kind: 'pacote', packages: list, count: list.length };
+    } else link = { kind: 'fora', packages: [], count: 0 };
+    return { link, physical };
+  };
+
   return {
     hasReading: true,
     ...header,
@@ -557,6 +600,7 @@ export function costControlReport(input: { lob: LobData; reading: CostReading | 
     outside: bucketOf(outside, outsideForecast, describe),
     unlinked: bucketOf(unlinked, unlinkedForecast, describe),
     alertCount: packages.filter(p => p.alerts.length > 0).length,
+    budgetTree: costBudgetTree({ reading, cutDate, workPhysical, routing }),
   };
 }
 
@@ -583,5 +627,6 @@ export function snapshotSummary(report: CostControlReport, takenOn: LocalDate): 
       committed: report.indirect.committed,
       forecast: report.indirect.forecast,
     },
+    overBudgetItems: report.budgetTree.overBudgetItems,
   };
 }

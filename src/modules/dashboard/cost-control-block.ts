@@ -20,7 +20,14 @@ import type { PortfolioWork } from './portfolio/types';
  *    abaixo de R$ 500 (zero em R$ mil, como a tabela da 2.1) não entra.
  * 3. Cores iguais às da 2.1: desvio positivo (em R$ mil) em vermelho, negativo em verde; IDC com as faixas do IDP
  *    (1,00 ou mais em dia, 0,90 a 0,99 atenção, abaixo de 0,90 crítico).
- * 4. Valores nominais, sem INCC (regra 10): todo texto diz isso. */
+ * 4. Valores nominais, sem INCC (regra 10): todo texto diz isso.
+ * 5. V1.40.1: os itens do orçamento "acima do orçado" da visão "Por linha do orçamento" (`overBudgetItems`) vão ao
+ *    quadro da aba 0, à tabela do Dashboard geral (e à soma das obras), aos PDFs e às linhas de texto. A foto de antes
+ *    da V1.40.1 não tem a contagem: nulo, mostrado como "—" e fora da soma. */
+
+/** "1 item do orçamento acima do orçado", "3 itens do orçamento acima do orçado" (texto da Claudia e do geral). */
+export const costOverBudgetText = (count: number) =>
+  `${count.toLocaleString('pt-BR')} ${count === 1 ? 'item do orçamento acima do orçado' : 'itens do orçamento acima do orçado'}`;
 
 /** Quantos pacotes de maior estouro o quadro mostra. */
 export const COST_TOP_OVERRUNS = 5;
@@ -99,6 +106,7 @@ export function costControlBlockFromReport(
         alerts: [...p.alerts],
       })),
     ),
+    overBudgetItems: report.budgetTree.overBudgetItems,
     alertCount: report.alertCount,
     alerts,
     indirectLowBurn: report.indirect.lowBurn,
@@ -146,6 +154,8 @@ export function costControlBlockFromSnapshot(pair: CostSnapshotPair, names?: Rea
     packages: summary.packages.length,
     indirect: { ...summary.indirect },
     ...(top ? { topOverruns: top } : {}),
+    // A foto de antes da V1.40.1 não tem a contagem: nulo, e o quadro mostra "—".
+    overBudgetItems: summary.overBudgetItems ?? null,
     ...(previous ? { previous } : {}),
   };
 }
@@ -258,6 +268,7 @@ export function costControlLine(block: CostControlBlock): string {
     `corte: ${costCutText(block)}`,
     costReadText(block),
     block.alertCount !== undefined ? `${block.alertCount} ${block.alertCount === 1 ? 'pacote' : 'pacotes'} com aviso` : '',
+    typeof block.overBudgetItems === 'number' ? costOverBudgetText(block.overBudgetItems) : '',
     stale ?? '',
     block.previous
       ? `tendência ${costSignedMoney(t.forecast - block.previous.forecast)} desde a foto de ${dm(block.previous.takenOn)}`
@@ -278,6 +289,8 @@ export interface CostControlPortfolio {
   committed: number;
   forecast: number;
   variance: number;
+  /** Itens do orçamento acima do orçado somando as obras que têm a contagem (decisão 5); nulo quando nenhuma tem. */
+  overBudgetItems: number | null;
   /** Obras com a medição de corte velha (regra 6) e com estouro (desvio positivo em R$ mil). */
   stale: PortfolioWork[];
   overrun: PortfolioWork[];
@@ -286,6 +299,7 @@ export interface CostControlPortfolio {
 export function costControlPortfolioOf(rows: readonly { work: PortfolioWork; costControl?: CostControlBlock }[]): CostControlPortfolio {
   const list = rows.flatMap(row => (row.costControl ? [{ work: row.work, block: row.costControl }] : []));
   const sum = (pick: (block: CostControlBlock) => number) => money(list.reduce((total, item) => total + pick(item.block), 0));
+  const counted = list.flatMap(item => (typeof item.block.overBudgetItems === 'number' ? [item.block.overBudgetItems] : []));
   return {
     works: list.length,
     budget: sum(b => b.totals.budget),
@@ -294,6 +308,7 @@ export function costControlPortfolioOf(rows: readonly { work: PortfolioWork; cos
     committed: sum(b => b.totals.committed),
     forecast: sum(b => b.totals.forecast),
     variance: sum(b => b.totals.variance),
+    overBudgetItems: counted.length ? counted.reduce((total, count) => total + count, 0) : null,
     stale: list.filter(item => item.block.measurementStale).map(item => item.work),
     overrun: list.filter(item => costVarianceTone(item.block.totals.variance) === 'bad').map(item => item.work),
   };
@@ -310,6 +325,7 @@ export function costControlPortfolioText(total: CostControlPortfolio): string {
     `comprometido ${costMoneyShort(total.committed)}`,
     `tendência ${costMoneyShort(total.forecast)} (desvio ${costSignedMoney(total.variance)}${share ? `, ${share} do orçado` : ''})`,
     total.overrun.length ? `com estouro: ${names(total.overrun)}` : 'nenhuma com estouro',
+    total.overBudgetItems !== null ? costOverBudgetText(total.overBudgetItems) : '',
     total.stale.length ? `medição de corte velha: ${names(total.stale)}` : '',
   ]
     .filter(Boolean)

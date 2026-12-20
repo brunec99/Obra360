@@ -1,8 +1,9 @@
 'use client';
 import { COST_ALERT_LABEL } from '@/domain/cost-control';
-import type { CostBucket, CostControlReport, CostSnapshotSummary } from '@/domain/cost-control-types';
+import type { CostBucket, CostBudgetTree, CostControlReport, CostSnapshotSummary } from '@/domain/cost-control-types';
 import type { LocalDate } from '@/domain/lob';
 import { formatDate } from '@/shared/format';
+import { budgetPrintRows, gapText, gapTone, linkLabel, nodeLabel, percentOrDash, type CostTableView } from './budget-format';
 import {
   brasiliaTime,
   costNotices,
@@ -39,8 +40,12 @@ import {
 
 /** A folha do botão "Gerar PDF" da aba 2.1, Controle de custos (19/12/2026): A4 deitado, no mesmo padrão do PDF das
  * Medições da Linha de Balanço (faixa azul com os logos, `measurement-print.tsx`). A tela põe este componente direto no
- * <body> enquanto imprime; na impressão o resto da página some e só o relatório sai; na tela ele nunca aparece. Leva os
- * avisos, os seis cartões, a tabela inteira dos pacotes, os indiretos, os blocos de fora e as fotos semanais. */
+ * <body> enquanto imprime; na impressão o resto da página some e só o relatório sai; na tela ele nunca aparece.
+ *
+ * O PDF imprime a visão aberta na tela (`view`, V1.40.1, 19/12/2026). Nas duas saem os avisos, os seis cartões e as
+ * fotos semanais. "Por pacote": a tabela inteira dos pacotes, os indiretos e os blocos de fora (fora dos pacotes e sem
+ * pacote). "Por linha do orçamento": no lugar desses, a tabela "Linhas do orçamento" com cada unidade construtiva, o
+ * primeiro nível dela e os itens acima do orçado (`budgetPrintRows`), sem a árvore inteira, que não cabe em folha. */
 
 /** Os mesmos logos de `LOB_PRINT_LOGOS` (lob-print.tsx), sem trazer a impressão da Linha de Balanço para esta aba. */
 export const COST_PRINT_LOGOS = ['/logo-atr.png', '/logo-takt.png'];
@@ -108,6 +113,11 @@ table.cc-table { border-collapse: collapse; width: 100%; table-layout: fixed; }
 .cc-stats div span { display: block; font-size: 8px; color: ${MUTED}; }
 .cc-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: start; }
 .cc-muted { color: ${MUTED}; }
+.cc-table tr.cc-unit td { background: #eef3f7; font-weight: 700; }
+.cc-table tr.cc-unit { break-after: avoid; page-break-after: avoid; }
+.cc-table td.cc-lv1 { padding-left: 14px; }
+.cc-table td.cc-lv2 { padding-left: 26px; }
+.cc-tag { display: inline-block; margin-left: 4px; padding: 0 3px; border: 1px solid #f5b8c4; border-radius: 2px; background: #fff1f2; color: #9f1239; font-size: 7px; font-weight: 700; white-space: nowrap; }
 `;
 }
 
@@ -178,6 +188,115 @@ function BucketPrint({ title, bucket }: { title: string; bucket: CostBucket }) {
   );
 }
 
+/** Saldo em vermelho quando fica negativo em R$ mil (o que a célula mostra). */
+const balanceTone = (value: number): CostTone => (Math.round(value / 1000) < 0 ? 'bad' : 'neutral');
+
+const ROW_CLASS = { unidade: 'cc-unit', nivel1: '', acima: '' } as const;
+const CELL_CLASS = { unidade: '', nivel1: 'cc-lv1', acima: 'cc-lv2' } as const;
+
+/** Visão "Por linha do orçamento" (V1.40.1): as unidades construtivas, o nível 1 e os itens acima do orçado. */
+function BudgetTreePrint({ tree }: { tree: CostBudgetTree }) {
+  const rows = budgetPrintRows(tree);
+  const { total } = tree;
+  return (
+    <section className="cc-section">
+      <h2>Linhas do orçamento, R$ mil: unidades construtivas, nível 1 e itens acima do orçado</h2>
+      <table className="cc-table">
+        <colgroup>
+          <col style={{ width: '25%' }} />
+          <col style={{ width: '12%' }} />
+          <col />
+          <col />
+          <col />
+          <col />
+          <col />
+          <col />
+          <col style={{ width: '7.5%' }} />
+          <col />
+          <col />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Linha do orçamento</th>
+            <th>Pacote</th>
+            <th className="cc-r">Orçado</th>
+            <th className="cc-r">Realizado até hoje</th>
+            <th className="cc-r">Comprometido</th>
+            <th className="cc-r">Saldo</th>
+            <th className="cc-r">% físico</th>
+            <th className="cc-r">% financeiro</th>
+            <th className="cc-r">Diferença</th>
+            <th className="cc-r">Tendência</th>
+            <th className="cc-r">Desvio</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ node, role, path }) => (
+            <tr key={`${role}|${node.key}`} className={ROW_CLASS[role]}>
+              <td className={CELL_CLASS[role]}>
+                {nodeLabel(node)}
+                {role === 'acima' && <span className="cc-tag">acima do orçado</span>}
+                {path && <small>{path}</small>}
+              </td>
+              <td>{node.kind === 'item' ? linkLabel(node.link) : ''}</td>
+              <td className="cc-r">{thousands(node.budget)}</td>
+              <td className="cc-r">{thousands(node.actual)}</td>
+              <td className="cc-r">{thousands(node.committed)}</td>
+              <td className="cc-r" style={{ color: TONE_COLOR[balanceTone(node.balance)] }}>
+                {thousands(node.balance)}
+              </td>
+              <td className="cc-r">{percentOrDash(node.physical)}</td>
+              <td className="cc-r">{percentOrDash(node.financial)}</td>
+              <td className="cc-r" style={{ color: TONE_COLOR[gapTone(node.gap)] }}>
+                {gapText(node.gap)}
+              </td>
+              <td className="cc-r">{thousands(node.forecast)}</td>
+              <td className="cc-r" style={{ color: TONE_COLOR[varianceTone(node.variance)] }}>
+                {signedThousands(node.variance)}
+              </td>
+            </tr>
+          ))}
+          {!rows.length && (
+            <tr>
+              <td colSpan={11} className="cc-muted">
+                Nenhuma linha do orçamento.
+              </td>
+            </tr>
+          )}
+          {/* Total como última linha, não <tfoot>: o Chrome repete o rodapé em toda página impressa. */}
+          {rows.length > 0 && (
+            <tr className="cc-total">
+              <td>Total ({plural(tree.itemCount, 'item', 'itens')})</td>
+              <td />
+              <td className="cc-r">{thousands(total.budget)}</td>
+              <td className="cc-r">{thousands(total.actual)}</td>
+              <td className="cc-r">{thousands(total.committed)}</td>
+              <td className="cc-r" style={{ color: TONE_COLOR[balanceTone(total.balance)] }}>
+                {thousands(total.balance)}
+              </td>
+              <td className="cc-r">{percentOrDash(total.physical)}</td>
+              <td className="cc-r">{percentOrDash(total.financial)}</td>
+              <td className="cc-r" style={{ color: TONE_COLOR[gapTone(total.gap)] }}>
+                {gapText(total.gap)}
+              </td>
+              <td className="cc-r">{thousands(total.forecast)}</td>
+              <td className="cc-r" style={{ color: TONE_COLOR[varianceTone(total.variance)] }}>
+                {signedThousands(total.variance)}
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <p className="cc-note">
+        {tree.overBudgetItems ? '' : 'Nenhum item acima do orçado. '}% financeiro = realizado até o corte ÷ orçado; diferença = % financeiro
+        − % físico; a tendência de cada linha usa o % físico dela, e a soma das linhas pode diferir da tendência do cartão (lá os indiretos
+        vão pelo tempo e cada pacote é uma conta só).
+      </p>
+      {!tree.named && <p className="cc-note">Nomes dos grupos chegam com a próxima leitura do Sienge.</p>}
+    </section>
+  );
+}
+
 export function CostControlPrint({
   report,
   history,
@@ -186,6 +305,7 @@ export function CostControlPrint({
   today,
   printedAt,
   printedBy,
+  view,
 }: {
   report: CostControlReport;
   history: readonly CostSnapshotSummary[];
@@ -194,6 +314,8 @@ export function CostControlPrint({
   today: LocalDate;
   printedAt: string;
   printedBy?: string;
+  /** A visão aberta na tela: o PDF imprime a mesma (V1.40.1). */
+  view: CostTableView;
 }) {
   const title = `Controle de custos${work ? ` · ${work.code} · ${work.name}` : ''}`;
   const footer = `Obra 360 · ${title}`;
@@ -229,9 +351,16 @@ export function CostControlPrint({
           {printedAt}
           {printedBy ? ` por ${printedBy}` : ''}
         </span>
-        <span>
-          {plural(report.packages.length, 'pacote', 'pacotes')} · {plural(report.alertCount, 'pacote com aviso', 'pacotes com aviso')}
-        </span>
+        {view === 'orcamento' ? (
+          <span>
+            Por linha do orçamento · {plural(report.budgetTree.itemCount, 'item', 'itens')} ·{' '}
+            {plural(report.budgetTree.overBudgetItems, 'item acima do orçado', 'itens acima do orçado')}
+          </span>
+        ) : (
+          <span>
+            {plural(report.packages.length, 'pacote', 'pacotes')} · {plural(report.alertCount, 'pacote com aviso', 'pacotes com aviso')}
+          </span>
+        )}
       </div>
       {notices.map(notice => (
         <p key={notice.id} className={`cc-notice ${notice.tone === 'danger' ? 'cc-danger' : ''}`}>
@@ -249,178 +378,184 @@ export function CostControlPrint({
       </div>
       {note && <p className="cc-note">{note}</p>}
 
-      <section className="cc-section">
-        <h2>Pacotes de serviço (diretos), R$ mil, ordem da Linha de Balanço</h2>
-        <table className="cc-table">
-          <colgroup>
-            <col style={{ width: '17%' }} />
-            <col />
-            <col />
-            <col />
-            <col />
-            <col />
-            <col />
-            <col style={{ width: '4.5%' }} />
-            <col />
-            <col />
-            <col style={{ width: '17%' }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>Pacote</th>
-              <th className="cc-r">Orçado</th>
-              <th className="cc-r">Medido</th>
-              <th className="cc-r">Agregado</th>
-              <th className="cc-r">Realizado até o corte</th>
-              <th className="cc-r">Realizado até hoje</th>
-              <th className="cc-r">Comprometido</th>
-              <th className="cc-r">IDC</th>
-              <th className="cc-r">Tendência</th>
-              <th className="cc-r">Desvio</th>
-              <th>Avisos</th>
-            </tr>
-          </thead>
-          <tbody>
-            {report.packages.map(row => (
-              <tr key={row.serviceId}>
-                <td>
-                  <span className="cc-sw" style={{ background: row.color }} />
-                  {row.name}
-                </td>
-                <td className="cc-r">{thousands(row.budget)}</td>
-                <td className="cc-r">
-                  {percent(row.measured)}
-                  {showOpenMeasured(row) && <small>aberta {percent(row.measuredOpen!)}</small>}
-                </td>
-                <td className="cc-r">{thousands(row.earned)}</td>
-                <td className="cc-r">{thousands(row.actualAtCut)}</td>
-                <td className="cc-r">{thousands(row.actual)}</td>
-                <td className="cc-r">{thousands(row.committed)}</td>
-                <td className="cc-r" style={{ color: TONE_COLOR[cpiTone(row.cpi)] }}>
-                  {cpiText(row.cpi)}
-                </td>
-                <td className="cc-r">
-                  {thousands(row.forecast)}
-                  <small className="cc-inline">{TREND_BASIS_LABEL[trendBasis(row)]}</small>
-                </td>
-                <td className="cc-r" style={{ color: TONE_COLOR[varianceTone(row.variance)] }}>
-                  {signedThousands(row.variance)}
-                </td>
-                <td>{row.alerts.map(alert => COST_ALERT_LABEL[alert]).join('; ')}</td>
-              </tr>
-            ))}
-            {/* Total como última linha, não <tfoot>: o Chrome repete o rodapé em toda página impressa. */}
-            <tr className="cc-total">
-              <td>Diretos ({plural(direct.count, 'pacote', 'pacotes')})</td>
-              <td className="cc-r">{thousands(direct.budget)}</td>
-              <td className="cc-r">{percent(direct.measured)}</td>
-              <td className="cc-r">{thousands(direct.earned)}</td>
-              <td className="cc-r">{thousands(direct.actualAtCut)}</td>
-              <td className="cc-r">{thousands(direct.actual)}</td>
-              <td className="cc-r">{thousands(direct.committed)}</td>
-              <td className="cc-r">{cpiText(direct.cpi)}</td>
-              <td className="cc-r">{thousands(direct.forecast)}</td>
-              <td className="cc-r">{signedThousands(direct.variance)}</td>
-              <td />
-            </tr>
-          </tbody>
-        </table>
-      </section>
+      {view === 'orcamento' && <BudgetTreePrint tree={report.budgetTree} />}
 
-      <section className="cc-section" style={{ breakInside: 'avoid' }}>
-        <h2>Indiretos</h2>
-        <div className="cc-stats">
-          <div>
-            <small>Orçado</small>
-            <b>{moneyShort(indirect.budget)}</b>
-          </div>
-          <div>
-            <small>{report.cutDate ? 'Realizado até o corte' : 'Realizado até hoje'}</small>
-            <b>{moneyShort(report.cutDate ? indirect.actualAtCut : indirect.actual)}</b>
-            {report.cutDate && <span>até hoje {moneyShort(indirect.actual)}</span>}
-          </div>
-          <div>
-            <small>Comprometido</small>
-            <b>{moneyShort(indirect.committed)}</b>
-          </div>
-          <div>
-            <small>Gasto por mês</small>
-            <b>{moneyMonthly(indirect.monthlyAverage)}</b>
-            <span>orçado por mês {moneyMonthly(indirect.monthlyBudget)}</span>
-          </div>
-          <div>
-            <small>Tendência</small>
-            <b>{moneyShort(indirect.forecast)}</b>
-            <span style={{ color: TONE_COLOR[varianceTone(indirect.variance)] }}>desvio {signedMoneyShort(indirect.variance)}</span>
-          </div>
-        </div>
-        {months.length > 0 && (
-          <>
-            <p className="cc-note">Realizado dos indiretos por mês de emissão, {monthlyPeriodLabel(months)} (R$ mil).</p>
-            {monthChunks(months).map(chunk => (
-              <table key={chunk[0].month} className="cc-table" style={{ marginTop: 3 }}>
-                <colgroup>
-                  <col style={{ width: '10%' }} />
-                  {Array.from({ length: 12 }, (_, i) => (
-                    <col key={i} />
-                  ))}
-                </colgroup>
-                <thead>
-                  <tr>
-                    <th>Mês</th>
-                    {chunk.map(m => (
-                      <th key={m.month} className="cc-r">
-                        {monthYear(m.month)}
-                        {m.month === today.slice(0, 7) ? '*' : ''}
-                      </th>
-                    ))}
-                    {Array.from({ length: 12 - chunk.length }, (_, i) => (
-                      <th key={`v${i}`} />
-                    ))}
+      {view === 'pacote' && (
+        <>
+          <section className="cc-section">
+            <h2>Pacotes de serviço (diretos), R$ mil, ordem da Linha de Balanço</h2>
+            <table className="cc-table">
+              <colgroup>
+                <col style={{ width: '17%' }} />
+                <col />
+                <col />
+                <col />
+                <col />
+                <col />
+                <col />
+                <col style={{ width: '4.5%' }} />
+                <col />
+                <col />
+                <col style={{ width: '17%' }} />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>Pacote</th>
+                  <th className="cc-r">Orçado</th>
+                  <th className="cc-r">Medido</th>
+                  <th className="cc-r">Agregado</th>
+                  <th className="cc-r">Realizado até o corte</th>
+                  <th className="cc-r">Realizado até hoje</th>
+                  <th className="cc-r">Comprometido</th>
+                  <th className="cc-r">IDC</th>
+                  <th className="cc-r">Tendência</th>
+                  <th className="cc-r">Desvio</th>
+                  <th>Avisos</th>
+                </tr>
+              </thead>
+              <tbody>
+                {report.packages.map(row => (
+                  <tr key={row.serviceId}>
+                    <td>
+                      <span className="cc-sw" style={{ background: row.color }} />
+                      {row.name}
+                    </td>
+                    <td className="cc-r">{thousands(row.budget)}</td>
+                    <td className="cc-r">
+                      {percent(row.measured)}
+                      {showOpenMeasured(row) && <small>aberta {percent(row.measuredOpen!)}</small>}
+                    </td>
+                    <td className="cc-r">{thousands(row.earned)}</td>
+                    <td className="cc-r">{thousands(row.actualAtCut)}</td>
+                    <td className="cc-r">{thousands(row.actual)}</td>
+                    <td className="cc-r">{thousands(row.committed)}</td>
+                    <td className="cc-r" style={{ color: TONE_COLOR[cpiTone(row.cpi)] }}>
+                      {cpiText(row.cpi)}
+                    </td>
+                    <td className="cc-r">
+                      {thousands(row.forecast)}
+                      <small className="cc-inline">{TREND_BASIS_LABEL[trendBasis(row)]}</small>
+                    </td>
+                    <td className="cc-r" style={{ color: TONE_COLOR[varianceTone(row.variance)] }}>
+                      {signedThousands(row.variance)}
+                    </td>
+                    <td>{row.alerts.map(alert => COST_ALERT_LABEL[alert]).join('; ')}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>Realizado</td>
-                    {chunk.map(m => (
-                      <td key={m.month} className="cc-r">
-                        {thousands(m.amount)}
-                      </td>
-                    ))}
-                    {Array.from({ length: 12 - chunk.length }, (_, i) => (
-                      <td key={`v${i}`} />
-                    ))}
-                  </tr>
-                </tbody>
-              </table>
-            ))}
-          </>
-        )}
-        <p className="cc-note">
-          {indirectFormula(report, today)}
-          {months.some(m => m.month === today.slice(0, 7)) ? ' * mês parcial.' : ''}
-        </p>
-        {indirect.lowBurn && (
-          <p className="cc-notice">
-            <b>Gasto baixo:</b> {lowBurnText(indirect)}
-          </p>
-        )}
-      </section>
+                ))}
+                {/* Total como última linha, não <tfoot>: o Chrome repete o rodapé em toda página impressa. */}
+                <tr className="cc-total">
+                  <td>Diretos ({plural(direct.count, 'pacote', 'pacotes')})</td>
+                  <td className="cc-r">{thousands(direct.budget)}</td>
+                  <td className="cc-r">{percent(direct.measured)}</td>
+                  <td className="cc-r">{thousands(direct.earned)}</td>
+                  <td className="cc-r">{thousands(direct.actualAtCut)}</td>
+                  <td className="cc-r">{thousands(direct.actual)}</td>
+                  <td className="cc-r">{thousands(direct.committed)}</td>
+                  <td className="cc-r">{cpiText(direct.cpi)}</td>
+                  <td className="cc-r">{thousands(direct.forecast)}</td>
+                  <td className="cc-r">{signedThousands(direct.variance)}</td>
+                  <td />
+                </tr>
+              </tbody>
+            </table>
+          </section>
 
-      <section className="cc-section cc-two">
-        <BucketPrint title="Fora dos pacotes" bucket={report.outside} />
-        {hasUnlinked(report.unlinked) ? (
-          <BucketPrint title="Sem pacote" bucket={report.unlinked} />
-        ) : (
-          <div>
-            <h2>Sem pacote</h2>
+          <section className="cc-section" style={{ breakInside: 'avoid' }}>
+            <h2>Indiretos</h2>
+            <div className="cc-stats">
+              <div>
+                <small>Orçado</small>
+                <b>{moneyShort(indirect.budget)}</b>
+              </div>
+              <div>
+                <small>{report.cutDate ? 'Realizado até o corte' : 'Realizado até hoje'}</small>
+                <b>{moneyShort(report.cutDate ? indirect.actualAtCut : indirect.actual)}</b>
+                {report.cutDate && <span>até hoje {moneyShort(indirect.actual)}</span>}
+              </div>
+              <div>
+                <small>Comprometido</small>
+                <b>{moneyShort(indirect.committed)}</b>
+              </div>
+              <div>
+                <small>Gasto por mês</small>
+                <b>{moneyMonthly(indirect.monthlyAverage)}</b>
+                <span>orçado por mês {moneyMonthly(indirect.monthlyBudget)}</span>
+              </div>
+              <div>
+                <small>Tendência</small>
+                <b>{moneyShort(indirect.forecast)}</b>
+                <span style={{ color: TONE_COLOR[varianceTone(indirect.variance)] }}>desvio {signedMoneyShort(indirect.variance)}</span>
+              </div>
+            </div>
+            {months.length > 0 && (
+              <>
+                <p className="cc-note">Realizado dos indiretos por mês de emissão, {monthlyPeriodLabel(months)} (R$ mil).</p>
+                {monthChunks(months).map(chunk => (
+                  <table key={chunk[0].month} className="cc-table" style={{ marginTop: 3 }}>
+                    <colgroup>
+                      <col style={{ width: '10%' }} />
+                      {Array.from({ length: 12 }, (_, i) => (
+                        <col key={i} />
+                      ))}
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        <th>Mês</th>
+                        {chunk.map(m => (
+                          <th key={m.month} className="cc-r">
+                            {monthYear(m.month)}
+                            {m.month === today.slice(0, 7) ? '*' : ''}
+                          </th>
+                        ))}
+                        {Array.from({ length: 12 - chunk.length }, (_, i) => (
+                          <th key={`v${i}`} />
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td>Realizado</td>
+                        {chunk.map(m => (
+                          <td key={m.month} className="cc-r">
+                            {thousands(m.amount)}
+                          </td>
+                        ))}
+                        {Array.from({ length: 12 - chunk.length }, (_, i) => (
+                          <td key={`v${i}`} />
+                        ))}
+                      </tr>
+                    </tbody>
+                  </table>
+                ))}
+              </>
+            )}
             <p className="cc-note">
-              <b style={{ color: TONE_COLOR.good }}>Nada sem pacote.</b> Todo item do orçamento e todo gasto do Sienge caem num pacote, nos
-              indiretos ou fora dos pacotes.
+              {indirectFormula(report, today)}
+              {months.some(m => m.month === today.slice(0, 7)) ? ' * mês parcial.' : ''}
             </p>
-          </div>
-        )}
-      </section>
+            {indirect.lowBurn && (
+              <p className="cc-notice">
+                <b>Gasto baixo:</b> {lowBurnText(indirect)}
+              </p>
+            )}
+          </section>
+
+          <section className="cc-section cc-two">
+            <BucketPrint title="Fora dos pacotes" bucket={report.outside} />
+            {hasUnlinked(report.unlinked) ? (
+              <BucketPrint title="Sem pacote" bucket={report.unlinked} />
+            ) : (
+              <div>
+                <h2>Sem pacote</h2>
+                <p className="cc-note">
+                  <b style={{ color: TONE_COLOR.good }}>Nada sem pacote.</b> Todo item do orçamento e todo gasto do Sienge caem num pacote,
+                  nos indiretos ou fora dos pacotes.
+                </p>
+              </div>
+            )}
+          </section>
+        </>
+      )}
 
       <section className="cc-section" style={{ breakInside: 'avoid' }}>
         <h2>Semana a semana</h2>

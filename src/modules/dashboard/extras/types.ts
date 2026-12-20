@@ -328,6 +328,10 @@ export interface CostControlBlock {
   /** Os pacotes com maior estouro (tendência − orçado positiva), do maior para o menor, até 5. Na `foto` só quando
    * os nomes dos pacotes puderam ser lidos (aba 0); sem regra nem avisos. */
   topOverruns?: CostControlPackage[];
+  /** Itens do orçamento com a etiqueta "acima do orçado" da visão "Por linha do orçamento" (V1.40.1: realizado +
+   * comprometido passa do orçado com 5% de folga). Na `tela`, da árvore montada agora; na `foto`, o que ela gravou;
+   * nulo na foto de antes da V1.40.1, que não guardava a contagem. */
+  overBudgetItems: number | null;
   /** Só na `tela`: pacotes com algum aviso e a contagem de cada aviso. */
   alertCount?: number;
   alerts?: { 'saldo-maior-que-falta': number; 'contratado-acima-do-orcado': number; 'gasto-sem-medicao': number };

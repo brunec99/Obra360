@@ -1,3 +1,4 @@
+import { emptyBudgetTree } from '../src/domain/cost-budget-tree';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { CostControlReport, CostPackageRow } from '../src/domain/cost-control-types';
@@ -77,6 +78,7 @@ const report = (over: Partial<CostControlReport> = {}): CostControlReport => ({
   outside: emptyBucket,
   unlinked: emptyBucket,
   alertCount: 0,
+  budgetTree: emptyBudgetTree(),
   ...over,
 });
 

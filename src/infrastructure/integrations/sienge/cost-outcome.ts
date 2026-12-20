@@ -264,5 +264,8 @@ export async function readCostReading(account: CostSiengeAccount, buildingId: nu
     endDate,
     budget: costBudgetLines(budget.lines),
     appropriations,
+    // V1.40.1: nomes das unidades construtivas e dos grupos da EAP, para a visão por linha do orçamento.
+    sheets: budget.sheets.map(({ id, description }) => ({ id, description })),
+    groups: (budget.groups ?? []).map(({ sheetId, wbsCode, description }) => ({ sheetId, wbsCode, description })),
   };
 }

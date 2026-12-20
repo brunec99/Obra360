@@ -14,6 +14,7 @@ import {
   costControlBlockFromSnapshot,
   costControlLine,
   costControlPortfolioOf,
+  costControlPortfolioText,
   type CostSnapshotPair,
 } from '../src/modules/dashboard/cost-control-block';
 import { DASHBOARD_MODULES, moduleInfo, type PortfolioModule } from '../src/modules/dashboard/model';
@@ -278,6 +279,48 @@ test('quadros: aba 0 na tela e no papel, e a tabela do geral com o estado vazio'
   assert.ok(empty.includes('Nenhuma obra com foto do controle de custos'), empty);
 });
 
+test('itens acima do orçado (V1.40.1): bloco ao vivo, foto nova, foto antiga sem o campo, soma e quadros', () => {
+  const r = report();
+  assert.equal(r.budgetTree.overBudgetItems, 1, 'só o 09.001, lançado sem orçado');
+  const live = costControlBlockFromReport(r, { today: TODAY })!;
+  assert.equal(live.overBudgetItems, 1);
+  const summary = snapshotSummary(r, '2026-12-15')!;
+  const latest = { takenOn: '2026-12-15', readAt: r.readAt!, source: 'semanal' as const, summary };
+  assert.equal(costControlBlockFromSnapshot({ latest }).overBudgetItems, 1, 'a foto nova grava a contagem');
+  // Foto gravada antes da V1.40.1: o resumo não tem o campo.
+  const oldSummary = { ...summary };
+  delete oldSummary.overBudgetItems;
+  const old = costControlBlockFromSnapshot({ latest: { ...latest, summary: oldSummary } });
+  assert.equal(old.overBudgetItems, null);
+  assert.ok(costControlLine(live).includes('1 item do orçamento acima do orçado'), costControlLine(live));
+  assert.ok(!costControlLine(old).includes('acima do orçado'), costControlLine(old));
+  // Soma das obras: só as que têm a contagem; nula quando nenhuma tem.
+  const work = (id: string) => ({ id, name: `Obra ${id}`, code: id.toUpperCase() });
+  const many = costControlPortfolioOf([
+    { work: work('a'), costControl: live },
+    { work: work('b'), costControl: old },
+    { work: work('c'), costControl: { ...live, overBudgetItems: 4 } },
+  ]);
+  assert.equal(many.overBudgetItems, 5);
+  assert.ok(costControlPortfolioText(many).includes('5 itens do orçamento acima do orçado'), costControlPortfolioText(many));
+  assert.equal(costControlPortfolioOf([{ work: work('b'), costControl: old }]).overBudgetItems, null);
+  assert.equal(costControlPortfolioOf([]).overBudgetItems, null);
+  // Aba 0 (tela e papel) e a tabela do geral (tela e PDF usam a mesma), com "—" na foto antiga.
+  const ctx = { periodIn: 'na semana', periodOf: 'da semana', end: TODAY, filtered: false };
+  const screen = renderToStaticMarkup(createElement(CostControlPanel, { data: live, variant: 'screen', ctx, workId: W }));
+  assert.ok(screen.includes('Itens acima do orçado'), screen);
+  const paperOld = renderToStaticMarkup(createElement(CostControlPanel, { data: old, variant: 'paper', ctx, workId: W }));
+  assert.ok(paperOld.includes('Itens acima do orçado') && paperOld.includes('foto de antes da visão por linha do orçamento'));
+  const rows = [
+    { work: work('a'), costControl: live },
+    { work: work('b'), costControl: old },
+  ] as unknown as PortfolioRow[];
+  const table = renderToStaticMarkup(createElement(CostControlRows, { rows, total: costControlPortfolioOf(rows) }));
+  assert.ok(table.includes('Acima do orçado'), table);
+  assert.ok(table.includes('<td class="t-warn">1</td>'), table);
+  assert.ok(table.includes('Foto de antes da visão por linha do orçamento (V1.40.1)'), table);
+});
+
 // ─── Acesso (CRÍTICO) ───────────────────────────────────────────────────────────
 
 const EVERY_OTHER_MODULE = [
@@ -469,6 +512,69 @@ test('Claudia: sem o carregador ou sem o módulo, consultar_custos não traz nú
   assert.ok(empty.includes('não está ligada a um empreendimento do Sienge'), empty);
 });
 
+test('Claudia: consultar_custos por linha do orçamento (V1.40.1), pelo código, pela descrição e na resposta da obra', async () => {
+  const ctx = ctxOf({ costControl: async id => (id === W ? view() : null) });
+  const one = await runGlobalTool('consultar_custos', { obra: 'TAU' }, ctx);
+  for (const part of [
+    'Por linha do orçamento (a EAP do orçamento do Sienge, 4 itens)',
+    'Totais por unidade construtiva:',
+    'Linhas do orçamento acima do orçado: 1 de 4 itens',
+    '- UC1 09.001 Apropriação 09.001: orçado R$ 0',
+    'saldo −R$ 5,0 mil · pacote: Sem pacote',
+    '% físico 34,8%',
+    '% financeiro 42,2%',
+    'diferença +7,4 p.p.',
+    'chegam com a próxima leitura do Sienge',
+    'A soma das tendências das linhas pode diferir',
+  ])
+    assert.ok(one.result.includes(part), `${part}\n${one.result}`);
+  assert.ok('linha' in (COST_TOOL_SPEC.input_schema.properties as Record<string, unknown>), 'o campo "linha" está no esquema');
+
+  // Pelo código: a linha e as de baixo dela, com o pacote, a regra e os documentos do item.
+  const byCode = await runGlobalTool('consultar_custos', { obra: 'TAU', linha: 'UC1 01' }, ctx);
+  for (const part of [
+    'Linhas do orçamento com "UC1 01" (2):',
+    '- UC1 01 (grupo):',
+    '  - UC1 01.001 Orçamento 01.001 (item): orçado R$ 100 mil · realizado R$ 60,0 mil · comprometido R$ 20,0 mil · saldo R$ 20,0 mil · % físico 40,0% · % financeiro 60,0% · diferença +20,0 p.p. · tendência R$ 150 mil (desvio +R$ 50,0 mil) · pacote: Alvenaria',
+    'Documentos do Sienge (2 de 2, do maior valor)',
+    'Empreiteira Alfa',
+  ])
+    assert.ok(byCode.result.includes(part), `${part}\n${byCode.result}`);
+  assert.ok(!byCode.result.includes('03.001') && !byCode.result.includes('- Alvenaria:'), byCode.result);
+  // Pela descrição, sem acento e sem caixa; e o item lançado sem orçado leva a etiqueta.
+  const byText = await runGlobalTool('consultar_custos', { obra: 'TAU', linha: 'ORCAMENTO 03' }, ctx);
+  assert.ok(byText.result.includes('UC1 03.001 Orçamento 03.001 (item)') && byText.result.includes('pacote: Fundação'), byText.result);
+  const over = await runGlobalTool('consultar_custos', { obra: 'TAU', linha: '09.001' }, ctx);
+  assert.ok(over.result.includes('ACIMA DO ORÇADO') && over.result.includes('pacote: Sem pacote'), over.result);
+  const none = await runGlobalTool('consultar_custos', { obra: 'TAU', linha: 'xyz' }, ctx);
+  assert.ok(none.result.includes('Nenhuma linha do orçamento com "xyz"'), none.result);
+  // Leitura com os nomes dos grupos: sem o aviso.
+  const named = view();
+  named.report = { ...named.report, budgetTree: { ...named.report.budgetTree, named: true } };
+  assert.ok(!costReport([{ workId: W, workName: 'Tauá', data: named }], {}, TODAY).includes('próxima leitura do Sienge'));
+  // Todas (com duas obras lidas; uma só sai como a resposta da obra): a contagem na linha de cada obra e na soma.
+  const all = await runGlobalTool('consultar_custos', { obra: 'todas' }, ctxOf({ costControl: async () => view() }));
+  assert.equal(all.result.match(/· 1 item do orçamento acima do orçado ·/g)?.length, 2, all.result);
+  assert.ok(all.result.includes('2 itens do orçamento acima do orçado'), all.result);
+  assert.ok(!all.result.includes('Totais por unidade construtiva'), 'com todas, só a contagem');
+
+  // Muitas linhas: o texto não passa do limite e avisa o que ficou de fora.
+  const big = {
+    ...reading(),
+    budget: Array.from({ length: 300 }, (_, i) => line(`01.${String(i + 1).padStart(3, '0')}`, 1_000)),
+    appropriations: Array.from({ length: 300 }, (_, i) => appr('realizado', `01.${String(i + 1).padStart(3, '0')}`, 2_000, '2026-12-01')),
+  };
+  const bigReport = costControlReport({ lob: lob(), reading: big, today: TODAY });
+  const data: CostRead = { report: bigReport, history: [], readAt: bigReport.readAt, siengeLinked: true };
+  const lines = costReport([{ workId: W, workName: 'Tauá', data }], { linha: 'UC1' }, TODAY);
+  assert.ok(lines.length <= 11_500, String(lines.length));
+  assert.match(lines, /Linhas do orçamento com "UC1" \(302; as \d+ mais altas na árvore\):/);
+  assert.ok(lines.includes('- UC1 Unidade construtiva 1 (unidade construtiva)') && lines.includes('… e mais'), lines);
+  const whole = costReport([{ workId: W, workName: 'Tauá', data }], {}, TODAY);
+  assert.ok(whole.length <= 11_500, String(whole.length));
+  assert.ok(whole.includes('Linhas do orçamento acima do orçado: 300 de 300 itens; os 15 piores pelo saldo:'), whole);
+});
+
 // ─── Resumo semanal ─────────────────────────────────────────────────────────────
 
 test('resumo de sábado: a seção "2 · Custo" entre Prazo e Controles, só com obra com foto', () => {
@@ -518,14 +624,23 @@ test('resumo de sábado: a seção "2 · Custo" entre Prazo e Controles, só com
 
 // ─── Manual ─────────────────────────────────────────────────────────────────────
 
-test('manual: as cinco seções da 2.1, achadas pelas perguntas de custo', () => {
+test('manual: as seis seções da 2.1, achadas pelas perguntas de custo', () => {
   const ids = MANUAL_SECTIONS.filter(s => s.screen === 'custos').map(s => s.id);
-  assert.deepEqual(ids, ['custos-visao-geral', 'custos-origem', 'custos-corte', 'custos-tendencia', 'custos-duvidas']);
+  assert.deepEqual(ids, [
+    'custos-visao-geral',
+    'custos-origem',
+    'custos-corte',
+    'custos-tendencia',
+    'custos-por-orcamento',
+    'custos-duvidas',
+  ]);
   const first = (query: string) => findManualSections(query)[0]?.id;
   assert.equal(first('como funciona a regra da tendência do pacote?'), 'custos-tendencia');
   assert.equal(first('o que é a data de corte e a medição velha?'), 'custos-corte');
   assert.equal(first('de onde vem o realizado e o que é comprometido?'), 'custos-origem');
   assert.equal(first('o que é o controle de custos e quem vê?'), 'custos-visao-geral');
+  assert.equal(first('o que é a diferença entre o físico e o financeiro na linha do orçamento?'), 'custos-por-orcamento');
+  assert.equal(first('como vejo só os itens acima do orçado por linha do orçamento?'), 'custos-por-orcamento');
   for (const section of MANUAL_SECTIONS.filter(s => s.screen === 'custos')) {
     assert.ok(section.body.length >= 400 && section.body.length <= 7000, `${section.id}: ${section.body.length}`);
     assert.ok(!section.body.includes('`') && !section.body.includes('${'), section.id);

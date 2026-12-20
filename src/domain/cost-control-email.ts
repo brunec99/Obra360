@@ -1,17 +1,21 @@
 import type { LocalDate } from './entities';
-import type { CostControlReport, CostPackageRow } from './cost-control-types';
+import { overBudgetItemNodes } from './cost-budget-tree';
+import { COST_RULES, type CostBudgetNode, type CostControlReport, type CostPackageRow } from './cost-control-types';
 
 /** E-mail semanal do Controle de custos (aba 2.1, 19/12/2026, regra 6 de `cost-control-types.ts`). Toda segunda-feira,
  * depois da leitura das 7h de Brasília (`infrastructure/cost-control-scheduler.ts`), cada obra que já tem foto do
  * controle de custos manda UM e-mail por pessoa: o administrador e quem tem o módulo "custos" liberado, com a obra. O
- * texto sai só dos números da tela (sem IA): data de corte, totais, os 5 pacotes com maior estouro, quantos têm aviso e
- * o botão para a aba 2.1. Puro: quem lê o banco e grava na fila (`outbound_emails`) é o agendador. */
+ * texto sai só dos números da tela (sem IA): data de corte, totais, os 5 pacotes com maior estouro, quantos têm aviso,
+ * desde a V1.40.1 quantos itens do orçamento estão acima do orçado (com os 3 piores pelo saldo, da visão "Por linha do
+ * orçamento") e o botão para a aba 2.1. Puro: quem lê o banco e grava na fila (`outbound_emails`) é o agendador. */
 
 export const COST_CONTROL_EMAIL_KIND = 'obra360.controle_custos';
 /** A seção liberada por pessoa (`MODULES` em `application/module-access.ts`). */
 export const COST_CONTROL_SECTION = 'custos';
 /** Pacotes do quadro "maiores estouros". */
 export const COST_EMAIL_TOP = 5;
+/** Itens do orçamento acima do orçado citados pelo nome (os piores pelo saldo). */
+export const COST_EMAIL_OVER_ITEMS = 3;
 
 /** Um e-mail por obra, por pessoa e por segunda-feira: a fila recusa a mesma chave, mesmo depois de o servidor reiniciar. */
 export const costControlEmailKey = (day: LocalDate, workId: string, userId: string) =>
@@ -83,6 +87,21 @@ export function brl(value: number): string {
     .replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   return `${rounded < 0 ? '−' : ''}R$ ${digits}`;
 }
+/** Em R$ mil, para o saldo da linha do orçamento: "−R$ 1.235 mil"; abaixo de R$ 10 mil com uma casa ("−R$ 2,5 mil"). */
+export function brlThousand(value: number): string {
+  const abs = Math.abs(value);
+  const text =
+    abs < 9_950
+      ? (Math.round(abs / 100) / 10).toFixed(1).replace('.', ',')
+      : Math.round(abs / 1000)
+          .toString()
+          .replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${value < 0 && text !== '0,0' ? '−' : ''}R$ ${text} mil`;
+}
+/** Os itens do orçamento acima do orçado (regra 3 da visão "Por linha do orçamento"), do saldo mais negativo ao menos.
+ * Puro. */
+export const overBudgetItems = (report: Pick<CostControlReport, 'budgetTree'>, count: number = COST_EMAIL_OVER_ITEMS): CostBudgetNode[] =>
+  overBudgetItemNodes(report.budgetTree.nodes).slice(0, count);
 /** Desvio com sinal: "+R$ 120.000" (estouro), "−R$ 50.000" (economia), "R$ 0". */
 export const signedBrl = (value: number) => (Math.round(value) > 0 ? `+${brl(value)}` : brl(value));
 /** IDC com duas casas ("0,97"), ou "—" sem medição ou sem realizado. */
@@ -165,6 +184,16 @@ export function costControlEmail(input: CostControlEmailInput): CostControlEmail
     report.alertCount > 0
       ? `${plural(report.alertCount, 'pacote com aviso', 'pacotes com aviso')} (saldo maior que o que falta executar, contratado acima do orçado ou gasto sem medição): veja os selos na tela.`
       : 'Nenhum pacote com aviso.';
+  const overCount = report.budgetTree.overBudgetItems;
+  const overWorst = overCount > 0 ? overBudgetItems(report) : [];
+  const overLine =
+    overCount > 0
+      ? `${plural(overCount, 'item do orçamento acima do orçado', 'itens do orçamento acima do orçado')} (realizado + comprometido passa do orçado com ${Math.round(
+          COST_RULES.committedTolerance * 100,
+        )}% de folga): veja a visão "Por linha do orçamento" na tela.`
+      : '';
+  const overItem = (node: CostBudgetNode) =>
+    `${clip([node.code, node.description].filter(Boolean).join(' '), 80)}: saldo ${brlThousand(node.balance)}`;
   const link = costControlLink(input.siteOrigin, input.workId);
 
   const cell = (value: string, extra = '') => `<td style="padding:7px 10px;border-top:1px solid ${LINE};${extra}">${esc(value)}</td>`;
@@ -212,6 +241,19 @@ export function costControlEmail(input: CostControlEmailInput): CostControlEmail
   }
   html.push(`<p style="margin:14px 0 0;font-size:14px">${esc(alerts)}</p>`);
   text.push('', alerts);
+  if (overLine) {
+    html.push(`<p style="margin:10px 0 0;font-size:14px">${esc(overLine)}</p>`);
+    text.push(overLine);
+    if (overWorst.length) {
+      const worstHead = `${overWorst.length === 1 ? 'O pior' : `Os ${overWorst.length} piores`} pelo saldo:`;
+      html.push(
+        `<p style="margin:4px 0 0;${SMALL}">${esc(worstHead)}</p><ul style="margin:4px 0 0;padding-left:20px;font-size:13px">${overWorst
+          .map(node => `<li>${esc(overItem(node))}</li>`)
+          .join('')}</ul>`,
+      );
+      text.push(worstHead, ...overWorst.map(node => `- ${overItem(node)}`));
+    }
+  }
 
   if (link) {
     html.push(

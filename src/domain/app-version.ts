@@ -41,7 +41,21 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.40.1',
+    date: '2026-12-19',
+    level: 'feature',
+    title: 'Controle de custos (2.1): visão por linha do orçamento, com % físico, % financeiro e tendência por linha',
+    changes: [
+      'Novo botão “Por pacote | Por linha do orçamento” acima da tabela da 2.1. A visão por orçamento mostra a EAP do Sienge (unidade construtiva, grupos e itens) com orçado, realizado, comprometido e saldo. Cartões, avisos e “Semana a semana” continuam iguais, e a tela abre na última visão usada.',
+      'Cada linha traz o % físico executado (pela medição dos pacotes ligados a ela; nos indiretos, o avanço da obra), o % financeiro realizado (realizado até o corte ÷ orçado), a diferença entre os dois em pontos e a tendência de custo da própria linha.',
+      'A etiqueta “acima do orçado” marca a linha cujo realizado + comprometido passa do orçado com 5% de folga. Há busca por código ou descrição, “Abrir até” um nível e os filtros “Só com lançamento” e “Só acima do orçado”. O clique no item mostra os documentos do Sienge e o pacote da Linha de Balanço.',
+      'O PDF imprime a visão aberta: na visão por orçamento, as unidades, o primeiro nível e os itens acima do orçado. A Claudia responde por linha do orçamento, e os dashboards e o e-mail de segunda mostram quantos itens passaram do orçado.',
+      'Os nomes dos grupos da EAP passam a vir em cada leitura do Sienge.',
+    ],
+  },
+  {
     version: '1.39.1',
+    commit: 'f73d029f95d5',
     date: '2026-12-19',
     level: 'feature',
     title: 'Controle de custos (2.1): orçado, realizado e tendência por pacote, a partir do Sienge',

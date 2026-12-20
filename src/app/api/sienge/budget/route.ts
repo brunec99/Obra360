@@ -57,7 +57,9 @@ export async function GET(request: NextRequest) {
 
   // `atualizar=1` (o "Ler de novo") segue aceito, mas só lê no Sienge depois do intervalo mínimo.
   try {
-    return NextResponse.json(await cache.get(buildingId, account), { headers });
+    // Os agrupadores (V1.40.1) servem só ao Controle de custos: a visão Custos recebe o mesmo de antes.
+    const { groups: _groups, ...budget } = await cache.get(buildingId, account);
+    return NextResponse.json(budget, { headers });
   } catch (cause) {
     if (cause instanceof SiengeError) return fail(cause.message, cause.status);
     logRouteError('GET /api/sienge/budget', cause, { actorId: profile.id, workId, buildingId, account });

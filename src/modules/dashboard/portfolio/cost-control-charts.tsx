@@ -17,12 +17,15 @@ import type { PortfolioRow } from './types';
 
 /** Dashboard geral, grupo "2 · Custo" (19/12/2026, módulo 2.1 · Controle de custos): uma linha por obra com a última
  * foto semanal até o fim do período (orçado, realizado até o corte, comprometido, tendência, desvio, IDC, data de corte
- * e data da foto), e a soma quando há mais de uma obra. A foto, e não a leitura inteira do Sienge, porque o geral abre
- * todas as obras de uma vez (a leitura passa de 1 MB por obra). A célula só vem da rota para quem tem o módulo
- * `custos` naquela obra; sem nenhuma obra com foto, o quadro mostra o estado vazio (hoje só o Tauá tem). */
+ * e data da foto; desde a V1.40.1, os itens do orçamento acima do orçado, "—" na foto de antes), e a soma quando há
+ * mais de uma obra. A foto, e não a leitura inteira do Sienge, porque o geral abre todas as obras de uma vez (a
+ * leitura passa de 1 MB por obra). A célula só vem da rota para quem tem o módulo `custos` naquela obra; sem nenhuma
+ * obra com foto, o quadro mostra o estado vazio (hoje só o Tauá tem). */
 
 const TONE_TEXT: Record<string, string> = { good: 't-good', warn: 't-warn', bad: 't-bad' };
 const toneText = (tone: string) => TONE_TEXT[tone] ?? '';
+/** Itens do orçamento acima do orçado: o número, ou "—" na foto de antes da V1.40.1 (sem a contagem). */
+const overBudgetCell = (count: number | null) => (count === null ? '—' : count.toLocaleString('pt-BR'));
 
 export function CostControlRows({
   rows,
@@ -68,6 +71,12 @@ export function CostControlRows({
               <th scope="col" title="Índice de desempenho de custo dos diretos: agregado ÷ realizado até o corte">
                 IDC
               </th>
+              <th
+                scope="col"
+                title="Itens do orçamento com realizado + comprometido acima do orçado (5% de folga), da visão por linha do orçamento"
+              >
+                Acima do orçado
+              </th>
               <th scope="col" title="Última medição fechada da Linha de Balanço">
                 Corte
               </th>
@@ -108,6 +117,12 @@ export function CostControlRows({
                     {share && <span className="s">{share}</span>}
                   </td>
                   <td className={toneText(costCpiTone(t.cpi))}>{costCpiText(t.cpi)}</td>
+                  <td
+                    className={c.overBudgetItems ? 't-warn' : c.overBudgetItems === null ? 't-mut' : undefined}
+                    title={c.overBudgetItems === null ? 'Foto de antes da visão por linha do orçamento (V1.40.1)' : undefined}
+                  >
+                    {overBudgetCell(c.overBudgetItems)}
+                  </td>
                   <td title={stale ?? undefined}>
                     {c.cutDate ? formatDate(c.cutDate) : '—'}
                     <span className={`s ${age ? 't-warn' : 't-mut'}`}>
@@ -140,6 +155,9 @@ export function CostControlRows({
                 </td>
                 <td className="t-mut" title="O IDC não se soma entre obras.">
                   —
+                </td>
+                <td className={total.overBudgetItems ? 't-warn' : total.overBudgetItems === null ? 't-mut' : undefined}>
+                  {overBudgetCell(total.overBudgetItems)}
                 </td>
                 <td colSpan={2} className="t-mut">
                   {total.stale.length ? `medição velha: ${total.stale.map(work => work.name).join(', ')}` : '—'}

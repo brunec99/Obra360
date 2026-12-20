@@ -4,7 +4,10 @@ import type { ManualSection } from './types';
 /** Manual da aba 2.1, Controle de custos (19/12/2026). Escrito a partir do contrato `domain/cost-control-types.ts`
  * (regras 1 a 10 aprovadas pelo usuário em 19/12/2026) e da tela `src/modules/custos/`. Os números (10%, 5%, 2%,
  * 7 dias, 10 pacotes, 3 meses, uma hora) vêm de `COST_RULES`, os mesmos que o domínio usa: mudou a regra, muda o
- * manual. Os resumos são curtos de propósito, porque o índice do manual vai inteiro no prompt da Claudia. */
+ * manual. Os resumos são curtos de propósito, porque o índice do manual vai inteiro no prompt da Claudia.
+ *
+ * V1.40.1 (19/12/2026): a seção custos-por-orcamento, da visão "Por linha do orçamento" (regras do bloco "Visão 'Por
+ * linha do orçamento'" de `cost-control-types.ts` e contas de `domain/cost-budget-tree.ts`). */
 
 const pct = (fraction: number) => `${(fraction * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
 const MEASURED_MIN = pct(COST_RULES.measuredMin);
@@ -15,6 +18,8 @@ const INDIRECT_PACKAGES = COST_RULES.indirectMinPackages;
 const INDIRECT_MONTHS = COST_RULES.indirectAverageMonths;
 const REFRESH_HOURS = Math.round(COST_RULES.refreshMinIntervalMs / 3_600_000);
 const REFRESH_TEXT = REFRESH_HOURS === 1 ? 'uma vez por hora' : `uma vez a cada ${REFRESH_HOURS} horas`;
+/** Pontos da diferença entre o % financeiro e o % físico que pintam a célula (5). */
+const GAP_POINTS = (COST_RULES.gapTolerance * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 
 export const sections: ManualSection[] = [
   {
@@ -40,6 +45,7 @@ Fica no grupo **2 · Custo** do menu da obra, logo abaixo de Prazo (com ele, Con
 - **Pacotes de serviço (diretos)**, em R$ mil, na ordem da Linha de Balanço: Orçado, Realizado até o corte, Realizado até hoje, Comprometido, Medido, Agregado, IDC, Tendência, Desvio e Avisos. Desvio = tendência − orçado; positivo é estouro e aparece em vermelho.
 - **Indiretos**, com o gasto por mês, e os blocos **Fora dos pacotes** e **Sem pacote** (ver a seção custos-duvidas).
 - **Semana a semana**: a tendência e o desvio de cada foto semanal, para ver se a obra está piorando ou melhorando.
+- **Por pacote | Por linha do orçamento**: o botão no alto da tabela troca os pacotes pela **EAP do orçamento do Sienge**, com saldo, % físico, % financeiro e a etiqueta "acima do orçado" em cada linha (ver a seção custos-por-orcamento).
 
 ## Detalhe do pacote
 
@@ -55,10 +61,11 @@ A aba é **liberada por pessoa**, como o Estoque: o administrador libera o módu
 
 ## Onde mais aparece
 
-- **Aba 0 (Dashboard da obra)**: o quadro "Aba 2.1 · Controle de custos", no grupo Custo, com os totais, o IDC, a data de corte com o aviso de medição velha, os 5 pacotes de maior estouro, os avisos e o link para a 2.1; vai também ao PDF da aba 0.
-- **Dashboard geral**: uma linha por obra, da última foto semanal (orçado, realizado, comprometido, tendência, desvio, IDC, corte e dia da foto), e a soma das obras.
+- **Aba 0 (Dashboard da obra)**: o quadro "Aba 2.1 · Controle de custos", no grupo Custo, com os totais, o IDC, a data de corte com o aviso de medição velha, os itens do orçamento acima do orçado, os 5 pacotes de maior estouro, os avisos e o link para a 2.1; vai também ao PDF da aba 0.
+- **Dashboard geral**: uma linha por obra, da última foto semanal (orçado, realizado, comprometido, tendência, desvio, IDC, itens acima do orçado, corte e dia da foto), e a soma das obras. Foto de antes da V1.40.1 mostra "—" nos itens acima do orçado.
 - **Resumo semanal de sábado**: a seção "2 · Custo", com a linha de cada obra.
-- **Claudia**: a ferramenta consultar_custos responde por obra, por pacote ou para todas as obras.
+- **E-mail de segunda-feira**: os totais, os maiores estouros, os avisos e, quando houver, quantos itens do orçamento estão acima do orçado, com os 3 piores pelo saldo.
+- **Claudia**: a ferramenta consultar_custos responde por obra, por pacote, por linha do orçamento ou para todas as obras.
 
 Valores nominais, sem INCC, nesta versão.`,
   },
@@ -191,6 +198,76 @@ Selos na coluna Avisos (e no quadro da aba 0, que conta os pacotes com aviso):
 ## Na aba 0
 
 O quadro mostra os **5 pacotes de maior estouro** (tendência − orçado positiva, do maior para o menor), com a regra e os avisos de cada um, e a variação da tendência desde a foto anterior.`,
+  },
+  {
+    id: 'custos-por-orcamento',
+    title: 'Visão Por linha do orçamento do controle de custos',
+    summary: 'Visão por linha do orçamento: EAP do Sienge, saldo, % físico × financeiro, acima do orçado, filtros e PDF.',
+    keywords: [
+      'por linha do orcamento',
+      'linha do orcamento',
+      'eap do orcamento',
+      'item acima do orcado',
+      'fisico e financeiro',
+      'diferenca entre fisico e financeiro',
+      'saldo da linha',
+      'so acima do orcado',
+      'so com lancamento',
+    ],
+    screen: 'custos',
+    body: `## O botão Por pacote | Por linha do orçamento
+
+No alto da tabela da aba 2.1 fica o botão **Por pacote | Por linha do orçamento**. Ele troca só a tabela principal: os cartões do resumo, os avisos e o Semana a semana continuam os mesmos. Na visão por linha do orçamento saem os blocos Indiretos, Fora dos pacotes e Sem pacote, porque a árvore já mostra todas as linhas. A escolha fica **guardada no navegador**: a tela abre na última visão usada.
+
+## A árvore
+
+A visão mostra a **EAP do orçamento do Sienge**: unidade construtiva › grupos › item, na ordem do código, em R$ mil. Abre fechada nas unidades construtivas.
+
+- **Abrir até** abre tudo até um nível: Unidades construtivas, Nível 1, Nível 2, Nível 3 ou Tudo (itens).
+- O clique no grupo abre ou fecha; o clique no **item** mostra os **documentos do Sienge** apropriados a ele (tipo, número, credor, data e valor).
+- Item com orçado zero e com lançamento aparece no lugar dele; lançamento numa unidade construtiva que não está no orçamento vai para **Sem linha no orçamento**, no fim.
+
+## As colunas
+
+- **Pacote** (no item): o pacote da Linha de Balanço pela ligação da visão Custos da aba 1.1; "Indireto (N pacotes)" quando o item é repartido entre ${INDIRECT_PACKAGES} ou mais pacotes; "Fora dos pacotes" quando a ligação não lhe deu pacote; "Sem pacote" quando a ligação não o alcança.
+- **Orçado**: o orçamento atual do Sienge.
+- **Realizado**: títulos emitidos **até hoje**.
+- **Comprometido**: saldo das previsões de contratos e pedidos.
+- **Saldo** = orçado − realizado − comprometido.
+- **% físico** executado, na data de corte: no item ligado a pacotes, a média do % medido dos pacotes que o recebem, pesada pela fração de cada um; no item indireto, o avanço físico da obra (agregado ÷ orçado dos pacotes diretos); fora dos pacotes e sem pacote, sem % físico. No grupo e na unidade, a média dos itens com % físico, pesada pelo orçado.
+- **% financeiro** realizado = realizado até a data de corte ÷ orçado.
+- **Diferença** = % financeiro − % físico, em pontos percentuais (p.p.). Positivo = gastou à frente do que executou: mais de ${GAP_POINTS} pontos à frente fica em vermelho; mais de ${GAP_POINTS} pontos atrás, em verde.
+- **Tendência**: a mesma regra dos pacotes (ver custos-tendencia), com o % físico da linha; no grupo e na unidade, a soma das linhas. **Desvio** = tendência − orçado.
+
+Sem medição fechada não há % físico: % físico e diferença ficam em "—".
+
+## Acima do orçado
+
+A etiqueta **acima do orçado** aparece no item cujo realizado + comprometido passa do orçado com ${TOLERANCE} de folga (item sem orçado: qualquer lançamento). A contagem vai também ao quadro da aba 0, ao Dashboard geral (com a soma das obras), aos PDFs, ao e-mail de segunda-feira (com os 3 piores pelo saldo) e à Claudia.
+
+## Busca e filtros
+
+- **Buscar código ou descrição**: sem acento e sem caixa, pelo código (02.001) ou por parte do nome.
+- **Só com lançamento**: só os itens com realizado ou comprometido.
+- **Só acima do orçado**: só os itens com a etiqueta.
+
+Busca e filtros abrem os grupos do que acharam; os números dos grupos continuam os do grupo inteiro.
+
+## PDF
+
+**Gerar PDF** imprime a visão aberta. Na visão por linha do orçamento: cada unidade construtiva, o primeiro nível dela e os itens acima do orçado, com o caminho de grupos de cada item.
+
+## Por que a soma das linhas difere do cartão
+
+A soma das tendências das linhas pode diferir da tendência do cartão: lá os indiretos vão pelo tempo (média mensal) e cada pacote é uma conta só; aqui cada linha tem a sua conta, e a linha ainda sem lançamento fica com o orçado.
+
+## Nomes dos grupos
+
+Os nomes dos grupos da EAP vêm da leitura do Sienge feita a partir da V1.40.1. Numa leitura de antes, os grupos aparecem só com o código até a próxima leitura (segunda às 7h ou Atualizar do Sienge).
+
+## Na Claudia
+
+A ferramenta consultar_custos traz os totais por unidade construtiva e os itens acima do orçado; com o campo "linha", procura uma linha pelo código (UC5 02.001) ou por parte do nome, com o pacote e os maiores documentos do Sienge do item.`,
   },
   {
     id: 'custos-duvidas',

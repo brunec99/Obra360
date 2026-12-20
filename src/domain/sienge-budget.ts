@@ -45,10 +45,19 @@ export interface SiengeSheetSummary extends SiengeSheet {
   valued: number;
   total: number;
 }
+/** Um agrupador da árvore do orçamento (linha sem serviço, que soma os filhos). Guardado desde 19/12/2026 (V1.40.1) para
+ * a visão "Por linha do orçamento" do Controle de custos mostrar os nomes dos grupos da EAP. */
+export interface SiengeBudgetGroup {
+  sheetId: number;
+  wbsCode: string;
+  description: string;
+}
 export interface SiengeBudget {
   buildingId: number;
   sheets: SiengeSheetSummary[];
   lines: SiengeBudgetLine[];
+  /** Agrupadores de todas as unidades construtivas (V1.40.1); ausente em leituras de antes. */
+  groups?: SiengeBudgetGroup[];
   total: number;
   /** Carimbo ISO da leitura no Sienge. */
   readAt: string;
@@ -113,7 +122,10 @@ export function compareWbs(a: string, b: string): number {
 /** Lê os itens de uma unidade construtiva. Folha = linha com serviço (`workItemId`) ou com total
  * próprio; o agrupador vem com os dois nulos e serve só para o caminho. Linha sem código ou sem
  * descrição é descartada; código repetido dentro da unidade fica com a primeira ocorrência. */
-export function normalizeSheetItems(sheet: SiengeSheet, raw: unknown): { summary: SiengeSheetSummary; lines: SiengeBudgetLine[] } {
+export function normalizeSheetItems(
+  sheet: SiengeSheet,
+  raw: unknown,
+): { summary: SiengeSheetSummary; lines: SiengeBudgetLine[]; groups: SiengeBudgetGroup[] } {
   const groups = new Map<string, string>();
   const leaves: { itemId: number | null; wbsCode: string; description: string; unit: string; quantity: number | null; amount: number }[] =
     [];
@@ -165,7 +177,10 @@ export function normalizeSheetItems(sheet: SiengeSheet, raw: unknown): { summary
     });
   }
   const total = cents(lines.reduce((sum, line) => sum + line.amount, 0));
-  return { summary: { ...sheet, items: leaves.length, valued: lines.length, total }, lines };
+  const groupList = [...groups]
+    .map(([wbsCode, description]) => ({ sheetId: sheet.id, wbsCode, description }))
+    .sort((a, b) => compareWbs(a.wbsCode, b.wbsCode));
+  return { summary: { ...sheet, items: leaves.length, valued: lines.length, total }, lines, groups: groupList };
 }
 
 const plainName = (text: string) =>
