@@ -283,7 +283,11 @@ quatro colunas: tendência por linha, % físico executado, % financeiro realizad
 - [x] Publicado como **V1.39.1** em 19/12/2026, commit `f73d029f95d5` (CI e imagem verdes, rotas novas respondem 401
       sem login).
 - [ ] Conferir logado: tela, PDF, a leitura de segunda-feira e o e-mail.
-- [ ] Visão por linha do orçamento (V1.40.1): nova leitura do Tauá depois da publicação, para os nomes dos grupos
-      aparecerem; conferir logado.
+- [x] Visão por linha do orçamento publicada como **V1.40.1** em 19/12/2026, commit `02e25eb178c2` (CI e imagem verdes,
+      rotas respondem 401 sem login).
+- [x] Nova leitura do Tauá depois da publicação (19/12/2026, 23h58 de Brasília, pela mesma função do "Atualizar do
+      Sienge", da máquina local), que substituiu a foto do dia. A leitura tem os nomes das 7 unidades construtivas e dos
+      grupos da EAP, e os totais não mudaram. São 668 itens, 38 acima do orçado.
+- [ ] Visão por linha do orçamento: conferir logado (tela, PDF, Claudia com "linha").
 - [ ] Depois do uso: rever o abatimento de adiantamento e a margem de 2% do "gasto sem medição"; ligar as demais obras
       (conta ATR) quando a ligação de cada uma estiver conferida; INCC.
