@@ -17,7 +17,8 @@ ligado ao Sienge) e quem tem perfil de consulta.
 
 ## Responsáveis pelo diário e lembrete das 10h e das 15h (20/12/2026)
 
-**Situação:** entregue como **V1.41.1**. A migração `0082_diario_responsaveis.sql` foi **aplicada no `takt-hub` em
+**Situação:** **V1.41.1 publicada em produção em 20/12/2026, no commit `3abf2cf30f96`** (CI e imagem verdes, rotas sem
+login respondendo 401 depois da troca). A migração `0082_diario_responsaveis.sql` foi **aplicada no `takt-hub` em
 20/12/2026**, antes da publicação, com o OK do usuário (tabela, RLS, chave, índice e grant conferidos no catálogo). Sem
 ela a seção responderia "indisponível" e nenhum lembrete sairia; o resto do diário segue normal.
 
