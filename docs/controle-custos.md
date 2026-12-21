@@ -376,6 +376,15 @@ serve à ATR e à Dreamis. Hoje só o Tauá tem foto de custos, e duas coisas fo
       o usuário decidiu que fica fora de vez, sem bloco "Incorporação" (ver "Achado: empreendimento 6" acima).
 - [x] Migração 0081 aplicada no `takt-hub` em 19/12/2026 (tabela, RLS e grant conferidos no catálogo).
 - [x] Módulo `custos` liberado a Antoni, Gustavo e Alice (Takt, só o Tauá) em 19/12/2026.
+- [x] Módulo `custos` liberado aos engenheiros das obras em 20/12/2026, a pedido do usuário ("libere o módulo de custos
+      para os engenheiros das obras"): 26 perfis, gravados numa transação direto no `takt-hub`.
+      - **Critério,** o mesmo do Estoque em 30/11: planejador ou gestor com e-mail da ATR e obra ativa, que tem o Diário
+        de Obra liberado ou é da engenharia.
+      - **Ficaram de fora:** almoxarifes, Suprimentos, a coordenação de suprimentos, a assistência técnica e o perfil de
+        obra sem engenharia. Os três da Takt já tinham.
+      - **Total:** 29 perfis com o módulo.
+      - **Efeito:** quem tem o Tauá passa a receber o e-mail de segunda às 7h. Nas obras da ATR, a 2.1 abre sem leitura
+        até o Sienge liberar a consulta em massa.
 - [ ] Liberar ao Gabriel da Takt, que ainda não tem perfil: ele precisa entrar uma vez pelo Portal.
 - [x] Primeira leitura do Tauá em 19/12/2026, 16h46 de Brasília (foto 1, "manual", em nome do Bruno), pela mesma
       função do "Atualizar do Sienge", rodada da máquina local contra o banco de produção. Os totais bateram com o
