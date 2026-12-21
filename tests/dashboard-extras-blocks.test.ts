@@ -12,10 +12,12 @@ import {
   buildCostBlock,
   buildDailyBlock,
   buildDailyCrew,
+  buildDailyResponsibles,
   buildHeadcountBlock,
   buildLobBlock,
   buildProductionBlock,
   buildRestrictionsBlock,
+  dailyMarksByWork,
   dashboardExtrasPath,
   localDay,
   workdayCoverage,
@@ -492,6 +494,62 @@ test('diário, mão de obra no Sienge: sem foto e sem empresa sem ligação o bl
   assert.equal(empty.reports, 1);
   assert.equal('share' in empty, false);
   assert.equal(empty.unlinkedCompanies, 0);
+});
+
+// ─── Diário de Obra: responsáveis pelo lembrete (20/12/2026) ─────────────────────────────────────────
+
+const person = (id: string, name: string, over: Partial<{ role: string; workIds: string[]; modules: string[] }> = {}) => ({
+  id,
+  name,
+  role: 'engineer',
+  workIds: [W],
+  modules: ['diario'],
+  ...over,
+});
+
+test('diário, responsáveis: as marcações por obra, só das obras pedidas, com lista vazia na obra sem marcação', () => {
+  const marks = [
+    { workId: W, profileId: 'p1' },
+    { workId: 'obra-2', profileId: 'p2' },
+    { workId: 'fora', profileId: 'p3' },
+    { workId: W, profileId: 'p4' },
+  ];
+  const byWork = dailyMarksByWork(marks, [W, 'obra-2', 'obra-3']);
+  assert.deepEqual([...byWork.keys()], [W, 'obra-2', 'obra-3']);
+  assert.deepEqual(byWork.get(W), [marks[0], marks[3]]);
+  assert.deepEqual(byWork.get('obra-3'), []);
+  assert.equal(byWork.has('fora'), false);
+});
+
+test('diário, responsáveis: quem recebe em ordem alfabética, marcados que não recebem contados, sem perfil fora', () => {
+  const people = new Map(
+    [
+      person('p1', '  Zeca   Prado '),
+      person('p2', 'Ana Lima', { role: 'admin', modules: [] }), // administrador vê todos os módulos
+      person('p3', 'Caio Souza', { role: 'viewer' }), // Consulta não envia
+      person('p4', 'Dora Melo', { modules: [] }), // sem o Diário de Obra liberado
+      person('p5', 'Eva Rocha', { workIds: ['obra-2'] }), // perdeu a obra
+      person('p6', ''),
+    ].map(p => [p.id, p]),
+  );
+  const marks = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p1', 'apagado'].map(profileId => ({ workId: W, profileId }));
+  marks.push({ workId: 'obra-2', profileId: 'p5' });
+  assert.deepEqual(buildDailyResponsibles(W, marks, people, true), {
+    names: ['Ana Lima', 'Pessoa sem nome', 'Zeca Prado'],
+    blocked: 3,
+    siengeLinked: true,
+  });
+  // A marcação de outra obra não entra; a ligação com o Sienge não lida fica nula.
+  assert.deepEqual(buildDailyResponsibles('obra-2', marks, people, null), { names: ['Eva Rocha'], blocked: 0, siengeLinked: null });
+  assert.deepEqual(buildDailyResponsibles('obra-3', marks, people, false), { names: [], blocked: 0, siengeLinked: false });
+});
+
+test('diário, responsáveis: entram no bloco só quando lidos; obra sem diário nenhum segue sem bloco', () => {
+  const reports = [daily('r1', '2026-11-09', { status: 'sent' })];
+  const responsibles = { names: ['Ana Lima'], blocked: 1, siengeLinked: true };
+  assert.deepEqual(buildDailyBlock(reports, [], WEEK, { responsibles })!.responsibles, responsibles);
+  assert.equal('responsibles' in buildDailyBlock(reports, [], WEEK)!, false);
+  assert.equal(buildDailyBlock([], [], WEEK, { responsibles }), undefined);
 });
 
 // ─── Quadro de Restrições ────────────────────────────────────────────────────────────────────────────

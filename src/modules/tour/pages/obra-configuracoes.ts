@@ -3,7 +3,7 @@ import type { TourStep } from '../tours';
 export const steps: TourStep[] = [
   {
     title: 'Configurações da obra',
-    body: 'Os cadastros desta obra: empreiteiros e equipes, numeração das semanas, local da obra, locais da obra (torres e pavimentos) e as listas da terminalidade. Quem tem perfil de consulta vê tudo, mas não edita.',
+    body: 'Os cadastros desta obra: empreiteiros e equipes, numeração das semanas, local da obra, locais da obra (torres e pavimentos), os responsáveis pelo Diário de Obra e as listas da terminalidade. Quem tem perfil de consulta vê tudo, mas não edita.',
   },
   {
     target: 'obra-config-ajuda',
@@ -114,6 +114,17 @@ export const steps: TourStep[] = [
     target: 'obra-config-locais-editar',
     title: 'Cadastrar e ordenar locais',
     body: 'Abre a gaveta dos locais: um nome por linha, da base ao topo; setas para mudar a ordem; renomear na própria lista; lixeira para excluir. Excluir deixa sem local as linhas do curto prazo e as tarefas do médio prazo que o usavam.',
+  },
+  // 20/12/2026: responsáveis pelo Diário de Obra (lembrete por e-mail às 10h e às 15h).
+  {
+    target: 'obra-config-diario-responsaveis',
+    title: 'Responsáveis pelo Diário de Obra',
+    body: 'Quem é responsável recebe um e-mail às 10h e às 15h, nos dias de trabalho da obra, dizendo se o diário do dia já foi enviado ao Sienge. Pode haver mais de um. Só pode ser marcado quem tem o Diário de Obra (3.4) e não é Consulta; as outras pessoas da obra aparecem apagadas, com o motivo. Obra sem ligação com o Sienge não tem lembrete.',
+  },
+  {
+    target: 'obra-config-diario-responsavel-botao',
+    title: 'Marcar o responsável',
+    body: 'O botão de cada pessoa grava na hora: "Responsável" recebe o lembrete, "Não é responsável" não recebe. Marca e desmarca quem tem esta obra e não é Consulta. O rodapé conta os responsáveis, diz os dias do lembrete e como estão os e-mails de hoje.',
   },
   {
     target: 'obra-config-terminality',

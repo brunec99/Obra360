@@ -8,6 +8,7 @@ import {
   type DailyShiftKey,
   type DailyWeather,
 } from '@/domain/daily-report';
+import { dailyResponsibleBlock } from '@/domain/daily-reminder';
 import type { LocalDate } from '@/domain/entities';
 import { checklistBoard, checklistSummary, isSkippedRun, nonConformities, type ChecklistData } from '@/domain/equipment-checklist';
 import {
@@ -43,6 +44,7 @@ import type {
   DailyBlock,
   DailyCrewBlock,
   DailyCrewCompany,
+  DailyResponsiblesBlock,
   ExtrasRange,
   ExtrasSeriesPoint,
   HeadcountBlock,
@@ -260,6 +262,8 @@ export interface DailyBlockOptions extends BlockOptions {
   sentCrews?: Readonly<Record<string, readonly SiengeCrewLine[]>>;
   /** Empresas da obra sem ligação com o Sienge agora (`countUnlinkedForWork`); nulo ou ausente = não se sabe. */
   unlinkedCompanies?: number | null;
+  /** Responsáveis pelo diário (20/12/2026, `buildDailyResponsibles`); ausente = não se sabe, e o bloco sai sem eles. */
+  responsibles?: DailyResponsiblesBlock;
 }
 
 /** Só o que o quadro usa de cada foto. */
@@ -368,6 +372,7 @@ export function buildDailyBlock(
     photos: ownPhotos.length,
     photosPending: ownPhotos.filter(photo => photo.siengeStatus !== 'sent').length,
     ...withCrew(buildDailyCrew(inPeriod, options?.sentCrews, options?.unlinkedCompanies)),
+    ...(options?.responsibles ? { responsibles: options.responsibles } : {}),
   };
 }
 
@@ -429,6 +434,48 @@ export function buildDailyCrew(
     wildcardCompanies: sorted(inWildcard),
     unlinkedCompanies: unlinked,
   };
+}
+
+// ─── Responsáveis pelo Diário de Obra (20/12/2026) ─────────────────────────────────────────────────────
+
+/** Uma marcação de `daily_report_responsibles` (migração 0082) e um perfil, só com o que a conta usa. */
+export interface DailyResponsibleMark {
+  workId: string;
+  profileId: string;
+}
+export interface DailyResponsiblePerson {
+  id: string;
+  name: string;
+  role: string;
+  workIds: readonly string[];
+  modules: readonly string[];
+}
+
+/** As marcações agrupadas por obra, só das obras pedidas (a leitura única traz as de todas as obras). Puro. */
+export function dailyMarksByWork(marks: readonly DailyResponsibleMark[], workIds: readonly string[]): Map<string, DailyResponsibleMark[]> {
+  const byWork = new Map<string, DailyResponsibleMark[]>(workIds.map(id => [id, []]));
+  for (const mark of marks) byWork.get(mark.workId)?.push(mark);
+  return byWork;
+}
+
+/** Os responsáveis de uma obra (regra 10 do modelo de 20/12/2026): o nome de quem recebe o lembrete, que é quem está
+ * marcado e ainda pode enviar o diário da obra (`dailyResponsibleBlock` nulo, a mesma regra do agendador), e a conta
+ * de quem está marcado e não recebe. Marcação sem perfil (apagado entre as duas leituras) não conta. Puro. */
+export function buildDailyResponsibles(
+  workId: string,
+  marks: readonly DailyResponsibleMark[],
+  people: ReadonlyMap<string, DailyResponsiblePerson>,
+  siengeLinked: boolean | null,
+): DailyResponsiblesBlock {
+  const names: string[] = [];
+  let blocked = 0;
+  for (const profileId of new Set(marks.filter(mark => mark.workId === workId).map(mark => mark.profileId))) {
+    const person = people.get(profileId);
+    if (!person) continue;
+    if (dailyResponsibleBlock(person, workId)) blocked++;
+    else names.push(person.name.replace(/\s+/g, ' ').trim() || 'Pessoa sem nome');
+  }
+  return { names: names.sort((a, b) => a.localeCompare(b, 'pt-BR')), blocked, siengeLinked };
 }
 
 // ─── Quadro de Restrições (1.4), regra 6 ─────────────────────────────────────────────────────────────

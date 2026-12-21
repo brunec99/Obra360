@@ -7,7 +7,7 @@ import type { TourStep } from '../tours';
 export const steps: TourStep[] = [
   {
     title: 'Aba 3.4 · Diário de Obra',
-    body: 'O diário do dia, preenchido aqui e enviado ao Sienge por botão: clima e jornada por turno, índice pluviométrico, atividades, mão de obra, equipamentos, ocorrências, observações e fotos. Existe um diário por obra e dia, e nada sai para o Sienge sozinho.',
+    body: 'O diário do dia, preenchido aqui e enviado ao Sienge por botão: clima e jornada por turno, índice pluviométrico, atividades, mão de obra, equipamentos, ocorrências, observações e fotos. Existe um diário por obra e dia, e nada sai para o Sienge sozinho. No alto da aba, "Responsáveis" mostra quem recebe o lembrete do diário por e-mail às 10h e às 15h; quem é responsável se marca em Configurações da obra.',
   },
   {
     target: 'diario-dia',

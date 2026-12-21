@@ -36,6 +36,9 @@ import {
   crewShareLabel,
   crewSummaryText,
   crewTone,
+  DAILY_REMINDER_TIMES,
+  dailyResponsiblesText,
+  dailyWithoutResponsible,
   idpCurrentView,
   idpView,
   lobStatusText,
@@ -54,6 +57,7 @@ import type {
   CostBlock,
   DailyBlock,
   DailyCrewBlock,
+  DailyResponsiblesBlock,
   HeadcountBlock,
   HeadcountRankItem,
   LobBlock,
@@ -1163,10 +1167,35 @@ export function CrewBlocks({ crew, paper, ctx }: { crew: DailyCrewBlock; paper: 
   );
 }
 
+/** Os responsáveis pelo diário no quadro 3.4 (20/12/2026, regra 10 do modelo aprovado): "Responsáveis: Mariana Costa e
+ * Pedro Lima · lembrete às 10h e às 15h"; na obra ligada ao Sienge em que ninguém recebe o lembrete, o aviso em âmbar.
+ * Sem a informação (banco sem a migração 0082), nada. Na tela e no papel, numa linha. */
+export function DailyResponsiblesLine({ responsibles }: { responsibles: DailyResponsiblesBlock | undefined }) {
+  if (!responsibles) return null;
+  if (dailyWithoutResponsible(responsibles))
+    return (
+      <p className="dsh-callout warn">
+        <b>Sem responsável:</b> ninguém recebe o {DAILY_REMINDER_TIMES}
+        {responsibles.blocked ? ` (${plural(responsibles.blocked, 'marcado não recebe', 'marcados não recebem')})` : ''}. Marque um
+        responsável em Configurações da obra.
+      </p>
+    );
+  const reminder = responsibles.names.length && responsibles.siengeLinked !== false ? ` · ${DAILY_REMINDER_TIMES}` : '';
+  return (
+    <p className="dsh-legend">
+      <span>
+        <b>Responsáveis:</b> {dailyResponsiblesText(responsibles)}
+        {reminder}
+      </span>
+    </p>
+  );
+}
+
 /** O quadro 3.4 (01/12/2026): todos os campos do `DailyBlock`. Na tela, duas faixas de blocos; no PDF, um painel
  * na folha "Diário de Obra", com as ocorrências e os equipamentos por tipo até `DAILY_PAPER_ROWS` (a lista
  * inteira, quando passa disso, vai para "Listas completas"). Desde 14/12/2026, com a seção `crew`, a terceira faixa
- * "Mão de obra no Sienge" (`CrewBlocks`); no papel, o sexto bloco do painel. */
+ * "Mão de obra no Sienge" (`CrewBlocks`); no papel, o sexto bloco do painel. Desde 20/12/2026, no bloco dos diários,
+ * os responsáveis pelo lembrete (`DailyResponsiblesLine`). */
 export function DailyPanel({ data, variant, ctx }: { data: DailyBlock; variant: Variant; ctx: ExtrasPanelContext }) {
   const paper = variant === 'paper';
   const withWeather = weatherTotal(data);
@@ -1262,6 +1291,7 @@ export function DailyPanel({ data, variant, ctx }: { data: DailyBlock; variant: 
           />
         </div>
         <MissingDays coverage={data.coverage} what="diário" />
+        <DailyResponsiblesLine responsibles={data.responsibles} />
       </Block>
       <Block title="Clima e turnos" desc="Clima do dia = o pior entre os turnos do diário; turnos trabalhados somados no período.">
         {withWeather ? (

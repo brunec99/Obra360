@@ -21,6 +21,7 @@ import type {
   WorkExtras,
 } from '../extras/types';
 import { emptyRestrictionTags, restrictionTagList } from '../extras/blocks';
+import { dailyWithoutResponsible } from '../extras/extras-summary';
 import type { PresenceBlock } from '../presence-panel';
 import type { PortfolioSource } from './extract';
 import type {
@@ -351,6 +352,10 @@ export function extraTotalsOf(rows: readonly PortfolioRow[]): ExtraTotals {
       photos: sum(daily, item => item.photos),
       photosPending: sum(daily, item => item.photosPending),
       crew: dailyCrewTotalsOf(daily),
+      responsibles: {
+        known: daily.filter(item => item.responsibles).length,
+        without: rows.filter(row => dailyWithoutResponsible(row.daily?.responsibles)).map(row => row.work),
+      },
     },
   };
 }

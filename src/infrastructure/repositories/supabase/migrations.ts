@@ -491,6 +491,14 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
       'A aba 2.1 (Controle de custos) fica indisponível: não lê o Sienge, não grava a foto semanal nem manda o e-mail de segunda-feira. O resto segue normal.',
     critical: false,
   },
+  {
+    migration: '0082_diario_responsaveis',
+    label: 'Responsáveis pelo Diário de Obra: quem recebe o lembrete das 10h e das 15h, por obra',
+    probe: { kind: 'table', table: 'daily_report_responsibles' },
+    effect:
+      'A seção "Responsáveis pelo Diário de Obra" das Configurações da obra fica indisponível e nenhum lembrete do diário sai. O Diário de Obra segue normal.',
+    critical: false,
+  },
 ];
 
 export type MigrationStatus = { migration: string; label: string; effect: string; critical: boolean; applied: boolean; detail?: string };

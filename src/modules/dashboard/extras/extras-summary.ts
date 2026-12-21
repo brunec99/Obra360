@@ -2,7 +2,15 @@ import type { LobDurations } from '@/domain/lob-agent-summary';
 import { formatIdp, IDP_CURRENT_LABEL, idpTone, IDP_TONE_LABEL } from '@/domain/lob-performance';
 import { dayMonth, isWeekly, pct, plural, type DashboardReference, type PanelSummary, type Tone } from '../model';
 import type { PortfolioSafety } from '../portfolio/types';
-import type { DailyBlock, HeadcountBlock, LegalizationBlock, LobBlock, RestrictionsBlock, WorkdayCoverage } from './types';
+import type {
+  DailyBlock,
+  DailyResponsiblesBlock,
+  HeadcountBlock,
+  LegalizationBlock,
+  LobBlock,
+  RestrictionsBlock,
+  WorkdayCoverage,
+} from './types';
 
 /** Quadros novos da aba 0 (12/11/2026, modelo "Dashboards completos e resumo semanal"): os textos e as faixas
  * que a tela, o PDF e o resumo do topo compartilham, e os três cartões que entram no resumo (regra 9): "Efetivo
@@ -82,6 +90,27 @@ export function crewSummaryText(crew: CrewCounts): string {
   if (crew.listed <= 0) return 'nenhuma pessoa na lista no envio';
   const n = (value: number) => Math.round(value).toLocaleString('pt-BR');
   return `${n(crew.toSienge)} de ${n(crew.listed)} (${crewShareLabel(crew)}) · ${n(crew.wildcard)} no coringa · ${n(crew.excluded)} de fora`;
+}
+
+// ─── Responsáveis pelo Diário de Obra (20/12/2026) ──────────────────────────────────────────────────
+/** Os dois horários do lembrete, como a tela de Configurações e o alto do Diário de Obra dizem. */
+export const DAILY_REMINDER_TIMES = 'lembrete às 10h e às 15h';
+export const DAILY_NO_RESPONSIBLE = 'sem responsável';
+/** "A", "A e B", "A, B e C". */
+const joinNames = (names: readonly string[]) =>
+  names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`;
+/** O aviso "sem responsável" (regra 10): obra ligada ao Sienge em que ninguém recebe o lembrete. Sem a informação
+ * (banco sem a migração 0082) ou na obra sem ligação, que não tem lembrete (regra 8), não há aviso. */
+export const dailyWithoutResponsible = (responsibles: DailyResponsiblesBlock | undefined): boolean =>
+  !!responsibles && responsibles.siengeLinked === true && responsibles.names.length === 0;
+/** "Mariana Costa e Pedro Lima", "sem responsável" ou "nenhum"; depois, "1 marcado não recebe" e, na obra sem ligação,
+ * "sem lembrete: obra sem ligação com o Sienge". O mesmo texto na tela, no PDF e na Claudia. */
+export function dailyResponsiblesText(responsibles: DailyResponsiblesBlock): string {
+  const { names, blocked, siengeLinked } = responsibles;
+  const parts = [names.length ? joinNames(names) : siengeLinked === true ? DAILY_NO_RESPONSIBLE : 'nenhum'];
+  if (blocked) parts.push(plural(blocked, 'marcado não recebe', 'marcados não recebem'));
+  if (siengeLinked === false) parts.push('sem lembrete: obra sem ligação com o Sienge');
+  return parts.join(' · ');
 }
 
 // ─── Linha de Balanço ───────────────────────────────────────────────────────────────────────────────

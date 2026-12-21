@@ -41,7 +41,20 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '1.41.1',
+    date: '2026-12-20',
+    level: 'feature',
+    title: 'Diário de Obra: responsáveis por obra, com lembrete por e-mail às 10h e às 15h',
+    changes: [
+      'Nova seção “Responsáveis pelo Diário de Obra” em Configurações da obra: um botão marca quem é responsável. Pode haver mais de um, e só se marca quem pode enviar o diário (tem o Diário de Obra liberado e não é Consulta).',
+      'Quem é responsável recebe um e-mail às 10h e outro às 15h, nos dias de trabalho da obra (pelo calendário da obra, sem os feriados nacionais), dizendo se o diário de hoje já foi enviado ao Sienge: enviado, rascunho salvo, recusado pelo Sienge ou não começado. Embaixo vêm os dias dos últimos 7 que ficaram sem envio, com o link de cada um.',
+      'Um e-mail só por horário, com todas as obras da pessoa, e o assunto já diz o resultado. Obra sem ligação com o Sienge não tem lembrete.',
+      'O alto do Diário de Obra mostra quem são os responsáveis, ou avisa que ninguém recebe o lembrete. Os dashboards e os PDFs mostram os responsáveis de cada obra, e a Claudia responde quem é responsável e se o diário de hoje saiu.',
+    ],
+  },
+  {
     version: '1.40.1',
+    commit: '02e25eb178c2',
     date: '2026-12-19',
     level: 'feature',
     title: 'Controle de custos (2.1): visão por linha do orçamento, com % físico, % financeiro e tendência por linha',

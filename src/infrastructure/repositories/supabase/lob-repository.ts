@@ -389,6 +389,12 @@ async function fetchCalendar(workId: string): Promise<{ calendar?: LobCalendar; 
   }
 }
 
+/** Só o calendário de dias úteis da obra (20/12/2026, para o lembrete do Diário de Obra): ausente = segunda a sexta,
+ * sem feriados, inclusive no banco sem a migração 0056. */
+export async function loadLobCalendar(workId: string): Promise<LobCalendar | undefined> {
+  return (await fetchCalendar(workId)).calendar;
+}
+
 /** Tudo de uma obra, sem URLs de foto, e se as tabelas opcionais existem: sem as tabelas da 0038
  * lança `LobUnavailableError`, como antes; sem a 0044 devolve `costs: []` e `costsAvailable: false`,
  * para a rota responder `costAccess: 'unavailable'`; sem a 0056 (ou sem calendário gravado) devolve

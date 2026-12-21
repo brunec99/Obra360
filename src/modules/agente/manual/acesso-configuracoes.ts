@@ -531,7 +531,11 @@ O Obra 360 fala com dois Sienges: o da **ATR**, onde estão as obras da ATR, e o
 - "Só o administrador liga a obra ao Sienge." aparece para os demais perfis.
 - "Sienge não configurado: defina SIENGE_SUBDOMAIN, SIENGE_API_USER e SIENGE_API_PASSWORD no servidor." indica que faltam as variáveis no servidor, com quem o administra. Para a Dreamis a frase é "Sienge da Dreamis não configurado: defina SIENGE_DREAMIS_SUBDOMAIN, SIENGE_DREAMIS_API_USER e SIENGE_DREAMIS_API_PASSWORD no servidor."
 - "Para ligar a obra ao Sienge, aplique a migração 0057_sienge_link.sql" indica banco sem a coluna da ligação.
-- "Dreamis (Tauá)" apagado no seletor, com "A conta da Dreamis (Tauá) fica disponível depois da migração 0067_sienge_accounts.sql.", indica banco sem a coluna da conta: até lá toda obra é da ATR.`,
+- "Dreamis (Tauá)" apagado no seletor, com "A conta da Dreamis (Tauá) fica disponível depois da migração 0067_sienge_accounts.sql.", indica banco sem a coluna da conta: até lá toda obra é da ATR.
+
+## Responsáveis pelo Diário de Obra (desde 20/12/2026)
+
+Logo depois do empreendimento do Sienge, a seção **"Responsáveis pelo Diário de Obra"** marca quem recebe o lembrete por e-mail das **10h** e das **15h** dizendo se o diário do dia foi enviado ao Sienge. O botão de cada pessoa ("Responsável" / "Não é responsável") grava na hora; marca e desmarca quem tem a obra e não é Consulta, e só pode ser marcado quem pode enviar o diário. Obra sem ligação com o Sienge não tem lembrete. As regras estão na seção "Diário de Obra: responsáveis e lembrete por e-mail das 10h e das 15h".`,
   },
   {
     id: 'navegacao-geral',

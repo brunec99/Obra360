@@ -15,6 +15,98 @@ Sienge foi validada com gravações reais no Atmos** (diários de teste criados 
 passo a passo com o pedido de uso e de retorno. Ficaram de fora os engenheiros da Takt (o Tauá não está
 ligado ao Sienge) e quem tem perfil de consulta.
 
+## Responsáveis pelo diário e lembrete das 10h e das 15h (20/12/2026)
+
+**Situação:** entregue como **V1.41.1**. A migração `0082_diario_responsaveis.sql` foi **aplicada no `takt-hub` em
+20/12/2026**, antes da publicação, com o OK do usuário (tabela, RLS, chave, índice e grant conferidos no catálogo). Sem
+ela a seção responderia "indisponível" e nenhum lembrete sairia; o resto do diário segue normal.
+
+### De onde veio
+
+Pedido do usuário em 20/12/2026: em Configurações da obra, um botão que diz que a pessoa é responsável pelo Diário de
+Obra; quem é responsável recebe um e-mail às 10h e outro às 15h dizendo se o diário do dia foi ou não enviado ("é um
+lembrete"). O modelo de UX (https://claude.ai/artifact/Dae4xbLonZShWQb1pUBX2r, com a seção e os dois e-mails) foi
+aprovado sem mudança ("Aprovado").
+
+### Regras aprovadas
+
+1. **Onde fica e quem marca.** Seção "Responsáveis pelo Diário de Obra" em Configurações da obra, depois de
+   "Empreendimento do Sienge". Marca e desmarca quem tem a obra e não é Consulta, como nos Locais da obra. O botão
+   grava na hora; a tabela mostra quem marcou e quando.
+2. **Quem aparece.** Todas as pessoas com a obra. Só se marca quem pode enviar o diário: tem o Diário de Obra (3.4)
+   liberado (ou é administrador) e não é Consulta. As outras aparecem apagadas, com o motivo. Quem está marcado e
+   perdeu a obra aparece com "Perdeu o acesso à obra" e o botão ligado, para alguém desmarcar; não recebe o lembrete.
+3. **"Enviado" é o diário do dia aceito pelo Sienge.** O e-mail diz em qual das quatro situações o dia está: enviado
+   (hora, quem enviou e número no Sienge), rascunho salvo e não enviado, envio recusado pelo Sienge (com a mensagem)
+   ou não começado.
+4. **Horários: 10h e 15h de Brasília**, só nos dias de trabalho da obra: os dias da semana do calendário da obra (o da
+   Linha de Balanço, aba 1.1; sem calendário gravado, segunda a sexta), menos os dias sem trabalho dele e os feriados
+   nacionais. O feriado nacional sai sempre, porque o calendário da obra pode não ter os feriados marcados.
+5. **Os dois e-mails falam do diário de hoje.** Embaixo, os dois listam os dias de trabalho dos 7 dias anteriores que
+   ficaram sem diário enviado, com o link de cada um (`?data=` abre o dia no Diário).
+6. **O e-mail sai sempre, enviado ou não.** O assunto diz o resultado: "tudo enviado", "Blentt não enviado",
+   "2 obras sem envio", "Blentt enviado · Mozine não enviado" ou, com mais de 3 obras, "3 de 5 obras sem envio".
+7. **Um e-mail por pessoa e por horário**, com todas as obras de que ela é responsável. Obra inativa fica fora.
+8. **Obra sem ligação com o Sienge não tem lembrete**, porque o envio está bloqueado nela. A seção mostra o aviso e
+   não deixa marcar ninguém (desmarcar continua possível).
+9. **Servidor fora do ar na hora.** O agendador tenta durante a hora do lembrete (até 10h59 e até 15h59). Passou
+   disso, aquele lembrete não sai. A chave da fila (`obra360.diario_lembrete:<dia>:<10|15>:<pessoa>`) impede dois
+   iguais no mesmo dia, mesmo com o servidor reiniciando.
+10. **Onde mais aparece.** No alto do Diário de Obra (3.4): "Responsáveis: A e B · lembrete às 10h e às 15h · mudar
+    em Configurações", ou, sem ninguém numa obra ligada ao Sienge, "Ninguém recebe o lembrete do diário". No
+    Dashboard geral (coluna Responsáveis e "sem responsável"), no Dashboard da obra e nos PDFs dos dois. A Claudia
+    responde quem é responsável e se o diário de hoje saiu.
+11. **Remetente e banco.** Sai como "ATR · Obra 360 (não responda)", pela caixa aplicativo@, na fila `outbound_emails`
+    (ver `docs/email.md`). A lista fica na tabela nova `daily_report_responsibles` (migração 0082).
+
+### Como funciona
+
+- **Banco (0082):** `daily_report_responsibles` (obra, perfil, quem marcou, quando), chave obra + perfil, RLS ligada
+  sem política e grant explícito para `service_role`. Excluir a obra ou o perfil leva as linhas junto.
+- **Regras puras:** `src/domain/daily-reminder.ts` (horários, dia de lembrete, situação do dia, dias sem envio, quem
+  pode ser responsável, assunto, chave da fila) e `src/application/use-cases/daily-responsibles.ts` (a resposta da
+  seção e a conferência do comando).
+- **Rota:** `GET/POST /api/work-settings/diario-responsaveis`. Fica fora de `/api/diario`, que é do módulo 3.4,
+  porque as Configurações da obra são abertas a todos que têm a obra. Repositório em
+  `src/infrastructure/repositories/supabase/daily-responsible-repository.ts`; o calendário da obra vem de
+  `loadLobCalendar` (`lob-repository.ts`).
+- **Agendador:** `src/infrastructure/daily-reminder-scheduler.ts`, iniciado por `src/instrumentation.ts` como os
+  outros: só em produção, a cada 5 minutos, e só age nas horas das 10h e das 15h. **Servidor sem nenhuma conta do
+  Sienge não faz nada** (a homologação usa o mesmo banco; sem isso mandaria o e-mail com o endereço dela). O e-mail é
+  montado em `src/infrastructure/email/daily-reminder-email.ts`.
+- **Claudia:** ferramenta nova `consultar_diario` (`src/application/use-cases/agent-daily-report.ts`), com os
+  responsáveis de cada obra e a situação do diário de hoje e dos 7 dias anteriores; manual atualizado na seção
+  `diario-responsaveis-lembrete` e nas de Configurações, Dashboard geral, Dashboard da obra e da própria Claudia.
+- **Sem variável nova** no servidor.
+
+**Diferenças em relação ao modelo:** o aviso de obra sem Sienge leva a "Orçamento do Sienge" (`#sienge-title`), que é
+onde a ligação se faz na tela; a tabela não mostra o e-mail embaixo de cada nome (só nome e perfil); o perfil sai pelo
+tipo de usuário (Administrador, Engenheiro, Consulta...). **Limite dos dashboards:** obra sem nenhum diário no período
+filtrado não tem bloco de diário, e por isso não mostra os responsáveis no Dashboard geral nem no da obra; a Claudia
+responde por ela mesmo assim.
+
+### Validação
+
+- Testes novos: `tests/daily-reminder.test.ts` (7), `tests/daily-reminder-scheduler.test.ts` (15),
+  `tests/daily-reminder-email.test.ts` (8), `tests/daily-responsibles.test.ts` (17) e
+  `tests/agent-daily-report.test.ts` (6), além dos testes da Claudia, dos dashboards e da exclusão de obra
+  (`tests/delete-work.test.ts` confere que os responsáveis saem com a obra).
+- Sequência da CI completa no ramo: `verify:portal-kit`, `typecheck`, `lint` (0 erros), `format:check`, `npm test`
+  (3030 de 3030), `validate:migrations`, `build` e `CI=1 npm run test:e2e` (12 de 12).
+- Tela no navegador com dados simulados (Supabase falso e as rotas respondidas pelo domínio real), em 1440 px e
+  390 px: a seção aparece depois do Sienge; ligar uma pessoa grava e mostra quem marcou e quando, e o contador sobe;
+  quem não tem o 3.4 ou é Consulta fica apagado com o motivo; obra sem Sienge mostra o aviso e trava as marcações;
+  perfil Consulta vê a nota e os botões travados; tabela indisponível (sem a 0082) mostra o aviso; em feriado a
+  linha "Hoje" some. No alto do Diário aparecem "Responsáveis: ... · lembrete às 10h e às 15h · mudar em
+  Configurações" e a variante "Ninguém recebe o lembrete do diário". Em 390 px a tabela rola na horizontal.
+- **Não conferido:** tela logada com o banco real e o e-mail real na caixa (dependem da publicação).
+
+### Pendências
+
+- [x] Aplicar a 0082 no `takt-hub` (feito em 20/12/2026, com o OK do usuário).
+- [ ] Marcar os responsáveis de cada obra (tarefa das equipes, na tela).
+- [ ] Conferir o primeiro lembrete real das 10h e das 15h.
+
 ## Empresa sem ligação com o Sienge: sugerir, avisar e confirmar, com o coringa (14/12/2026)
 
 **Situação:** publicado como **V1.35.1** em 15/12/2026, no ar em `1063f4853e17` junto com a V1.36.1 (custos, de

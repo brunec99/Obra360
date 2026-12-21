@@ -196,6 +196,9 @@ estivessem lá, porque os indiretos gastam por mês bem menos que o orçado. A c
 - Por isso **não foi somado**. Somar levaria custo de incorporação, sem orçado, para dentro dos indiretos da obra.
 - Os indiretos seguem abaixo do orçado por mês. A explicação provável é que a equipe própria seja paga fora do
   Sienge da Dreamis, mas isso não foi conferido.
+- **Decisão do usuário (20/12/2026): fica fora.** O controle de custos olha só a obra (empreendimento 1). Não haverá
+  bloco "Incorporação". O código já lê só o empreendimento da obra (`readCostReading` com o `buildingId` ligado à
+  obra), e nada mudou nele.
 
 ## Visão "Por linha do orçamento" (V1.40.1, 19/12/2026)
 
@@ -272,8 +275,8 @@ quatro colunas: tendência por linha, % físico executado, % financeiro realizad
 
 - [x] Aprovação do modelo da tela (19/12/2026).
 - [x] Ligação nova do Tauá aprovada e gravada (19/12/2026), com o DARF e o polimento.
-- [x] Empreendimento 6 do Sienge da Dreamis, "(TAUÁ) - ADM": conferido em 19/12/2026 e **não somado** (ver "Achado:
-      empreendimento 6" abaixo).
+- [x] Empreendimento 6 do Sienge da Dreamis, "(TAUÁ) - ADM": conferido em 19/12/2026 e **não somado**; em 20/12/2026
+      o usuário decidiu que fica fora de vez, sem bloco "Incorporação" (ver "Achado: empreendimento 6" acima).
 - [x] Migração 0081 aplicada no `takt-hub` em 19/12/2026 (tabela, RLS e grant conferidos no catálogo).
 - [x] Módulo `custos` liberado a Antoni, Gustavo e Alice (Takt, só o Tauá) em 19/12/2026.
 - [ ] Liberar ao Gabriel da Takt, que ainda não tem perfil: ele precisa entrar uma vez pelo Portal.

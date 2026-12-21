@@ -7,12 +7,23 @@ import {
   buildChecklistBlock,
   buildCostBlock,
   buildDailyBlock,
+  buildDailyResponsibles,
   buildHeadcountBlock,
   buildLobBlock,
   buildProductionBlock,
   buildRestrictionsBlock,
+  dailyMarksByWork,
+  type DailyResponsibleMark,
+  type DailyResponsiblePerson,
 } from '../../../modules/dashboard/extras/blocks';
-import type { DashboardExtrasResponse, ExtrasCell, ExtrasKey, ExtrasRange, WorkExtras } from '../../../modules/dashboard/extras/types';
+import type {
+  DailyResponsiblesBlock,
+  DashboardExtrasResponse,
+  ExtrasCell,
+  ExtrasKey,
+  ExtrasRange,
+  WorkExtras,
+} from '../../../modules/dashboard/extras/types';
 import { buildSafetyBlock } from '../../../modules/dashboard/portfolio/safety';
 import { buildPresenceBlock } from '../../../modules/dashboard/presence-panel';
 import {
@@ -25,7 +36,8 @@ import { logRouteError } from '../../log';
 import { ChecklistUnavailableError, loadChecklist } from './checklist-repository';
 import { CostControlUnavailableError, loadLatestReading } from './cost-control-repository';
 import { listLatestCostSnapshots } from './cost-portfolio';
-import { DailyReportUnavailableError, loadDailyRange, loadSiengeBuildingId } from './daily-report-repository';
+import { DailyReportUnavailableError, loadDailyRange, loadSiengeLink } from './daily-report-repository';
+import { DailyResponsiblesUnavailableError, loadAllDailyResponsibles, loadPeopleByIds } from './daily-responsible-repository';
 import { HeadcountUnavailableError, loadHeadcountRange } from './headcount-repository';
 import { loadLobWithCosts, LobUnavailableError } from './lob-repository';
 import { listPeople, loadPendingCards, PendingUnavailableError } from './pending-repository';
@@ -53,7 +65,11 @@ import { listStockEntriesForWorks, StockEntryUnavailableError } from './stock-en
  * 19/12/2026: o Controle de custos (2.1, `costControl`), só para quem tem o módulo `custos`. As fotos de todas as obras
  * vêm em duas consultas leves (`listLatestCostSnapshots`, sem a leitura inteira do Sienge); com `costControlLive` (a
  * aba 0) e o período chegando a hoje, a célula é montada na hora como a tela 2.1, com a Linha de Balanço já lida para
- * o IDP e a última leitura do Sienge. Obra sem foto até o fim do período: célula `absent`. */
+ * o IDP e a última leitura do Sienge. Obra sem foto até o fim do período: célula `absent`.
+ *
+ * 20/12/2026: os responsáveis pelo Diário de Obra (migração 0082) entram no bloco do diário. As marcações de todas as
+ * obras vêm numa leitura e os perfis delas em outra, uma vez por pedido; a ligação da obra com o Sienge (só a obra
+ * ligada tem lembrete) é a mesma leitura que o custo já fazia, agora feita uma vez por obra para as duas células. */
 
 const ROUTE = 'GET /api/dashboard/extras';
 /** Quantas obras são lidas ao mesmo tempo (cada uma faz até sete leituras em paralelo). Em 01/12/2026, com o
@@ -248,6 +264,35 @@ export async function readDashboardExtras(request: DashboardExtrasRequest): Prom
     if (!read) lobReads.set(workId, (read = loadLobWithCosts(workId)));
     return read;
   };
+  // A ligação da obra com o Sienge, uma leitura por obra para o custo e o diário (20/12/2026).
+  const links = new Map<string, ReturnType<typeof loadSiengeLink>>();
+  const linkOf = (workId: string) => {
+    let read = links.get(workId);
+    if (!read) links.set(workId, (read = loadSiengeLink(workId)));
+    return read;
+  };
+  // Responsáveis pelo Diário de Obra (20/12/2026): as marcações de todas as obras numa leitura e os perfis delas em
+  // outra, lidas na primeira célula do diário que pedir. Sem a tabela (0082) ou com falha, nenhuma obra sai com
+  // responsáveis (o quadro não fala deles) e o resto do diário segue normal; só a falha vai para o log, sem nomes.
+  type ResponsiblesRead = { marks: Map<string, DailyResponsibleMark[]>; people: Map<string, DailyResponsiblePerson> } | null;
+  let responsiblesRead: Promise<ResponsiblesRead> | undefined;
+  const readResponsibles = async (): Promise<ResponsiblesRead> => {
+    try {
+      const marks = dailyMarksByWork(await loadAllDailyResponsibles(), workIds);
+      const people = await loadPeopleByIds([...marks.values()].flat().map(mark => mark.profileId));
+      return { marks, people: new Map(people.map(person => [person.id, person])) };
+    } catch (cause) {
+      if (!(cause instanceof DailyResponsiblesUnavailableError)) logRouteError(label, cause, { actorId, part: 'dailyResponsibles' });
+      return null;
+    }
+  };
+  const responsiblesOf = async (workId: string): Promise<DailyResponsiblesBlock | undefined> => {
+    const read = await (responsiblesRead ??= readResponsibles());
+    if (!read) return undefined;
+    // Sem a ligação lida, os nomes saem e o aviso "sem responsável" não (não se sabe se a obra tem lembrete).
+    const link = await linkOf(workId).catch(() => null);
+    return buildDailyResponsibles(workId, read.marks.get(workId) ?? [], read.people, link ? link.buildingId !== null : null);
+  };
   // Controle de custos (19/12/2026): as fotos de todas as obras numa leitura só, até o fim do período (ou hoje), lidas
   // na primeira célula que pedir. A falha (ou a migração 0081 ausente) chega a cada célula pelo `readCell`.
   const costUntil = range.end < range.today ? range.end : range.today;
@@ -301,20 +346,21 @@ export async function readDashboardExtras(request: DashboardExtrasRequest): Prom
       }),
       cell('lob', workId, LobUnavailableError, async () => buildLobBlock((await readLob()).data, range)),
       cell('cost', workId, CostUnavailableError, async () => {
-        const [data, buildingId] = await Promise.all([readLobWithCosts(), loadSiengeBuildingId(workId)]);
-        return buildCostBlock(data, range, { siengeLinked: buildingId !== null, money });
+        const [data, link] = await Promise.all([readLobWithCosts(), linkOf(workId)]);
+        return buildCostBlock(data, range, { siengeLinked: link.buildingId !== null, money });
       }),
       cell('checklist', workId, ChecklistUnavailableError, async () =>
         buildChecklistBlock(await loadChecklist(workId, checklistSince), range),
       ),
       cell('daily', workId, DailyReportUnavailableError, async () => {
         // Desde 14/12/2026, a mão de obra como foi ao Sienge (a foto do envio vem na mesma leitura) e as empresas da
-        // obra sem ligação: a contagem é só informação e nunca derruba a célula.
-        const [{ reports, photos, lastDay, lastSentDay, sentCrews }, unlinkedCompanies] = await Promise.all([
+        // obra sem ligação: a contagem é só informação e nunca derruba a célula. Os responsáveis (20/12/2026) também não.
+        const [{ reports, photos, lastDay, lastSentDay, sentCrews }, unlinkedCompanies, responsibles] = await Promise.all([
           loadDailyRange(workId, range.start, range.end),
           countUnlinkedForWork(workId).catch(() => null),
+          responsiblesOf(workId).catch(() => undefined),
         ]);
-        return buildDailyBlock(reports, photos, range, { lastDay, lastSentDay, sentCrews, unlinkedCompanies });
+        return buildDailyBlock(reports, photos, range, { lastDay, lastSentDay, sentCrews, unlinkedCompanies, responsibles });
       }),
       cell('presence', workId, PresenceDashboardUnavailableError, async () =>
         buildPresenceBlock(await loadPresenceRange(workId, range.start, range.end), range),

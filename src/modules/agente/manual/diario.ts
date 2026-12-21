@@ -3,7 +3,10 @@ import type { ManualSection } from './types';
 /** Manual da aba 3.4, Diário de Obra (24/11/2026): o diário do dia, preenchido no Obra 360 e enviado ao
  * Sienge por botão. Escrito a partir do contrato do módulo (`domain/daily-report.ts`) e do modelo aprovado
  * pelo usuário, no mesmo dia em que a tela foi escrita: os nomes dos botões precisam ser conferidos com a
- * tela publicada. A última seção diz o que ainda não está liberado; atualize-a quando a situação mudar. */
+ * tela publicada. A última seção diz o que ainda não está liberado; atualize-a quando a situação mudar.
+ * 20/12/2026: a seção dos responsáveis pelo diário e do lembrete por e-mail das 10h e das 15h
+ * (`diario-responsaveis-lembrete`), escrita a partir das 11 regras do modelo aprovado ("Aprovado"), de
+ * `domain/daily-reminder.ts` e dos textos da seção das Configurações e do alto do diário. */
 export const sections: ManualSection[] = [
   {
     id: 'diario-visao-geral',
@@ -54,7 +57,7 @@ O sistema nunca manda o diário ao Sienge por conta própria. O que se preenche 
 
 O módulo foi criado em 24/11/2026. Enquanto o banco de dados não estiver preparado para ele, a tela avisa que o diário está indisponível e as outras abas seguem normais. Quem resolve é o administrador do sistema.
 
-A assistente ainda não lê nem preenche o diário: ela explica a tela por este manual.`,
+A assistente não preenche nem envia o diário. Desde 20/12/2026 ela diz quem é responsável pelo diário de cada obra e se o diário de hoje saiu (seção "Diário de Obra: responsáveis e lembrete por e-mail das 10h e das 15h"); os números do diário num período ela lê nos dashboards.`,
   },
   {
     id: 'diario-preencher',
@@ -248,6 +251,71 @@ Só o administrador exclui e reabre. A única coisa que entra num diário enviad
 ### Excluir um rascunho
 
 Um diário que ainda é rascunho pode ser excluído por quem preenche; as fotos dele vão junto. A mão de obra do dia pertence ao histograma (aba 3.2): corrige-se na lista de presença do dia, copiando de novo.`,
+  },
+  {
+    id: 'diario-responsaveis-lembrete',
+    title: 'Diário de Obra: responsáveis e lembrete por e-mail das 10h e das 15h',
+    summary:
+      'Quem pode ser responsável, onde marcar (Configurações da obra), lembrete das 10h e 15h: dias, quatro situações e onde aparece.',
+    keywords: [
+      'responsável pelo diário',
+      'responsáveis pelo diário de obra',
+      'lembrete do diário',
+      'e-mail do diário',
+      'lembrete das 10h',
+      'lembrete das 15h',
+      'quem recebe o lembrete',
+      'marcar responsável pelo diário',
+      'desmarcar responsável',
+      'ninguém recebe o lembrete',
+      'não recebi o lembrete',
+      'o diário de hoje saiu',
+      'lembrete por e-mail',
+    ],
+    screen: 'diario',
+    body: `## Para que serve
+
+Desde 20/12/2026, cada obra pode ter **responsáveis pelo Diário de Obra**: as pessoas que recebem por e-mail um **lembrete às 10h e às 15h** (horário de Brasília) dizendo se o diário do dia já foi enviado ao Sienge. Pode haver mais de um responsável por obra, e a mesma pessoa pode ser responsável em várias obras.
+
+## Onde se marca e quem marca
+
+- Em **Configurações da obra**, seção **"Responsáveis pelo Diário de Obra"**, logo depois do empreendimento do Sienge.
+- A lista traz todas as pessoas com acesso à obra. O botão de cada uma (**"Responsável"** / **"Não é responsável"**) grava na hora; a coluna **"Marcado por"** diz quem marcou e quando.
+- Marca e desmarca quem tem a obra e não é **Consulta** (a mesma regra dos Locais da obra). O Consulta só vê a lista.
+- Só pode ser responsável quem pode enviar o diário: tem o **Diário de Obra (3.4)** liberado e não é Consulta. As outras pessoas aparecem apagadas, com o motivo ("Não pode enviar o diário: perfil de consulta", "Sem o Diário de Obra (3.4) liberado"). Quem já estava marcado e perdeu a obra ou o módulo deixa de receber e aparece com o motivo, para alguém desmarcar.
+- No rodapé: quantos responsáveis a obra tem, os dias do lembrete e a linha "Hoje" (por exemplo "Hoje: 10h entregue a 2 pessoas · 15h ainda não saiu").
+
+## Quando o lembrete sai
+
+- Às **10h** e às **15h** de Brasília, só nos **dias de trabalho da obra**: os dias da semana do calendário da obra (aba 1.1; padrão segunda a sexta; se a obra trabalha sábado, sábado entra), menos os dias sem trabalho cadastrados nele e os **feriados nacionais**.
+- O e-mail sai **sempre**, enviado o diário ou não, e o **assunto já diz o resultado**: "Diário de Obra de hoje (21/12): Blentt enviado", "… tudo enviado" ou "… 2 obras sem envio".
+- **Um e-mail por pessoa e por horário**: quem é responsável em mais de uma obra recebe um e-mail só, com todas elas. Obra **inativa** fica de fora.
+- **Obra sem ligação com o Sienge não tem lembrete**, porque o envio do diário está bloqueado nela; a seção mostra o aviso e o botão desligado.
+- Se o servidor estiver fora do ar na hora, ele tenta até 10h59 (e até 15h59). Passou disso, aquele lembrete não sai, para não chegar atrasado. Nunca saem dois iguais no mesmo dia.
+- Remetente: **"ATR · Obra 360 (não responda)"**, a mesma caixa dos outros avisos do sistema.
+
+## O que o e-mail diz
+
+Os dois e-mails falam do **diário de hoje**, numa das quatro situações:
+
+- **enviado** ao Sienge, com a hora, quem enviou e o número no Sienge;
+- **rascunho** salvo e não enviado;
+- **não começado**;
+- **envio recusado pelo Sienge**, com a mensagem do Sienge.
+
+Embaixo, os dois listam os **dias de trabalho dos últimos 7 dias** que ficaram sem diário enviado, com o link de cada um: assim um diário de ontem esquecido aparece às 10h.
+
+## Onde mais aparece
+
+- No alto do **Diário de Obra (3.4)**, para todos da obra: "Responsáveis: … · lembrete às 10h e às 15h · mudar em Configurações". Na obra ligada ao Sienge sem ninguém marcado: "Ninguém recebe o lembrete do diário. Marque um responsável em Configurações da obra."
+- No **Dashboard da obra (aba 0)** e no PDF dele, o quadro 3.4 traz "Responsáveis: …" ou o aviso "Sem responsável".
+- No **Dashboard geral** e no PDF dele, a coluna **"Responsáveis"** na tabela do Diário de Obra por obra e o aviso **"sem responsável"** na obra ligada ao Sienge em que ninguém recebe o lembrete. Nos dashboards os responsáveis são os de hoje, não os do período escolhido.
+- A assistente responde quem é responsável e se o diário de hoje saiu, numa obra ou em todas. Ela só lê: marcar e desmarcar é na seção das Configurações.
+
+## Dúvidas comuns
+
+- **"Não recebi o lembrete."** Confira se você está marcado na obra, se tem o Diário de Obra liberado e não é Consulta, se a obra está ativa e ligada ao Sienge e se hoje é dia de trabalho no calendário dela. Olhe também a caixa de spam.
+- **"A seção diz que está indisponível."** O banco ainda não recebeu a atualização dos responsáveis: nenhum lembrete sai e o Diário de Obra segue normal. Quem resolve é o administrador do sistema. Enquanto isso, os dashboards não falam de responsável.`,
   },
   {
     id: 'diario-ligacoes-sienge',

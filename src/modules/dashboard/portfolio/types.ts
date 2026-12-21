@@ -347,6 +347,9 @@ export interface PortfolioTotals {
      * envio e pessoas·dia na lista, ao Sienge, no coringa e de fora; empresas sem ligação agora, somando as obras cuja
      * contagem se sabe (`unlinkedKnown`), e em quantas obras há alguma (`unlinkedWorks`). */
     crew: PortfolioDailyCrewTotals;
+    /** Responsáveis pelo diário (20/12/2026): em quantas obras com o bloco se sabe quem é responsável (zero = banco sem a
+     * migração 0082, e o quadro não fala de responsável) e as obras ligadas ao Sienge em que ninguém recebe o lembrete. */
+    responsibles: { known: number; without: PortfolioWork[] };
   };
 }
 

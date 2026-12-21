@@ -29,6 +29,7 @@ import type { LobData } from '../src/domain/lob';
 import type { SafetyData } from '../src/domain/safety';
 import type { TerminalityData } from '../src/domain/terminality';
 import type { FvsRead, FvsRequest } from '../src/domain/fvs';
+import type { DailyRead } from '../src/application/use-cases/agent-daily-report';
 import { TODAY, WEEK_ONE, fixture, longTermPlan, stamp } from './fixtures/agent-planning';
 
 /** Claudia geral (08/11/2026): a despachante das ferramentas que atravessam obras, com um carregador falso. A obra
@@ -324,6 +325,8 @@ test('GLOBAL_TOOL_SPECS: as sete ferramentas da obra com `obra`, as novas e as d
       'consultar_lista_presenca',
       // 19/12/2026: o controle de custos (aba 2.1), só para quem tem o módulo `custos`.
       'consultar_custos',
+      // 20/12/2026: o Diário de Obra como o lembrete das 10h e das 15h o vê (responsáveis e o diário de hoje).
+      'consultar_diario',
       // 15/12/2026: o cronograma de suprimentos (aba Suprimentos do Dashboard geral), no lugar de
       // listar_compras_previstas, da central de compras de 09/12/2026.
       'consultar_suprimentos',
@@ -808,6 +811,92 @@ test('consultar_configuracoes_obra: situação, semana 1 e atual, local, equipes
   assert.ok(partial.result.includes('semana atual: 43'));
   assert.ok(partial.result.includes('- Local (cidade/endereço): não informado.'));
   assert.ok(partial.result.includes('- Locais da obra: não foi possível ler agora.'));
+});
+
+test('consultar_configuracoes_obra com o Diário de Obra (20/12/2026): a linha dos responsáveis que recebem o lembrete', async () => {
+  const daily =
+    (over: Partial<DailyRead>): AgentDataLoader['daily'] =>
+    async () => ({
+      siengeLinked: true,
+      responsibles: [
+        { name: 'Caio Souza', block: null },
+        { name: 'Dora Melo', block: 'consulta' },
+        { name: 'Ana Lima', block: null },
+      ],
+      reports: [],
+      ...over,
+    });
+  const lastLine = async (loader: AgentDataLoader) =>
+    (await runGlobalTool('consultar_configuracoes_obra', { obra: 'OB1' }, gctx({ loader }))).result.split('\n').at(-1);
+  assert.equal(
+    await lastLine(fakeLoader({ daily: daily({}) }).loader),
+    '- Responsáveis pelo Diário de Obra (recebem o lembrete das 10h e das 15h): Caio Souza, Ana Lima.',
+  );
+  assert.equal(
+    await lastLine(fakeLoader({ daily: daily({ responsibles: [{ name: 'Dora Melo', block: 'consulta' }] }) }).loader),
+    '- Responsáveis pelo Diário de Obra: nenhum (ninguém recebe o lembrete das 10h e das 15h).',
+  );
+  assert.equal(
+    await lastLine(fakeLoader({ daily: daily({ siengeLinked: false, responsibles: [] }) }).loader),
+    '- Responsáveis pelo Diário de Obra: nenhum; a obra não está ligada ao Sienge, então não há lembrete.',
+  );
+  // Sem a lista (migração 0082 não aplicada), sem o módulo ou com falha na leitura: a linha some e o resto sai igual.
+  const locals = '- Locais da obra (2, de baixo para cima): Térreo, 1º pavimento.';
+  assert.equal(await lastLine(fakeLoader({ daily: daily({ responsibles: null }) }).loader), locals);
+  assert.equal(await lastLine(fakeLoader({ daily: async () => null }).loader), locals);
+  const errors: unknown[] = [];
+  const failed = await runGlobalTool(
+    'consultar_configuracoes_obra',
+    { obra: 'OB1' },
+    gctx({
+      loader: fakeLoader({ daily: () => Promise.reject(new Error('sem rede')) }).loader,
+      onError: (_cause, info) => errors.push(info),
+    }),
+  );
+  assert.equal(failed.error, undefined);
+  assert.equal(failed.result.split('\n').at(-1), locals);
+  assert.equal(errors.length, 1);
+});
+
+test('consultar_diario (20/12/2026): uma obra, "todas" com a obra inativa fora do lembrete, e sem o carregador', async () => {
+  const read = (siengeLinked = true): DailyRead => ({
+    siengeLinked,
+    responsibles: [{ name: 'Ana Lima', block: null }],
+    reports: [],
+  });
+  const { loader, calls } = fakeLoader({ daily: async id => (id === 'w5' ? null : read(id !== 'w4')) });
+  const one = await runGlobalTool('consultar_diario', { obra: 'MZN' }, gctx({ loader }));
+  assert.equal(one.consulted, 'Diário de Obra · Mozine');
+  assert.deepEqual(one.workIds, ['w2']);
+  assert.ok(one.result.startsWith('Obra Mozine (MZN). Diário de Obra (aba 3.4) em 27/10/2026:'), one.result);
+  assert.ok(one.result.includes('- Diário de hoje: não começado (nenhum diário de hoje no Obra 360).'));
+  assert.ok(one.result.includes('- Responsáveis que recebem o lembrete das 10h e das 15h: Ana Lima.'));
+  assert.deepEqual(
+    calls.filter(c => c.method === 'daily').map(c => c.args[0]),
+    ['w2'],
+  );
+
+  const all = await runGlobalTool('consultar_diario', { obra: 'todas' }, gctx({ loader }));
+  assert.equal(all.consulted, 'Diário de Obra · todas as obras');
+  assert.deepEqual(all.workIds, ['w1', 'w2', 'w3', 'w4']);
+  const out = all.result.split('\n');
+  assert.equal(out[0], 'Diário de Obra em 27/10/2026, 4 obras:');
+  // Tauá (w3) está inativa na lista de obras: a despachante passa isso ao relatório.
+  assert.ok(
+    out.some(line => line.startsWith('- Tauá: hoje não começado; obra inativa (sem lembrete);')),
+    all.result,
+  );
+  assert.ok(
+    out.some(line => line.startsWith('- Brizz Sul: hoje não começado; sem ligação com o Sienge (sem lembrete);')),
+    all.result,
+  );
+  assert.ok(out.includes('Obras ativas ligadas ao Sienge: 2; diário de hoje enviado em 0.'), all.result);
+  assert.equal(out.at(-1), 'Sem o Diário de Obra disponível no sistema: Brizz Norte.');
+
+  // Carregador sem `daily` (testes antigos e o smoke): indisponível, sem erro.
+  const without = await runGlobalTool('consultar_diario', { obra: 'OB1' }, gctx());
+  assert.equal(without.error, undefined);
+  assert.equal(without.result, 'Obra Residencial Horizonte (OB1). Diário de Obra ainda não está disponível no sistema.');
 });
 
 // ─── Terminalidade e segurança ──────────────────────────────────────────────────

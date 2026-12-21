@@ -10,6 +10,7 @@ import type {
   DailySendResult,
 } from '@/domain/daily-report';
 import type { SiengeUserCheck } from '@/domain/sienge-daily-report';
+import type { DiaryResponsibles } from '@/modules/configuracoes/daily-responsibles-view';
 
 /** Cliente do Diário de Obra (3.4), 24/11/2026. A tela só fala com `/api/diario/*`: a credencial do Sienge
  * fica no servidor. Leitura do dia, comandos, URL assinada das fotos (como na terminalidade) e as três
@@ -65,9 +66,48 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 const post = <T>(url: string, body: unknown, method: 'POST' | 'DELETE' = 'POST') =>
   request<T>(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
+/** A resposta de GET /api/diario com o campo opcional de 20/12/2026: quem recebe o lembrete do diário. Servidor antigo
+ * não manda; o aparelho (`offline-store.ts`) não guarda, porque o dia guardado só leva o que `dayFromResponse` copia. */
+export type DiaryResponse = DailyReportResponse & { responsibles?: DiaryResponsibles };
+
+/* Os responsáveis pelo diário, por obra, da última leitura do dia (20/12/2026, regra 10 do modelo). Ficam aqui, fora do
+ * dia guardado no aparelho, de propósito: o alto da aba 3.4 (`diary-overview.tsx`) mostra a linha sem depender da
+ * data aberta no editor nem do formato do dia guardado; aberto sem sinal, sem leitura nesta sessão, a linha não aparece
+ * (melhor que mostrar o nome de quem já foi desmarcado). */
+let responsiblesByWork: Readonly<Record<string, DiaryResponsibles>> = {};
+const responsiblesListeners = new Set<() => void>();
+function rememberResponsibles(workId: string, value: DiaryResponsibles) {
+  const previous = responsiblesByWork[workId];
+  const same =
+    previous &&
+    previous.available === value.available &&
+    previous.siengeLinked === value.siengeLinked &&
+    previous.names.join('\n') === value.names.join('\n');
+  if (same) return;
+  responsiblesByWork = { ...responsiblesByWork, [workId]: value };
+  responsiblesListeners.forEach(listener => listener());
+}
+const subscribeResponsibles = (notify: () => void) => {
+  responsiblesListeners.add(notify);
+  return () => {
+    responsiblesListeners.delete(notify);
+  };
+};
+/** Os responsáveis da obra pela última leitura do diário nesta sessão, ou `null` antes dela (ou com servidor antigo). */
+export function useDiaryResponsibles(workId: string): DiaryResponsibles | null {
+  return useSyncExternalStore(
+    subscribeResponsibles,
+    () => responsiblesByWork[workId] ?? null,
+    () => null,
+  );
+}
+
 /** GET /api/diario?workId=&date= */
-export const fetchDiary = (workId: string, date: string) =>
-  request<DailyReportResponse>(`/api/diario?workId=${encodeURIComponent(workId)}&date=${encodeURIComponent(date)}`);
+export async function fetchDiary(workId: string, date: string): Promise<DiaryResponse> {
+  const body = await request<DiaryResponse>(`/api/diario?workId=${encodeURIComponent(workId)}&date=${encodeURIComponent(date)}`);
+  if (body.available && body.responsibles && Array.isArray(body.responsibles.names)) rememberResponsibles(workId, body.responsibles);
+  return body;
+}
 
 /** POST /api/diario/commands?workId= */
 export const sendDiaryCommand = (workId: string, command: DailyReportCommand) =>

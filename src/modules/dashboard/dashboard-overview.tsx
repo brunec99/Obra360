@@ -34,7 +34,15 @@ import { WagonsPanel } from './panels/wagons';
 import { MediumTermPanel } from './panels/medium-term';
 import { ShortTermPanel } from './panels/short-term';
 import { TerminalityPanel } from './panels/terminality';
-import { blockDurations, coverageValue, idpCurrentText, idpView, periodIn, weightingText } from './extras/extras-summary';
+import {
+  blockDurations,
+  coverageValue,
+  dailyWithoutResponsible,
+  idpCurrentText,
+  idpView,
+  periodIn,
+  weightingText,
+} from './extras/extras-summary';
 import {
   BalancePanel,
   ChecklistPanel,
@@ -229,7 +237,8 @@ function subtitleOf(key: keyof DashboardPanels, panels: DashboardPanels, dash: D
     case 'daily': {
       const d = panels.daily.status === 'ready' ? panels.daily.data : undefined;
       if (!d) return '';
-      return `${periodIn(dash.ref)} (${periodName(dash.ref)}) · ${plural(d.reports, 'diário', 'diários')} · ${d.sent} enviados ao Sienge · ${coverageValue(d.coverage)} dias úteis com diário`;
+      // Desde 20/12/2026, o aviso da obra ligada ao Sienge em que ninguém recebe o lembrete do diário.
+      return `${periodIn(dash.ref)} (${periodName(dash.ref)}) · ${plural(d.reports, 'diário', 'diários')} · ${d.sent} enviados ao Sienge · ${coverageValue(d.coverage)} dias úteis com diário${dailyWithoutResponsible(d.responsibles) ? ' · sem responsável pelo lembrete' : ''}`;
     }
     case 'safety': {
       const d = panels.safety.status === 'ready' ? panels.safety.data : undefined;

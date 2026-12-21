@@ -1,7 +1,8 @@
 import type { PlanningData, User } from '../../domain/entities';
 import type { LongTermPlanDocument } from '../../domain/long-term-plan';
 import { buildBriefing, type AgentBriefing, type BriefingLevel } from '../../domain/agent-briefing';
-import { startOfWeek } from '../../domain/validation';
+import { addDays, startOfWeek } from '../../domain/validation';
+import { DAILY_REMINDER_LOOKBACK_DAYS, dailyResponsibleBlock } from '../../domain/daily-reminder';
 import { hasSectionAccess } from '../../application/module-access';
 import { scopePlanning, slimForModules } from '../../application/use-cases/scope-planning';
 import { getPlanning, type Planning } from '../../application/use-cases/get-planning';
@@ -13,14 +14,20 @@ import { SupabasePlanningRepository } from '../repositories/supabase/planning-re
 import { getServiceClient } from '../repositories/supabase/client';
 import { loadTerminality, TerminalityUnavailableError } from '../repositories/supabase/terminality-repository';
 import { loadSafety, SafetyUnavailableError } from '../repositories/supabase/safety-repository';
-import { loadLob, LobUnavailableError } from '../repositories/supabase/lob-repository';
+import { loadLob, loadLobCalendar, LobUnavailableError } from '../repositories/supabase/lob-repository';
 import { listLobHistory } from '../repositories/supabase/lob-history-repository';
 import { StockUnavailableError } from '../repositories/supabase/stock-repository';
 import { readStock } from '../integrations/sienge/stock-read';
 import { listStockEntriesForWorks, StockEntryUnavailableError } from '../repositories/supabase/stock-entry-repository';
 import type { StockEntriesState } from '../../application/use-cases/agent-module-reports';
 import { stockEntrySince, stockEntryWindow } from '../../domain/stock-entry-report';
-import { loadSiengeLink } from '../repositories/supabase/daily-report-repository';
+import { DailyReportUnavailableError, loadDailyRange, loadSiengeLink } from '../repositories/supabase/daily-report-repository';
+import {
+  DailyResponsiblesUnavailableError,
+  loadDailyResponsibles,
+  loadPeopleByIds,
+} from '../repositories/supabase/daily-responsible-repository';
+import type { DailyRead } from '../../application/use-cases/agent-daily-report';
 import { atrSiengeBuildingId } from '../../domain/sienge-account';
 import { createFvsReader } from '../integrations/fvs/client';
 import type { FvsRequest } from '../../domain/fvs';
@@ -273,6 +280,52 @@ export function createAgentDataLoader(access: LoaderAccess): AgentDataLoader {
         if (cause instanceof CostControlUnavailableError || cause instanceof LobUnavailableError) return null;
         throw cause;
       }
+    }),
+    // Diário de Obra (aba 3.4, 20/12/2026, `consultar_diario`): o que o lembrete das 10h e das 15h olha. Os diários de
+    // hoje e dos 7 dias antes (a mesma leitura por intervalo dos dashboards), os responsáveis da obra (migração 0082),
+    // a ligação com o Sienge e o calendário de dias úteis da aba 1.1, e numa leitura só os perfis de quem está marcado,
+    // de quem gravou e de quem enviou (os nomes vão só para o texto, nunca para o log). Só para quem tem o Diário de
+    // Obra, como a rota da aba; sem a 0059, `null`; sem a 0082, `responsibles: null` e o resto sai normal; sem o
+    // calendário gravado (ou sem a 0056), segunda a sexta.
+    daily: memo(async (workId: string): Promise<DailyRead | null> => {
+      guard(workId);
+      if (!hasSectionAccess('diario', { developer, modules })) return null;
+      const [range, link, marks, calendar] = await Promise.all([
+        orUnavailable(() => loadDailyRange(workId, addDays(today, -DAILY_REMINDER_LOOKBACK_DAYS), today), DailyReportUnavailableError),
+        loadSiengeLink(workId),
+        orUnavailable(() => loadDailyResponsibles(workId), DailyResponsiblesUnavailableError),
+        loadLobCalendar(workId).catch(() => undefined),
+      ]);
+      if (!range) return null;
+      const people = new Map(
+        (
+          await loadPeopleByIds([
+            ...(marks ?? []).map(mark => mark.profileId),
+            ...range.reports.flatMap(report => [report.updatedBy, report.sentBy ?? '']),
+          ])
+        ).map(person => [person.id, person]),
+      );
+      const nameOf = (id: string | null) => (id ? (people.get(id)?.name ?? '') : '');
+      return {
+        siengeLinked: link.buildingId !== null,
+        responsibles: marks
+          ? marks.flatMap(mark => {
+              const person = people.get(mark.profileId);
+              return person ? [{ name: person.name, block: dailyResponsibleBlock(person, workId) }] : [];
+            })
+          : null,
+        ...(calendar ? { calendar } : {}),
+        reports: range.reports.map(report => ({
+          date: report.date,
+          status: report.status,
+          lastError: report.lastError,
+          updatedAt: report.updatedAt,
+          updatedByName: nameOf(report.updatedBy),
+          sentAt: report.sentAt,
+          sentByName: nameOf(report.sentBy),
+          siengeId: report.siengeId,
+        })),
+      };
     }),
     supply: () => supplyOf(''),
     workSettings: async (workId: string) => {

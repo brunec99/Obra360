@@ -54,6 +54,7 @@ import {
 import { FVS_TOOL_SPEC, fvsReport, parseFvsInput, type FvsNcPlanning } from './agent-fvs-report';
 import { parsePresenceInput, PRESENCE_TOOL_SPEC, presenceReport, type PresenceInput, type PresenceRead } from './agent-presence-report';
 import { COST_TOOL_SPEC, costReport, type CostRead } from './agent-cost-report';
+import { DAILY_TOOL_SPEC, dailyReport, type DailyRead } from './agent-daily-report';
 import { parseSupplyInput, SUPPLY_TOOL_SPEC, supplyReport } from './agent-supply-report';
 import type { SupplyPortfolioResponse } from '../../domain/supply';
 import type { LobHistoryItem } from './lob-history';
@@ -121,6 +122,11 @@ export interface AgentDataLoader {
    * Sienge + fotos); null = indisponível (migração 0081 não aplicada) ou módulo `custos` não liberado à pessoa naquela
    * obra. Opcional: sem ele (carregadores de teste e do smoke), `consultar_custos` responde que não está disponível. */
   costControl?: (workId: string) => Promise<CostRead | null>;
+  /** Diário de Obra (aba 3.4, 20/12/2026) como o lembrete das 10h e das 15h o vê: responsáveis, ligação com o Sienge,
+   * calendário da obra e os diários de hoje e dos 7 dias antes; null = indisponível (migração 0059 não aplicada) ou
+   * Diário de Obra não liberado à pessoa. Opcional: sem ele (carregadores de teste e do smoke), `consultar_diario`
+   * responde que não está disponível e `consultar_configuracoes_obra` sai sem a linha dos responsáveis. */
+  daily?: (workId: string) => Promise<DailyRead | null>;
   /** As `limit` alterações mais recentes da Linha de Balanço (25/11/2026), da mais nova para a mais antiga; null =
    * histórico indisponível. Opcional: sem ele (carregadores de teste e do smoke), `consultar_lob` não traz o histórico. */
   lobHistory?: (workId: string, limit: number) => Promise<LobHistoryItem[] | null>;
@@ -315,7 +321,7 @@ const VAGOES_FILTERS = ['em_producao', 'atrasados', 'todos'] as const;
 /** O "até 3 obras" da descrição é o `DETAIL_MAX_WORKS` de `portfolio-text.ts` (um teste confere os dois). */
 const PANORAMA_SPEC: AgentToolSpec = {
   name: 'panorama_obras',
-  description: `Compara as obras lado a lado, uma linha por obra, com os mesmos números do Dashboard geral: PPC do curto prazo e posição entre as obras, avanço físico medido × previsto do longo prazo, vagões (takt e restrições vencidas), plano do mês, terminalidade e segurança do trabalho; e os quadros de controles: Linha de Balanço (IDP e, desde 02/12/2026, a duração da linha de base e a do planejamento, em meses; desde 12/12/2026, com linha de base, também o IDP sobre o previsto, real ÷ previsto pelo cronograma atual, ao lado do IDP da linha de base, que segue sendo o principal) e legalização, Quadro de Restrições (cards em aberto e vencidos), histograma de mão de obra (efetivo médio, dias lançados no período e a data do último lançamento), controle de produtividade (dias lançados, produção medida e a data do último lançamento) e checklist de equipamentos (vencidos hoje e não conformidades). Desde 01/12/2026 traz também os pilares Prazo · Custo · Qualidade · SST de cada obra, o Diário de Obra (diários enviados ao Sienge, rascunhos, dias com diário, clima, ocorrências, equipamentos, fotos e, desde 14/12/2026, a mão de obra como foi ao Sienge nos diários enviados: na lista × no Sienge, no coringa e de fora, em pessoas·dia, com as empresas de fora e no coringa, e as empresas sem ligação com o Sienge de cada obra hoje), o custo (orçamento carregado, % apropriado aos pacotes, valor agregado × planejado; reais só para quem não é do papel consulta) e as listas inteiras somando as obras: empresas e funções do histograma, serviços medidos, empreiteiros e serviços a medir da produtividade. É a única ferramenta que lê histograma, produtividade, Diário de Obra, custo, checklist de equipamentos e legalização: use-a também para uma obra só (passe-a em "obras"). Desde 03/12/2026, também a lista de presença do histograma (listas copiadas, dias com lista, presentes, marcas ✅ ⭕ ❌ 🟡, quem trabalhou bloqueado, marcas à mão, listas do grupo e e-mails à SST) de cada obra e somando as obras; os nomes e as listas inteiras saem por consultar_lista_presenca. Desde 10/12/2026, o curto prazo traz também as NCs da FVS programadas no período (linhas levadas pelo painel "NCs da FVS", com Sim e Não) e os empreiteiros ligados ao Hub de cada obra (empresas do cadastro de equipes ligadas ao portal, "N de M"). Desde 19/12/2026, o controle de custos da aba 2.1 (orçado, realizado até a data de corte, comprometido, tendência, desvio, IDC, data de corte, dia da foto e, desde a V1.40.1, quantos itens do orçamento estão acima do orçado; a foto de antes da V1.40.1 não tem essa contagem), da última foto semanal de cada obra até o fim do período, só nas obras em que a pessoa tem a aba 2.1, e a soma das obras; os pacotes, a regra da tendência, os avisos e as linhas do orçamento saem por consultar_custos. Com até 3 obras, cada uma sai com o detalhe: as empresas com mais homens-dia no histograma, os serviços medidos da produtividade, os equipamentos com checklist vencido hoje, os cards do Quadro de Restrições por coluna, por responsável e por etiqueta (MAT, MO, SST, Método) e a entrega contratual × prevista da legalização. Use para perguntas que cruzam obras ("qual obra está pior", "como foram as obras em outubro", "quando cada obra lançou o histograma pela última vez"). Sem escala, vale o personalizado com as ${PANORAMA_DEFAULT_WEEKS} últimas semanas: da segunda-feira de ${PANORAMA_DEFAULT_WEEKS - 1} semanas atrás até hoje.`,
+  description: `Compara as obras lado a lado, uma linha por obra, com os mesmos números do Dashboard geral: PPC do curto prazo e posição entre as obras, avanço físico medido × previsto do longo prazo, vagões (takt e restrições vencidas), plano do mês, terminalidade e segurança do trabalho; e os quadros de controles: Linha de Balanço (IDP e, desde 02/12/2026, a duração da linha de base e a do planejamento, em meses; desde 12/12/2026, com linha de base, também o IDP sobre o previsto, real ÷ previsto pelo cronograma atual, ao lado do IDP da linha de base, que segue sendo o principal) e legalização, Quadro de Restrições (cards em aberto e vencidos), histograma de mão de obra (efetivo médio, dias lançados no período e a data do último lançamento), controle de produtividade (dias lançados, produção medida e a data do último lançamento) e checklist de equipamentos (vencidos hoje e não conformidades). Desde 01/12/2026 traz também os pilares Prazo · Custo · Qualidade · SST de cada obra, o Diário de Obra (diários enviados ao Sienge, rascunhos, dias com diário, clima, ocorrências, equipamentos, fotos e, desde 14/12/2026, a mão de obra como foi ao Sienge nos diários enviados: na lista × no Sienge, no coringa e de fora, em pessoas·dia, com as empresas de fora e no coringa, e as empresas sem ligação com o Sienge de cada obra hoje; desde 20/12/2026, os responsáveis pelo lembrete do diário das 10h e das 15h de cada obra, com "sem responsável" na obra ligada ao Sienge em que ninguém recebe o lembrete, e as obras sem responsável somando as obras; o diário de hoje e os dias sem envio saem por consultar_diario), o custo (orçamento carregado, % apropriado aos pacotes, valor agregado × planejado; reais só para quem não é do papel consulta) e as listas inteiras somando as obras: empresas e funções do histograma, serviços medidos, empreiteiros e serviços a medir da produtividade. É a única ferramenta que lê histograma, produtividade, Diário de Obra, custo, checklist de equipamentos e legalização: use-a também para uma obra só (passe-a em "obras"). Desde 03/12/2026, também a lista de presença do histograma (listas copiadas, dias com lista, presentes, marcas ✅ ⭕ ❌ 🟡, quem trabalhou bloqueado, marcas à mão, listas do grupo e e-mails à SST) de cada obra e somando as obras; os nomes e as listas inteiras saem por consultar_lista_presenca. Desde 10/12/2026, o curto prazo traz também as NCs da FVS programadas no período (linhas levadas pelo painel "NCs da FVS", com Sim e Não) e os empreiteiros ligados ao Hub de cada obra (empresas do cadastro de equipes ligadas ao portal, "N de M"). Desde 19/12/2026, o controle de custos da aba 2.1 (orçado, realizado até a data de corte, comprometido, tendência, desvio, IDC, data de corte, dia da foto e, desde a V1.40.1, quantos itens do orçamento estão acima do orçado; a foto de antes da V1.40.1 não tem essa contagem), da última foto semanal de cada obra até o fim do período, só nas obras em que a pessoa tem a aba 2.1, e a soma das obras; os pacotes, a regra da tendência, os avisos e as linhas do orçamento saem por consultar_custos. Com até 3 obras, cada uma sai com o detalhe: as empresas com mais homens-dia no histograma, os serviços medidos da produtividade, os equipamentos com checklist vencido hoje, os cards do Quadro de Restrições por coluna, por responsável e por etiqueta (MAT, MO, SST, Método) e a entrega contratual × prevista da legalização. Use para perguntas que cruzam obras ("qual obra está pior", "como foram as obras em outubro", "quando cada obra lançou o histograma pela última vez"). Sem escala, vale o personalizado com as ${PANORAMA_DEFAULT_WEEKS} últimas semanas: da segunda-feira de ${PANORAMA_DEFAULT_WEEKS - 1} semanas atrás até hoje.`,
   input_schema: {
     type: 'object',
     properties: {
@@ -372,7 +378,7 @@ const LOB_SPEC: AgentToolSpec = {
 const CONFIG_SPEC: AgentToolSpec = {
   name: 'consultar_configuracoes_obra',
   description:
-    'Configurações da obra: se está ativa, a semana 1 e o número da semana atual, o local (cidade/endereço), as equipes cadastradas (empresa · equipe e capacidade) e os locais da obra, na ordem de baixo para cima.',
+    'Configurações da obra: se está ativa, a semana 1 e o número da semana atual, o local (cidade/endereço), as equipes cadastradas (empresa · equipe e capacidade), os locais da obra, na ordem de baixo para cima, e, desde 20/12/2026, os responsáveis pelo Diário de Obra (quem recebe o lembrete das 10h e das 15h; o diário de hoje e os dias sem envio saem por consultar_diario).',
   input_schema: { type: 'object', properties: { obra: OBRA_INPUT }, additionalProperties: false },
 };
 
@@ -390,6 +396,8 @@ export const GLOBAL_TOOL_SPECS: AgentToolSpec[] = [
   PRESENCE_TOOL_SPEC,
   // Controle de custos (aba 2.1, 19/12/2026): o mesmo dado da tela 2.1, só para quem tem o módulo `custos`.
   COST_TOOL_SPEC,
+  // Diário de Obra (aba 3.4, 20/12/2026): responsáveis pelo lembrete e o diário de hoje, como o e-mail das 10h e das 15h.
+  DAILY_TOOL_SPEC,
   // Cronograma de suprimentos (15/12/2026, no lugar da central de compras de 09/12): o dado da aba Suprimentos do
   // Dashboard geral.
   SUPPLY_TOOL_SPEC,
@@ -859,10 +867,12 @@ async function settingsTool(args: Record<string, unknown>, ctx: GlobalToolContex
   const resolved = resolveWork(args.obra, ctx);
   if ('error' in resolved) return failure(resolved.error);
   const { work } = resolved;
-  const [settings, workCtx, lob] = await Promise.all([
+  const readDaily = ctx.loader.daily;
+  const [settings, workCtx, lob, daily] = await Promise.all([
     attempt(() => ctx.loader.workSettings(work.id), ctx, tool, work.id),
     attempt(() => ctx.loader.workContext(work.id), ctx, tool, work.id),
     attempt(() => ctx.loader.lob(work.id), ctx, tool, work.id),
+    readDaily ? attempt(() => readDaily(work.id), ctx, tool, work.id) : Promise.resolve(undefined),
   ]);
   if (!settings.ok && !workCtx.ok && !lob.ok) return readFailure('as configurações', work);
   const unreadable = 'não foi possível ler agora';
@@ -897,6 +907,19 @@ async function settingsTool(args: Record<string, unknown>, ctx: GlobalToolContex
       locals.length
         ? `- Locais da obra (${locals.length}, de baixo para cima): ${locals.map(l => l.name).join(', ')}.`
         : '- Locais da obra: nenhum cadastrado.',
+    );
+  }
+  // Responsáveis pelo Diário de Obra (20/12/2026): só quando a leitura deu certo e a lista existe; o resto (diário de
+  // hoje, dias sem envio, quem está marcado e não recebe) é de consultar_diario.
+  const responsibles = daily?.ok ? daily.value?.responsibles : undefined;
+  if (daily?.ok && daily.value && responsibles) {
+    const receiving = responsibles.filter(person => !person.block).map(person => person.name.trim() || 'Pessoa sem nome');
+    lines.push(
+      receiving.length
+        ? `- Responsáveis pelo Diário de Obra (recebem o lembrete das 10h e das 15h): ${receiving.join(', ')}.`
+        : daily.value.siengeLinked
+          ? '- Responsáveis pelo Diário de Obra: nenhum (ninguém recebe o lembrete das 10h e das 15h).'
+          : '- Responsáveis pelo Diário de Obra: nenhum; a obra não está ligada ao Sienge, então não há lembrete.',
     );
   }
   return { result: lines.join('\n'), consulted: `Configurações · ${work.name}`, workIds: [work.id] };
@@ -1139,6 +1162,22 @@ async function dispatch(name: string, args: Record<string, unknown>, ctx: Global
           what: 'o controle de custos',
           load: async id => (ctx.loader.costControl ? ctx.loader.costControl(id) : null),
           report: costReport,
+        },
+        args,
+        ctx,
+      );
+    case DAILY_TOOL_SPEC.name:
+      // A situação de obra ativa vem da lista de obras da pessoa: obra inativa fica fora do lembrete (regra 7).
+      return runModuleTool<DailyRead>(
+        {
+          tool: name,
+          label: 'Diário de Obra',
+          what: 'o Diário de Obra',
+          load: async id => {
+            const read = ctx.loader.daily ? await ctx.loader.daily(id) : null;
+            return read ? { ...read, active: ctx.works.find(work => work.id === id)?.active !== false } : null;
+          },
+          report: dailyReport,
         },
         args,
         ctx,

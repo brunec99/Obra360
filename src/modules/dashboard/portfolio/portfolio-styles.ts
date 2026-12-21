@@ -30,8 +30,9 @@
  * - Listas completas de 01/12/2026 (premissa "todo dado no Dashboard geral"): `table.pf-list` as tabelas longas
  *   (sobre `pf-cmp`; `.l` coluna de texto à esquerda, que quebra linha), `.pf-more` o botão "Ver todas (N)",
  *   `.pf-eqs` a barra dos equipamentos por situação, `table.pf-diary` a tabela do Diário de Obra por obra (sobre
- *   `pf-sstt`), `.pf-span2` bloco em largura total dentro de `.dsh-cols-21`; no papel, `.pf-flow`/`.pf-band` as
- *   faixas de painéis da folha "Controles de obra e SST" (três colunas; cada painel ocupa uma, duas ou três).
+ *   `pf-sstt`; desde 20/12/2026, `.rs` a coluna "Responsáveis"), `.pf-span2` bloco em largura total dentro de
+ *   `.dsh-cols-21`; no papel, `.pf-flow`/`.pf-band` as faixas de painéis da folha "Controles de obra e SST" (três
+ *   colunas; cada painel ocupa uma, duas ou três).
  * - "Prazo · Custo · Qualidade · SST" (01/12/2026): `table.pf-pil` (sobre `pf-cmp`; `td.pc` a célula de um pilar,
  *   com `.v` o número principal, `.pf-state` o tom e `.s` os números de apoio) e `.pf-group-h` o cabeçalho de cada
  *   grupo de quadros (Prazo, Custo, Controles de obra, Qualidade, SST). */
@@ -159,6 +160,8 @@ table.pf-pil td.pc .v { font-weight: 700; }
 table.pf-pil td.pc .s { display: block; margin-top: 2px; font-size: 11px; font-weight: 500; color: #59738a; }
 table.pf-pil .pf-state { font-size: 10px; padding: 0 7px; vertical-align: 1px; }
 .pf-diary th:not(:first-child) { min-width: 56px; }
+/* Responsáveis pelo diário (20/12/2026): nomes à esquerda, quebrando linha. */
+table.pf-diary th.rs, table.pf-diary td.rs { text-align: left; white-space: normal; min-width: 120px; max-width: 220px; overflow-wrap: anywhere; }
 
 /* Segurança do trabalho (quadro redesenhado em 23/11/2026) */
 .pf-sst-box { container-type: inline-size; }
@@ -247,6 +250,7 @@ table.pf-pil .pf-state { font-size: 10px; padding: 0 7px; vertical-align: 1px; }
 .dsh-paper table.pf-diary th .grp { width: 0; overflow: visible; white-space: nowrap; }
 .dsh-paper .pf-diary td { padding: 3px 3px; }
 .dsh-paper .pf-diary td.ob { white-space: normal; }
+.dsh-paper table.pf-diary th.rs, .dsh-paper table.pf-diary td.rs { min-width: 80px; max-width: 140px; }
 .dsh-paper .pf-eqs { margin: 2px 0 4px; }
 .dsh-paper .pf-eqs .pf-stackb { height: 10px; }
 .dsh-paper table.pf-pil td.pc { min-width: 0; padding: 3px 5px; }

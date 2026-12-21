@@ -363,6 +363,10 @@ async function setup() {
     MANAGER,
     [gone, kept],
   ]);
+  // 0082: os responsáveis pelo Diário de Obra. Pedem o perfil, por isso entram depois dele; saem pela cascata de
+  // work_id e o perfil fica.
+  for (const workId of [gone, kept])
+    await db.query('insert into daily_report_responsibles (work_id, profile_id, created_by) values ($1, $2, $2)', [workId, ADMIN]);
   // 0051: o uso do sistema por obra. Pede perfil e sessão, por isso entra depois dos perfis; o `work_id` não tem chave
   // estrangeira de propósito e a linha fica depois da exclusão, como o custo da IA.
   for (const workId of [gone, kept]) {
@@ -453,6 +457,11 @@ test('delete_work apaga a obra e tudo o que é dela, sem tocar a outra obra', as
       'as contratações do cronograma de suprimentos (0078) saem com a obra',
     );
     assert.deepEqual([before.cost_snapshots, after.cost_snapshots], [1, 0], 'as fotos do controle de custos (0081) saem com a obra');
+    assert.deepEqual(
+      [before.daily_report_responsibles, after.daily_report_responsibles],
+      [1, 0],
+      'os responsáveis pelo Diário de Obra (0082) saem com a obra',
+    );
     assert.equal(
       (await db.query<{ n: number }>("select count(*)::int n from supply_items where id = 'in-aco'")).rows[0].n,
       1,

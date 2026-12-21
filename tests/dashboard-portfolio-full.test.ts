@@ -389,6 +389,63 @@ test('quadro do diário na tela: diários, faixa dos dias com diário, clima e a
   assert.match(cmp, />30\/44</);
 });
 
+test('responsáveis pelo lembrete do diário (20/12/2026): coluna, aviso, soma, PDF e texto da Claudia', () => {
+  const withResponsibles = () => {
+    const m = rows()[1];
+    return [
+      row(horizonte, {
+        headcount: headcount(),
+        production: production(),
+        daily: daily({ responsibles: { names: ['Ana Lima', 'Caio Souza'], blocked: 1, siengeLinked: true } }),
+        cost: cost(),
+        checklist,
+      }),
+      { ...m, daily: m.daily && { ...m.daily, responsibles: { names: [], blocked: 0, siengeLinked: true } } },
+      row({ id: 'p', name: 'Pérola', code: 'PRL' }, { daily: daily({ responsibles: { names: [], blocked: 0, siengeLinked: false } }) }),
+    ];
+  };
+  const data = aggregatePortfolio({ period: october, rows: withResponsibles(), shown: ALL });
+  const t = data.totals.daily;
+  // Pérola não está ligada ao Sienge: não tem lembrete, então não conta como "sem responsável".
+  assert.equal(t.responsibles.known, 3);
+  assert.deepEqual(
+    t.responsibles.without.map(work => work.code),
+    ['MRT'],
+  );
+
+  const rowsHtml = render(createElement(DailyRows, { rows: data.rows, total: t }));
+  assert.equal(rowsHtml.match(/<span class="t-warn">sem responsável<\/span>/g)?.length, 1);
+
+  const table = render(createElement(DailyWorksTable, { rows: data.rows, total: t }));
+  assert.match(table, /<th scope="col" class="rs"[^>]*><span class="grp">Lembrete<\/span>Responsáveis<\/th>/);
+  assert.match(
+    table,
+    /<td class="rs" title="Responsáveis pelo Diário de Obra: Ana Lima e Caio Souza · 1 marcado não recebe">Ana Lima, Caio Souza<span class="s t-mut">1 marcado não recebe<\/span><\/td>/,
+  );
+  assert.match(table, /<td class="rs" title="[^"]*"><span class="t-warn">sem responsável<\/span><\/td>/);
+  assert.match(table, /<span class="t-mut">sem lembrete<\/span>/);
+  assert.match(table, /<td class="rs"><span class="t-warn">1 obra sem responsável<\/span><\/td>/);
+  // Sem a informação em nenhuma obra (banco sem a migração 0082), a coluna não aparece.
+  const before = aggregatePortfolio({ period: october, rows: rows(), shown: ALL });
+  assert.equal(before.totals.daily.responsibles.known, 0);
+  assert.doesNotMatch(render(createElement(DailyWorksTable, { rows: before.rows, total: before.totals.daily })), /Responsáveis/);
+
+  // PDF: a tabela por obra diz o que é a coluna e as faixas continuam dentro da folha.
+  const items = controlFlowItems(data, new Set<PortfolioModule>(['diario']), module => module === 'diario');
+  assert.match(items.find(item => item.key === 'daily-works')?.desc ?? '', /^Responsáveis pelo lembrete do diário \(hoje\)/);
+  for (const sheet of flowSheets(items)) for (const band of sheet) assert.ok(band.reduce((sum, panel) => sum + panel.span, 0) <= 3);
+
+  // Claudia: por obra e somando as obras.
+  const said = portfolioText(data);
+  assert.match(said, /responsáveis pelo lembrete às 10h e às 15h: Ana Lima e Caio Souza · 1 marcado não recebe/);
+  assert.match(said, /responsáveis pelo lembrete às 10h e às 15h: sem responsável/);
+  assert.match(said, /responsáveis pelo lembrete às 10h e às 15h: nenhum · sem lembrete: obra sem ligação com o Sienge/);
+  assert.match(said, /Obras ligadas ao Sienge sem responsável pelo lembrete às 10h e às 15h do diário \(1\): MRT\./);
+  const all = aggregatePortfolio({ period: october, rows: withResponsibles().slice(0, 1), shown: ALL });
+  assert.match(portfolioText(all), /Toda obra ligada ao Sienge tem responsável pelo lembrete às 10h e às 15h do diário\./);
+  assert.doesNotMatch(portfolioText(before), /responsáve(l|is) pelo lembrete/);
+});
+
 test('PDF: as listas se dividem em pedaços que cabem na folha e nenhuma faixa passa da altura útil', () => {
   const base = rows();
   // Uma obra com 70 empresas e 60 serviços medidos força vários pedaços.

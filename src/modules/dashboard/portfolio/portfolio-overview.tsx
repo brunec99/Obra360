@@ -221,6 +221,9 @@ const PILLARS_NOTE =
 /** "18/22 dias com diário" no subtítulo do Diário de Obra; sem dia útil esperado, só isso. */
 const coverageLabel = (total: { launched: number; expected: number }) =>
   total.expected ? `${coverageText(total)} dias com diário` : 'sem dia útil no período';
+/** " · 2 obras sem responsável" no subtítulo do Diário de Obra (20/12/2026, regra 10); nenhuma, nada. */
+const noResponsibleLabel = (count: number) =>
+  count ? ` · ${count} ${count === 1 ? 'obra sem responsável' : 'obras sem responsável'} pelo lembrete` : '';
 
 function workLabels(works: readonly PortfolioWork[]): Map<string, string> {
   const count = new Map<string, number>();
@@ -982,7 +985,7 @@ function Ready({
                   module="diario"
                   subtitle={`${period.label} · ${totals.daily.reports} ${totals.daily.reports === 1 ? 'diário' : 'diários'} · ${coverageLabel(
                     totals.daily,
-                  )}${whole}`}
+                  )}${noResponsibleLabel(totals.daily.responsibles.without.length)}${whole}`}
                   board={boards.diario}
                 >
                   <div className="dsh-mod-b dsh-cols-21">
@@ -990,7 +993,7 @@ function Ready({
                       <h5>Diários por obra</h5>
                       <p className="dsh-d">
                         Enviados ao Sienge × rascunhos (recusados pelo Sienge em vermelho). À direita, os dias úteis com diário sobre os
-                        esperados; embaixo, o último enviado e os dias que faltaram.
+                        esperados; embaixo, o último enviado, os dias que faltaram e, em âmbar, a obra sem responsável pelo lembrete.
                       </p>
                       <DailyRows rows={data.rows} total={totals.daily} />
                       <NoDataNote module="diario" data={data} />
@@ -1003,8 +1006,10 @@ function Ready({
                     <div className="dsh-blk pf-span2">
                       <h5>Por obra</h5>
                       <p className="dsh-d">
-                        Diários, turnos trabalhados, atividades (quantas vieram do curto prazo), ocorrências, equipamentos (quantidade ×
-                        dias) por situação, fotos (pendentes = ainda não foram ao Sienge) e chuva do período.
+                        Responsáveis pelo lembrete do diário (quem está marcado hoje em Configurações da obra; &quot;sem responsável&quot; =
+                        obra ligada ao Sienge em que ninguém recebe o lembrete), diários, turnos trabalhados, atividades (quantas vieram do
+                        curto prazo), ocorrências, equipamentos (quantidade × dias) por situação, fotos (pendentes = ainda não foram ao
+                        Sienge) e chuva do período.
                       </p>
                       <DailyWorksTable rows={data.rows} total={totals.daily} />
                     </div>

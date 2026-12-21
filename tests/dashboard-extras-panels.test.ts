@@ -9,6 +9,8 @@ import {
   coverageTone,
   crewShareLabel,
   crewSummaryText,
+  dailyResponsiblesText,
+  dailyWithoutResponsible,
   DETAIL_FLOW,
   flowColumns,
   flowSheets,
@@ -27,6 +29,7 @@ import {
   CostPanel,
   CREW_PAPER_ROWS,
   DailyPanel,
+  DailyResponsiblesLine,
   DAILY_PAPER_ROWS,
   DetailColumn,
   detailFlowItem,
@@ -904,6 +907,44 @@ test('3.4 mão de obra no Sienge: todos foram (verde, ninguém de fora); só emp
     ],
   );
   assert.match(items[0].title, /3\.4 Diário de Obra · 6 empresas de fora do Sienge/);
+});
+
+test('3.4 responsáveis pelo lembrete (20/12/2026): o texto, o aviso "sem responsável" e a linha no quadro', () => {
+  const two = { names: ['Ana Lima', 'Caio Souza'], blocked: 0, siengeLinked: true };
+  const none = { names: [], blocked: 1, siengeLinked: true };
+  const unlinked = { names: ['Ana Lima'], blocked: 0, siengeLinked: false };
+  assert.equal(dailyResponsiblesText(two), 'Ana Lima e Caio Souza');
+  assert.equal(dailyResponsiblesText({ ...two, names: ['Ana Lima', 'Caio Souza', 'Dora Melo'] }), 'Ana Lima, Caio Souza e Dora Melo');
+  assert.equal(dailyResponsiblesText(none), 'sem responsável · 1 marcado não recebe');
+  assert.equal(dailyResponsiblesText(unlinked), 'Ana Lima · sem lembrete: obra sem ligação com o Sienge');
+  assert.equal(
+    dailyResponsiblesText({ names: [], blocked: 2, siengeLinked: false }),
+    'nenhum · 2 marcados não recebem · sem lembrete: obra sem ligação com o Sienge',
+  );
+  assert.equal(dailyResponsiblesText({ names: [], blocked: 0, siengeLinked: null }), 'nenhum');
+  // O aviso só na obra ligada ao Sienge sem ninguém que receba; sem a informação ou sem ligação, não há aviso.
+  assert.equal(dailyWithoutResponsible(none), true);
+  assert.equal(dailyWithoutResponsible(two), false);
+  assert.equal(dailyWithoutResponsible({ names: [], blocked: 0, siengeLinked: false }), false);
+  assert.equal(dailyWithoutResponsible({ names: [], blocked: 0, siengeLinked: null }), false);
+  assert.equal(dailyWithoutResponsible(undefined), false);
+
+  assert.equal(render(createElement(DailyResponsiblesLine, { responsibles: undefined })), '');
+  assert.equal(
+    render(createElement(DailyResponsiblesLine, { responsibles: unlinked })),
+    '<p class="dsh-legend"><span><b>Responsáveis:</b> Ana Lima · sem lembrete: obra sem ligação com o Sienge</span></p>',
+  );
+  for (const variant of ['screen', 'paper'] as const) {
+    const named = render(createElement(DailyPanel, { data: { ...daily, responsibles: two }, variant, ctx }));
+    assert.match(named, /<b>Responsáveis:<\/b> Ana Lima e Caio Souza · lembrete às 10h e às 15h/);
+    const flagged = render(createElement(DailyPanel, { data: { ...daily, responsibles: none }, variant, ctx }));
+    assert.match(
+      flagged,
+      /<p class="dsh-callout warn"><b>Sem responsável:<\/b> ninguém recebe o lembrete às 10h e às 15h \(1 marcado não recebe\)\. Marque um responsável em Configurações da obra\.<\/p>/,
+    );
+    // Sem a informação (banco sem a migração 0082), o quadro fica como antes.
+    assert.doesNotMatch(render(createElement(DailyPanel, { data: daily, variant, ctx })), /Responsáveis:|Sem responsável/);
+  }
 });
 
 test('aba 0, risco de morte: a idade do mais antigo e quantos finalizados entram na média (09/12/2026)', () => {

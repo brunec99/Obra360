@@ -143,6 +143,10 @@ Cada pessoa recebe a sua linha (não usamos `cc`), como já era na fila do Takt.
   `checklist-nc.ts`, `checklist-embargo.ts`, `safety-reopen.ts`, `presence-email.ts`, `stock-entry-divergence.ts`,
   `sienge-unlinked-email.ts` (desde a V1.35.1) e `weekly-summary.ts`, todos em `src/infrastructure/email/`. As chaves
   de idempotência não mudaram, menos a do aviso do Sienge (`sienge-sem-ligacao` virou `sienge_sem_ligacao`).
+- Desde a V1.41.1 (20/12/2026), o lembrete do Diário de Obra: `daily-reminder-email.ts`, tipo
+  `obra360.diario_lembrete`, chave `obra360.diario_lembrete:{dia}:{10|15}:{pessoa}` (um por pessoa, dia e horário),
+  enfileirado por `src/infrastructure/daily-reminder-scheduler.ts` às 10h e às 15h para os responsáveis pelo diário
+  marcados em Configurações da obra. Regras em `docs/diario-de-obra.md`, seção "Responsáveis pelo diário".
 - Pendência e não conformidade do checklist eram montadas pelo Takt Hub (`renderObraPendencia` e
   `renderObraChecklistNc` em `App-Takt/supabase/functions/_shared/email-templates.ts`); foram trazidas para o Obra 360
   como `renderPendingEmail` (`pending-email.ts`) e `renderChecklistNcEmail` / `checklistNcMessage` (`checklist-nc.ts`),

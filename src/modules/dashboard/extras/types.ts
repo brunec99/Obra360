@@ -159,6 +159,22 @@ export interface DailyBlock {
    * envio (os enviados antes de 14/12/2026 não têm) e a contagem de empresas sem ligação é nula ou zero: o quadro de
    * um período antigo fica como antes. */
   crew?: DailyCrewBlock;
+  /** Responsáveis pelo diário (20/12/2026, migração 0082): quem recebe o lembrete das 10h e das 15h. Ausente = não se
+   * sabe (banco sem a 0082 ou falha na leitura): aí o quadro não fala de responsável, nem para dizer que falta. */
+  responsibles?: DailyResponsiblesBlock;
+}
+
+/** Responsáveis pelo Diário de Obra (20/12/2026, regra 10 do modelo aprovado pelo usuário: "No Dashboard geral, o
+ * quadro do Diário ganha a coluna Responsáveis e o aviso 'sem responsável'"). É retrato de hoje, não do período: quem
+ * está marcado em Configurações da obra agora. */
+export interface DailyResponsiblesBlock {
+  /** Quem recebe o lembrete: marcado e pode enviar o diário (`dailyResponsibleBlock` nulo), em ordem alfabética. */
+  names: string[];
+  /** Marcados que não recebem (perderam a obra, viraram Consulta ou ficaram sem o Diário de Obra 3.4): só a conta. */
+  blocked: number;
+  /** A obra está ligada a um empreendimento do Sienge (regra 8): só nela há lembrete, e só nela a falta de responsável
+   * vira o aviso "sem responsável". Nulo = a ligação não pôde ser lida. */
+  siengeLinked: boolean | null;
 }
 
 /** Uma empresa (ou função, na obra com a mão de obra por função) nas listas da mão de obra no Sienge: o nome como o

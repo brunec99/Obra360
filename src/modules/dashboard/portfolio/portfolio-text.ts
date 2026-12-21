@@ -10,7 +10,15 @@ import { FREQUENCY_LABEL } from '@/domain/equipment-checklist';
 import { lobDurationsText, planDurationText } from '@/domain/lob-agent-summary';
 import { formatDate } from '@/shared/format';
 import { fvsNcTallyText } from '@/domain/fvs-ncs-week';
-import { blockDurations, CREW_SCOPE, crewSummaryText, idpCurrentText, idpCurrentView } from '../extras/extras-summary';
+import {
+  blockDurations,
+  CREW_SCOPE,
+  crewSummaryText,
+  dailyResponsiblesText,
+  DAILY_REMINDER_TIMES,
+  idpCurrentText,
+  idpCurrentView,
+} from '../extras/extras-summary';
 import type { DailyCrewBlock } from '../extras/types';
 import { dayMonth, monthShort, pct, PORTFOLIO_MODULES, signedDays, signedPoints, type PortfolioModule } from '../model';
 import { scaleLabel } from '../period';
@@ -347,6 +355,14 @@ function dailyText(row: PortfolioRow, compact: boolean, detail: boolean): string
     `dias com diário ${coverageText(d.coverage)}`,
   ];
   if (d.lastDay) parts.push(`último diário em ${formatDate(d.lastDay)}`);
+  // Responsáveis pelo diário (20/12/2026): quem recebe o lembrete hoje, ou "sem responsável" na obra ligada ao Sienge;
+  // na versão curta, só a conta (os nomes saem por consultar_diario).
+  if (d.responsibles)
+    parts.push(
+      compact && d.responsibles.names.length
+        ? plural(d.responsibles.names.length, 'responsável pelo lembrete', 'responsáveis pelo lembrete')
+        : `responsáveis pelo ${DAILY_REMINDER_TIMES}: ${dailyResponsiblesText(d.responsibles)}`,
+    );
   if (!compact) {
     parts.push(d.lastSentDay ? `último enviado em ${formatDate(d.lastSentDay)}` : 'nenhum enviado');
     if (d.coverage.missingCount) parts.push(missingText(d.coverage).replace('lançamento', 'diário'));
@@ -746,6 +762,13 @@ function listsText(data: PortfolioData, shown: readonly PortfolioModule[], compa
         key => `${DAILY_EQUIPMENT_STATUS_LABEL[key]} ${int(t.equipment[key] ?? 0)}`,
       ).join(', ')}; fotos ${int(t.photos)} (${int(t.photosPending)} pendentes no Sienge).`,
     );
+    const { known, without } = t.responsibles;
+    if (known)
+      out.push(
+        without.length
+          ? `Obras ligadas ao Sienge sem responsável pelo ${DAILY_REMINDER_TIMES} do diário (${without.length}): ${without.map(work => work.code || work.name).join(', ')}.`
+          : `Toda obra ligada ao Sienge tem responsável pelo ${DAILY_REMINDER_TIMES} do diário.`,
+      );
     const crew = t.crew;
     if (crew?.works) {
       const unlinked = crew.unlinkedKnown

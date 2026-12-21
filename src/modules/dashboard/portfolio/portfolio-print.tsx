@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatDate } from '@/shared/format';
 import { DASHBOARD_STYLE } from '../styles';
 import { MilestoneMarks, MilestonesLegend, milestoneCountsText, milestonesLegendParts, NoOpenMilestones } from '../extras/lob-milestones';
-import { CREW_SCOPE } from '../extras/extras-summary';
+import { CREW_SCOPE, dailyWithoutResponsible } from '../extras/extras-summary';
 import { KpiCards, Text } from '../dashboard-overview';
 import { dayMonth, pct, plural, PORTFOLIO_MODULES, type PortfolioModule } from '../model';
 import { GROUPING_NOUN, scaleLabel } from '../period';
@@ -87,6 +87,7 @@ import {
   paperRowHeights,
   PillarsTable,
   ProductionRows,
+  responsiblesCellText,
   RestrictionRows,
   serviceListColumns,
   ServiceListTable,
@@ -1125,9 +1126,12 @@ export function controlFlowItems(
       newBand: true,
       span: 2,
       title: 'Diário de Obra · diários por obra',
-      desc: 'Enviados ao Sienge × rascunhos (recusados em vermelho). À direita, dias úteis com diário sobre os esperados; embaixo, o último enviado e as faltas.',
+      desc: 'Enviados ao Sienge × rascunhos (recusados em vermelho). À direita, dias úteis com diário sobre os esperados; embaixo, o último enviado, as faltas e a obra sem responsável pelo lembrete.',
       base: ROWX_TOTAL + LEGEND_LINE + note('diario'),
-      rows: list.map(row => rowxRow(95 + 7 * Math.min(4, row.daily!.coverage.missingCount), 2)),
+      // Desde 20/12/2026, " · sem responsável" na linha de baixo da obra ligada ao Sienge em que ninguém recebe o lembrete.
+      rows: list.map(row =>
+        rowxRow(95 + 7 * Math.min(4, row.daily!.coverage.missingCount) + (dailyWithoutResponsible(row.daily!.responsibles) ? 18 : 0), 2),
+      ),
       render: (from, to, last) => (
         <>
           <DailyRows rows={list.slice(from, to)} total={t.daily} withTotal={last} />
@@ -1148,9 +1152,10 @@ export function controlFlowItems(
       key: 'daily-works',
       span: 3,
       title: 'Diário de Obra por obra',
-      desc: 'Diários, turnos, atividades (do curto prazo), ocorrências, equipamentos (quantidade × dias) por situação, fotos (pendentes no Sienge) e chuva do período.',
+      desc: 'Responsáveis pelo lembrete do diário (hoje), diários, turnos, atividades (do curto prazo), ocorrências, equipamentos (quantidade × dias) por situação, fotos (pendentes no Sienge) e chuva do período.',
       base: CMP_HEAD + 4 + CMP_ROW,
-      rows: list.map(() => CMP_ROW),
+      // A coluna "Responsáveis" (20/12/2026) quebra linha: uns 28 caracteres por linha nos 140 px do papel.
+      rows: list.map(row => CMP_ROW + SUB2_LINE * Math.max(0, Math.ceil(responsiblesCellText(row.daily!.responsibles).length / 28) - 1)),
       render: (from, to, last) => <DailyWorksTable rows={list.slice(from, to)} total={t.daily} withTotal={last} />,
     });
     items.push({

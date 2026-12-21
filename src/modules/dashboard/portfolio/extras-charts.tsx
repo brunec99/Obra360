@@ -19,7 +19,18 @@ import { PENDING_TAG_NAMES } from '@/domain/pending-board';
 import { checklistFillPath, formatDate, workPath } from '@/shared/format';
 import { seriesColor } from '@/shared/palette';
 import { Legend } from '../charts';
-import { blockDurations, CREW_SCOPE, crewShareLabel, crewSummaryText, crewTone, idpCurrentView } from '../extras/extras-summary';
+import {
+  blockDurations,
+  CREW_SCOPE,
+  crewShareLabel,
+  crewSummaryText,
+  crewTone,
+  DAILY_NO_RESPONSIBLE,
+  DAILY_REMINDER_TIMES,
+  dailyResponsiblesText,
+  dailyWithoutResponsible,
+  idpCurrentView,
+} from '../extras/extras-summary';
 import { LobNextMilestones, milestoneCountsText } from '../extras/lob-milestones';
 import { dayMonth, pct, plural, signedPoints } from '../model';
 import {
@@ -39,7 +50,7 @@ import {
 } from './extras';
 import { PILLAR_LABEL, PILLAR_TONE_LABEL } from './pillars';
 import { Dash, Name, toneText, type ChartVariant } from './portfolio-charts';
-import type { RestrictionTagCount, WorkdayCoverage } from '../extras/types';
+import type { DailyResponsiblesBlock, RestrictionTagCount, WorkdayCoverage } from '../extras/types';
 import type {
   PillarCell,
   PortfolioCardOwners,
@@ -1290,6 +1301,12 @@ export function DailyRows({
                 {int(d.sent)} {d.sent === 1 ? 'enviado' : 'enviados'}, {int(d.drafts)} {d.drafts === 1 ? 'rascunho' : 'rascunhos'}
                 {refusedText(d.failed)} · {d.lastSentDay ? `último enviado ${dayMonth(d.lastSentDay)}` : 'nenhum enviado'} ·{' '}
                 {missingText(d.coverage).replace('lançamento', 'diário')}
+                {dailyWithoutResponsible(d.responsibles) && (
+                  <>
+                    {' '}
+                    · <span className="t-warn">{DAILY_NO_RESPONSIBLE}</span>
+                  </>
+                )}
               </span>
             </div>
           );
@@ -1374,7 +1391,44 @@ export function WeatherRows({
   );
 }
 
-/** O Diário de Obra por obra numa tabela, com todos os números do bloco, e a linha "Todas" somando as obras. */
+/** A célula "Responsáveis" (20/12/2026, regra 10): os nomes de quem recebe o lembrete; na obra ligada ao Sienge sem
+ * ninguém, "sem responsável" em âmbar; na obra sem ligação, "sem lembrete"; sem a informação (banco sem a 0082 ou
+ * falha na leitura), "—". Embaixo, quantos estão marcados e não recebem. */
+function ResponsiblesCell({ responsibles }: { responsibles: DailyResponsiblesBlock | undefined }) {
+  if (!responsibles)
+    return (
+      <td className="rs t-mut" title="Não foi possível saber quem é responsável pelo diário">
+        —
+      </td>
+    );
+  const { names, blocked, siengeLinked } = responsibles;
+  const title = `Responsáveis pelo Diário de Obra: ${dailyResponsiblesText(responsibles)}`;
+  const note = [
+    blocked ? plural(blocked, 'marcado não recebe', 'marcados não recebem') : '',
+    names.length && siengeLinked === false ? 'sem lembrete: sem ligação com o Sienge' : '',
+  ].filter(Boolean);
+  return (
+    <td className="rs" title={title}>
+      {names.length ? (
+        names.join(', ')
+      ) : siengeLinked === true ? (
+        <span className="t-warn">{DAILY_NO_RESPONSIBLE}</span>
+      ) : siengeLinked === false ? (
+        <span className="t-mut">sem lembrete</span>
+      ) : (
+        <span className="t-mut">nenhum</span>
+      )}
+      {note.length > 0 && <span className="s t-mut">{note.join(' · ')}</span>}
+    </td>
+  );
+}
+
+/** O texto da célula "Responsáveis" do papel, para estimar a altura da linha (`portfolio-print.tsx`). */
+export const responsiblesCellText = (responsibles: DailyResponsiblesBlock | undefined) =>
+  responsibles ? dailyResponsiblesText(responsibles) : '—';
+
+/** O Diário de Obra por obra numa tabela, com todos os números do bloco, e a linha "Todas" somando as obras. Desde
+ * 20/12/2026, a coluna "Responsáveis" (quem recebe o lembrete), só quando alguma obra traz a informação. */
 export function DailyWorksTable({
   rows,
   total,
@@ -1386,6 +1440,8 @@ export function DailyWorksTable({
 }) {
   const list = rows.filter(row => row.daily);
   if (!list.length) return <p className="dsh-empty">Nenhuma obra com Diário de Obra.</p>;
+  const withResponsibles = total.responsibles.known > 0;
+  const missingResponsible = total.responsibles.without.length;
   type Cells = Pick<
     PortfolioTotals['daily'],
     'sent' | 'drafts' | 'failed' | 'shifts' | 'tasks' | 'tasksFromPlan' | 'events' | 'equipment' | 'photos' | 'photosPending' | 'rainfall'
@@ -1427,6 +1483,11 @@ export function DailyWorksTable({
         <thead>
           <tr>
             <th scope="col">Obra</th>
+            {withResponsibles && (
+              <th scope="col" className="rs" title={`Quem recebe o ${DAILY_REMINDER_TIMES}, marcado em Configurações da obra`}>
+                <span className="grp">Lembrete</span>Responsáveis
+              </th>
+            )}
             <th scope="col" title="Dias úteis com diário (enviado ou rascunho) sobre os esperados">
               <span className="grp">Diários</span>Dias com diário
             </th>
@@ -1482,6 +1543,7 @@ export function DailyWorksTable({
                       .join(' · ')}
                   </small>
                 </td>
+                {withResponsibles && <ResponsiblesCell responsibles={d.responsibles} />}
                 <td>
                   <CoverageTag coverage={d.coverage} what="diário" />
                 </td>
@@ -1494,6 +1556,15 @@ export function DailyWorksTable({
               <td className="ob">
                 <b>Todas as obras</b>
               </td>
+              {withResponsibles && (
+                <td className="rs">
+                  {missingResponsible ? (
+                    <span className="t-warn">{plural(missingResponsible, 'obra sem responsável', 'obras sem responsável')}</span>
+                  ) : (
+                    <span className="t-mut">nenhuma obra sem responsável</span>
+                  )}
+                </td>
+              )}
               <td>{coverageText(total)}</td>
               {cells(total)}
             </tr>
