@@ -274,7 +274,8 @@ quatro colunas: tendência por linha, % físico executado, % financeiro realizad
 ## Coluna "Saldo do comprometido" (V2.1.1, 20/12/2026)
 
 O usuário pediu que esta publicação marque o Controle de custos como evolução do sistema: ela sobe para **V2.1.1**
-(de V1.41.1), e não V1.41.2.
+(de V1.41.1), e não V1.41.2. **Publicada em 20/12/2026 no commit `eeb9d6b94840`** (CI e imagem verdes, rotas sem
+login respondendo 401 depois da troca; sem migração).
 
 Pedido do usuário: "crie uma linha que se chama saldo do comprometido. Ela deve ser a dif entre comprometido e
 realizado quando >0; se igual ou menor, ela deve aparecer com um traço".
@@ -388,6 +389,8 @@ serve à ATR e à Dreamis. Hoje só o Tauá tem foto de custos, e duas coisas fo
       Sienge", da máquina local), que substituiu a foto do dia. A leitura tem os nomes das 7 unidades construtivas e dos
       grupos da EAP, e os totais não mudaram. São 668 itens, 38 acima do orçado.
 - [ ] Visão por linha do orçamento: conferir logado (tela, PDF, Claudia com "linha").
+- [x] Coluna "Saldo do comprometido" publicada como **V2.1.1** em 20/12/2026, commit `eeb9d6b94840`.
+- [ ] Saldo do comprometido: conferir logado (tela, PDF, dashboards e o e-mail de segunda).
 - [ ] Obras da ATR: liberação da consulta em massa "Parcelas do Contas a Pagar" para `atrincorporadora-bruno` (pedido
       enviado ao TI do Sienge em 20/12/2026), primeira leitura das cinco obras e acesso ao módulo `custos`.
 - [ ] Depois do uso: rever o abatimento de adiantamento e a margem de 2% do "gasto sem medição"; ligar as demais obras
