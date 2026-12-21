@@ -41,6 +41,15 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '2.1.2',
+    date: '2026-12-20',
+    level: 'fix',
+    title: 'Configurações: sai o bloco "Takt por obra"',
+    changes: [
+      'O bloco "Takt por obra" saiu da tela Configurações, com o takt padrão e o início do primeiro vagão de cada sequência. Os valores já gravados não mudam.',
+    ],
+  },
+  {
     version: '2.1.1',
     date: '2026-12-20',
     level: 'major',
@@ -51,6 +60,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'O saldo do comprometido está nas duas visões (por pacote e por linha do orçamento), nos itens de cada pacote, nos blocos de indiretos, fora dos pacotes e sem pacote, no cartão do comprometido e no PDF.',
       'O saldo do comprometido também aparece nos dashboards, no e-mail semanal de custos e nas respostas da Claudia.',
     ],
+    commit: 'eeb9d6b94840',
   },
   {
     version: '1.41.1',

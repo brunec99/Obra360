@@ -1,11 +1,10 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { Database, Inbox, Mail, RefreshCw, Timer, UserPlus, Users } from 'lucide-react';
+import { Database, Inbox, Mail, RefreshCw, UserPlus, Users } from 'lucide-react';
 import { useDeveloper, useModules, usePlanning } from '@/modules/planejamento/planning-provider';
 import { Callout, Empty, LoadState } from '@/modules/planejamento/ui';
 import { useToast } from '@/modules/layout/toast';
 import { formatTimestamp } from '@/shared/format';
-import type { Command } from '@/application/use-cases/commands';
 import { ACCESS_DOMAINS_LABEL, isExternalEmail } from '@/application/access-request';
 import { hasSectionAccess } from '@/application/module-access';
 import type { User } from '@/domain/entities';
@@ -14,90 +13,6 @@ import { SupplySettings } from './supply-settings';
 import { UsersTable } from './users-table';
 import { VersionHistory } from './version-history';
 import { USER_TYPE_LABELS, USER_TYPE_ORDER, typeToProfile, type UserType } from './user-list';
-
-function useCommand() {
-  const c = usePlanning();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const run = async (command: Command) => {
-    if (c.state !== 'ready' || busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      await c.execute(command);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Falha ao salvar.');
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { busy, error, run };
-}
-
-function TaktField({ sequenceId, taktDays }: { sequenceId: string; taktDays: number }) {
-  const { busy, error, run } = useCommand();
-  const [value, setValue] = useState(String(taktDays));
-  const dirty = value !== String(taktDays);
-  return (
-    <div data-tour="config-takt-field" className="flex items-center gap-2">
-      <input
-        className="field w-20 py-1.5 text-sm"
-        type="number"
-        min={1}
-        max={365}
-        value={value}
-        aria-label="Takt em dias"
-        onChange={e => setValue(e.target.value)}
-      />
-      <span className="text-xs text-slate-400">dias</span>
-      {dirty && (
-        <button
-          className="button px-3 py-1.5 text-xs"
-          disabled={busy}
-          onClick={() => run({ type: 'set_takt', sequenceId, taktDays: Number(value) })}
-        >
-          Salvar
-        </button>
-      )}
-      {error && (
-        <span className="text-xs text-danger" role="alert">
-          {error}
-        </span>
-      )}
-    </div>
-  );
-}
-
-function StartDateField({ sequenceId, startDate }: { sequenceId: string; startDate?: string }) {
-  const { busy, error, run } = useCommand();
-  const [value, setValue] = useState(startDate ?? '');
-  const dirty = value !== (startDate ?? '');
-  return (
-    <div data-tour="config-start-date" className="flex items-center gap-2">
-      <input
-        className="field w-36 py-1.5 text-sm"
-        type="date"
-        value={value}
-        aria-label="Início do primeiro vagão"
-        onChange={e => setValue(e.target.value)}
-      />
-      {dirty && (
-        <button
-          className="button px-3 py-1.5 text-xs"
-          disabled={busy}
-          onClick={() => run({ type: 'set_sequence_start', sequenceId, startDate: value || null })}
-        >
-          Salvar
-        </button>
-      )}
-      {error && (
-        <span className="text-xs text-danger" role="alert">
-          {error}
-        </span>
-      )}
-    </div>
-  );
-}
 
 /** Quem entrou pelo Portal Inteligência e ainda não tem obra (caminho B, 01/12/2026): o primeiro acesso
  * cria um perfil de consulta sem obra e sem módulo, e a pessoa não vê nada até o admin liberar na grade
@@ -407,7 +322,8 @@ export function SettingsManager() {
   }, []);
 
   const c = usePlanning();
-  // Takt e início da sequência são dos vagões, ainda em desenvolvimento; usuários e acessos ficam abertos.
+  // 20/12/2026: o bloco "Takt por obra" (takt padrão e início do 1º vagão de cada sequência, só de quem desenvolve) saiu
+  // a pedido do usuário; os comandos `set_takt` e `set_sequence_start` continuam no servidor, sem tela que os chame.
   const developer = useDeveloper();
   const modules = useModules();
   if (c.state !== 'ready') return <LoadState error={c.state === 'error'} />;
@@ -433,47 +349,6 @@ export function SettingsManager() {
 
   return (
     <div className="space-y-8">
-      {developer && (
-        <section aria-labelledby="takt-title">
-          <h2 id="takt-title" className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-800">
-            <Timer size={16} className="text-primary" aria-hidden />
-            Takt por obra
-          </h2>
-          <div data-tour="config-takt" className="panel divide-y divide-slate-100">
-            {data.works.length === 0 && (
-              <div className="p-5">
-                <Empty>Nenhuma obra cadastrada.</Empty>
-              </div>
-            )}
-            {data.works.map(work => {
-              const sequences = data.sequences.filter(s => s.workId === work.id);
-              return (
-                <div key={work.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
-                  <div>
-                    <p className="text-sm font-semibold text-slate-800">{work.name}</p>
-                    <p className="text-xs text-slate-400">{work.code}</p>
-                  </div>
-                  <div className="space-y-2">
-                    {sequences.length === 0 ? (
-                      <p className="text-xs text-slate-400">Nenhuma sequência cadastrada</p>
-                    ) : (
-                      sequences.map(s => (
-                        <div key={s.id} className="flex flex-wrap items-center gap-3">
-                          <span className="text-xs text-slate-500">{s.name}</span>
-                          <TaktField sequenceId={s.id} taktDays={s.defaultTaktDays} />
-                          <span className="text-xs text-slate-400">início do 1º vagão (até liberar)</span>
-                          <StartDateField sequenceId={s.id} startDate={s.startDate} />
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
       <section aria-labelledby="users-title">
         <h2 id="users-title" className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-800">
           <Users size={16} className="text-primary" aria-hidden />

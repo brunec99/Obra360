@@ -316,7 +316,7 @@ Clique em **"Salvar"** (ou "Cancelar"). Ao salvar, a obra **já fica liberada pa
 
 Fica no grupo **"Administração"** da lateral e só aparece para quem tem papel **Admin**; quem não é admin vê "Acesso restrito a administradores."
 
-São quatro blocos: "Takt por obra" (takt padrão e início do primeiro vagão de cada sequência; assunto do módulo de vagões), "Usuários e acessos", "Banco de dados" e "Versões do sistema" (desde 01/12/2026). No mesmo grupo da lateral, o link **"Agente de IA"** mostra ao administrador o consumo e os limites da assistente Claudia (outra seção).
+Blocos: "Usuários e acessos", "Suprimentos", "Macrofluxo padrão", "Banco de dados" e "Versões do sistema". O "Takt por obra" saiu em 20/12/2026. No mesmo grupo da lateral, o link **"Agente de IA"** mostra ao administrador o consumo e os limites da assistente Claudia (outra seção).
 
 ## Usuários e acessos
 

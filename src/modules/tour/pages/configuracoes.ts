@@ -7,32 +7,17 @@ import type { TourStep } from '../tours';
 export const steps: TourStep[] = [
   {
     title: 'Configurações',
-    body: 'Tela restrita a administradores: cadastro de usuários, quem aguarda liberação, papéis, acesso às obras e aos módulos, os cadastros do cronograma de suprimentos, o estado do banco de dados e o histórico de versões. Quem desenvolve o sistema vê também o takt de cada sequência. Quem tem o módulo Suprimentos, sem ser administrador, vê só os cadastros do cronograma de suprimentos.',
+    body: 'Tela restrita a administradores: cadastro de usuários, quem aguarda liberação, papéis, acesso às obras e aos módulos, os cadastros do cronograma de suprimentos, o estado do banco de dados e o histórico de versões. Quem tem o módulo Suprimentos, sem ser administrador, vê só os cadastros do cronograma de suprimentos.',
   },
   {
     target: 'config-ajuda',
     title: 'Como funciona',
-    body: 'Abre o resumo das regras desta tela: takt, cadastro e acessos, e a diferença entre migrações críticas e opcionais. Fecha com Esc ou clicando fora.',
+    body: 'Abre o resumo das regras desta tela: cadastro e acessos, e a diferença entre migrações críticas e opcionais. Fecha com Esc ou clicando fora.',
   },
   {
     target: 'config-restrito',
     title: 'Acesso restrito',
     body: 'Seu papel não é de administrador, então esta tela não mostra nada. Peça a um administrador para mudar seu papel, suas obras ou seus módulos.',
-  },
-  {
-    target: 'config-takt',
-    title: 'Takt por obra',
-    body: 'Uma linha por obra, com cada sequência de produção dela: o takt padrão e a data de início do primeiro vagão. Só quem desenvolve o sistema vê esta seção, porque os vagões ainda estão em desenvolvimento.',
-  },
-  {
-    target: 'config-takt-field',
-    title: 'Takt padrão',
-    body: 'Duração, em dias (de 1 a 365), dos vagões que a sequência gera na regeneração pelo Prevision e na sincronização com o longo prazo. Ao mudar o número aparece Salvar; vagões já criados não mudam.',
-  },
-  {
-    target: 'config-start-date',
-    title: 'Início do primeiro vagão',
-    body: 'Enquanto nenhum vagão da sequência for liberado, a regeneração pelo Prevision parte desta data em vez de hoje; depois, o limite passa a ser o vagão liberado. Ao mudar a data aparece Salvar; salvar com o campo vazio volta a partir de hoje.',
   },
   {
     target: 'config-requests',

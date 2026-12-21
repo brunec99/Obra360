@@ -8,15 +8,11 @@ export default function ConfiguracoesPage() {
       <h1 className="page-title">Configurações</h1>
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
         <p className="text-sm text-slate-500">
-          Takt de cada obra, papéis e acessos dos usuários, insumos e macrofluxo padrão do cronograma de suprimentos, o estado do banco e as
-          versões do sistema.
+          Papéis e acessos dos usuários, insumos e macrofluxo padrão do cronograma de suprimentos, o estado do banco e as versões do
+          sistema.
         </p>
         <div data-tour="config-ajuda" className="inline-flex">
           <HelpNote title="Como funciona: configurações" compact>
-            <p>
-              <strong>Takt por obra</strong> define a duração padrão de cada vagão por sequência e, enquanto o primeiro vagão não é
-              liberado, a data em que ele começa.
-            </p>
             <p>
               <strong>Usuários e acessos</strong>: o convite cria o perfil com o papel escolhido. Na grade, cada linha é uma pessoa e cada
               coluna uma obra (ou um módulo, na visão Módulos): clique na célula para liberar ou revogar. Para várias pessoas de uma vez,
