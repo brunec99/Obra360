@@ -36,9 +36,17 @@ test('a entrada pelo Portal sem token mostra o erro com o caminho de volta ao Po
 test('o manifest e o ícone respondem', async ({ request }) => {
   const manifest = await request.get('/manifest.webmanifest');
   expect(manifest.ok()).toBeTruthy();
-  expect(await manifest.json()).toMatchObject({ short_name: 'Obra 360' });
+  const body = (await manifest.json()) as { short_name: string; icons: { src: string; type: string }[] };
+  expect(body).toMatchObject({ short_name: 'Obra 360' });
   const icon = await request.get('/icon.svg');
   expect(icon.ok()).toBeTruthy();
+  // Cada ícone do manifest (o símbolo da ATR) responde como imagem, e não como a página de login.
+  expect(body.icons.length).toBeGreaterThan(0);
+  for (const { src, type } of body.icons) {
+    const file = await request.get(src);
+    expect(file.ok(), src).toBeTruthy();
+    expect(file.headers()['content-type'], src).toContain(type);
+  }
 });
 
 test('endereço inexistente mostra a página de não encontrado', async ({ page }) => {

@@ -41,13 +41,24 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '2.1.3',
+    date: '2026-12-21',
+    level: 'fix',
+    title: 'Ícone do sistema: a logo da ATR no lugar da Takt',
+    changes: [
+      'O ícone da aba do navegador passa a ser o símbolo da logo da ATR, as três pétalas azuis.',
+      'O atalho na tela inicial do celular e no Dock do Mac também mostra a logo da ATR, sobre fundo branco. Quem já tinha o atalho precisa apagá-lo e adicionar de novo para ver o ícone novo.',
+    ],
+  },
+  {
     version: '2.1.2',
-    date: '2026-12-20',
+    date: '2026-12-21',
     level: 'fix',
     title: 'Configurações: sai o bloco "Takt por obra"',
     changes: [
       'O bloco "Takt por obra" saiu da tela Configurações, com o takt padrão e o início do primeiro vagão de cada sequência. Os valores já gravados não mudam.',
     ],
+    commit: 'e7ee2cb2ac76',
   },
   {
     version: '2.1.1',
