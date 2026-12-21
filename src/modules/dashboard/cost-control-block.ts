@@ -1,3 +1,4 @@
+import { committedBalance } from '@/domain/cost-budget-tree';
 import { COST_ALERT_LABEL, COST_TREND_RULE_LABEL } from '@/domain/cost-control';
 import { COST_RULES, type CostControlReport, type CostPackageAlert, type CostSnapshotSummary } from '@/domain/cost-control-types';
 import type { LocalDate } from '@/domain/entities';
@@ -23,7 +24,11 @@ import type { PortfolioWork } from './portfolio/types';
  * 4. Valores nominais, sem INCC (regra 10): todo texto diz isso.
  * 5. V1.40.1: os itens do orçamento "acima do orçado" da visão "Por linha do orçamento" (`overBudgetItems`) vão ao
  *    quadro da aba 0, à tabela do Dashboard geral (e à soma das obras), aos PDFs e às linhas de texto. A foto de antes
- *    da V1.40.1 não tem a contagem: nulo, mostrado como "—" e fora da soma. */
+ *    da V1.40.1 não tem a contagem: nulo, mostrado como "—" e fora da soma.
+ * 6. Saldo do comprometido (20/12/2026, regra do usuário): comprometido − realizado até hoje (na foto, até a leitura),
+ *    só quando passa de zero; zero ou menos sai "—". Conta feita na hora com os totais do bloco (`committedBalance`,
+ *    `domain/cost-budget-tree.ts`), nada gravado: a foto antiga já tem os dois números. A soma das obras faz a conta
+ *    com a própria soma do comprometido e do realizado, não soma os saldos das obras. */
 
 /** "1 item do orçamento acima do orçado", "3 itens do orçamento acima do orçado" (texto da Claudia e do geral). */
 export const costOverBudgetText = (count: number) =>
@@ -190,6 +195,18 @@ export const costMoneyFull = (value: number) => BRL.format(value).replace(/[\u00
 export const costSignedMoneyFull = (value: number) =>
   `${value > 0.004 ? '+' : value < -0.004 ? MINUS : ''}${costMoneyFull(Math.abs(value))}`;
 
+/** Saldo do comprometido (decisão 6) no formato curto ("R$ 1,23 mi") ou "—" quando comprometido − realizado dá zero
+ * ou menos. Cada bloco passa os próprios números (obra, pacote, linha do orçamento, soma das obras). */
+export function costCommittedBalanceShort(m: { actual: number; committed: number }): string {
+  const balance = committedBalance(m);
+  return balance === null ? '—' : costMoneyShort(balance);
+}
+/** O mesmo com os centavos ("R$ 1.234.567,89") ou "—": para a Claudia e o título da célula. */
+export function costCommittedBalanceFull(m: { actual: number; committed: number }): string {
+  const balance = committedBalance(m);
+  return balance === null ? '—' : costMoneyFull(balance);
+}
+
 /** Cor do desvio (decisão 3): estouro em vermelho, economia em verde, zero em R$ mil sem cor. */
 export const costVarianceTone = (value: number): 'bad' | 'good' | 'neutral' => {
   const k = Math.round(value / 1000);
@@ -263,6 +280,7 @@ export function costControlLine(block: CostControlBlock): string {
       ? `realizado ${costMoneyShort(t.actualAtCut)} até o corte (${costMoneyShort(t.actual)} até ${block.basis === 'foto' ? 'a leitura' : 'hoje'})`
       : `realizado ${costMoneyShort(t.actual)}`,
     `comprometido ${costMoneyShort(t.committed)}`,
+    `saldo do comprometido ${costCommittedBalanceShort(t)}`,
     `tendência ${costMoneyShort(t.forecast)} (desvio ${costSignedMoney(t.variance)}${share ? `, ${share} do orçado` : ''})`,
     `IDC ${costCpiText(t.cpi)}`,
     `corte: ${costCutText(block)}`,
@@ -280,7 +298,8 @@ export function costControlLine(block: CostControlBlock): string {
 // ─── Dashboard geral ────────────────────────────────────────────────────────────
 
 /** A soma das obras com controle de custos no Dashboard geral. O IDC somado é Σ agregado ÷ Σ realizado até o corte
- * dos diretos de cada obra, que a foto não guarda separado: por isso a soma dá só os reais, e o IDC fica por obra. */
+ * dos diretos de cada obra, que a foto não guarda separado: por isso a soma dá só os reais, e o IDC fica por obra. O
+ * saldo do comprometido da soma sai de `committed` − `actual` desta soma (decisão 6), não da soma dos saldos. */
 export interface CostControlPortfolio {
   works: number;
   budget: number;
@@ -323,6 +342,7 @@ export function costControlPortfolioText(total: CostControlPortfolio): string {
     `orçado ${costMoneyShort(total.budget)}`,
     `realizado ${costMoneyShort(total.actualAtCut)} até o corte (${costMoneyShort(total.actual)} até a leitura)`,
     `comprometido ${costMoneyShort(total.committed)}`,
+    `saldo do comprometido ${costCommittedBalanceShort(total)}`,
     `tendência ${costMoneyShort(total.forecast)} (desvio ${costSignedMoney(total.variance)}${share ? `, ${share} do orçado` : ''})`,
     total.overrun.length ? `com estouro: ${names(total.overrun)}` : 'nenhuma com estouro',
     total.overBudgetItems !== null ? costOverBudgetText(total.overBudgetItems) : '',

@@ -5,6 +5,7 @@ import type { CostControlReport, CostPackageRow } from '../src/domain/cost-contr
 import {
   alertReasons,
   averageMonths,
+  balanceThousands,
   chartMonthLabel,
   costNotices,
   directTotals,
@@ -264,12 +265,27 @@ test('cartões: realizado até o corte com o até hoje, desvio em verde quando e
   );
   assert.equal(cards[0].value, 'R$ 79,33 mi');
   assert.equal(cards[1].hint, 'até hoje: R$ 5,04 mi');
+  // Saldo do comprometido (20/12/2026): comprometido − realizado até hoje do total, não do corte (13,64 − 5,04).
+  assert.equal(cards[2].value, 'R$ 13,64 mi');
+  assert.equal(cards[2].hint, 'saldo do comprometido: R$ 8,60 mi');
   assert.equal(cards[3].value, '1,27');
   assert.equal(cards[3].valueTone, 'good');
   assert.equal(cards[4].hint, 'desvio −R$ 8,80 mi');
   assert.equal(cards[4].hintTone, 'good');
   assert.equal(cards[5].value, '5 pacotes');
   assert.equal(summaryCards(report({ cutDate: null }))[1].label, 'Realizado até hoje');
+  // Realizado igual ou acima do comprometido: traço.
+  const spent = (actual: number, committed: number) => summaryCards(report({ totals: { ...report().totals, actual, committed } }))[2].hint;
+  assert.equal(spent(13_640_000, 13_640_000), 'saldo do comprometido: —');
+  assert.equal(spent(20_000_000, 13_640_000), 'saldo do comprometido: —');
+});
+
+test('saldo do comprometido nas tabelas: cada linha e o total com os próprios números, não a soma das linhas', () => {
+  const packages = [row({ actual: 100_000, committed: 400_000 }), row({ serviceId: 's2', actual: 900_000, committed: 200_000 })];
+  assert.deepEqual(packages.map(balanceThousands), ['300', '—']);
+  // Rodapé Diretos: 600 mil comprometido − 1.000 mil realizado dá traço, mesmo com 300 mil de saldo na primeira linha.
+  assert.equal(balanceThousands(directTotals(packages)), '—');
+  assert.equal(balanceThousands(directTotals([packages[0], row({ serviceId: 's3', actual: 50_000, committed: 20_000 })])), '270');
 });
 
 test('por que o aviso: saldo maior que o que falta cita o contrato', () => {

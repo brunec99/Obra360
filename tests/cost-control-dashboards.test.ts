@@ -10,6 +10,8 @@ import { buildWeeklyReport } from '../src/domain/weekly-report';
 import { buildWeeklySummary } from '../src/domain/weekly-summary';
 import {
   COST_TOP_OVERRUNS,
+  costCommittedBalanceFull,
+  costCommittedBalanceShort,
   costControlBlockFromReport,
   costControlBlockFromSnapshot,
   costControlLine,
@@ -321,6 +323,104 @@ test('itens acima do orçado (V1.40.1): bloco ao vivo, foto nova, foto antiga se
   assert.ok(table.includes('Foto de antes da visão por linha do orçamento (V1.40.1)'), table);
 });
 
+// ─── Saldo do comprometido (20/12/2026) ─────────────────────────────────────────
+
+/** A leitura de sempre com R$ 100 mil de comprometido a mais na Fundação: Fundação 100 mil − 30 mil = R$ 70 mil de saldo;
+ * Alvenaria 20 mil − 60 mil = "—"; obra 120 mil − 97 mil = R$ 23 mil (não é a soma das linhas, que daria 70 mil). */
+const committedReport = () =>
+  costControlReport({
+    lob: lob(),
+    reading: { ...reading(), appropriations: [...reading().appropriations, appr('comprometido', '03.001', 100_000, '2026-12-04')] },
+    today: TODAY,
+  });
+
+test('saldo do comprometido: blocos, linhas de texto, soma das obras e quadros, cada um com os próprios números', () => {
+  assert.equal(costCommittedBalanceShort({ committed: 120_000, actual: 97_000 }), 'R$ 23,0 mil');
+  assert.equal(costCommittedBalanceFull({ committed: 120_000, actual: 97_000 }), 'R$ 23.000,00');
+  assert.equal(costCommittedBalanceShort({ committed: 20_000, actual: 20_000 }), '—', 'igual dá traço');
+  assert.equal(costCommittedBalanceFull({ committed: 20_000, actual: 97_000 }), '—', 'menor dá traço');
+
+  const r = committedReport();
+  assert.equal(Math.round(r.totals.committed), 120_000);
+  assert.equal(Math.round(r.totals.actual), 97_000);
+  const live = costControlBlockFromReport(r, { today: TODAY })!;
+  assert.ok(costControlLine(live).includes('· comprometido R$ 120 mil · saldo do comprometido R$ 23,0 mil ·'), costControlLine(live));
+  const plain = costControlBlockFromReport(report(), { today: TODAY })!;
+  assert.ok(costControlLine(plain).includes('· saldo do comprometido — ·'), costControlLine(plain));
+  // Foto de antes do saldo do comprometido: a conta sai dos totais que ela já tem, nada a gravar.
+  const summary = snapshotSummary(r, '2026-12-15')!;
+  const old = { ...summary };
+  delete old.overBudgetItems;
+  const photo = costControlBlockFromSnapshot({ latest: { takenOn: '2026-12-15', readAt: r.readAt!, source: 'semanal', summary: old } });
+  assert.ok(costControlLine(photo).includes('saldo do comprometido R$ 23,0 mil'), costControlLine(photo));
+
+  // Soma das obras: comprometido e realizado somados, e o saldo da soma (não a soma dos saldos).
+  const work = (id: string) => ({ id, name: `Obra ${id}`, code: id.toUpperCase() });
+  const a = { ...live, totals: { ...live.totals, committed: 100_000, actual: 20_000 } };
+  const b = { ...live, totals: { ...live.totals, committed: 0, actual: 50_000 } };
+  const rows = [
+    { work: work('a'), costControl: a },
+    { work: work('b'), costControl: b },
+  ] as unknown as PortfolioRow[];
+  const total = costControlPortfolioOf(rows);
+  assert.equal(total.committed, 100_000);
+  assert.equal(total.actual, 70_000);
+  assert.ok(costControlPortfolioText(total).includes('saldo do comprometido R$ 30,0 mil'), costControlPortfolioText(total));
+  const negative = costControlPortfolioOf([{ work: work('b'), costControl: b }]);
+  assert.ok(costControlPortfolioText(negative).includes('saldo do comprometido —'), costControlPortfolioText(negative));
+
+  // Tabela do Dashboard geral (a mesma no PDF): a coluna, o valor, o traço e a linha da soma.
+  const table = renderToStaticMarkup(createElement(CostControlRows, { rows, total }));
+  assert.ok(table.includes('>Saldo do comprometido</th>'), table);
+  assert.ok(table.includes('<td title="R$ 80.000,00">R$ 80,0 mil</td>'), table);
+  assert.ok(table.includes('<td class="t-mut" title="Comprometido − realizado até a leitura dá zero ou menos">—</td>'), table);
+  assert.ok(table.includes('<td title="R$ 30.000,00">R$ 30,0 mil</td>'), 'a soma faz a conta com os próprios números');
+
+  // Aba 0 na tela e no papel.
+  const ctx = { periodIn: 'na semana', periodOf: 'da semana', end: TODAY, filtered: false };
+  const screen = renderToStaticMarkup(createElement(CostControlPanel, { data: live, variant: 'screen', ctx, workId: W }));
+  assert.ok(screen.includes('Saldo do comprometido') && screen.includes('R$ 23,0 mil'), screen);
+  assert.ok(screen.includes('comprometido − realizado até hoje'), screen);
+  const paper = renderToStaticMarkup(createElement(CostControlPanel, { data: plain, variant: 'paper', ctx, workId: W }));
+  assert.ok(paper.includes('Saldo do comprometido') && paper.includes('comprometido − realizado até hoje: zero ou menos'), paper);
+  const paperPhoto = renderToStaticMarkup(createElement(CostControlPanel, { data: photo, variant: 'paper', ctx, workId: W }));
+  assert.ok(paperPhoto.includes('comprometido − realizado até a leitura'), paperPhoto);
+});
+
+test('saldo do comprometido na Claudia: totais, pacote, item, indiretos, linha do orçamento e todas as obras', () => {
+  const r = committedReport();
+  const data: CostRead = { report: r, history: [], readAt: r.readAt, siengeLinked: true };
+  const one = costReport([{ workId: W, workName: 'Tauá', data }], {}, TODAY);
+  for (const part of [
+    '· comprometido R$ 120.000,00 · saldo do comprometido R$ 23.000,00 · agregado',
+    'comprometido R$ 100 mil · saldo do comprometido R$ 70,0 mil · medido',
+    'comprometido R$ 20,0 mil · saldo do comprometido — · medido',
+    'Saldo do comprometido = comprometido − realizado até hoje',
+    'saldo do comprometido = comprometido − realizado, só quando passa de zero',
+    'Indiretos (itens do orçamento',
+  ])
+    assert.ok(one.includes(part), `${part}\n${one}`);
+  assert.match(one, /Indiretos \(.*\): orçado R\$ 0,00 .* saldo do comprometido — · tendência/);
+  // Linha do orçamento e item do pacote.
+  const lines = costReport([{ workId: W, workName: 'Tauá', data }], { linha: '03.001' }, TODAY);
+  assert.ok(lines.includes('comprometido R$ 100 mil · saldo do comprometido R$ 70,0 mil · saldo −R$ 50,0 mil'), lines);
+  const pkg = costReport([{ workId: W, workName: 'Tauá', data }], { pacote: 'funda' }, TODAY);
+  assert.ok(pkg.includes('comprometido R$ 100 mil, saldo do comprometido R$ 70,0 mil'), pkg);
+  // Todas: a linha de cada obra traz o saldo dela; a soma, o da soma.
+  const all = costReport(
+    [
+      { workId: W, workName: 'Tauá', data },
+      { workId: 'brz', workName: 'Brizz', data: view() },
+    ],
+    {},
+    TODAY,
+  );
+  assert.ok(all.includes('- Tauá: orçado') && all.includes('saldo do comprometido R$ 23,0 mil'), all);
+  assert.ok(all.includes('- Brizz: orçado') && all.includes('comprometido R$ 20,0 mil · saldo do comprometido — ·'), all);
+  assert.match(all, /Somando as obras: .*comprometido R\$ 140 mil · saldo do comprometido — ·/);
+  assert.ok(COST_TOOL_SPEC.description.includes('saldo do comprometido (comprometido − realizado até hoje'));
+});
+
 // ─── Acesso (CRÍTICO) ───────────────────────────────────────────────────────────
 
 const EVERY_OTHER_MODULE = [
@@ -535,7 +635,7 @@ test('Claudia: consultar_custos por linha do orçamento (V1.40.1), pelo código,
   for (const part of [
     'Linhas do orçamento com "UC1 01" (2):',
     '- UC1 01 (grupo):',
-    '  - UC1 01.001 Orçamento 01.001 (item): orçado R$ 100 mil · realizado R$ 60,0 mil · comprometido R$ 20,0 mil · saldo R$ 20,0 mil · % físico 40,0% · % financeiro 60,0% · diferença +20,0 p.p. · tendência R$ 150 mil (desvio +R$ 50,0 mil) · pacote: Alvenaria',
+    '  - UC1 01.001 Orçamento 01.001 (item): orçado R$ 100 mil · realizado R$ 60,0 mil · comprometido R$ 20,0 mil · saldo do comprometido — · saldo R$ 20,0 mil · % físico 40,0% · % financeiro 60,0% · diferença +20,0 p.p. · tendência R$ 150 mil (desvio +R$ 50,0 mil) · pacote: Alvenaria',
     'Documentos do Sienge (2 de 2, do maior valor)',
     'Empreiteira Alfa',
   ])
@@ -610,6 +710,17 @@ test('resumo de sábado: a seção "2 · Custo" entre Prazo e Controles, só com
     ['Tauá'],
   );
   assert.equal(custo.rows[0].cells[5].main, '10/12');
+  // Saldo do comprometido embaixo do comprometido (20/12/2026): 20 mil − 97 mil dá traço; com mais comprometido, o valor.
+  assert.equal(custo.rows[0].cells[2].detail, 'saldo do comprometido —');
+  assert.ok(custo.footnotes.some(note => note.includes('saldo do comprometido = comprometido − realizado até a leitura')));
+  const more = committedReport();
+  const moreBlock = costControlBlockFromSnapshot({
+    latest: { takenOn: '2026-12-15', readAt: more.readAt!, source: 'semanal', summary: snapshotSummary(more, '2026-12-15')! },
+  });
+  const report2 = build([{ work, costControl: moreBlock }] as unknown as PortfolioRow[]);
+  const cell = report2.sections.find(s => s.key === 'custo')!.rows[0].cells[2];
+  assert.equal(cell.main, 'R$ 120 mil');
+  assert.equal(cell.detail, 'saldo do comprometido R$ 23,0 mil');
   assert.ok(custo.footnotes.some(note => note.includes('Valores nominais, sem INCC')));
   assert.ok(
     custo.footnotes.some(note => note === 'Sem controle de custos: Brizz.'),
@@ -638,6 +749,7 @@ test('manual: as seis seções da 2.1, achadas pelas perguntas de custo', () => 
   assert.equal(first('como funciona a regra da tendência do pacote?'), 'custos-tendencia');
   assert.equal(first('o que é a data de corte e a medição velha?'), 'custos-corte');
   assert.equal(first('de onde vem o realizado e o que é comprometido?'), 'custos-origem');
+  assert.equal(first('o que é o saldo do comprometido?'), 'custos-origem');
   assert.equal(first('o que é o controle de custos e quem vê?'), 'custos-visao-geral');
   assert.equal(first('o que é a diferença entre o físico e o financeiro na linha do orçamento?'), 'custos-por-orcamento');
   assert.equal(first('como vejo só os itens acima do orçado por linha do orçamento?'), 'custos-por-orcamento');

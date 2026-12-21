@@ -2,6 +2,7 @@
  * e o teste (`tests/cost-control-ui.test.ts`) dizerem a mesma coisa. As contas do dinheiro são do domínio
  * (`@/domain/cost-control`); aqui ficam só o formato (R$ mil nas tabelas, R$ x,xx mi nos cartões), a soma da linha
  * "Diretos" e as frases que explicam um pacote. */
+import { committedBalance } from '@/domain/cost-budget-tree';
 import { COST_ALERT_LABEL } from '@/domain/cost-control';
 import {
   COST_RULES,
@@ -32,6 +33,18 @@ export function thousands(value: number): string {
   const k = Math.round(value / 1000);
   if (k === 0) return '0';
   return k < 0 ? `${MINUS}${(-k).toLocaleString('pt-BR')}` : k.toLocaleString('pt-BR');
+}
+
+/** Saldo do comprometido em R$ mil ("1.234") ou "—" quando comprometido − realizado dá zero ou menos. */
+export function balanceThousands(m: { actual: number; committed: number }): string {
+  const balance = committedBalance(m);
+  return balance === null ? '—' : thousands(balance);
+}
+
+/** Saldo do comprometido nos cartões e textos ("R$ 1,23 mi") ou "—". */
+export function balanceMoneyShort(m: { actual: number; committed: number }): string {
+  const balance = committedBalance(m);
+  return balance === null ? '—' : moneyShort(balance);
 }
 
 /** Desvio em R$ mil com sinal: "+1.144", "−905", "0". */
@@ -412,7 +425,8 @@ export interface CostCard {
   hintTone: CostTone;
 }
 
-/** Os seis cartões do resumo, na ordem do modelo. */
+/** Os seis cartões do resumo, na ordem do modelo. O do comprometido leva embaixo o saldo do comprometido do total
+ * (20/12/2026): a conta com o comprometido e o realizado até hoje da obra, não a soma dos pacotes. */
 export function summaryCards(report: CostControlReport): CostCard[] {
   const { totals, indirect, unlinked } = report;
   const direct = directTotals(report.packages);
@@ -442,7 +456,7 @@ export function summaryCards(report: CostControlReport): CostCard[] {
       label: 'Comprometido',
       value: moneyShort(totals.committed),
       valueTone: 'neutral',
-      hint: 'saldo de contratos e pedidos',
+      hint: `saldo do comprometido: ${balanceMoneyShort(totals)}`,
       hintTone: 'neutral',
     },
     {

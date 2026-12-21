@@ -1,5 +1,5 @@
 import type { LocalDate } from './entities';
-import { overBudgetItemNodes } from './cost-budget-tree';
+import { committedBalance, overBudgetItemNodes } from './cost-budget-tree';
 import { COST_RULES, type CostBudgetNode, type CostControlReport, type CostPackageRow } from './cost-control-types';
 
 /** E-mail semanal do Controle de custos (aba 2.1, 19/12/2026, regra 6 de `cost-control-types.ts`). Toda segunda-feira,
@@ -7,7 +7,9 @@ import { COST_RULES, type CostBudgetNode, type CostControlReport, type CostPacka
  * controle de custos manda UM e-mail por pessoa: o administrador e quem tem o módulo "custos" liberado, com a obra. O
  * texto sai só dos números da tela (sem IA): data de corte, totais, os 5 pacotes com maior estouro, quantos têm aviso,
  * desde a V1.40.1 quantos itens do orçamento estão acima do orçado (com os 3 piores pelo saldo, da visão "Por linha do
- * orçamento") e o botão para a aba 2.1. Puro: quem lê o banco e grava na fila (`outbound_emails`) é o agendador. */
+ * orçamento") e o botão para a aba 2.1. Puro: quem lê o banco e grava na fila (`outbound_emails`) é o agendador.
+ * Desde 20/12/2026, o "Saldo do comprometido" logo abaixo do comprometido nos totais (comprometido − realizado até hoje;
+ * "—" quando dá zero ou menos, regra do usuário). */
 
 export const COST_CONTROL_EMAIL_KIND = 'obra360.controle_custos';
 /** A seção liberada por pessoa (`MODULES` em `application/module-access.ts`). */
@@ -102,6 +104,11 @@ export function brlThousand(value: number): string {
  * Puro. */
 export const overBudgetItems = (report: Pick<CostControlReport, 'budgetTree'>, count: number = COST_EMAIL_OVER_ITEMS): CostBudgetNode[] =>
   overBudgetItemNodes(report.budgetTree.nodes).slice(0, count);
+/** Saldo do comprometido (comprometido − realizado até hoje) em reais inteiros, ou "—" quando dá zero ou menos. */
+export const committedBalanceBrl = (m: { actual: number; committed: number }) => {
+  const balance = committedBalance(m);
+  return balance === null ? '—' : brl(balance);
+};
 /** Desvio com sinal: "+R$ 120.000" (estouro), "−R$ 50.000" (economia), "R$ 0". */
 export const signedBrl = (value: number) => (Math.round(value) > 0 ? `+${brl(value)}` : brl(value));
 /** IDC com duas casas ("0,97"), ou "—" sem medição ou sem realizado. */
@@ -167,6 +174,7 @@ export function costControlEmail(input: CostControlEmailInput): CostControlEmail
     ['Orçado', brl(t.budget)],
     ['Realizado até o corte', brl(t.actualAtCut)],
     ['Comprometido', brl(t.committed)],
+    ['Saldo do comprometido', committedBalanceBrl(t)],
     ['Tendência', brl(t.forecast)],
     [
       'Desvio (tendência − orçado)',
@@ -175,10 +183,14 @@ export function costControlEmail(input: CostControlEmailInput): CostControlEmail
     ],
     ['IDC', cpiText(t.cpi)],
   ];
-  const todayNote =
+  const todayNote = [
     Math.round(t.actual) !== Math.round(t.actualAtCut)
       ? `Realizado até hoje: ${brl(t.actual)} (o que passa da data de corte não entra no IDC).`
-      : '';
+      : '',
+    'Saldo do comprometido = comprometido − realizado até hoje; "—" quando dá zero ou menos.',
+  ]
+    .filter(Boolean)
+    .join(' ');
   const top = topOverruns(report);
   const alerts =
     report.alertCount > 0

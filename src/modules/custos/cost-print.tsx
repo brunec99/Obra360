@@ -5,6 +5,8 @@ import type { LocalDate } from '@/domain/lob';
 import { formatDate } from '@/shared/format';
 import { budgetPrintRows, gapText, gapTone, linkLabel, nodeLabel, percentOrDash, type CostTableView } from './budget-format';
 import {
+  balanceMoneyShort,
+  balanceThousands,
   brasiliaTime,
   costNotices,
   hasUnlinked,
@@ -45,7 +47,10 @@ import {
  * O PDF imprime a visão aberta na tela (`view`, V1.40.1, 19/12/2026). Nas duas saem os avisos, os seis cartões e as
  * fotos semanais. "Por pacote": a tabela inteira dos pacotes, os indiretos e os blocos de fora (fora dos pacotes e sem
  * pacote). "Por linha do orçamento": no lugar desses, a tabela "Linhas do orçamento" com cada unidade construtiva, o
- * primeiro nível dela e os itens acima do orçado (`budgetPrintRows`), sem a árvore inteira, que não cabe em folha. */
+ * primeiro nível dela e os itens acima do orçado (`budgetPrintRows`), sem a árvore inteira, que não cabe em folha.
+ * Em 20/12/2026, o saldo do comprometido (comprometido − realizado até hoje, "—" quando dá zero ou menos) ao lado do
+ * comprometido em todas as tabelas e nos indiretos; cada linha e cada total fazem a conta com os próprios números. As
+ * colunas novas saíram do nome da linha e dos avisos, para a folha continuar cabendo no A4 deitado. */
 
 /** Os mesmos logos de `LOB_PRINT_LOGOS` (lob-print.tsx), sem trazer a impressão da Linha de Balanço para esta aba. */
 export const COST_PRINT_LOGOS = ['/logo-atr.png', '/logo-takt.png'];
@@ -107,7 +112,7 @@ table.cc-table { border-collapse: collapse; width: 100%; table-layout: fixed; }
 .cc-table small.cc-inline { display: inline; margin-left: 3px; }
 .cc-table small { display: block; font-size: 7.5px; color: ${MUTED}; }
 .cc-sw { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 4px; }
-.cc-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-bottom: 5px; }
+.cc-stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin-bottom: 5px; }
 .cc-stats div small { display: block; font-size: 8px; color: ${MUTED}; }
 .cc-stats div b { display: block; font-size: 12px; font-variant-numeric: tabular-nums; }
 .cc-stats div span { display: block; font-size: 8px; color: ${MUTED}; }
@@ -132,7 +137,8 @@ function BucketPrint({ title, bucket }: { title: string; bucket: CostBucket }) {
       <h2>{title} (R$ mil)</h2>
       <table className="cc-table">
         <colgroup>
-          <col style={{ width: '44%' }} />
+          <col style={{ width: '40%' }} />
+          <col />
           <col />
           <col />
           <col />
@@ -144,6 +150,7 @@ function BucketPrint({ title, bucket }: { title: string; bucket: CostBucket }) {
             <th className="cc-r">Orçado</th>
             <th className="cc-r">Realizado</th>
             <th className="cc-r">Compr.</th>
+            <th className="cc-r">Saldo compr.</th>
             <th className="cc-r">Tendência</th>
           </tr>
         </thead>
@@ -154,6 +161,7 @@ function BucketPrint({ title, bucket }: { title: string; bucket: CostBucket }) {
               <td className="cc-r">{thousands(item.budget)}</td>
               <td className="cc-r">{thousands(item.actual)}</td>
               <td className="cc-r">{thousands(item.committed)}</td>
+              <td className="cc-r">{balanceThousands(item)}</td>
               <td className="cc-r">{thousands(itemForecast(item))}</td>
             </tr>
           ))}
@@ -163,12 +171,13 @@ function BucketPrint({ title, bucket }: { title: string; bucket: CostBucket }) {
               <td className="cc-r">{thousands(restSum(i => i.budget))}</td>
               <td className="cc-r">{thousands(restSum(i => i.actual))}</td>
               <td className="cc-r">{thousands(restSum(i => i.committed))}</td>
+              <td className="cc-r">{balanceThousands({ actual: restSum(i => i.actual), committed: restSum(i => i.committed) })}</td>
               <td className="cc-r">{thousands(restSum(itemForecast))}</td>
             </tr>
           )}
           {!items.length && (
             <tr>
-              <td colSpan={5} className="cc-muted">
+              <td colSpan={6} className="cc-muted">
                 Nenhum item.
               </td>
             </tr>
@@ -179,6 +188,7 @@ function BucketPrint({ title, bucket }: { title: string; bucket: CostBucket }) {
               <td className="cc-r">{thousands(bucket.budget)}</td>
               <td className="cc-r">{thousands(bucket.actual)}</td>
               <td className="cc-r">{thousands(bucket.committed)}</td>
+              <td className="cc-r">{balanceThousands(bucket)}</td>
               <td className="cc-r">{thousands(bucket.forecast)}</td>
             </tr>
           )}
@@ -203,8 +213,9 @@ function BudgetTreePrint({ tree }: { tree: CostBudgetTree }) {
       <h2>Linhas do orçamento, R$ mil: unidades construtivas, nível 1 e itens acima do orçado</h2>
       <table className="cc-table">
         <colgroup>
-          <col style={{ width: '25%' }} />
-          <col style={{ width: '12%' }} />
+          <col style={{ width: '23%' }} />
+          <col style={{ width: '11%' }} />
+          <col />
           <col />
           <col />
           <col />
@@ -222,6 +233,7 @@ function BudgetTreePrint({ tree }: { tree: CostBudgetTree }) {
             <th className="cc-r">Orçado</th>
             <th className="cc-r">Realizado até hoje</th>
             <th className="cc-r">Comprometido</th>
+            <th className="cc-r">Saldo do comprometido</th>
             <th className="cc-r">Saldo</th>
             <th className="cc-r">% físico</th>
             <th className="cc-r">% financeiro</th>
@@ -242,6 +254,7 @@ function BudgetTreePrint({ tree }: { tree: CostBudgetTree }) {
               <td className="cc-r">{thousands(node.budget)}</td>
               <td className="cc-r">{thousands(node.actual)}</td>
               <td className="cc-r">{thousands(node.committed)}</td>
+              <td className="cc-r">{balanceThousands(node)}</td>
               <td className="cc-r" style={{ color: TONE_COLOR[balanceTone(node.balance)] }}>
                 {thousands(node.balance)}
               </td>
@@ -258,7 +271,7 @@ function BudgetTreePrint({ tree }: { tree: CostBudgetTree }) {
           ))}
           {!rows.length && (
             <tr>
-              <td colSpan={11} className="cc-muted">
+              <td colSpan={12} className="cc-muted">
                 Nenhuma linha do orçamento.
               </td>
             </tr>
@@ -271,6 +284,7 @@ function BudgetTreePrint({ tree }: { tree: CostBudgetTree }) {
               <td className="cc-r">{thousands(total.budget)}</td>
               <td className="cc-r">{thousands(total.actual)}</td>
               <td className="cc-r">{thousands(total.committed)}</td>
+              <td className="cc-r">{balanceThousands(total)}</td>
               <td className="cc-r" style={{ color: TONE_COLOR[balanceTone(total.balance)] }}>
                 {thousands(total.balance)}
               </td>
@@ -288,9 +302,10 @@ function BudgetTreePrint({ tree }: { tree: CostBudgetTree }) {
         </tbody>
       </table>
       <p className="cc-note">
-        {tree.overBudgetItems ? '' : 'Nenhum item acima do orçado. '}% financeiro = realizado até o corte ÷ orçado; diferença = % financeiro
-        − % físico; a tendência de cada linha usa o % físico dela, e a soma das linhas pode diferir da tendência do cartão (lá os indiretos
-        vão pelo tempo e cada pacote é uma conta só).
+        {tree.overBudgetItems ? '' : 'Nenhum item acima do orçado. '}Saldo do comprometido = comprometido − realizado até hoje (zero ou
+        menos, &quot;—&quot;); % financeiro = realizado até o corte ÷ orçado; diferença = % financeiro − % físico; a tendência de cada linha
+        usa o % físico dela, e a soma das linhas pode diferir da tendência do cartão (lá os indiretos vão pelo tempo e cada pacote é uma
+        conta só).
       </p>
       {!tree.named && <p className="cc-note">Nomes dos grupos chegam com a próxima leitura do Sienge.</p>}
     </section>
@@ -386,7 +401,8 @@ export function CostControlPrint({
             <h2>Pacotes de serviço (diretos), R$ mil, ordem da Linha de Balanço</h2>
             <table className="cc-table">
               <colgroup>
-                <col style={{ width: '17%' }} />
+                <col style={{ width: '16%' }} />
+                <col />
                 <col />
                 <col />
                 <col />
@@ -396,7 +412,7 @@ export function CostControlPrint({
                 <col style={{ width: '4.5%' }} />
                 <col />
                 <col />
-                <col style={{ width: '17%' }} />
+                <col style={{ width: '15%' }} />
               </colgroup>
               <thead>
                 <tr>
@@ -407,6 +423,7 @@ export function CostControlPrint({
                   <th className="cc-r">Realizado até o corte</th>
                   <th className="cc-r">Realizado até hoje</th>
                   <th className="cc-r">Comprometido</th>
+                  <th className="cc-r">Saldo do comprometido</th>
                   <th className="cc-r">IDC</th>
                   <th className="cc-r">Tendência</th>
                   <th className="cc-r">Desvio</th>
@@ -429,6 +446,7 @@ export function CostControlPrint({
                     <td className="cc-r">{thousands(row.actualAtCut)}</td>
                     <td className="cc-r">{thousands(row.actual)}</td>
                     <td className="cc-r">{thousands(row.committed)}</td>
+                    <td className="cc-r">{balanceThousands(row)}</td>
                     <td className="cc-r" style={{ color: TONE_COLOR[cpiTone(row.cpi)] }}>
                       {cpiText(row.cpi)}
                     </td>
@@ -451,6 +469,7 @@ export function CostControlPrint({
                   <td className="cc-r">{thousands(direct.actualAtCut)}</td>
                   <td className="cc-r">{thousands(direct.actual)}</td>
                   <td className="cc-r">{thousands(direct.committed)}</td>
+                  <td className="cc-r">{balanceThousands(direct)}</td>
                   <td className="cc-r">{cpiText(direct.cpi)}</td>
                   <td className="cc-r">{thousands(direct.forecast)}</td>
                   <td className="cc-r">{signedThousands(direct.variance)}</td>
@@ -458,6 +477,10 @@ export function CostControlPrint({
                 </tr>
               </tbody>
             </table>
+            <p className="cc-note">
+              Saldo do comprometido = comprometido − realizado até hoje; zero ou menos aparece como &quot;—&quot;. Cada linha e o total
+              fazem a conta com os próprios números.
+            </p>
           </section>
 
           <section className="cc-section" style={{ breakInside: 'avoid' }}>
@@ -475,6 +498,11 @@ export function CostControlPrint({
               <div>
                 <small>Comprometido</small>
                 <b>{moneyShort(indirect.committed)}</b>
+              </div>
+              <div>
+                <small>Saldo do comprometido</small>
+                <b>{balanceMoneyShort(indirect)}</b>
+                <span>comprometido − realizado até hoje</span>
               </div>
               <div>
                 <small>Gasto por mês</small>

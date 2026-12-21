@@ -15,6 +15,8 @@ import { idpTone } from '../../domain/lob-performance';
 import {
   brasiliaDay,
   COST_SOURCE_NOTE,
+  costCommittedBalanceFull,
+  costCommittedBalanceShort,
   costControlBlockFromReport,
   costControlLine,
   costControlPortfolioOf,
@@ -46,7 +48,12 @@ import type { ModuleReportEntry } from './agent-module-reports';
  * campo `linha` procura linhas da EAP pelo código ("UC5 02.001", "02.001.002": a linha e as de baixo dela) ou por parte
  * da descrição (sem acento e sem caixa), até 30, das mais altas na árvore para as mais baixas, com os 5 maiores
  * documentos do Sienge em cada item; "todas" ganha a contagem de itens acima do orçado na linha de cada obra (vem de
- * `costControlLine`). Nenhuma regra de reais por papel aqui: a ferramenta inteira só responde a quem tem a aba 2.1. */
+ * `costControlLine`). Nenhuma regra de reais por papel aqui: a ferramenta inteira só responde a quem tem a aba 2.1.
+ *
+ * 20/12/2026, saldo do comprometido (regra do usuário): comprometido − realizado até hoje, só quando passa de zero;
+ * zero ou menos sai "—". Vai logo depois do comprometido em toda linha (totais, pacote, item do pacote, indiretos, fora
+ * dos pacotes, sem pacote, linhas da EAP e a linha de cada obra em "todas"), cada uma com os próprios números: o total
+ * não é a soma das linhas. Não confundir com o "saldo" da visão por linha do orçamento (orçado − realizado − comprometido). */
 
 // ─── Limites ────────────────────────────────────────────────────────────────────
 
@@ -88,7 +95,7 @@ const LINE_LIMITS: [lines: number, documents: number][] = [
 
 export const COST_TOOL_SPEC: AgentToolSpec = {
   name: 'consultar_custos',
-  description: `Controle de custos (aba 2.1, grupo "2 · Custo"), de uma obra ou de todas: orçado (orçamento atual do Sienge), realizado (títulos emitidos: nota, medição de contrato, recibo, fatura, guia) até a data de corte e até hoje, comprometido (previsões financeiras de contratos e pedidos), agregado, IDC dos diretos (agregado ÷ realizado até o corte, nas faixas do IDP), tendência e desvio (tendência − orçado; positivo = estouro), por pacote da Linha de Balanço e no total. Os números vêm das parcelas do contas a pagar do Sienge com a apropriação, ligadas aos pacotes pela mesma ligação da visão Custos (aba 1.1). Data de corte = a última medição fechada da Linha de Balanço (aviso quando passa de ${COST_RULES.staleMeasurementDays} dias). Traz a regra da tendência de cada pacote (medido ${costPercent(COST_RULES.measuredMin)} ou mais: realizado ÷ % medido; menos que isso, ou medido sem realizado: o maior entre orçado e realizado + comprometido; concluído: realizado + comprometido), os avisos (saldo maior que o que falta, contratado acima do orçado, gasto sem medição), os indiretos (item repartido entre ${COST_RULES.indirectMinPackages} ou mais pacotes, tendência pela média dos últimos ${COST_RULES.indirectAverageMonths} meses), "Fora dos pacotes", "Sem pacote" e a tendência das últimas fotos semanais. Com "pacote", só os pacotes que casam, com os itens do orçamento e os documentos do Sienge. Desde a V1.40.1, também a visão "Por linha do orçamento" (a EAP do orçamento do Sienge: unidade construtiva › grupos › item), com orçado, realizado até hoje, comprometido, saldo (orçado − realizado − comprometido), % físico executado (no item, o medido dos pacotes que o recebem pela ligação; item indireto = avanço físico da obra; fora dos pacotes e sem pacote = sem % físico), % financeiro realizado (realizado até o corte ÷ orçado), a diferença entre os dois em pontos percentuais (positivo = gastou à frente do que executou), tendência e desvio de cada linha e a etiqueta "acima do orçado" (realizado + comprometido passa do orçado com ${costPercent(COST_RULES.committedTolerance)} de folga): a resposta da obra traz os totais por unidade construtiva e os itens acima do orçado (os 15 piores pelo saldo); com "linha", as linhas que casam com o código ou a descrição, com o pacote e os 5 maiores documentos do Sienge em cada item. Com "todas" as obras, uma linha por obra (com a contagem de itens acima do orçado) e a soma. Valores nominais, sem INCC. Só lê: a leitura do Sienge sai toda segunda às 7h ou pelo botão "Atualizar do Sienge" da aba 2.1.`,
+  description: `Controle de custos (aba 2.1, grupo "2 · Custo"), de uma obra ou de todas: orçado (orçamento atual do Sienge), realizado (títulos emitidos: nota, medição de contrato, recibo, fatura, guia) até a data de corte e até hoje, comprometido (previsões financeiras de contratos e pedidos), saldo do comprometido (comprometido − realizado até hoje, só quando passa de zero; zero ou menos sai "—"; cada linha e o total com os próprios números), agregado, IDC dos diretos (agregado ÷ realizado até o corte, nas faixas do IDP), tendência e desvio (tendência − orçado; positivo = estouro), por pacote da Linha de Balanço e no total. Os números vêm das parcelas do contas a pagar do Sienge com a apropriação, ligadas aos pacotes pela mesma ligação da visão Custos (aba 1.1). Data de corte = a última medição fechada da Linha de Balanço (aviso quando passa de ${COST_RULES.staleMeasurementDays} dias). Traz a regra da tendência de cada pacote (medido ${costPercent(COST_RULES.measuredMin)} ou mais: realizado ÷ % medido; menos que isso, ou medido sem realizado: o maior entre orçado e realizado + comprometido; concluído: realizado + comprometido), os avisos (saldo maior que o que falta, contratado acima do orçado, gasto sem medição), os indiretos (item repartido entre ${COST_RULES.indirectMinPackages} ou mais pacotes, tendência pela média dos últimos ${COST_RULES.indirectAverageMonths} meses), "Fora dos pacotes", "Sem pacote" e a tendência das últimas fotos semanais. Com "pacote", só os pacotes que casam, com os itens do orçamento e os documentos do Sienge. Desde a V1.40.1, também a visão "Por linha do orçamento" (a EAP do orçamento do Sienge: unidade construtiva › grupos › item), com orçado, realizado até hoje, comprometido, saldo do comprometido, saldo (orçado − realizado − comprometido), % físico executado (no item, o medido dos pacotes que o recebem pela ligação; item indireto = avanço físico da obra; fora dos pacotes e sem pacote = sem % físico), % financeiro realizado (realizado até o corte ÷ orçado), a diferença entre os dois em pontos percentuais (positivo = gastou à frente do que executou), tendência e desvio de cada linha e a etiqueta "acima do orçado" (realizado + comprometido passa do orçado com ${costPercent(COST_RULES.committedTolerance)} de folga): a resposta da obra traz os totais por unidade construtiva e os itens acima do orçado (os 15 piores pelo saldo); com "linha", as linhas que casam com o código ou a descrição, com o pacote e os 5 maiores documentos do Sienge em cada item. Com "todas" as obras, uma linha por obra (com a contagem de itens acima do orçado) e a soma. Valores nominais, sem INCC. Só lê: a leitura do Sienge sai toda segunda às 7h ou pelo botão "Atualizar do Sienge" da aba 2.1.`,
   input_schema: {
     type: 'object',
     properties: {
@@ -104,7 +111,7 @@ export const COST_TOOL_SPEC: AgentToolSpec = {
       linha: {
         type: 'string',
         description:
-          'Código ou parte da descrição de uma linha do orçamento do Sienge (ex.: "UC5 02.001", "02.001.002", "concreto"; sem acento e sem caixa): mostra as linhas da EAP que casam (o código traz a linha e as de baixo dela), até 30, das mais altas na árvore para as mais baixas, com orçado, realizado, comprometido, saldo, % físico, % financeiro, diferença, tendência, desvio e "acima do orçado"; no item, o pacote e os 5 maiores documentos do Sienge. Só com uma obra.',
+          'Código ou parte da descrição de uma linha do orçamento do Sienge (ex.: "UC5 02.001", "02.001.002", "concreto"; sem acento e sem caixa): mostra as linhas da EAP que casam (o código traz a linha e as de baixo dela), até 30, das mais altas na árvore para as mais baixas, com orçado, realizado, comprometido, saldo do comprometido, saldo, % físico, % financeiro, diferença, tendência, desvio e "acima do orçado"; no item, o pacote e os 5 maiores documentos do Sienge. Só com uma obra.',
       },
     },
     additionalProperties: false,
@@ -147,7 +154,7 @@ export const COST_RULES_TEXT = `Regra da tendência por pacote: medido ${costPer
   COST_RULES.measuredMin,
 )}, ou medido sem nada realizado até o corte = o maior entre o orçado e o realizado + comprometido; medido ${costPercent(
   COST_RULES.doneMin,
-)} ou mais (concluído) = realizado + comprometido. IDC dos diretos = agregado (orçado × % medido) ÷ realizado até o corte, somando os pacotes; 1,00 ou mais em dia, 0,90 a 0,99 atenção, abaixo de 0,90 crítico. Desvio = tendência − orçado: positivo é estouro.`;
+)} ou mais (concluído) = realizado + comprometido. IDC dos diretos = agregado (orçado × % medido) ÷ realizado até o corte, somando os pacotes; 1,00 ou mais em dia, 0,90 a 0,99 atenção, abaixo de 0,90 crítico. Desvio = tendência − orçado: positivo é estouro. Saldo do comprometido = comprometido − realizado até hoje, só quando passa de zero (zero ou menos sai "—"), em cada linha com os próprios números: o total não é a soma das linhas.`;
 
 const alertsLine = (alerts: readonly CostPackageAlert[]) => alerts.map(alert => COST_ALERT_LABEL[alert]).join(', ');
 
@@ -158,6 +165,7 @@ function packageLine(p: CostPackageRow, cut: boolean): string {
       ? `realizado ${costMoneyShort(p.actualAtCut)} até o corte (${costMoneyShort(p.actual)} até hoje)`
       : `realizado ${costMoneyShort(p.actual)}`,
     `comprometido ${costMoneyShort(p.committed)}`,
+    `saldo do comprometido ${costCommittedBalanceShort(p)}`,
     `medido ${costPercent(p.measured)}`,
     `tendência ${costMoneyShort(p.forecast)} (desvio ${costSignedMoney(p.variance)})`,
     `IDC ${costCpiText(p.cpi)}`,
@@ -171,9 +179,11 @@ function bucketLine(label: string, bucket: CostBucket, cut: boolean): string {
   const actual = cut
     ? `realizado ${costMoneyFull(bucket.actualAtCut)} até o corte (${costMoneyFull(bucket.actual)} até hoje)`
     : `realizado ${costMoneyFull(bucket.actual)}`;
-  return `${label}: orçado ${costMoneyFull(bucket.budget)} · ${actual} · comprometido ${costMoneyFull(bucket.committed)} · tendência ${costMoneyFull(
-    bucket.forecast,
-  )} (desvio ${costSignedMoneyFull(bucket.variance)})`;
+  return `${label}: orçado ${costMoneyFull(bucket.budget)} · ${actual} · comprometido ${costMoneyFull(
+    bucket.committed,
+  )} · saldo do comprometido ${costCommittedBalanceFull(bucket)} · tendência ${costMoneyFull(bucket.forecast)} (desvio ${costSignedMoneyFull(
+    bucket.variance,
+  )})`;
 }
 
 function packageDetail(p: CostPackageRow): string[] {
@@ -185,7 +195,9 @@ function packageDetail(p: CostPackageRow): string[] {
     lines.push(`  Itens do orçamento do Sienge (${items.length} de ${p.items.length}, do maior realizado + comprometido):`);
     for (const item of items)
       lines.push(
-        `  · ${item.code} ${item.description}: orçado ${costMoneyShort(item.budget)}, realizado ${costMoneyShort(item.actual)}, comprometido ${costMoneyShort(item.committed)}`,
+        `  · ${item.code} ${item.description}: orçado ${costMoneyShort(item.budget)}, realizado ${costMoneyShort(item.actual)}, comprometido ${costMoneyShort(
+          item.committed,
+        )}, saldo do comprometido ${costCommittedBalanceShort(item)}`,
       );
   }
   const documents = [...p.documents].sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)).slice(0, DETAIL_SHOWN);
@@ -241,6 +253,7 @@ function budgetNumbers(node: CostBudgetNode, cut: boolean): string {
     `orçado ${costMoneyShort(node.budget)}`,
     `realizado ${costMoneyShort(node.actual)}${atCut}`,
     `comprometido ${costMoneyShort(node.committed)}`,
+    `saldo do comprometido ${costCommittedBalanceShort(node)}`,
     `saldo ${costMoneyShort(node.balance)}`,
     `% físico ${percentOrDash(node.physical)}`,
     `% financeiro ${percentOrDash(node.financial)}`,
@@ -282,7 +295,7 @@ function budgetRulesText(tree: CostBudgetTree, cut: boolean): string {
       ? `item indireto = o avanço físico da obra (${costPercent(tree.workPhysical)}, agregado ÷ orçado dos pacotes diretos)`
       : 'item indireto = o avanço físico da obra';
   return [
-    `Regras da visão "Por linha do orçamento": realizado = títulos emitidos até hoje; saldo = orçado − realizado − comprometido; "acima do orçado" = realizado + comprometido passa do orçado com ${costPercent(
+    `Regras da visão "Por linha do orçamento": realizado = títulos emitidos até hoje; saldo do comprometido = comprometido − realizado, só quando passa de zero (senão "—"); saldo = orçado − realizado − comprometido; "acima do orçado" = realizado + comprometido passa do orçado com ${costPercent(
       COST_RULES.committedTolerance,
     )} de folga (item sem orçado: qualquer lançamento).`,
     `% físico do item = o % medido dos pacotes que o recebem pela ligação, na data de corte, pesado pela fração de cada um; ${indirect}; fora dos pacotes e sem pacote = sem % físico; no grupo e na unidade, a média dos itens com % físico, pesada pelo orçado.`,
@@ -332,7 +345,7 @@ function budgetOverview(tree: CostBudgetTree, cut: boolean, overShown: number): 
       lines.push(
         `- ${budgetLabel(node)}: orçado ${costMoneyShort(node.budget)} · realizado ${costMoneyShort(node.actual)} · comprometido ${costMoneyShort(
           node.committed,
-        )} · saldo ${costMoneyShort(node.balance)} · pacote: ${linkText(node.link) || '—'}`,
+        )} · saldo do comprometido ${costCommittedBalanceShort(node)} · saldo ${costMoneyShort(node.balance)} · pacote: ${linkText(node.link) || '—'}`,
       );
     if (shown.length < over.length)
       lines.push(`… e mais ${over.length - shown.length}: peça uma linha pelo código ou pelo nome (campo "linha").`);
@@ -444,9 +457,9 @@ function oneWork(entry: ModuleReportEntry<CostRead>, input: Record<string, unkno
     ? `realizado até o corte ${costMoneyFull(t.actualAtCut)} (até hoje ${costMoneyFull(t.actual)})`
     : `realizado ${costMoneyFull(t.actual)}`;
   lines.push(
-    `Totais da obra: orçado ${costMoneyFull(t.budget)} · ${actual} · comprometido ${costMoneyFull(t.committed)} · agregado ${costMoneyFull(
-      t.earned,
-    )} · IDC dos diretos ${cpiText(t.cpi)} · tendência ${costMoneyFull(t.forecast)} (desvio ${varianceText(t.variance, t.budget)}).`,
+    `Totais da obra: orçado ${costMoneyFull(t.budget)} · ${actual} · comprometido ${costMoneyFull(
+      t.committed,
+    )} · saldo do comprometido ${costCommittedBalanceFull(t)} · agregado ${costMoneyFull(t.earned)} · IDC dos diretos ${cpiText(t.cpi)} · tendência ${costMoneyFull(t.forecast)} (desvio ${varianceText(t.variance, t.budget)}).`,
   );
   const counts = new Map<CostPackageAlert, number>();
   for (const p of report.packages) for (const alert of p.alerts) counts.set(alert, (counts.get(alert) ?? 0) + 1);

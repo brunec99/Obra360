@@ -35,6 +35,7 @@ import type {
 import type { LegalizationBlock } from '../modules/dashboard/extras/types';
 import type { PortfolioRow, PortfolioShort } from '../modules/dashboard/portfolio/types';
 import {
+  costCommittedBalanceShort,
   costCpiText,
   costCpiTone,
   costMoneyShort,
@@ -98,6 +99,8 @@ import {
  * - 2 · Custo (19/12/2026, módulo 2.1 · Controle de custos): seção entre Prazo e Controles de obra com a última foto
  *   semanal de cada obra até o sábado (`PortfolioRow.costControl`, a mesma do Dashboard geral): orçado, realizado até o
  *   corte, comprometido, tendência com o desvio, IDC e a data de corte com o dia da foto e o aviso de medição velha.
+ *   Desde 20/12/2026, embaixo do comprometido, o saldo do comprometido (comprometido − realizado até a leitura; "—"
+ *   quando dá zero ou menos), com a conta feita pelos números da foto de cada obra.
  *   O resumo vai só a administradores (`loadWeeklyRecipients`), que têm todo módulo, e por isso o Dashboard geral da
  *   semana é lido com `access: 'all'`; se um dia for a quem não é admin, a célula precisa seguir o módulo `custos` de
  *   cada um. Sem obra com foto, a seção some. Valores nominais, sem INCC. */
@@ -1048,7 +1051,9 @@ const costCommittedColumn: Column = {
   label: 'Comprometido',
   fill: work => {
     const block = costOf(work);
-    return block ? filled(costMoneyShort(block.totals.committed)) : empty();
+    return block
+      ? filled(costMoneyShort(block.totals.committed), { detail: `saldo do comprometido ${costCommittedBalanceShort(block.totals)}` })
+      : empty();
   },
 };
 const costForecastColumn: Column = {
@@ -1088,7 +1093,7 @@ const costCutColumn: Column = {
   },
 };
 const COST_NOTE =
-  'Do Sienge (orçamento atual e parcelas do contas a pagar apropriadas), ligado aos pacotes da Linha de Balanço; realizado até a data de corte (a última medição fechada); desvio = tendência − orçado, positivo é estouro. Valores nominais, sem INCC.';
+  'Do Sienge (orçamento atual e parcelas do contas a pagar apropriadas), ligado aos pacotes da Linha de Balanço; realizado até a data de corte (a última medição fechada); saldo do comprometido = comprometido − realizado até a leitura, "—" quando dá zero ou menos; desvio = tendência − orçado, positivo é estouro. Valores nominais, sem INCC.';
 
 function costSection(list: readonly WorkContext[]): ReportSection | undefined {
   if (!list.some(work => costOf(work))) return undefined;

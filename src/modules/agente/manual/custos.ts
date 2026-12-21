@@ -7,7 +7,10 @@ import type { ManualSection } from './types';
  * manual. Os resumos são curtos de propósito, porque o índice do manual vai inteiro no prompt da Claudia.
  *
  * V1.40.1 (19/12/2026): a seção custos-por-orcamento, da visão "Por linha do orçamento" (regras do bloco "Visão 'Por
- * linha do orçamento'" de `cost-control-types.ts` e contas de `domain/cost-budget-tree.ts`). */
+ * linha do orçamento'" de `cost-control-types.ts` e contas de `domain/cost-budget-tree.ts`).
+ *
+ * 20/12/2026: o saldo do comprometido (regra do usuário: comprometido − realizado até hoje, "—" quando dá zero ou
+ * menos; `committedBalance` em `domain/cost-budget-tree.ts`), explicado em custos-origem e citado onde aparece. */
 
 const pct = (fraction: number) => `${(fraction * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
 const MEASURED_MIN = pct(COST_RULES.measuredMin);
@@ -41,15 +44,15 @@ Fica no grupo **2 · Custo** do menu da obra, logo abaixo de Prazo (com ele, Con
 
 ## O que tem na tela
 
-- **Resumo** no alto: orçado, realizado até o corte e até hoje, comprometido, agregado, **IDC dos diretos**, tendência e desvio da obra, a data de corte e o dia da leitura do Sienge.
-- **Pacotes de serviço (diretos)**, em R$ mil, na ordem da Linha de Balanço: Orçado, Realizado até o corte, Realizado até hoje, Comprometido, Medido, Agregado, IDC, Tendência, Desvio e Avisos. Desvio = tendência − orçado; positivo é estouro e aparece em vermelho.
+- **Resumo** no alto: orçado, realizado até o corte e até hoje, comprometido, saldo do comprometido, agregado, **IDC dos diretos**, tendência e desvio da obra, a data de corte e o dia da leitura do Sienge.
+- **Pacotes de serviço (diretos)**, em R$ mil, na ordem da Linha de Balanço: Orçado, Realizado até o corte, Realizado até hoje, Comprometido, Saldo do comprometido, Medido, Agregado, IDC, Tendência, Desvio e Avisos. Desvio = tendência − orçado; positivo é estouro e aparece em vermelho.
 - **Indiretos**, com o gasto por mês, e os blocos **Fora dos pacotes** e **Sem pacote** (ver a seção custos-duvidas).
 - **Semana a semana**: a tendência e o desvio de cada foto semanal, para ver se a obra está piorando ou melhorando.
 - **Por pacote | Por linha do orçamento**: o botão no alto da tabela troca os pacotes pela **EAP do orçamento do Sienge**, com saldo, % físico, % financeiro e a etiqueta "acima do orçado" em cada linha (ver a seção custos-por-orcamento).
 
 ## Detalhe do pacote
 
-Clique na linha do pacote: abre o detalhe com os **itens do orçamento do Sienge** que chegam a ele (orçado, realizado e comprometido de cada item) e os **documentos do Sienge** que somam o realizado e o comprometido (tipo, número, credor, data e valor). Item repartido entre pacotes entra pela fração deste pacote. É o caminho para conferir no Sienge de onde veio um número.
+Clique na linha do pacote: abre o detalhe com os **itens do orçamento do Sienge** que chegam a ele (orçado, realizado, comprometido e saldo do comprometido de cada item) e os **documentos do Sienge** que somam o realizado e o comprometido (tipo, número, credor, data e valor). Item repartido entre pacotes entra pela fração deste pacote. É o caminho para conferir no Sienge de onde veio um número.
 
 ## PDF
 
@@ -61,10 +64,10 @@ A aba é **liberada por pessoa**, como o Estoque: o administrador libera o módu
 
 ## Onde mais aparece
 
-- **Aba 0 (Dashboard da obra)**: o quadro "Aba 2.1 · Controle de custos", no grupo Custo, com os totais, o IDC, a data de corte com o aviso de medição velha, os itens do orçamento acima do orçado, os 5 pacotes de maior estouro, os avisos e o link para a 2.1; vai também ao PDF da aba 0.
-- **Dashboard geral**: uma linha por obra, da última foto semanal (orçado, realizado, comprometido, tendência, desvio, IDC, itens acima do orçado, corte e dia da foto), e a soma das obras. Foto de antes da V1.40.1 mostra "—" nos itens acima do orçado.
-- **Resumo semanal de sábado**: a seção "2 · Custo", com a linha de cada obra.
-- **E-mail de segunda-feira**: os totais, os maiores estouros, os avisos e, quando houver, quantos itens do orçamento estão acima do orçado, com os 3 piores pelo saldo.
+- **Aba 0 (Dashboard da obra)**: o quadro "Aba 2.1 · Controle de custos", no grupo Custo, com os totais (e o saldo do comprometido), o IDC, a data de corte com o aviso de medição velha, os itens do orçamento acima do orçado, os 5 pacotes de maior estouro, os avisos e o link para a 2.1; vai também ao PDF da aba 0.
+- **Dashboard geral**: uma linha por obra, da última foto semanal (orçado, realizado, comprometido, saldo do comprometido, tendência, desvio, IDC, itens acima do orçado, corte e dia da foto), e a soma das obras. Foto de antes da V1.40.1 mostra "—" nos itens acima do orçado.
+- **Resumo semanal de sábado**: a seção "2 · Custo", com a linha de cada obra (o saldo do comprometido embaixo do comprometido).
+- **E-mail de segunda-feira**: os totais (com o saldo do comprometido), os maiores estouros, os avisos e, quando houver, quantos itens do orçamento estão acima do orçado, com os 3 piores pelo saldo.
 - **Claudia**: a ferramenta consultar_custos responde por obra, por pacote, por linha do orçamento ou para todas as obras.
 
 Valores nominais, sem INCC, nesta versão.`,
@@ -72,12 +75,13 @@ Valores nominais, sem INCC, nesta versão.`,
   {
     id: 'custos-origem',
     title: 'De onde vêm os números do controle de custos',
-    summary: 'Origem no Sienge (contas a pagar e orçamento) e ligação aos pacotes.',
+    summary: 'Origem no Sienge (contas a pagar e orçamento), saldo do comprometido e ligação aos pacotes.',
     keywords: [
       'contas a pagar',
       'parcelas do sienge',
       'de onde vem o realizado',
       'o que e comprometido',
+      'saldo do comprometido',
       'orcamento atual do sienge',
       'ligacao com os pacotes',
       'data de emissao',
@@ -91,6 +95,7 @@ Tudo vem do Sienge da obra (o empreendimento ligado em **Configurações da obra
 - **Realizado e comprometido**: as **parcelas do contas a pagar** da obra, cada uma com a **apropriação** por item do orçamento (unidade construtiva, código da EAP e percentual).
   - **Realizado** = título de verdade: nota, fatura, recibo, guia ou medição de contrato.
   - **Comprometido** = previsão financeira de contrato ou de pedido de compra, pelo **saldo**: a parte já substituída por título ou cancelada sai, para não contar duas vezes.
+  - **Saldo do comprometido** = comprometido − realizado até hoje, só quando passa de zero; zero ou menos aparece como **"—"**. Cada linha (pacote, item, grupo, indiretos, total da obra, soma das obras no Dashboard geral) faz a conta com os próprios números: o total não é a soma das linhas. Não é o **Saldo** da visão por linha do orçamento (orçado − realizado − comprometido).
 - Conta pela **data de emissão** do documento (é ela que decide se entra até a data de corte).
 
 Parcela sem apropriação não tem como chegar a um pacote: confira a apropriação do título no Sienge.
@@ -233,6 +238,7 @@ A visão mostra a **EAP do orçamento do Sienge**: unidade construtiva › grupo
 - **Orçado**: o orçamento atual do Sienge.
 - **Realizado**: títulos emitidos **até hoje**.
 - **Comprometido**: saldo das previsões de contratos e pedidos.
+- **Saldo do comprometido** = comprometido − realizado, ou "—" quando dá zero ou menos (ver custos-origem).
 - **Saldo** = orçado − realizado − comprometido.
 - **% físico** executado, na data de corte: no item ligado a pacotes, a média do % medido dos pacotes que o recebem, pesada pela fração de cada um; no item indireto, o avanço físico da obra (agregado ÷ orçado dos pacotes diretos); fora dos pacotes e sem pacote, sem % físico. No grupo e na unidade, a média dos itens com % físico, pesada pelo orçado.
 - **% financeiro** realizado = realizado até a data de corte ÷ orçado.
@@ -301,7 +307,7 @@ Para levar esses valores a um pacote, ligue o item na **visão Custos da aba 1.1
 2. **Abra o detalhe do pacote** (clique na linha): os itens do orçamento e os documentos do Sienge mostram de onde vem cada real. Confira no Sienge a apropriação do documento (item e percentual).
 3. **Tendência alta com pouco medido**: veja a regra do pacote. Com ${MEASURED_MIN} ou mais medido, um gasto antecipado (adiantamento, compra de material de uma vez) puxa a divisão para cima até a medição avançar.
 4. **Orçado diferente do esperado**: o orçado é o orçamento **atual** do Sienge, não o da ligação nem o de outra versão.
-5. **Comprometido alto**: é o saldo das previsões de contratos e pedidos. Previsão que já devia ter saído (contrato encerrado, pedido cancelado) continua contando até ser baixada no Sienge.
+5. **Comprometido alto**: é o saldo das previsões de contratos e pedidos. Previsão que já devia ter saído (contrato encerrado, pedido cancelado) continua contando até ser baixada no Sienge. **Saldo do comprometido em "—"**: o comprometido não passa do realizado (zero ou menos); não é erro.
 6. **Valores no Sem pacote ou no Fora dos pacotes**: falta ligar o item na visão Custos da aba 1.1.
 7. **Dashboard geral diferente da tela**: o geral usa a última foto semanal até o fim do período; a tela usa a ligação e a medição de agora (ver custos-corte).
 

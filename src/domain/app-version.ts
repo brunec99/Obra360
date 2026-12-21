@@ -41,6 +41,18 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '2.1.1',
+    date: '2026-12-20',
+    level: 'major',
+    title: 'Controle de custos (2.1): o módulo de custo da obra, agora com o saldo do comprometido',
+    changes: [
+      'O Obra 360 passa para a versão 2 com o Controle de custos (aba 2.1): orçado, realizado, comprometido e tendência de cada pacote da Linha de Balanço e de cada linha do orçamento do Sienge, com leitura toda segunda-feira e resumo por e-mail.',
+      'Coluna nova “Saldo do comprometido”: o comprometido menos o realizado até hoje. Quando dá zero ou menos, aparece um traço. Cada linha faz a conta com os próprios números.',
+      'O saldo do comprometido está nas duas visões (por pacote e por linha do orçamento), nos itens de cada pacote, nos blocos de indiretos, fora dos pacotes e sem pacote, no cartão do comprometido e no PDF.',
+      'O saldo do comprometido também aparece nos dashboards, no e-mail semanal de custos e nas respostas da Claudia.',
+    ],
+  },
+  {
     version: '1.41.1',
     date: '2026-12-20',
     level: 'feature',
@@ -51,6 +63,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Um e-mail só por horário, com todas as obras da pessoa, e o assunto já diz o resultado. Obra sem ligação com o Sienge não tem lembrete.',
       'O alto do Diário de Obra mostra quem são os responsáveis, ou avisa que ninguém recebe o lembrete. Os dashboards e os PDFs mostram os responsáveis de cada obra, e a Claudia responde quem é responsável e se o diário de hoje saiu.',
     ],
+    commit: '3abf2cf30f96',
   },
   {
     version: '1.40.1',

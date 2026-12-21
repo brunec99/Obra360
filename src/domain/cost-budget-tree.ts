@@ -65,6 +65,15 @@ export function costTrend(
 export const isOverBudget = (m: { budget: number; actual: number; committed: number }) =>
   m.actual + m.committed > m.budget * (1 + COST_RULES.committedTolerance) + HALF_CENT;
 
+/** Saldo do comprometido (20/12/2026, regra do usuário): comprometido − realizado até hoje, só quando passa de zero.
+ * Zero ou menos devolve nulo, e a tela, o PDF, o e-mail e a Claudia mostram "—". Cada linha (pacote, item, grupo, total)
+ * faz a conta com os próprios números: o total não é a soma das linhas, porque as linhas com "—" não abatem as outras.
+ * O comprometido do sistema já é o saldo líquido das previsões (a parte que virou título saiu); a conta é a pedida. */
+export function committedBalance(m: { actual: number; committed: number }): number | null {
+  const value = money(m.committed - m.actual);
+  return value > 0 ? value : null;
+}
+
 /** Como um item cai na ligação: o rótulo da coluna Pacote e o % físico (nulo quando nada mede o item). */
 export interface CostBudgetRouting {
   link: CostBudgetItemLink;

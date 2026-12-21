@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { overBudgetItemNodes } from '../src/domain/cost-budget-tree';
+import { committedBalance, overBudgetItemNodes } from '../src/domain/cost-budget-tree';
 import { costControlReport } from '../src/domain/cost-control';
 import type { CostAppropriation, CostBudgetLine, CostBudgetNode, CostReading } from '../src/domain/cost-control-types';
 import {
@@ -314,6 +314,14 @@ test('grupos e total: somas, % físico pesado pelo orçado dos itens medidos e o
   );
   // O avanço físico da obra: agregado ÷ orçado dos pacotes diretos.
   close(tree.workPhysical, (1000 * 0.5 + 500 * 0.2) / 1500);
+
+  // Saldo do comprometido (20/12/2026): cada linha com os próprios números. Estaca 700 − 500; o item de orçado zero só
+  // tem realizado (traço); o grupo 700 − 550 e o total 700 − 580, abaixo dos 200 da estaca: o total não soma as linhas.
+  assert.equal(committedBalance(find(tree.nodes, 'item:UC1 01.001.001')), 200);
+  assert.equal(committedBalance(find(tree.nodes, 'item:UC1 01.001.003')), null);
+  assert.equal(committedBalance(estacas), 150);
+  assert.equal(committedBalance(tree.total), 120);
+  assert.equal(committedBalance(tree.nodes[1]), null, 'a UC2 não tem lançamento');
 });
 
 test('indireto: rótulo com o número de pacotes e o % físico = avanço físico da obra', () => {

@@ -3,13 +3,14 @@ import { percentRule as percent } from './cost-format';
 
 /** "Como funciona" da aba 2.1 (19/12/2026): as regras numeradas do modelo aprovado, na ordem dele. Os números (10%, 5%,
  * 2%, 7 dias, 10 pacotes) vêm de `COST_RULES`, os mesmos que o domínio usa. A lista é longa: rola dentro da ajuda.
- * V1.40.1: a segunda lista, da visão "Por linha do orçamento". */
+ * V1.40.1: a segunda lista, da visão "Por linha do orçamento". 20/12/2026: a regra do saldo do comprometido. */
 export function CostHelp() {
   const rules = [
     'Esta tela fica no grupo 2 · Custo, logo abaixo de Prazo.',
     'Uma linha por pacote de serviço da Linha de Balanço. O dinheiro chega ao pacote pela ligação com o orçamento (a mesma da visão Custos da aba 1.1); item repartido entre pacotes entra pela fração de cada um.',
     'Orçado: o orçamento atual do Sienge, lido em cada atualização.',
     'Fonte do realizado e do comprometido: as parcelas do contas a pagar da obra no Sienge, com a apropriação por item do orçamento. Nota, fatura, recibo, guia ou medição de contrato = realizado. Previsão de contrato ou de pedido de compra = comprometido, pelo saldo: a parte já substituída por título ou cancelada sai, para não contar duas vezes.',
+    'Saldo do comprometido = comprometido − realizado até hoje, só quando passa de zero; zero ou menos aparece como "—". Cada linha (pacote, item, grupo, total) faz a conta com os próprios números: o total não é a soma das linhas.',
     'Conta pela data de emissão do documento.',
     'Data de corte: a última medição fechada da Linha de Balanço. O IDC e a tendência usam o realizado até ela; "realizado até hoje" fica ao lado.',
     'Medido do pacote: média dos blocos dele na medição de corte, pesada pela duração. A medição aberta aparece embaixo, só para ver.',
@@ -27,7 +28,7 @@ export function CostHelp() {
   const budgetRules = [
     'O botão "Por pacote | Por linha do orçamento" troca só a tabela. Cartões, avisos e "Semana a semana" são os mesmos; na visão por orçamento saem os indiretos, os fora dos pacotes e os sem pacote, porque a árvore já mostra todas as linhas. A tela abre na última visão usada neste navegador.',
     'A árvore é a EAP do orçamento do Sienge: unidade construtiva › grupos › item. "Abrir até" abre tudo num nível; o clique no grupo abre ou fecha; o clique no item mostra os documentos do Sienge apropriados a ele.',
-    'Realizado: títulos emitidos até hoje. Saldo = orçado − realizado − comprometido.',
+    'Realizado: títulos emitidos até hoje. Saldo = orçado − realizado − comprometido (não é o saldo do comprometido, que é comprometido − realizado).',
     `"Acima do orçado": realizado + comprometido passa do orçado com ${percent(COST_RULES.committedTolerance)} de folga.`,
     'Pacote do item: o pacote da Linha de Balanço pela ligação da visão Custos; "indireto (N pacotes)" quando o item é repartido em 10 ou mais; "fora dos pacotes" quando a ligação não lhe deu pacote; "sem pacote" quando a ligação não o alcança.',
     '% físico do item: o medido dos pacotes que o recebem, na data de corte, pesado pela fração de cada um. Item indireto: o avanço físico da obra (agregado ÷ orçado dos pacotes diretos). Fora dos pacotes e sem pacote: sem % físico. Nos grupos, a média dos itens pesada pelo orçado.',

@@ -4,7 +4,7 @@ import { COST_ALERT_HINT, COST_ALERT_LABEL } from '@/domain/cost-control';
 import type { CostDocumentShare, CostItemShare, CostPackageAlert } from '@/domain/cost-control-types';
 import type { LocalDate } from '@/domain/lob';
 import { formatDate } from '@/shared/format';
-import { documentTag, itemLabel, thousands, type CostTone } from './cost-format';
+import { balanceThousands, documentTag, itemLabel, thousands, type CostTone } from './cost-format';
 
 /** Peças comuns da aba 2.1, Controle de custos (19/12/2026): a caixa de tabela que rola de lado no celular, as classes
  * das células, o selo do aviso e as duas tabelas do detalhe (itens do orçamento e documentos do Sienge), usadas no
@@ -27,6 +27,18 @@ export const FOOT = 'bg-slate-50 px-2.5 py-2 align-top font-bold';
 export const FOOT_NUM = `${FOOT} text-right whitespace-nowrap tabular-nums`;
 /** Linha de apoio embaixo do número ("÷ medido", "aberta 82,1%"). */
 export const SUB = 'block text-[11px] font-normal text-slate-500';
+
+/** Dica do cabeçalho "Saldo do comprometido" (20/12/2026), igual em todas as tabelas da aba. */
+export const COMMITTED_BALANCE_HINT = 'Comprometido − realizado até hoje; zero ou menos aparece como —';
+
+/** Cabeçalho curto da coluna nas tabelas estreitas (itens, fora dos pacotes, sem pacote), ao lado do "Compr.". */
+export function CommittedBalanceAbbr() {
+  return (
+    <abbr title="Saldo do comprometido: comprometido − realizado até hoje; zero ou menos aparece como —" className="no-underline">
+      Saldo compr.
+    </abbr>
+  );
+}
 
 /** Caixa da tabela: borda arredondada e rolagem lateral própria (no celular a tabela rola dentro dela, não a página).
  * Focável, para quem navega pelo teclado conseguir rolar. */
@@ -76,7 +88,8 @@ function MoreButton({ total, all, onToggle }: { total: number; all: boolean; onT
 const ITEMS_SHOWN = 5;
 
 /** Itens do orçamento do Sienge que caem no bloco (regra 8), em R$ mil: os maiores e uma linha "Outros N itens" com a
- * soma do resto, que abre a lista inteira. */
+ * soma do resto, que abre a lista inteira. O saldo do comprometido (20/12/2026) de cada linha sai dos números dela: o da
+ * linha "Outros" é o da soma do resto. */
 export function ItemsTable({ items, label }: { items: readonly CostItemShare[]; label: string }) {
   const [all, setAll] = useState(false);
   // "Outros 1 item" não vale a linha: com um só sobrando, ele aparece.
@@ -87,10 +100,10 @@ export function ItemsTable({ items, label }: { items: readonly CostItemShare[]; 
   return (
     <div>
       <TableBox label={label}>
-        <table className="w-full min-w-[420px] border-separate border-spacing-0 text-[13px]">
+        <table className="w-full min-w-[480px] border-separate border-spacing-0 text-[13px]">
           <thead>
             <tr>
-              <th scope="col" className={`${TH} w-[52%]`}>
+              <th scope="col" className={`${TH} w-[44%]`}>
                 Item do orçamento
               </th>
               <th scope="col" className={TH_NUM}>
@@ -104,6 +117,9 @@ export function ItemsTable({ items, label }: { items: readonly CostItemShare[]; 
                   Compr.
                 </abbr>
               </th>
+              <th scope="col" className={TH_NUM}>
+                <CommittedBalanceAbbr />
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -115,6 +131,7 @@ export function ItemsTable({ items, label }: { items: readonly CostItemShare[]; 
                 <td className={TD_NUM}>{thousands(item.budget)}</td>
                 <td className={TD_NUM}>{thousands(item.actual)}</td>
                 <td className={TD_NUM}>{thousands(item.committed)}</td>
+                <td className={TD_NUM}>{balanceThousands(item)}</td>
               </tr>
             ))}
             {rest.length > 0 && (
@@ -127,11 +144,14 @@ export function ItemsTable({ items, label }: { items: readonly CostItemShare[]; 
                 <td className={`${TD_NUM} text-slate-600`}>{thousands(restSum(i => i.budget))}</td>
                 <td className={`${TD_NUM} text-slate-600`}>{thousands(restSum(i => i.actual))}</td>
                 <td className={`${TD_NUM} text-slate-600`}>{thousands(restSum(i => i.committed))}</td>
+                <td className={`${TD_NUM} text-slate-600`}>
+                  {balanceThousands({ actual: restSum(i => i.actual), committed: restSum(i => i.committed) })}
+                </td>
               </tr>
             )}
             {!items.length && (
               <tr>
-                <td colSpan={4} className={`${TD} text-slate-500`}>
+                <td colSpan={5} className={`${TD} text-slate-500`}>
                   Nenhum item do Sienge neste bloco.
                 </td>
               </tr>

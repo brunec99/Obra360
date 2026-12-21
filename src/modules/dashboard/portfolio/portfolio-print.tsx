@@ -1303,7 +1303,7 @@ export function pillarFlowItems(data: PortfolioData, shown: (module: PortfolioMo
       key: 'cost-control',
       span: 3,
       title: 'Controle de custos (2.1) · orçado, realizado, comprometido e tendência por obra',
-      desc: 'Da última foto semanal de cada obra até o sábado final. Realizado até a data de corte (a última medição fechada da Linha de Balanço); desvio = tendência − orçado, positivo é estouro; IDC dos diretos nas faixas do IDP.',
+      desc: 'Da última foto semanal de cada obra até o sábado final. Realizado até a data de corte (a última medição fechada da Linha de Balanço); saldo do comprometido = comprometido − realizado até a leitura, "—" quando dá zero ou menos; desvio = tendência − orçado, positivo é estouro; IDC dos diretos nas faixas do IDP.',
       base: CMP_HEAD + (list.length > 1 ? CMP_ROW + 6 : 0) + LEGEND_LINE * 3 + NODATA * 2,
       rows: list.map(() => CMP_ROW + 6),
       render: (from, to, last) => (

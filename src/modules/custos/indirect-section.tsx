@@ -4,6 +4,7 @@ import type { CostControlReport, CostIndirectBucket } from '@/domain/cost-contro
 import { COST_RULES } from '@/domain/cost-control-types';
 import type { LocalDate } from '@/domain/lob';
 import {
+  balanceMoneyShort,
   chartMonthLabel,
   indirectFormula,
   lowBurnText,
@@ -18,7 +19,8 @@ import {
 import { DocumentsTable, ItemsTable, TONE_TEXT } from './cost-ui';
 
 /** Bloco "Indiretos" da aba 2.1 (19/12/2026, regra 5): item do orçamento repartido entre 10 ou mais pacotes, com
- * tendência pelo tempo, o realizado por mês de emissão contra o orçado por mês e o aviso de gasto baixo. */
+ * tendência pelo tempo, o realizado por mês de emissão contra o orçado por mês e o aviso de gasto baixo. Em 20/12/2026, o
+ * saldo do comprometido dos indiretos (comprometido − realizado até hoje, "—" quando dá zero ou menos). */
 
 function Stat({ label, value, hint, hintClass = '' }: { label: string; value: string; hint?: string; hintClass?: string }) {
   return (
@@ -116,6 +118,7 @@ export function IndirectSection({ report, today }: { report: CostControlReport; 
           hint={report.cutDate ? `até hoje ${moneyShort(indirect.actual)}` : undefined}
         />
         <Stat label="Comprometido" value={moneyShort(indirect.committed)} />
+        <Stat label="Saldo do comprometido" value={balanceMoneyShort(indirect)} hint="comprometido − realizado até hoje" />
         <Stat
           label="Gasto por mês"
           value={moneyMonthly(indirect.monthlyAverage)}

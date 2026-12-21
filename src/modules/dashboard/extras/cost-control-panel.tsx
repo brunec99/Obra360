@@ -6,6 +6,7 @@ import { dayMonth, plural, type Tone } from '../model';
 import {
   COST_SOURCE_NOTE,
   costAlertsText,
+  costCommittedBalanceShort,
   costCpiText,
   costCpiTone,
   costMoneyShort,
@@ -25,7 +26,9 @@ import type { CostControlBlock } from './types';
  * (orçado, realizado até o corte e até hoje, comprometido, tendência e desvio, IDC, corte e avisos) e os 5 pacotes de
  * maior estouro. As cores são as da tela 2.1 (desvio positivo em vermelho; IDC nas faixas do IDP), sempre com o texto
  * junto. Não segue o recorte de empreiteiro nem de pavimento (é a obra inteira). V1.40.1: o cartão "Itens acima do
- * orçado" (visão "Por linha do orçamento" da 2.1), com "—" na foto de antes da V1.40.1. */
+ * orçado" (visão "Por linha do orçamento" da 2.1), com "—" na foto de antes da V1.40.1. 20/12/2026: o cartão "Saldo do
+ * comprometido" ao lado do Comprometido (comprometido − realizado até hoje, ou até a leitura na foto; "—" quando dá
+ * zero ou menos), com a conta feita na hora pelos totais do bloco, o que vale também para a foto antiga. */
 
 const TONE_CLASS: Partial<Record<Tone, string>> = { good: 't-good', warn: 't-warn', bad: 't-bad' };
 const toneClass = (tone: Tone) => TONE_CLASS[tone] ?? '';
@@ -77,6 +80,7 @@ export function CostControlPanel({
   const alerts = costAlertsText(data);
   const table = overrunTable(data);
   const varianceTone = costVarianceTone(t.variance);
+  const balance = costCommittedBalanceShort(t);
   const sinceLast = data.previous ? t.forecast - data.previous.forecast : undefined;
   const readText = costReadText(data);
   const photoNote =
@@ -107,7 +111,12 @@ export function CostControlPanel({
             value={costMoneyShort(data.cutDate ? t.actualAtCut : t.actual)}
             hint={data.cutDate ? `até hoje: ${costMoneyShort(t.actual)}` : 'títulos emitidos'}
           />
-          <Mini label="Comprometido" value={costMoneyShort(t.committed)} hint="saldo de contratos e pedidos" />
+          <Mini label="Comprometido" value={costMoneyShort(t.committed)} hint="contratos e pedidos a faturar" />
+          <Mini
+            label="Saldo do comprometido"
+            value={balance}
+            hint={`comprometido − realizado até ${data.basis === 'foto' ? 'a leitura' : 'hoje'}${balance === '—' ? ': zero ou menos' : ''}`}
+          />
           <Mini
             label="Tendência"
             value={costMoneyShort(t.forecast)}

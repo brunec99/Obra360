@@ -8,6 +8,7 @@ import type { LocalDate } from '@/domain/lob';
 import { formatDate, workPath } from '@/shared/format';
 import {
   alertReasons,
+  balanceThousands,
   cpiText,
   cpiTone,
   directTotals,
@@ -21,15 +22,31 @@ import {
   TREND_BASIS_LABEL,
   varianceTone,
 } from './cost-format';
-import { AlertChip, DocumentsTable, FOOT, FOOT_NUM, ItemsTable, ROW_TH, SUB, TableBox, TD, TD_NUM, TH, TH_NUM, TONE_TEXT } from './cost-ui';
+import {
+  AlertChip,
+  COMMITTED_BALANCE_HINT,
+  DocumentsTable,
+  FOOT,
+  FOOT_NUM,
+  ItemsTable,
+  ROW_TH,
+  SUB,
+  TableBox,
+  TD,
+  TD_NUM,
+  TH,
+  TH_NUM,
+  TONE_TEXT,
+} from './cost-ui';
 
 /** Tabela principal da aba 2.1 (19/12/2026, modelo aprovado): uma linha por pacote de serviço da Linha de Balanço, na
  * ordem dela, em R$ mil. O clique na linha (ou Enter no nome) abre, logo abaixo dela, os itens do orçamento e os
  * documentos do Sienge que somam o realizado e o comprometido, com a conta da tendência e o porquê de cada aviso
  * (regra 8). Uma linha aberta por vez: a tabela continua legível com 50+ pacotes. */
 
-/** Pacote, orçado, medido, agregado, realizado até o corte, até hoje, comprometido, IDC, tendência, desvio, avisos. */
-const COLUMN_WIDTHS = ['19%', '7%', '8%', '7%', '8%', '7%', '8%', '5%', '9%', '6%', '16%'];
+/** Pacote, orçado, medido, agregado, realizado até o corte, até hoje, comprometido, saldo do comprometido (20/12/2026),
+ * IDC, tendência, desvio, avisos. A coluna nova saiu do pacote e dos avisos, e a tabela ganhou 100 px de largura mínima. */
+const COLUMN_WIDTHS = ['17%', '7%', '7.5%', '7%', '7.5%', '7%', '7.5%', '7.5%', '5%', '8.5%', '6%', '12.5%'];
 const COLUMNS = COLUMN_WIDTHS.length;
 
 function PackageDetail({ row, cutDate, id }: { row: CostPackageRow; cutDate: LocalDate | null; id: string }) {
@@ -111,6 +128,7 @@ function PackageRows({
         <td className={TD_NUM}>{thousands(row.actualAtCut)}</td>
         <td className={TD_NUM}>{thousands(row.actual)}</td>
         <td className={TD_NUM}>{thousands(row.committed)}</td>
+        <td className={TD_NUM}>{balanceThousands(row)}</td>
         <td className={`${TD_NUM} ${TONE_TEXT[cpiTone(row.cpi)]}`}>{cpiText(row.cpi)}</td>
         <td className={TD_NUM} title={COST_TREND_RULE_LABEL[row.rule]}>
           {thousands(row.forecast)}
@@ -191,6 +209,9 @@ export function PackageTable({ workId, report }: { workId: string; report: CostC
                 <th scope="col" className={TH_NUM}>
                   Compro&shy;metido
                 </th>
+                <th scope="col" className={TH_NUM} title={COMMITTED_BALANCE_HINT}>
+                  Saldo do compro&shy;metido
+                </th>
                 <th scope="col" className={TH_NUM} title="Agregado ÷ realizado até o corte">
                   IDC
                 </th>
@@ -228,6 +249,7 @@ export function PackageTable({ workId, report }: { workId: string; report: CostC
                 <td className={FOOT_NUM}>{thousands(totals.actualAtCut)}</td>
                 <td className={FOOT_NUM}>{thousands(totals.actual)}</td>
                 <td className={FOOT_NUM}>{thousands(totals.committed)}</td>
+                <td className={FOOT_NUM}>{balanceThousands(totals)}</td>
                 <td className={`${FOOT_NUM} ${TONE_TEXT[cpiTone(totals.cpi)]}`}>{cpiText(totals.cpi)}</td>
                 <td className={FOOT_NUM}>{thousands(totals.forecast)}</td>
                 <td className={FOOT_NUM}>{signedThousands(totals.variance)}</td>

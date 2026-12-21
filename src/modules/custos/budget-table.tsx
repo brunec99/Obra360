@@ -20,18 +20,21 @@ import {
   visibleRows,
   type BudgetFilter,
 } from './budget-format';
-import { percent, plural, signedThousands, thousands, trendBasis, TREND_BASIS_LABEL, varianceTone } from './cost-format';
-import { DocumentsTable, FOOT, FOOT_NUM, SUB, TableBox, TD, TD_NUM, TH, TH_NUM, TONE_TEXT } from './cost-ui';
+import { balanceThousands, percent, plural, signedThousands, thousands, trendBasis, TREND_BASIS_LABEL, varianceTone } from './cost-format';
+import { COMMITTED_BALANCE_HINT, DocumentsTable, FOOT, FOOT_NUM, SUB, TableBox, TD, TD_NUM, TH, TH_NUM, TONE_TEXT } from './cost-ui';
 
 /** Visão "Por linha do orçamento" da aba 2.1 (V1.40.1, 19/12/2026, modelo aprovado com "Aplique"): a árvore da EAP do
  * orçamento do Sienge (unidade construtiva › grupos › item), em R$ mil, com orçado, realizado até hoje, comprometido,
  * saldo, % físico, % financeiro, a diferença entre os dois, tendência e desvio (as quatro últimas pedidas pelo usuário
  * ao aplicar). Abre fechada nas unidades; "Abrir até" abre tudo num nível, o clique no grupo abre ou fecha e o clique no
  * item mostra os documentos do Sienge. Busca e filtros abrem o que acharam. As contas são de
- * `@/domain/cost-budget-tree`; textos e filtros, de `./budget-format`. */
+ * `@/domain/cost-budget-tree`; textos e filtros, de `./budget-format`. Em 20/12/2026, o saldo do comprometido
+ * (comprometido − realizado até hoje, "—" quando dá zero ou menos), entre o comprometido e o saldo: cada linha, grupo e
+ * o total fazem a conta com os próprios números. */
 
-/** Linha, pacote, orçado, realizado, comprometido, saldo, % físico, % financeiro, diferença, tendência, desvio. */
-const COLUMN_WIDTHS = ['25%', '11%', '7%', '7%', '7.5%', '7%', '6%', '6.5%', '7.5%', '8%', '7.5%'];
+/** Linha, pacote, orçado, realizado, comprometido, saldo do comprometido, saldo, % físico, % financeiro, diferença,
+ * tendência, desvio. A coluna nova saiu da linha e do pacote, e a tabela ganhou 100 px de largura mínima. */
+const COLUMN_WIDTHS = ['22%', '10%', '7%', '7%', '7%', '7%', '7%', '6%', '6%', '7%', '7.5%', '6.5%'];
 const COLUMNS = COLUMN_WIDTHS.length;
 /** Recuo de cada nível da árvore. */
 const INDENT_PX = 16;
@@ -194,6 +197,7 @@ function NodeRow({
         <td className={TD_NUM}>{thousands(node.budget)}</td>
         <td className={TD_NUM}>{thousands(node.actual)}</td>
         <td className={TD_NUM}>{thousands(node.committed)}</td>
+        <td className={TD_NUM}>{balanceThousands(node)}</td>
         <td className={`${TD_NUM} ${node.balance < -500 ? 'font-semibold text-rose-700' : ''}`}>{thousands(node.balance)}</td>
         <td className={TD_NUM} title={physicalSource(node, workPhysical)}>
           {percentOrDash(node.physical)}
@@ -366,6 +370,9 @@ export function BudgetTable({ report }: { report: CostControlReport }) {
                 <th scope="col" className={TH_NUM}>
                   Compro&shy;metido
                 </th>
+                <th scope="col" className={TH_NUM} title={COMMITTED_BALANCE_HINT}>
+                  Saldo do compro&shy;metido
+                </th>
                 <th scope="col" className={TH_NUM} title="Orçado − realizado − comprometido">
                   Saldo
                 </th>
@@ -421,6 +428,7 @@ export function BudgetTable({ report }: { report: CostControlReport }) {
                 <td className={FOOT_NUM}>{thousands(total.budget)}</td>
                 <td className={FOOT_NUM}>{thousands(total.actual)}</td>
                 <td className={FOOT_NUM}>{thousands(total.committed)}</td>
+                <td className={FOOT_NUM}>{balanceThousands(total)}</td>
                 <td className={FOOT_NUM}>{thousands(total.balance)}</td>
                 <td className={FOOT_NUM}>{percentOrDash(total.physical)}</td>
                 <td className={FOOT_NUM}>{percentOrDash(total.financial)}</td>
@@ -437,8 +445,8 @@ export function BudgetTable({ report }: { report: CostControlReport }) {
 
       <div className="space-y-1 text-xs leading-5 text-slate-500">
         <p>
-          Realizado e saldo até hoje; % financeiro e tendência com o realizado até o corte ({cutText}). % físico do item: o medido dos
-          pacotes que o recebem pela ligação da visão Custos; item indireto: o avanço físico da obra
+          Realizado, saldo do comprometido e saldo até hoje; % financeiro e tendência com o realizado até o corte ({cutText}). % físico do
+          item: o medido dos pacotes que o recebem pela ligação da visão Custos; item indireto: o avanço físico da obra
           {tree.workPhysical !== null ? ` (${percent(tree.workPhysical)})` : ''}; fora dos pacotes e sem pacote: sem % físico. Nos grupos, a
           média dos itens pesada pelo orçado.
         </p>

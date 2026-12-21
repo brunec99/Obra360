@@ -61,7 +61,7 @@ export const steps: TourStep[] = [
   {
     target: 'custos-orcamento',
     title: 'Linhas do orçamento',
-    body: 'A EAP do Sienge com orçado, realizado, comprometido, saldo, % físico, % financeiro, a diferença entre eles e a tendência de cada linha.',
+    body: 'A EAP do Sienge com orçado, realizado, comprometido, saldo do comprometido, saldo, % físico, % financeiro, a diferença entre eles e a tendência de cada linha.',
   },
   {
     target: 'custos-orcamento-filtros',

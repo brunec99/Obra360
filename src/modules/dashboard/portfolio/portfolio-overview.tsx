@@ -772,9 +772,9 @@ function Ready({
                       <h5>Orçado, realizado, comprometido e tendência por obra</h5>
                       <p className="dsh-d">
                         Da última foto semanal de cada obra até o sábado final (a leitura do Sienge de segunda às 7h ou do botão
-                        &quot;Atualizar do Sienge&quot;). Realizado até a data de corte, a última medição fechada da Linha de Balanço;
-                        desvio = tendência − orçado, positivo em vermelho; IDC dos diretos nas faixas do IDP. Só as obras em que você tem a
-                        aba 2.1.
+                        &quot;Atualizar do Sienge&quot;). Realizado até a data de corte, a última medição fechada da Linha de Balanço; saldo
+                        do comprometido = comprometido − realizado até a leitura, &quot;—&quot; quando dá zero ou menos; desvio = tendência
+                        − orçado, positivo em vermelho; IDC dos diretos nas faixas do IDP. Só as obras em que você tem a aba 2.1.
                       </p>
                       <CostControlRows rows={data.rows} total={data.costControl} />
                       <NoDataNote module="controle-custos" data={data} />

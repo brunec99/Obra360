@@ -3,6 +3,8 @@ import { formatDate } from '@/shared/format';
 import { dayMonth, plural } from '../model';
 import {
   COST_SOURCE_NOTE,
+  costCommittedBalanceFull,
+  costCommittedBalanceShort,
   costCpiText,
   costCpiTone,
   costMoneyFull,
@@ -20,7 +22,22 @@ import type { PortfolioRow } from './types';
  * e data da foto; desde a V1.40.1, os itens do orçamento acima do orçado, "—" na foto de antes), e a soma quando há
  * mais de uma obra. A foto, e não a leitura inteira do Sienge, porque o geral abre todas as obras de uma vez (a
  * leitura passa de 1 MB por obra). A célula só vem da rota para quem tem o módulo `custos` naquela obra; sem nenhuma
- * obra com foto, o quadro mostra o estado vazio (hoje só o Tauá tem). */
+ * obra com foto, o quadro mostra o estado vazio (hoje só o Tauá tem). 20/12/2026: a coluna "Saldo do comprometido"
+ * ao lado do Comprometido (comprometido − realizado até a leitura; "—" quando dá zero ou menos). Cada obra faz a conta
+ * com os próprios números, e a linha da soma com a soma do comprometido e do realizado (não soma os saldos). A mesma
+ * tabela vai ao PDF do Dashboard geral. */
+
+/** Célula do saldo do comprometido: o valor, ou "—" apagado quando dá zero ou menos. */
+function BalanceCell({ m }: { m: { actual: number; committed: number } }) {
+  const text = costCommittedBalanceShort(m);
+  return text === '—' ? (
+    <td className="t-mut" title="Comprometido − realizado até a leitura dá zero ou menos">
+      —
+    </td>
+  ) : (
+    <td title={costCommittedBalanceFull(m)}>{text}</td>
+  );
+}
 
 const TONE_TEXT: Record<string, string> = { good: 't-good', warn: 't-warn', bad: 't-bad' };
 const toneText = (tone: string) => TONE_TEXT[tone] ?? '';
@@ -61,6 +78,9 @@ export function CostControlRows({
               </th>
               <th scope="col" title="Saldo de contratos e pedidos ainda não faturado">
                 Comprometido
+              </th>
+              <th scope="col" title="Comprometido − realizado até a leitura; — quando dá zero ou menos">
+                Saldo do comprometido
               </th>
               <th scope="col" title="Quanto a obra deve custar no fim, pela regra de cada pacote">
                 Tendência
@@ -104,6 +124,7 @@ export function CostControlRows({
                     <span className="s t-mut">{c.cutDate ? `${costMoneyShort(t.actual)} até a leitura` : 'sem corte'}</span>
                   </td>
                   <td title={costMoneyFull(t.committed)}>{costMoneyShort(t.committed)}</td>
+                  <BalanceCell m={t} />
                   <td title={costMoneyFull(t.forecast)}>
                     {costMoneyShort(t.forecast)}
                     {c.previous && (
@@ -148,6 +169,7 @@ export function CostControlRows({
                   <span className="s t-mut">{costMoneyShort(total.actual)} até a leitura</span>
                 </td>
                 <td>{costMoneyShort(total.committed)}</td>
+                <BalanceCell m={total} />
                 <td>{costMoneyShort(total.forecast)}</td>
                 <td className={toneText(costVarianceTone(total.variance))}>
                   {costSignedMoney(total.variance)}

@@ -5,6 +5,7 @@ import type { CostAppropriation, CostBucket, CostControlReport, CostPackageRow }
 import {
   brl,
   brlThousand,
+  committedBalanceBrl,
   costControlEmail,
   costControlEmailKey,
   costControlLink,
@@ -101,6 +102,17 @@ test('reais inteiros, desvio com sinal e IDC com vírgula', () => {
   assert.equal(cpiText(null), '—');
 });
 
+test('saldo do comprometido em reais inteiros, com traço quando dá zero ou menos', () => {
+  assert.equal(committedBalanceBrl({ committed: 13_635_082.9, actual: 5_044_981.18 }), 'R$ 8.590.102');
+  assert.equal(committedBalanceBrl({ committed: 5_000, actual: 5_000 }), '—');
+  assert.equal(committedBalanceBrl({ committed: 1_000, actual: 9_000 }), '—');
+  const email = costControlEmail({
+    ...base,
+    report: report({ totals: { ...report().totals, committed: 1_000_000, actual: 5_044_981.18 } }),
+  });
+  assert.match(email.text, /- Saldo do comprometido: —\n/);
+});
+
 test('os 5 maiores estouros, só com tendência acima do orçado', () => {
   assert.deepEqual(
     topOverruns(report()).map(p => p.serviceId),
@@ -118,6 +130,10 @@ test('e-mail da obra: corte, totais, estouros, avisos e botão para a aba 2.1', 
   assert.match(email.text, /- Orçado: R\$ 40\.000\.000/);
   assert.match(email.text, /- Realizado até o corte: R\$ 5\.000\.000/);
   assert.match(email.text, /- Comprometido: R\$ 13\.635\.083/);
+  // Saldo do comprometido (20/12/2026): comprometido − realizado até hoje (13.635.082,90 − 5.044.981,18).
+  assert.match(email.text, /- Comprometido: R\$ 13\.635\.083\n- Saldo do comprometido: R\$ 8\.590\.102\n- Tendência/);
+  assert.ok(email.text.includes('Saldo do comprometido = comprometido − realizado até hoje; "—" quando dá zero ou menos.'));
+  assert.ok(email.html.includes('>Saldo do comprometido</td>') && email.html.includes('>R$ 8.590.102</td>'), 'linha nos totais do HTML');
   assert.match(email.text, /- Tendência: R\$ 41\.250\.001/);
   assert.match(email.text, /- Desvio \(tendência − orçado\): \+R\$ 1\.250\.001/);
   assert.match(email.text, /- IDC: 0,96/);

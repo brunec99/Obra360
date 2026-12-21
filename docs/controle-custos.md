@@ -271,6 +271,102 @@ quatro colunas: tendência por linha, % físico executado, % financeiro realizad
 - Conferido no navegador, com as rotas simuladas e a leitura real, nas duas visões, em 1440 px e 390 px: busca, item
   aberto, filtro, a visão guardada depois de recarregar, a ajuda e o PDF. Sem erro no console.
 
+## Coluna "Saldo do comprometido" (V2.1.1, 20/12/2026)
+
+O usuário pediu que esta publicação marque o Controle de custos como evolução do sistema: ela sobe para **V2.1.1**
+(de V1.41.1), e não V1.41.2.
+
+Pedido do usuário: "crie uma linha que se chama saldo do comprometido. Ela deve ser a dif entre comprometido e
+realizado quando >0; se igual ou menor, ela deve aparecer com um traço".
+
+Antes, foi explicado a ele que o "Comprometido" da 2.1 já é o saldo das previsões: a parte que virou nota, fatura ou
+medição sai do comprometido e entra no realizado. Ele escolheu a conta pedida mesmo assim, sem a coluna "Contratado"
+que tinha sido sugerida.
+
+**Regra:**
+
+- Saldo do comprometido = comprometido − realizado até hoje, quando o resultado passa de zero. Com zero ou menos,
+  aparece "—".
+- Vale o realizado até hoje, e não o realizado até o corte, porque o comprometido é o de hoje.
+- Cada linha faz a conta com os próprios números: pacote, item, grupo da EAP, bloco e total. O total **não** é a soma
+  das linhas, porque as linhas com "—" não abatem as outras.
+- A conta fica numa função só, `committedBalance` em `src/domain/cost-budget-tree.ts`. Os textos são `balanceThousands`
+  (R$ mil nas tabelas) e `balanceMoneyShort` (cartões), em `src/modules/custos/cost-format.ts`.
+
+**Onde aparece:**
+
+- **Tela 2.1:**
+  - coluna logo depois de "Comprometido" na visão por pacote (linhas e "Diretos") e na visão por linha do orçamento
+    (itens, grupos e total), antes do "Saldo";
+  - coluna "Saldo compr." nos itens do detalhe do pacote e nos blocos "Fora dos pacotes" e "Sem pacote";
+  - o número no bloco dos indiretos;
+  - a dica do cartão "Comprometido" passou a ser "saldo do comprometido: R$ …".
+  - A ajuda ganhou a regra e avisa que ela não é o "Saldo" da visão por orçamento (orçado − realizado − comprometido).
+    O tour cita a coluna.
+- **PDF da 2.1:** as mesmas colunas, cabendo no A4 deitado.
+- **Dashboard da obra (aba 0) e o PDF dele:** cartão "Saldo do comprometido" ao lado do "Comprometido". A dica do
+  "Comprometido" passou a "contratos e pedidos a faturar", para não repetir "saldo".
+- **Dashboard geral e o PDF dele:** coluna na tabela de custos, com o total feito pela própria soma.
+- **Resumo semanal de sábado:** o saldo embaixo do comprometido.
+- **E-mail de segunda da 2.1:** linha "Saldo do comprometido" nos totais.
+- **Claudia:**
+  - `consultar_custos` dá o saldo no total, em cada pacote, nos itens, nos blocos e em cada linha do orçamento;
+  - `panorama_obras` dá o saldo por obra e na soma;
+  - o manual (`custos.ts`) define a regra.
+- Nas fotos antigas o saldo também aparece, porque a conta é feita na hora: nada novo é gravado e não há migração. No
+  painel e no resumo de uma foto, o realizado é o da leitura.
+
+**Larguras:** as duas tabelas ganharam uma coluna e mantiveram a largura mínima de 1.100 px. A 1.440 px, com o menu
+aberto, cabem sem rolar. Com 1.200 px, a coluna Avisos ficava cortada.
+
+**Validação (20/12/2026):**
+
+- Testes novos ou ampliados:
+  - `tests/cost-committed-balance.test.ts`: a regra, o traço, o meio centavo e o ponto flutuante;
+  - `tests/cost-budget-tree.test.ts`: item, grupo e total da árvore;
+  - `tests/cost-control-ui.test.ts`: o cartão, e o total "—" com linha de 300;
+  - `tests/cost-control-dashboards.test.ts`: painel, Dashboard geral, soma das obras, Claudia, resumo semanal e manual;
+  - `tests/cost-control-email.test.ts`: e-mail.
+- CI completa no ramo `saldo-comprometido`: `verify:portal-kit`, `typecheck`, `lint` (0 erros), `format:check`,
+  `npm test` (3.036 de 3.036), `validate:migrations`, `build` e `CI=1 npm run test:e2e` (12 de 12).
+- No navegador, com a leitura real do Tauá (última foto, lida do banco sem gravar) e as rotas simuladas, a 1.440 e
+  390 px, nas duas visões:
+  - um pacote com comprometido maior que o realizado mostra a diferença;
+  - um pacote com realizado maior que o comprometido mostra "—";
+  - os grupos da EAP fazem a conta com os próprios totais;
+  - o cartão mostra o saldo do total;
+  - PDF das duas visões gerado; sem erro no console.
+- **Não conferido:** tela logada, os dashboards no navegador (só por teste) e o e-mail real de segunda.
+
+## Obras da ATR no Controle de custos (20/12/2026)
+
+O usuário perguntou se a 2.1 já funciona nas obras do Sienge da ATR. O código não depende da conta: a mesma leitura
+serve à ATR e à Dreamis. Hoje só o Tauá tem foto de custos, e duas coisas foram conferidas, sem gravar nada.
+
+- **O Sienge da ATR recusa a leitura.** O usuário de API `atrincorporadora-bruno` não tem a consulta em massa
+  "Parcelas do Contas a Pagar" (bulk-data `/outcome`) liberada. A leitura de teste do Brizz voltou "O usuário de API do
+  Sienge não tem esta consulta em massa (bulk-data) liberada". Na ATR, quem libera é o TI do Sienge. O pedido, só de
+  leitura, foi enviado ao TI do Sienge em 20/12/2026, com o OK do usuário.
+- **O de-para alcança o orçamento atual.** O orçamento atual de cada obra foi lido pela REST e cruzado com a ligação
+  da Linha de Balanço:
+
+  | Obra | Nos pacotes | Indiretos | Fora dos pacotes | Sem pacote |
+  | --- | --- | --- | --- | --- |
+  | Atmos | 95,0% | 1,3% | 3,7% | 0,0% |
+  | Blentt | 83,0% | 12,0% | 5,0% | 0,0% |
+  | Brizz | 89,8% | 9,4% | 0,8% | 0,0% |
+  | Essenza | 92,0% | 0,0% | 8,0% | 0,0% |
+  | Mozine | 76,8% | 15,6% | 7,6% | 0,0% |
+  | Bioma | 0,0% | 0,0% | 100,0% | 0,0% |
+
+  Ao contrário do Tauá em 19/12, nenhuma das cinco tem orçamento renumerado que caia em "Sem pacote". O Bioma ainda não
+  tem nenhum item ligado a pacote da Linha de Balanço. A Nova Sede não tem Linha de Balanço, e o SEPAT não tem
+  empreendimento ligado.
+- **Depois da liberação:**
+  - fazer a primeira leitura de cada uma das cinco obras pelo "Atualizar do Sienge" (ou pela mesma função, da máquina
+    local). A leitura de segunda-feira só pega obra que já tem foto;
+  - liberar o módulo `custos` a quem for usar em cada obra. Hoje só os administradores veem.
+
 ## Pendências
 
 - [x] Aprovação do modelo da tela (19/12/2026).
@@ -292,5 +388,7 @@ quatro colunas: tendência por linha, % físico executado, % financeiro realizad
       Sienge", da máquina local), que substituiu a foto do dia. A leitura tem os nomes das 7 unidades construtivas e dos
       grupos da EAP, e os totais não mudaram. São 668 itens, 38 acima do orçado.
 - [ ] Visão por linha do orçamento: conferir logado (tela, PDF, Claudia com "linha").
+- [ ] Obras da ATR: liberação da consulta em massa "Parcelas do Contas a Pagar" para `atrincorporadora-bruno` (pedido
+      enviado ao TI do Sienge em 20/12/2026), primeira leitura das cinco obras e acesso ao módulo `custos`.
 - [ ] Depois do uso: rever o abatimento de adiantamento e a margem de 2% do "gasto sem medição"; ligar as demais obras
       (conta ATR) quando a ligação de cada uma estiver conferida; INCC.
