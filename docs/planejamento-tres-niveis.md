@@ -3447,7 +3447,7 @@ A fórmula já era essa, mas duas regras de reserva fugiam dela:
 
 Na leitura do `takt-hub` em 22/12/2026 (só leitura, script descartável), nenhuma das duas mudava número: as seis obras com IDP (Atmos, Blentt, Brizz, Essenza, Mozine e Tauá) têm custo em todos os pacotes com blocos e uma linha de base manual de referência. Bioma (78 itens de orçamento, todos não apropriados, sem linha de base manual) e Sonatta (sem orçamento, sem linha de base manual) não têm medição fechada, então não tinham IDP.
 
-### Comportamento entregue (V2.1.4, sem migração; ainda não publicada)
+### Comportamento entregue (V2.1.4, sem migração; publicada em `49422fe1b2d8` em 22/12/2026)
 
 1. **Planejado sempre da linha de base** (`lobPerformance` em `src/domain/lob-performance.ts`): a ordem continua a escolhida no seletor → a de referência (cadeado) → a manual mais recente; as automáticas não contam. Sem nenhuma, o estado é o novo `no-baseline` (checado logo depois de `no-blocks`, antes de `no-measurement`): sem número, sem série. Fora de `no-blocks` e `no-baseline`, `performance.baseline` sempre existe. O "IDP sobre o previsto" (real ÷ cronograma atual) continua como segundo índice e passa a sair sempre que há IDP.
 2. **Peso pelo orçamento** (`lobWeights`): peso por custo sempre que a obra tem orçamento apropriado a algum pacote com blocos (soma acima de zero). Pacote com blocos sem item próprio pesa só a parte dele no indireto (`indirectShare`; zero sem indireto) e continua listado em `missingServiceIds`, agora só para a tela apontar o que falta apropriar. O indireto sozinho não faz a obra ter orçamento. Peso pela duração só sem orçamento apropriado: `fallback: 'missing'` (nenhum pacote com blocos tem item próprio) ou `'zero'` (os itens apropriados somam zero).
@@ -3471,5 +3471,5 @@ Na leitura do `takt-hub` em 22/12/2026 (só leitura, script descartável), nenhu
 ### Pendências
 
 - **Bloco fora da linha de base** ainda é planejado pelas datas atuais (regra 4 de 11/11). Na leitura de 22/12 eram 74 blocos no Atmos (7,5% do peso: grua, cremalheiras, piso do subsolo e infras do subsolo), 42 no Blentt (1,8%), 32 na Mozine (3,1%), 11 no Brizz (1,9%) e 5 no Essenza (0,3%); nenhum criado depois da linha de base: são atividades que o Prevision ou o relatório do Agilean trazia sem datas de linha de base. Com planejado zero para eles, o IDP ficaria Atmos 0,91 → 0,92, Blentt 0,78 → 0,79, Mozine 0,80 → 0,82; tirando-os do real e do planejado, Atmos 0,91, Blentt 0,77, Mozine 0,79. Aguarda a decisão do usuário.
-- Publicar e conferir logado.
+- Conferir logado (publicada em 22/12/2026; CI, imagem e e2e verdes).
 
