@@ -10,7 +10,10 @@ import { blockPct, signedPp, type MeasurementReport, type ReportPoint } from './
  * aparece. As contas ficam em `measurement-report.ts`.
  *
  * Marco (16/12/2026, pedido da Giovanna, regra 20 do modelo): a linha do marco não tem percentual; as colunas de
- * previsto a desvio dão lugar à situação ("Cumprido em dd/mm", "não cumprido", "a cumprir"). */
+ * previsto a desvio dão lugar à situação ("Cumprido em dd/mm", "não cumprido", "a cumprir").
+ *
+ * Sem linha de base manual (22/12/2026, regra do usuário: o IDP é contra a linha de base) a evolução sai sem as
+ * colunas do IDP, e o planejado vira "Prev." (o previsto pelo cronograma atual). */
 
 const INK = '#1f2f3d';
 const MUTED = '#59738a';
@@ -95,7 +98,7 @@ const deviationColor = (value?: number) =>
 
 /** Realizado × planejado acumulados, um ponto por medição salva (e a do relatório). Eixo X por medição, não
  * por data: medições a intervalos diferentes continuam legíveis. */
-function EvolutionChart({ series }: { series: ReportPoint[] }) {
+function EvolutionChart({ series, plannedLabel }: { series: ReportPoint[]; plannedLabel: string }) {
   const W = 430;
   const H = 176;
   const left = 34;
@@ -113,7 +116,7 @@ function EvolutionChart({ series }: { series: ReportPoint[] }) {
   const line = (key: 'real' | 'planned') => series.map((p, i) => `${x(i).toFixed(1)},${y(p[key]).toFixed(1)}`).join(' ');
   const last = series.at(-1);
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Avanço físico realizado e planejado por medição">
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Avanço físico realizado e ${plannedLabel} por medição`}>
       {ticks.map(t => (
         <g key={t}>
           <line x1={left} x2={W - right} y1={y(t)} y2={y(t)} stroke={t === 0 ? LINE : '#eef3f7'} />
@@ -167,18 +170,21 @@ function EvolutionChart({ series }: { series: ReportPoint[] }) {
 }
 
 /** Larguras da tabela de evolução. Com o IDP sobre o previsto (12/12/2026) entra uma coluna, e a grade da
- * evolução dá um pouco mais de largura à tabela (`mp-evolution-wide`), para "10/12/26" e "100,0%" caberem. */
+ * evolução dá um pouco mais de largura à tabela (`mp-evolution-wide`), para "10/12/26" e "100,0%" caberem. Sem
+ * linha de base manual (22/12/2026) sai também a coluna do IDP. */
 const SERIES_COLUMNS = [13, 17, 15, 15, 14, 11, 15];
 const SERIES_COLUMNS_WITH_CURRENT = [10, 15, 13, 13, 12, 10, 13, 14];
+const SERIES_COLUMNS_WITHOUT_IDP = [14, 19, 17, 17, 16, 17];
 
-function EvolutionTable({ series, withIdpCurrent }: { series: ReportPoint[]; withIdpCurrent: boolean }) {
+function EvolutionTable({ series, withIdp, withIdpCurrent }: { series: ReportPoint[]; withIdp: boolean; withIdpCurrent: boolean }) {
   const shown = series.slice(-SERIES_ROWS).reverse();
   const hidden = series.length - shown.length;
+  const columns = !withIdp ? SERIES_COLUMNS_WITHOUT_IDP : withIdpCurrent ? SERIES_COLUMNS_WITH_CURRENT : SERIES_COLUMNS;
   return (
     <div>
       <table className="mp-table" aria-label="Evolução por medição">
         <colgroup>
-          {(withIdpCurrent ? SERIES_COLUMNS_WITH_CURRENT : SERIES_COLUMNS).map((width, i) => (
+          {columns.map((width, i) => (
             <col key={i} style={{ width: `${width}%` }} />
           ))}
         </colgroup>
@@ -187,9 +193,9 @@ function EvolutionTable({ series, withIdpCurrent }: { series: ReportPoint[]; wit
             <th>Med.</th>
             <th>Data</th>
             <th className="mp-r">Real</th>
-            <th className="mp-r">Plan.</th>
+            <th className="mp-r">{withIdp ? 'Plan.' : 'Prev.'}</th>
             <th className="mp-r">Desvio</th>
-            <th className="mp-r">IDP</th>
+            {withIdp && <th className="mp-r">IDP</th>}
             {withIdpCurrent && (
               <th className="mp-r" title={`${IDP_CURRENT_LABEL}: ${IDP_CURRENT_HINT}`}>
                 IDP s/ prev.
@@ -213,9 +219,11 @@ function EvolutionTable({ series, withIdpCurrent }: { series: ReportPoint[]; wit
                 <td className="mp-r" style={{ color: deviationColor(p.deviation) }}>
                   {signedPp(p.deviation, true).replace(' pp', '')}
                 </td>
-                <td className="mp-r" style={{ color: tone ? TONE_COLOR[tone] : undefined }}>
-                  {p.idp !== undefined ? formatIdp(p.idp) : '—'}
-                </td>
+                {withIdp && (
+                  <td className="mp-r" style={{ color: tone ? TONE_COLOR[tone] : undefined }}>
+                    {p.idp !== undefined ? formatIdp(p.idp) : '—'}
+                  </td>
+                )}
                 {withIdpCurrent && (
                   // Dado secundário: sem a cor da faixa, que é só do IDP da linha de base.
                   <td className="mp-r" style={{ color: MUTED }}>
@@ -231,6 +239,7 @@ function EvolutionTable({ series, withIdpCurrent }: { series: ReportPoint[]; wit
       <p className="mp-note">
         Desvio e avanço em pontos percentuais.
         {withIdpCurrent ? ` IDP sobre a linha de base; IDP s/ prev. = ${IDP_CURRENT_LABEL}.` : ''}
+        {withIdp ? '' : ' Prev. = previsto pelo cronograma atual; sem linha de base manual, não há IDP.'}
         {hidden > 0 ? ` As ${hidden} medições mais antigas estão só no gráfico.` : ''}
         {series.some(p => p.draft) ? ' * Medição em aberto.' : ''}
       </p>
@@ -291,12 +300,12 @@ export function MeasurementPrint({ report, printedAt, printedBy }: { report: Mea
                 </span>
                 <span>
                   <i style={{ borderTop: `1.6px dashed ${PLANNED}` }} />
-                  Planejado acumulado
+                  {report.withIdp ? 'Planejado acumulado' : 'Previsto acumulado'}
                 </span>
               </div>
-              <EvolutionChart series={report.series} />
+              <EvolutionChart series={report.series} plannedLabel={report.withIdp ? 'planejado' : 'previsto'} />
             </div>
-            <EvolutionTable series={report.series} withIdpCurrent={report.withIdpCurrent} />
+            <EvolutionTable series={report.series} withIdp={report.withIdp} withIdpCurrent={report.withIdpCurrent} />
           </div>
         ) : (
           <p className="mp-empty">A obra ainda não tem blocos para medir.</p>

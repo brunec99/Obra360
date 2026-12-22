@@ -28,6 +28,7 @@ import { workPath } from '@/shared/format';
 import { useLob } from './lob-api';
 import { CommitField } from './lob-activity-panel';
 import { Pill } from './measurement-sheet';
+import { idpReference, noBaselineIdpText } from './lob-view';
 import { CostsImportDialog } from './costs-import-dialog';
 import { mergeSiengeBudget } from './costs-sienge';
 import { CostsSiengeDialog } from './costs-sienge-dialog';
@@ -98,12 +99,12 @@ const PAGE = 100;
 const NONE = '__none__';
 
 /** A linha do IDP sobre o previsto no cartão do IDP (12/12/2026): real ÷ previsto pelo cronograma atual na
- * data do IDP, no mesmo peso. Só com linha de base manual (sem ela o planejado já é o cronograma atual e seria
- * o mesmo número) e com algo previsto até a data. Informação secundária: a cor do cartão e a faixa seguem só
- * o IDP da linha de base, e a tabela por pacote fica só com ele. */
-export function CostsIdpCurrent({ performance }: { performance: Pick<LobPerformance, 'baseline' | 'point'> }) {
+ * data do IDP, no mesmo peso, quando o cronograma atual previa algo até a data. Desde 22/12/2026 (regra do
+ * usuário) sai sempre que há IDP, porque sem linha de base manual não há ponto nenhum. Informação secundária: a
+ * cor do cartão e a faixa seguem só o IDP da linha de base, e a tabela por pacote fica só com ele. */
+export function CostsIdpCurrent({ performance }: { performance: Pick<LobPerformance, 'point'> }) {
   const point = performance.point;
-  if (!performance.baseline || point?.idpCurrent === undefined) return null;
+  if (point?.idpCurrent === undefined) return null;
   return (
     <span className="block tabular-nums" data-testid="custos-idp-previsto" title={`${IDP_CURRENT_LABEL}: ${IDP_CURRENT_HINT}`}>
       {IDP_CURRENT_LABEL} <b className="text-slate-700">{formatIdp(point.idpCurrent)}</b> ({IDP_TONE_LABEL[idpTone(point.idpCurrent)]}) ·{' '}
@@ -401,8 +402,10 @@ export function CostsView({ workId }: { workId: string }) {
         pacote.
       </p>
       <p>
-        O custo do pacote se reparte entre os blocos dele pela duração. Enquanto algum pacote com blocos estiver sem custo, tudo segue{' '}
-        <strong>pesado pela duração</strong>. Um item de valor zero conta como informado.
+        O custo do pacote se reparte entre os blocos dele pela duração. Com orçamento apropriado na obra, o peso é o <strong>custo</strong>:
+        o pacote com blocos e sem orçamento próprio pesa só a parte dele no custo indireto (zero, sem indireto) e fica apontado aqui para
+        apropriar. Só a obra sem orçamento apropriado aos pacotes segue <strong>pesada pela duração</strong>. Um item de valor zero conta
+        como orçamento informado.
       </p>
       <p>
         <strong>Custo indireto</strong> é o que fica em <strong>Não apropriados</strong> (canteiro, instalações provisórias, projetos,
@@ -419,10 +422,11 @@ export function CostsView({ workId }: { workId: string }) {
         O peso é um só na aba: o avanço físico, o previsto, a curva das Medições e o IDP usam o mesmo. Pacote sem blocos não entra no peso.
       </p>
       <p>
-        <strong>IDP</strong> = % físico real ÷ % físico planejado, na data da última medição fechada (a medição aberta não conta). O
-        planejado vem da linha de base de referência (a do cadeado; sem ela, a manual mais recente); sem nenhuma, do cronograma atual. Com
-        linha de base manual, o cartão mostra também o <strong>{IDP_CURRENT_LABEL}</strong>: o real dividido pelo previsto pelo cronograma
-        atual na mesma data, no mesmo peso. A cor, a faixa e a tabela por pacote seguem só o IDP da linha de base.
+        <strong>IDP</strong> = % físico real ÷ % físico planejado <strong>da linha de base</strong>, na data da última medição fechada (a
+        medição aberta não conta). A linha de base é a de referência (a do cadeado; sem ela, a manual mais recente); obra sem linha de base
+        manual fica sem IDP até salvar uma na Linha de Balanço. O cartão mostra também o <strong>{IDP_CURRENT_LABEL}</strong>: o real
+        dividido pelo previsto pelo cronograma atual na mesma data, no mesmo peso. A cor, a faixa e a tabela por pacote seguem só o IDP da
+        linha de base.
       </p>
       <p>
         Faixas: 1,00 ou mais é <strong>em dia</strong>; de 0,90 a 0,99, <strong>atenção</strong>; abaixo de 0,90, <strong>atrasado</strong>.
@@ -664,24 +668,32 @@ export function CostsView({ workId }: { workId: string }) {
   const point = performance.point;
   const idpValue = performance.status === 'ok' && point?.idp !== undefined ? point.idp : undefined;
   const tone = idpValue !== undefined ? idpTone(idpValue) : undefined;
-  const baselineText = performance.baseline ? `contra a linha de base “${performance.baseline.name}”` : 'contra o cronograma atual';
+  // Com IDP há sempre linha de base (22/12/2026): o planejado nunca sai do cronograma atual.
+  const baselineText = idpReference(performance);
   const idpHint =
     performance.status === 'no-blocks'
       ? 'sem blocos na Linha de Balanço'
-      : performance.status === 'no-measurement'
-        ? 'sem medição'
-        : performance.status === 'nothing-planned' && point
-          ? `nada previsto até a data (${shortDate(point.date)}, medição nº ${point.number}) · ${baselineText}`
-          : point
-            ? `${pct(point.real)} ÷ ${pct(point.planned)} em ${shortDate(point.date)} (medição nº ${point.number}) · ${baselineText} · ${weightingLabel(weights.mode)}`
-            : undefined;
+      : performance.status === 'no-baseline'
+        ? noBaselineIdpText(readOnly, true)
+        : performance.status === 'no-measurement'
+          ? 'sem medição'
+          : performance.status === 'nothing-planned' && point
+            ? `nada previsto até a data (${shortDate(point.date)}, medição nº ${point.number}) · ${baselineText}`
+            : point
+              ? `${pct(point.real)} ÷ ${pct(point.planned)} em ${shortDate(point.date)} (medição nº ${point.number}) · ${baselineText} · ${weightingLabel(weights.mode)}`
+              : undefined;
+  // Regra 6 nova (22/12/2026): com orçamento na obra o IDP pesa pelo custo e o pacote sem orçamento próprio fica
+  // só com a parte do indireto; a duração vale só para a obra sem orçamento apropriado.
+  const missingWeight = weights.indirectCost > 0 ? 'só a parte do indireto' : 'zero';
   const coverageHint = !withBlocks
     ? 'nenhum pacote tem blocos ainda'
-    : missing
-      ? `faltam ${missing}: o IDP segue pelo peso por duração`
+    : weights.mode === 'cost'
+      ? missing
+        ? `${plural(missing, 'sem orçamento próprio pesa', 'sem orçamento próprio pesam')} ${missingWeight}; o IDP usa o peso por custo`
+        : 'o IDP usa o peso por custo'
       : weights.fallback === 'zero'
-        ? 'todos com custo, mas a soma é zero: o IDP segue pelo peso por duração'
-        : 'o IDP usa o peso por custo';
+        ? 'os custos apropriados somam zero: o IDP segue pelo peso por duração'
+        : 'a obra não tem orçamento apropriado: o IDP segue pelo peso por duração';
 
   return (
     <section aria-label="Custos" className="space-y-4">
@@ -745,7 +757,7 @@ export function CostsView({ workId }: { workId: string }) {
           }
           tone={tone ? CARD_TONE[tone] : 'default'}
           hint={
-            performance.baseline && point?.idpCurrent !== undefined ? (
+            point?.idpCurrent !== undefined ? (
               <>
                 {idpHint && <span className="block">{idpHint}</span>}
                 <CostsIdpCurrent performance={performance} />
@@ -759,8 +771,10 @@ export function CostsView({ workId }: { workId: string }) {
 
       {missing > 0 && editable && (
         <Callout tone="warning" role="status">
-          {plural(missing, 'pacote com blocos está', 'pacotes com blocos estão')} sem custo: enquanto faltar algum, o avanço físico e o IDP
-          seguem pelo peso por duração.{' '}
+          {plural(missing, 'pacote com blocos está', 'pacotes com blocos estão')} sem orçamento próprio:{' '}
+          {weights.mode === 'cost'
+            ? `no peso por custo, ${missing === 1 ? 'ele pesa' : 'eles pesam'} ${missingWeight} no avanço físico e no IDP.`
+            : 'enquanto a obra não tiver orçamento apropriado aos pacotes, o avanço físico e o IDP seguem pelo peso por duração.'}{' '}
           <button type="button" className="text-link" onClick={goToMissing}>
             Ir para o primeiro
           </button>
@@ -985,9 +999,9 @@ function PackagesTable({
   const byDuration = performance.weights.mode === 'duration';
   const weightTitle = byDuration
     ? performance.weights.fallback === 'zero'
-      ? 'Peso pela duração: todos os pacotes têm custo, mas a soma é zero.'
-      : 'Peso pela duração: enquanto algum pacote com blocos estiver sem custo, a fatia de cada pacote segue a duração dos blocos dele.'
-    : 'Fatia do pacote no peso por custo da obra: o custo próprio mais a parte igual do custo indireto.';
+      ? 'Peso pela duração: os custos apropriados somam zero.'
+      : 'Peso pela duração: a obra não tem orçamento apropriado aos pacotes, então a fatia de cada pacote segue a duração dos blocos dele.'
+    : 'Fatia do pacote no peso por custo da obra: o custo próprio mais a parte igual do custo indireto (o pacote sem orçamento próprio fica só com o indireto).';
   const th = 'px-2.5 py-2.5 text-[11px] font-bold tracking-wider whitespace-nowrap text-brand-800 uppercase first:pl-4 last:pr-4';
   const td = 'px-2.5 py-2 align-middle first:pl-4 last:pr-4';
   return (

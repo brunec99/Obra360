@@ -495,6 +495,12 @@ test('quadros com recorte ativo avisam que mostram a obra inteira; sem dado, diz
   );
   assert.match(noIdp, /Nenhuma medição fechada até a data/);
   assert.match(noIdp, /Sem Gantt de legalização/);
+  // 22/12/2026: sem linha de base manual não há IDP, e o quadro diz por quê.
+  for (const variant of ['screen', 'paper'] as const) {
+    const noBaseline = render(createElement(BalancePanel, { data: { lob: { status: 'no-baseline', weighting: 'cost' } }, variant, ctx }));
+    assert.match(noBaseline, /Sem linha de base manual: sem IDP\. O IDP compara o real com a linha de base salva na aba 1\.1\./);
+    assert.doesNotMatch(noBaseline, /cronograma atual/);
+  }
 
   const clean = render(createElement(ChecklistPanel, { data: { ...checklist, pending: 0, pendingList: [] }, variant: 'screen', ctx }));
   assert.match(clean, /Nenhum checklist vencido hoje/);
@@ -763,16 +769,51 @@ test('1.1 Custo: orçamento carregado e % apropriado antes do valor agregado; co
   assert.doesNotMatch(viewer, /Apropriado aos pacotes/);
   assert.match(viewer, /42\/42/);
   assert.match(viewer, /não aparecem para o papel Consulta/);
-  // Pacotes com custo, mas ainda algum sem: o peso segue por duração e o quadro diz quantos faltam.
+  // 22/12/2026 (regra do usuário): com orçamento em parte dos pacotes, o peso já é o custo e o valor agregado sai; o
+  // cartão dos pacotes diz que os sem orçamento próprio pesam só o indireto.
   const partial = render(
     createElement(CostPanel, {
-      data: { ...costToday, servicesWithCost: 30, money: { budget: 30_000_000, unassigned: 18_400_000 } },
+      data: {
+        ...costToday,
+        servicesWithCost: 30,
+        weighting: 'cost',
+        money: { budget: 30_000_000, unassigned: 18_400_000, earned: 19_800_000, plannedValue: 21_300_000 },
+      },
       variant: 'screen',
       ctx,
     }),
   );
   assert.match(partial, /62%/);
-  assert.match(partial, /hoje 30 de 42/);
+  assert.match(partial, /30\/42/);
+  assert.match(partial, /os sem orçamento próprio pesam só o indireto/);
+  assert.match(partial, /Valor agregado \(apropriado × % real\)/);
+  assert.doesNotMatch(partial, /O valor agregado (aparece|só sai)/);
+  // Orçamento apropriado somando zero: o peso fica na duração e o quadro diz por quê.
+  const zero = render(
+    createElement(CostPanel, { data: { ...costToday, servicesWithCost: 42, money: { budget: 0, unassigned: 0 } }, variant: 'screen', ctx }),
+  );
+  assert.match(zero, /soma zero: o peso segue a duração/);
+  // Sem linha de base manual: sem real × planejado nem agregado, e o motivo no lugar.
+  for (const variant of ['screen', 'paper'] as const) {
+    const noBaseline = render(
+      createElement(CostPanel, {
+        data: {
+          ...costReady,
+          status: 'no-baseline',
+          real: undefined,
+          planned: undefined,
+          measurementDate: undefined,
+          measurementNumber: undefined,
+          money: { budget: 10_000_000, unassigned: 0 },
+        },
+        variant,
+        ctx,
+      }),
+    );
+    assert.match(noBaseline, /sem linha de base · peso por custo/);
+    assert.match(noBaseline, /Sem linha de base manual: o planejado e o valor agregado saem contra a linha de base/);
+    assert.doesNotMatch(noBaseline, /nenhuma fechada até|primeira medição fechada/);
+  }
 });
 
 test('3.4 sem ocorrência nem equipamento no período: a faixa some e o quadro diz isso numa linha', () => {

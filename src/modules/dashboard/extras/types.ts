@@ -247,7 +247,10 @@ export interface RestrictionTagCount {
 }
 
 /** Linha de Balanço (1.1), regra 7: o IDP da última medição fechada até o fim do período e, desde 02/12/2026, as
- * durações da linha de base e do planejamento. Nunca traz valor em reais. */
+ * durações da linha de base e do planejamento. Nunca traz valor em reais.
+ *
+ * 22/12/2026 (regra do usuário: "IDP = % físico real ÷ % físico planejado da linha de base"): sem linha de base manual
+ * não há IDP (`status` `no-baseline`, sem real, planejado nem medição); com IDP, `baselineName` sempre vem. */
 export interface LobBlock {
   status: LobPerformanceStatus;
   idp?: number;
@@ -259,10 +262,9 @@ export interface LobBlock {
   weighting: 'cost' | 'duration';
   baselineName?: string;
   /** IDP sobre o previsto (12/12/2026): % físico previsto na data da medição pelo cronograma ATUAL (0–100), no mesmo
-   * peso, e o real ÷ esse previsto. Só com linha de base manual (`baselineName`): sem ela o planejado já é o
-   * cronograma atual e os dois índices seriam o mesmo número, então não vêm. `idpCurrent` falta também quando o
-   * cronograma atual não previa nada até a data. Informação secundária: a cor, a ordem, o pior IDP e as obras
-   * atrasadas seguem só o `idp`. */
+   * peso, e o real ÷ esse previsto. Vem sempre que há medição fechada (desde 22/12/2026 toda medição é comparada com a
+   * linha de base, então o segundo índice nunca repete o IDP). `idpCurrent` falta quando o cronograma atual não previa
+   * nada até a data. Informação secundária: a cor, a ordem, o pior IDP e as obras atrasadas seguem só o `idp`. */
   current?: number;
   idpCurrent?: number;
   /** Duração do plano atual (02/12/2026, cartão "Duração do planejamento" da aba 1.1): do menor início ao último
@@ -283,15 +285,20 @@ export interface LobBlock {
  * `money` não vem (só percentuais e contagens). A obra sem bloco na Linha de Balanço e sem item de custo não tem
  * o bloco (`absent`). */
 export interface CostBlock {
-  /** Pacotes com blocos na Linha de Balanço e quantos deles têm custo apropriado. */
+  /** O estado do IDP da mesma Linha de Balanço (22/12/2026): diz por que não há real × planejado (`no-baseline` = sem
+   * linha de base manual; `no-measurement` = sem medição fechada). Opcional para respostas antigas. */
+  status?: LobPerformanceStatus;
+  /** Pacotes com blocos na Linha de Balanço e quantos deles têm orçamento próprio apropriado (os outros, no peso por
+   * custo, pesam só a parte do indireto). */
   services: number;
   servicesWithCost: number;
   /** Itens do orçamento ainda sem pacote (não apropriados). */
   unassignedItems: number;
-  /** Peso do avanço físico: custo quando todo pacote com blocos tem custo; senão, duração. */
+  /** Peso do avanço físico (22/12/2026, regra do usuário): custo sempre que algum pacote com blocos tem orçamento
+   * apropriado; duração só na obra sem orçamento apropriado (ou com ele somando zero). */
   weighting: 'cost' | 'duration';
-  /** % físico real e planejado (0–100) na última medição fechada até o fim do período, no peso vigente; ausentes
-   * sem medição fechada. */
+  /** % físico real e planejado (0–100) na última medição fechada até o fim do período, no peso vigente, com o
+   * planejado pela linha de base; ausentes sem medição fechada ou sem linha de base manual. */
   real?: number;
   planned?: number;
   measurementDate?: LocalDate;
@@ -303,8 +310,8 @@ export interface CostBlock {
     /** Orçamento apropriado nos pacotes com blocos e o valor dos itens sem pacote. */
     budget: number;
     unassigned: number;
-    /** Valor agregado = orçamento × % real; valor planejado = orçamento × % planejado (só com medição e peso por
-     * custo). Desvio = agregado − planejado. */
+    /** Valor agregado = orçamento × % real; valor planejado = orçamento × % planejado (só com medição, linha de base e
+     * peso por custo; desde 22/12/2026 também com orçamento parcial). Desvio = agregado − planejado. */
     earned?: number;
     plannedValue?: number;
   };

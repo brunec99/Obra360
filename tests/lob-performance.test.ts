@@ -104,10 +104,12 @@ const activities = [act('a1', 'A', '2026-11-02', 10), act('a2', 'A', '2026-11-16
 const m1 = measurement('m1', 1, '2026-11-06');
 const items = [item('m1', 'a1', 50), item('m1', 'b1', 10)];
 const fullCosts = () => [cost('A', 600), cost('A', 300), cost('B', 100)];
+/** Linha de base manual com as datas de hoje: sem linha de base não há IDP (22/12/2026). */
+const sameAsToday = () => baseline('lb0', '2026-10-01T00:00:00Z', false);
 const obra = (over: Partial<Parameters<typeof lobPerformance>[0]> = {}) => ({
   services,
   activities,
-  baselines: [] as LobBaseline[],
+  baselines: [sameAsToday()] as LobBaseline[],
   measurements: [m1],
   items,
   costs: fullCosts(),
@@ -144,18 +146,27 @@ test('custo do pacote é a soma dos itens; item sem pacote fica de fora e zero c
   assert.equal(costs.size, 2);
 });
 
-test('regra 6: sem custo em algum pacote com blocos, o peso é a duração e a falta é contada', () => {
+test('regra 6 (22/12/2026): com orçamento na obra o peso é o custo, e o pacote sem orçamento pesa zero', () => {
   const weights = lobWeights(services, activities, [cost('A', 900)]);
-  assert.equal(weights.mode, 'duration');
-  assert.equal(weights.fallback, 'missing');
+  assert.equal(weights.mode, 'cost');
+  assert.equal(weights.fallback, undefined);
   assert.deepEqual(weights.missingServiceIds, ['B']);
   assert.deepEqual(weights.servicesWithBlocks, ['A', 'B']);
-  assert.equal(weights.weight.get('b1'), 20);
-  // C não tem blocos: ficar sem custo não impede o peso por custo.
+  assert.equal(weights.weight.get('a1'), 450);
+  assert.equal(weights.weight.get('b1'), 0);
+  // C não tem blocos: ficar sem custo não muda nada.
   const complete = lobWeights(services, activities, fullCosts());
   assert.equal(complete.mode, 'cost');
   assert.equal(complete.fallback, undefined);
   assert.equal(complete.totalCost, 1000);
+  // Obra sem orçamento nenhum: o peso é a duração.
+  const none = lobWeights(services, activities, []);
+  assert.equal(none.mode, 'duration');
+  assert.equal(none.fallback, 'missing');
+  assert.deepEqual(none.missingServiceIds, ['A', 'B']);
+  assert.equal(none.weight.get('b1'), 20);
+  // Orçamento só num pacote sem blocos (C) não é orçamento da obra no peso.
+  assert.equal(lobWeights(services, activities, [cost('C', 500)]).mode, 'duration');
 });
 
 test('regra 5: o custo do pacote se reparte entre os blocos pela duração', () => {
@@ -166,11 +177,15 @@ test('regra 5: o custo do pacote se reparte entre os blocos pela duração', () 
   assert.equal(weights.weight.get('b1'), 100);
 });
 
-test('todos os pacotes com custo zero: volta para a duração', () => {
+test('orçamento apropriado somando zero: volta para a duração', () => {
   const weights = lobWeights(services, activities, [cost('A', 0), cost('B', 0)]);
   assert.equal(weights.mode, 'duration');
   assert.equal(weights.fallback, 'zero');
   assert.deepEqual(weights.missingServiceIds, []);
+  // Um pacote com zero e o outro sem item: também duração.
+  const partial = lobWeights(services, activities, [cost('A', 0)]);
+  assert.equal(partial.mode, 'duration');
+  assert.equal(partial.fallback, 'zero');
 });
 
 test('custo indireto (15/12/2026): item sem pacote entra em partes iguais entre os pacotes com blocos', () => {
@@ -196,16 +211,24 @@ test('custo indireto (15/12/2026): item sem pacote entra em partes iguais entre 
   assert.equal(none.weight.get('a1'), 450);
 });
 
-test('custo indireto não supre a falta de custo próprio (regra 6) e soma ao zero', () => {
-  const missing = lobWeights(services, activities, [cost('A', 900), cost(undefined, 500)]);
-  assert.equal(missing.mode, 'duration');
-  assert.equal(missing.fallback, 'missing');
-  assert.equal(missing.indirectCost, 500);
-  // Todos os pacotes com item de valor zero e algum indireto: o indireto dá o peso, em partes iguais.
+test('custo indireto: o pacote sem orçamento próprio pesa a parte dele; só o indireto não é orçamento da obra', () => {
+  // A 900, B sem item, 500 sem pacote: cada pacote recebe 250. A = 1.150 (575 em cada bloco), B = 250.
+  const partial = lobWeights(services, activities, [cost('A', 900), cost(undefined, 500)]);
+  assert.equal(partial.mode, 'cost');
+  assert.deepEqual(partial.missingServiceIds, ['B']);
+  assert.equal(partial.indirectShare, 250);
+  assert.equal(partial.weightedCost, 1400);
+  assert.equal(partial.weight.get('a1'), 575);
+  assert.equal(partial.weight.get('b1'), 250);
+  // Só indireto, nada apropriado aos pacotes: a obra não tem orçamento no peso, vai pela duração.
+  const onlyIndirect = lobWeights(services, activities, [cost(undefined, 500)]);
+  assert.equal(onlyIndirect.mode, 'duration');
+  assert.equal(onlyIndirect.fallback, 'missing');
+  assert.equal(onlyIndirect.indirectCost, 500);
+  // Pacotes com zero e algum indireto: também duração.
   const zero = lobWeights(services, activities, [cost('A', 0), cost('B', 0), cost(undefined, 300)]);
-  assert.equal(zero.mode, 'cost');
-  assert.equal(zero.weight.get('a1'), 75);
-  assert.equal(zero.weight.get('b1'), 150);
+  assert.equal(zero.mode, 'duration');
+  assert.equal(zero.fallback, 'zero');
 });
 
 test('IDP e tabela por pacote com o custo indireto repartido', () => {
@@ -228,7 +251,7 @@ test('IDP e tabela por pacote com o custo indireto repartido', () => {
 });
 
 test('IDP pela duração e pelo custo na última medição fechada', () => {
-  const byDuration = lobPerformance(obra({ costs: [cost('A', 900)] }));
+  const byDuration = lobPerformance(obra({ costs: [] }));
   assert.equal(byDuration.status, 'ok');
   assert.equal(byDuration.weights.mode, 'duration');
   close(byDuration.point?.real, 17.5);
@@ -280,7 +303,7 @@ test('duas medições fechadas no mesmo dia dão dois pontos diferentes', () => 
   close(result.series[1].idp, 1);
 });
 
-test('regra 4: linha de base escolhida, senão a manual mais recente, senão o cronograma atual', () => {
+test('regra 4: linha de base escolhida, senão a manual mais recente; sem manual, não há IDP', () => {
   const older = baseline('lb1', '2026-11-01T00:00:00Z', false, { a1: '2026-11-09' });
   const automatic = baseline('lb2', '2026-11-10T00:00:00Z', true);
   const newer = baseline('lb3', '2026-11-05T00:00:00Z', false, { a1: '2026-11-04' });
@@ -297,10 +320,12 @@ test('regra 4: linha de base escolhida, senão a manual mais recente, senão o c
   const fallback = lobPerformance(obra({ baselines: [older, automatic, newer] }));
   assert.equal(fallback.baseline?.id, 'lb3');
   close(fallback.point?.planned, (450 * 30 + 100 * 25) / 1000);
-  // Só a automática: o planejado sai do cronograma atual.
-  const current = lobPerformance(obra({ baselines: [automatic] }));
-  assert.equal(current.baseline, undefined);
-  close(current.point?.planned, 25);
+  // Só a automática: não há linha de base para o IDP (22/12/2026), nem o planejado do cronograma atual.
+  const onlyAutomatic = lobPerformance(obra({ baselines: [automatic] }));
+  assert.equal(onlyAutomatic.status, 'no-baseline');
+  assert.equal(onlyAutomatic.baseline, undefined);
+  assert.equal(onlyAutomatic.point, undefined);
+  assert.deepEqual(onlyAutomatic.series, []);
 });
 
 test('IDP sobre o previsto (12/12/2026): real ÷ cronograma atual na mesma data, no mesmo peso', () => {
@@ -315,11 +340,15 @@ test('IDP sobre o previsto (12/12/2026): real ÷ cronograma atual na mesma data,
   // Cada ponto da série traz os dois.
   assert.equal(withBaseline.series.length, 1);
   close(withBaseline.series[0].idpCurrent, 0.94);
-  // Sem linha de base manual, o planejado já é o cronograma atual: os dois índices são o mesmo número.
-  const without = lobPerformance(obra());
-  assert.equal(without.baseline, undefined);
-  close(without.point?.current, without.point!.planned);
-  close(without.point?.idpCurrent, without.point!.idp!);
+  // Linha de base com as datas de hoje: os dois índices são o mesmo número.
+  const same = lobPerformance(obra());
+  assert.equal(same.baseline?.id, 'lb0');
+  close(same.point?.current, same.point!.planned);
+  close(same.point?.idpCurrent, same.point!.idp!);
+  // Sem linha de base manual, nenhum dos dois.
+  const without = lobPerformance(obra({ baselines: [] }));
+  assert.equal(without.status, 'no-baseline');
+  assert.equal(without.point, undefined);
   // Nada previsto até a data pelo cronograma atual: sem IDP sobre o previsto.
   const early = lobPerformance(obra({ measurements: [measurement('m0', 1, '2026-10-30')], items: [], baselines: [lb1] }));
   assert.equal(early.point?.current, 0);
@@ -334,8 +363,11 @@ test('bloco criado depois da linha de base entra com as datas atuais', () => {
   close(result.point?.planned, (450 * 50 + 50 * 25 + 50 * 25) / 1000);
 });
 
-test('regra 11: sem blocos, sem medição fechada ou sem nada previsto até a data, não há IDP', () => {
+test('regra 11: sem blocos, sem linha de base, sem medição fechada ou sem nada previsto até a data, não há IDP', () => {
   assert.equal(lobPerformance(obra({ activities: [] })).status, 'no-blocks');
+  assert.equal(lobPerformance(obra({ baselines: [] })).status, 'no-baseline');
+  // Sem linha de base e sem medição: o que falta primeiro é a linha de base.
+  assert.equal(lobPerformance(obra({ baselines: [], measurements: [] })).status, 'no-baseline');
   const open = lobPerformance(obra({ measurements: [measurement('m1', 1, '2026-11-06', 'open')] }));
   assert.equal(open.status, 'no-measurement');
   assert.equal(open.point, undefined);

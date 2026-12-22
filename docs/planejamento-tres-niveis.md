@@ -1174,9 +1174,9 @@ Por que na Linha de Balanço: em produção, `long_term_plans` (o Planejador, qu
 1. **Fórmula.** IDP = % físico real ÷ % físico planejado, na mesma data, com os mesmos blocos e o mesmo peso, com duas casas ("0,94"). Pesado por custo, é o índice do valor agregado (valor agregado ÷ valor planejado).
 2. **Onde aparece.** Quinto cartão nos Indicadores da Linha de Balanço, quadro "IDP por medição" nas Medições, coluna por pacote na tela Custos e linha no relatório da Claudia (`consultar_lob`).
 3. **Data.** A data é a da última medição fechada; a medição aberta não conta. O cartão "Avanço físico" continua com o "previsto até hoje".
-4. **Planejado.** Vem da linha de base escolhida no seletor da Linha de Balanço. Sem escolha, vem da manual mais recente. Sem linha de base manual, vem do cronograma atual. Bloco criado depois da linha de base usa as datas atuais. Medições, Custos e a Claudia não têm seletor: usam a regra sem escolha.
+4. **Planejado.** Vem da linha de base escolhida no seletor da Linha de Balanço. Sem escolha, vem da manual mais recente. Sem linha de base manual, vem do cronograma atual (**mudou em 22/12/2026**: sem linha de base manual não há IDP; ver [IDP sempre contra a linha de base e pesado pelo orçamento](#linha-de-balanço-idp-sempre-contra-a-linha-de-base-e-pesado-pelo-orçamento-22122026-regra-do-usuário)). Bloco criado depois da linha de base usa as datas atuais. Medições, Custos e a Claudia não têm seletor: usam a regra sem escolha.
 5. **Custo por pacote.** O custo do pacote de serviço é a soma dos itens apropriados a ele, em R$. Ele se reparte entre os blocos do pacote pela duração.
-6. **Pacote sem custo.** Enquanto algum pacote com blocos estiver sem item de custo, tudo segue pesado pela duração e as telas dizem quantos faltam. Item de valor zero conta como informado. Se todos têm custo e a soma é zero, também fica a duração.
+6. **Pacote sem custo.** Enquanto algum pacote com blocos estiver sem item de custo, tudo segue pesado pela duração e as telas dizem quantos faltam. Item de valor zero conta como informado. Se todos têm custo e a soma é zero, também fica a duração. (**Mudou em 22/12/2026**: com orçamento na obra o peso é o custo, e o pacote sem orçamento próprio pesa só a parte do indireto; a duração só vale para a obra sem orçamento apropriado; ver [IDP sempre contra a linha de base e pesado pelo orçamento](#linha-de-balanço-idp-sempre-contra-a-linha-de-base-e-pesado-pelo-orçamento-22122026-regra-do-usuário).)
 7. **Um peso só.** Com os custos completos, o avanço físico, o previsto até hoje, o quadro das Medições e o IDP passam juntos para o peso por custo. Cada cartão diz qual peso vale.
 8. **Cadastro.** Tela própria, por mudança do usuário (era um painel na barra). Edita quem já pode alterar a Linha de Balanço.
 9. **Sigilo.** O perfil de consulta recebe cada item como porcentagem do total de todos os itens (`maskCosts`). O valor em reais não sai do servidor, e o peso e o IDP saem iguais.
@@ -3285,7 +3285,7 @@ O sistema não fazia isso. Em `lobWeights` o peso de cada bloco era só o custo 
 ### Comportamento entregue (V1.36.1, sem migração, publicada em `1063f4853e17` em 15/12/2026, junto com a V1.35.1 de outra sessão)
 
 1. **Custo indireto em partes iguais** (`src/domain/lob-performance.ts`): o item sem pacote (ou de pacote que não existe mais) é o custo indireto (`indirectCostOf`). No peso por custo, cada pacote com blocos pesa o custo próprio mais `indirectCost ÷ número de pacotes com blocos` (`indirectShare`); dentro do pacote, pela duração dos blocos, como antes. `LobWeights` ganhou `indirectCost`, `indirectShare` e `weightedCost` (apropriado + indireto); `totalCost` continua sendo só o apropriado. A tabela por pacote (`servicePerformance`) traz `indirect`.
-2. **Regra 6 mantida:** o peso só passa ao custo quando todo pacote com blocos tem item próprio; o indireto não supre a falta. Item apropriado a um pacote sem blocos continua fora do peso. O recuo "soma zero" agora olha o `weightedCost`.
+2. **Regra 6 mantida** (até 22/12/2026, quando mudou: ver [IDP sempre contra a linha de base e pesado pelo orçamento](#linha-de-balanço-idp-sempre-contra-a-linha-de-base-e-pesado-pelo-orçamento-22122026-regra-do-usuário)): o peso só passa ao custo quando todo pacote com blocos tem item próprio; o indireto não supre a falta. Item apropriado a um pacote sem blocos continua fora do peso. O recuo "soma zero" agora olha o `weightedCost`.
 3. **Tela Custos** (`costs-view.tsx`): o terceiro cartão virou **"Custo indireto · não apropriado"**, sempre à vista (R$ 0,00 sem itens), com "N itens sem pacote · em partes iguais: R$ X em cada um dos M pacotes com blocos"; o cartão "Custo apropriado" mostra "com o indireto, R$ Y no peso"; cada linha da tabela mostra "+ R$ X indireto" embaixo do custo; o painel virou "Não apropriados · custo indireto", com a explicação; a ajuda "Como funciona" explica as duas coisas.
 4. **"Ratear"** (`costs-split-dialog.tsx`, funções puras em `costs-model.ts`): botão em cada item de "Não apropriados", "Ratear selecionados" na barra dos marcados e o ícone em cada item do painel do pacote. A janela tem a lista dos pacotes com filtro pelo nome e "Marcar os N mostrados", três critérios (`SplitBasis`: partes iguais, pela duração dos blocos, pelo custo já apropriado sem os itens rateados) e a prévia com valor e %; a soma é sempre o valor do item (`splitCents`, maior resto). Cada item vira uma linha por pacote com o mesmo código e descrição (`splitItems`); a primeira parte fica com o id e a ordem do item, parte de R$ 0,00 não entra. É o formato do item repartido das cargas do Prevision e do Sienge, então o "Buscar do Sienge" mantém a repartição. O item rateado ganha o selo "rateado em N pacotes" (`splitPackagesByCode`, por código). Nada grava até "Salvar"; vai no mesmo `save_costs`.
 5. **Dashboards** (`buildCostBlock`): valor agregado e planejado em reais saem de `weightedCost`, a mesma base do peso; o `budget` continua sendo o apropriado aos pacotes.
@@ -3433,3 +3433,43 @@ Cria `lob_scenarios` (RLS ligada sem política e `grant` explícito para `servic
 - Conferir logado: criar, mexer e comparar um cenário, adotar e desfazer a adoção, trocar a referência.
 - Feito em 17/12/2026: a 0080 aplicada depois da 0079, numa transação, e conferida no catálogo (`lob_scenarios` com RLS e sem política, grant para `service_role`, índice único da referência). Referências marcadas, a manual mais recente de cada obra, as mesmas que o IDP já usava: Atmos, Brizz e Tauá "Prevision — linha de base ativa (12/12/2026)", Essenza "Prevision — linha de base ativa (09/12/2026)", Blentt e Mozine "Relatório — Avanço Físico-Financeiro (24/11/2026)". Publicado com as etapas a e b na V1.38.1; e-mail à Giovanna, ao Lucas, ao João Paulo e ao Eduardo na thread do pedido.
 - O cenário não guarda medição nem custo próprio: simular o custo de outra sequência fica para depois, se pedirem.
+
+## Linha de Balanço: IDP sempre contra a linha de base e pesado pelo orçamento (22/12/2026, regra do usuário)
+
+**Pedido do usuário** (22/12/2026), depois de pedir a explicação de como o IDP do longo prazo é calculado: "o cálculo está errado: é % físico real ÷ % física planejada LINHA DE BASE. Os pesos vêm do valor orçado do serviço; caso não tenha orçamento para a obra, vêm da duração."
+
+### Diagnóstico
+
+A fórmula já era essa, mas duas regras de reserva fugiam dela:
+
+1. **Planejado** (regra 4 de 11/11): sem linha de base manual, o planejado saía do cronograma atual. Ou seja, havia IDP sem linha de base.
+2. **Peso** (regra 6 de 11/11): bastava um pacote com blocos sem item de custo para a obra inteira ser pesada pela duração.
+
+Na leitura do `takt-hub` em 22/12/2026 (só leitura, script descartável), nenhuma das duas mudava número: as seis obras com IDP (Atmos, Blentt, Brizz, Essenza, Mozine e Tauá) têm custo em todos os pacotes com blocos e uma linha de base manual de referência. Bioma (78 itens de orçamento, todos não apropriados, sem linha de base manual) e Sonatta (sem orçamento, sem linha de base manual) não têm medição fechada, então não tinham IDP.
+
+### Comportamento entregue (V2.1.4, sem migração; ainda não publicada)
+
+1. **Planejado sempre da linha de base** (`lobPerformance` em `src/domain/lob-performance.ts`): a ordem continua a escolhida no seletor → a de referência (cadeado) → a manual mais recente; as automáticas não contam. Sem nenhuma, o estado é o novo `no-baseline` (checado logo depois de `no-blocks`, antes de `no-measurement`): sem número, sem série. Fora de `no-blocks` e `no-baseline`, `performance.baseline` sempre existe. O "IDP sobre o previsto" (real ÷ cronograma atual) continua como segundo índice e passa a sair sempre que há IDP.
+2. **Peso pelo orçamento** (`lobWeights`): peso por custo sempre que a obra tem orçamento apropriado a algum pacote com blocos (soma acima de zero). Pacote com blocos sem item próprio pesa só a parte dele no indireto (`indirectShare`; zero sem indireto) e continua listado em `missingServiceIds`, agora só para a tela apontar o que falta apropriar. O indireto sozinho não faz a obra ter orçamento. Peso pela duração só sem orçamento apropriado: `fallback: 'missing'` (nenhum pacote com blocos tem item próprio) ou `'zero'` (os itens apropriados somam zero).
+3. Não mudou: data = última medição fechada; custo do pacote repartido entre os blocos pela duração; indireto em partes iguais entre os pacotes com blocos; faixas de cor; bloco que não está na linha de base usa as datas atuais (ver Pendências).
+4. Curva S (`curveWeightingText`): o motivo do peso pela duração passa a ser "porque a obra não tem orçamento apropriado aos pacotes".
+5. **Linha de Balanço** (`lob-view.tsx`, `costs-view.tsx`, `measurements-view.tsx`, `lob-curve-view.tsx`, `lob-baselines-panel.tsx`): sem linha de base manual, o cartão do IDP, a visão Custos e o quadro "IDP por medição" mostram "—" e "sem linha de base manual: salve uma em “Salvar linha de base” e torne-a referência (cadeado)" (quem só consulta vê só "sem linha de base manual"); o seletor vazio diz "nenhuma manual (sem IDP)". O vermelho "Faltam custos em N de M pacotes" saiu: no peso por custo, o aviso âmbar diz "N de M pacotes sem orçamento próprio: pesam só a parte do indireto" (ou "pesam zero"), com o link para Custos; sem orçamento na obra, "A obra não tem orçamento apropriado aos pacotes: peso por duração". O selo "Custos N/M" fica âmbar sempre que algum pacote com blocos está sem orçamento próprio. O IDP sobre o previsto sai sempre que há IDP.
+6. **PDF da medição** (`measurement-report.ts`, `measurement-print.tsx`): sem linha de base manual, o PDF sai sem IDP, mas com o avanço: real e previsto pelo cronograma atual por medição (`weightedProgress`), cartão do IDP com "—" e "sem linha de base manual", tabela da evolução sem as colunas de IDP e com "Prev." no lugar de "Plan.". A impressão A3 da Linha de Balanço leva o motivo no cartão do IDP (`idpReason`).
+7. **Tour** (`src/modules/tour/pages/longo-prazo.ts`), dashboards, resumo semanal e Claudia (manual, descrições das ferramentas e textos que elas entregam): textos da regra velha trocados e o caso "sem linha de base" tratado.
+
+### Decisões
+
+- **"Obra sem orçamento"** = nenhum valor apropriado a pacote com blocos. O Bioma tem R$ 6,8 mi em itens não apropriados: com eles todos no indireto, cada pacote pesaria igual, sem relação com o tamanho do serviço. Por isso o indireto sozinho deixa a obra na duração.
+- **Sem linha de base, primeiro avisa a linha de base**: `no-baseline` vem antes de `no-measurement`, porque sem ela nenhuma medição vai gerar IDP.
+- O item de R$ 0 "Sem custo no Prevision (peso zero)" das cargas do Prevision deixa de ser necessário para o peso por custo valer, mas fica: ele registra na visão Custos que o pacote pesa zero.
+
+### Validação
+
+- `tests/lob-performance.test.ts`: as obras de exemplo ganharam uma linha de base manual com as datas de hoje; casos novos para `no-baseline` (sem linha de base, só automática, sem linha de base e sem medição), pacote sem orçamento pesando zero ou só o indireto, só indireto na duração e orçamento só em pacote sem blocos.
+- `tests/lob-curve.test.ts`, `tests/lob-calendar.test.ts` e `tests/lob-prevision-baseline.test.ts` ajustados à regra nova.
+
+### Pendências
+
+- **Bloco fora da linha de base** ainda é planejado pelas datas atuais (regra 4 de 11/11). Na leitura de 22/12 eram 74 blocos no Atmos (7,5% do peso: grua, cremalheiras, piso do subsolo e infras do subsolo), 42 no Blentt (1,8%), 32 na Mozine (3,1%), 11 no Brizz (1,9%) e 5 no Essenza (0,3%); nenhum criado depois da linha de base: são atividades que o Prevision ou o relatório do Agilean trazia sem datas de linha de base. Com planejado zero para eles, o IDP ficaria Atmos 0,91 → 0,92, Blentt 0,78 → 0,79, Mozine 0,80 → 0,82; tirando-os do real e do planejado, Atmos 0,91, Blentt 0,77, Mozine 0,79. Aguarda a decisão do usuário.
+- Publicar e conferir logado.
+

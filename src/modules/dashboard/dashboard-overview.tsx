@@ -192,8 +192,15 @@ function subtitleOf(key: keyof DashboardPanels, panels: DashboardPanels, dash: D
       if (!d) return '';
       const idp = d.lob ? idpView(d.lob) : undefined;
       const parts = [
-        idp ? `IDP ${idp.value} (${idp.label})` : d.lob ? 'sem IDP até a data' : '',
-        // IDP sobre o previsto (12/12/2026): só com linha de base manual; vazio sem ela.
+        // Sem linha de base manual não há IDP (22/12/2026, regra do usuário).
+        idp
+          ? `IDP ${idp.value} (${idp.label})`
+          : d.lob
+            ? d.lob.status === 'no-baseline'
+              ? 'sem IDP (sem linha de base)'
+              : 'sem IDP até a data'
+            : '',
+        // IDP sobre o previsto (12/12/2026): junto do IDP; vazio sem ele.
         d.lob ? idpCurrentText(d.lob) : '',
         // Duração do planejamento contra a linha de base (02/12/2026).
         d.lob ? planDurationText(blockDurations(d.lob)) : '',
@@ -209,7 +216,9 @@ function subtitleOf(key: keyof DashboardPanels, panels: DashboardPanels, dash: D
       const measurement =
         d.measurementNumber !== undefined
           ? `medição nº ${d.measurementNumber}${d.measurementDate ? ` em ${dayMonth(d.measurementDate)}` : ''}`
-          : 'sem medição fechada até a data';
+          : d.status === 'no-baseline'
+            ? 'sem linha de base'
+            : 'sem medição fechada até a data';
       return `Visão Custos · ${weightingText(d)} · ${measurement} · ${d.servicesWithCost} de ${plural(d.services, 'pacote', 'pacotes')} com custo · Sienge ${d.siengeLinked ? 'ligado' : 'não ligado'}`;
     }
     case 'costControl':

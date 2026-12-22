@@ -255,9 +255,13 @@ test('com todos os pacotes custeados, a curva pesa pelo custo', () => {
   close(oct.real, 36);
   close(dec.real, (450 * 100 + 450 * 50 + 100 * 10) / 1000);
 
-  // Faltando o custo de B, volta para a duração e diz o motivo.
-  const missing = lobCurve(obra({ costs: [cost('A', 900)] }), { today: TODAY });
-  assert.equal(curveWeightingText(missing.weights), 'ponderado pela duração, porque há pacotes sem custo');
+  // Faltando o custo de B, segue pelo custo (22/12/2026): B pesa zero, a1 e a2 450 cada. Fim de outubro: a1 pronto.
+  const partial = lobCurve(obra({ costs: [cost('A', 900)] }), { today: TODAY });
+  assert.equal(curveWeightingText(partial.weights), 'ponderado pelo custo dos pacotes');
+  close(partial.months[0].planned, 50);
+  // Sem orçamento nenhum, volta para a duração e diz o motivo.
+  const missing = lobCurve(obra({ costs: [] }), { today: TODAY });
+  assert.equal(curveWeightingText(missing.weights), 'ponderado pela duração, porque a obra não tem orçamento apropriado aos pacotes');
   close(missing.months[0].planned, 25);
 });
 

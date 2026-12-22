@@ -34,8 +34,9 @@ import {
  *
  * - Serviços com bloco, pelo início do primeiro bloco: a mesma ordem e o mesmo início que o formulário do Quadro
  *   de Restrições oferece (`pendingSourceOptions`), para a data que a Claudia diz bater com a do card.
- * - Avanço da obra no peso da aba (custo quando todos os pacotes com blocos têm custo, senão duração), como
- *   `consultar_lob`; o de cada serviço pela duração dos blocos dele.
+ * - Avanço da obra no peso da aba (desde 22/12/2026, regra do usuário: custo sempre que algum pacote com blocos tem
+ *   orçamento apropriado, duração só na obra sem orçamento), como `consultar_lob`; o de cada serviço pela duração dos
+ *   blocos dele.
  * - Medido = medição fechada mais recente até hoje; a aberta não conta. Puro.
  * - Durações (02/12/2026, cartões "Duração da linha de base" e "Duração do planejamento" da aba 1.1): `lobDurations`
  *   e `lobDurationsText` montam a frase que os dashboards, os PDFs e os textos da Claudia repetem.

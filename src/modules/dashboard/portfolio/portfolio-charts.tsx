@@ -809,14 +809,16 @@ const COLUMNS: Column[] = [
             reason={
               !lob
                 ? 'Sem Linha de Balanço nesta obra (só o Gantt de legalização).'
-                : lob.status === 'no-measurement'
-                  ? 'Nenhuma medição fechada até o fim do período.'
-                  : 'Nada planejado até a data da medição.'
+                : lob.status === 'no-baseline'
+                  ? 'Sem linha de base manual: o IDP compara o real com a linha de base.'
+                  : lob.status === 'no-measurement'
+                    ? 'Nenhuma medição fechada até o fim do período.'
+                    : 'Nada planejado até a data da medição.'
             }
           />
         );
-      // As durações da linha de base e do planejamento (02/12/2026) entram na dica. O IDP sobre o previsto (12/12/2026,
-      // só com linha de base manual) também, e no texto para leitor de tela; a cor e a ordenação seguem o IDP.
+      // As durações da linha de base e do planejamento (02/12/2026) entram na dica. O IDP sobre o previsto (12/12/2026)
+      // também, e no texto para leitor de tela; a cor e a ordenação seguem o IDP.
       const durations = lobDurationsText(blockDurations(lob));
       const second = idpCurrentView(lob);
       const secondText = second ? `${IDP_CURRENT_LABEL} ${second.value} · ${second.label}` : '';
@@ -852,7 +854,16 @@ const COLUMNS: Column[] = [
     cell: row => {
       const c = row.cost;
       if (!c) return <Dash reason={statusReason(row.status.custo, 'Sem custo nesta obra.')} />;
-      if (c.real === undefined || c.planned === undefined) return <Dash reason="Nenhuma medição fechada até o fim do período." />;
+      if (c.real === undefined || c.planned === undefined)
+        return (
+          <Dash
+            reason={
+              c.status === 'no-baseline'
+                ? 'Sem linha de base manual: o planejado sai da linha de base.'
+                : 'Nenhuma medição fechada até o fim do período.'
+            }
+          />
+        );
       const points = c.real - c.planned;
       const tone = costDeviationTone(points);
       const earned = c.money?.earned;

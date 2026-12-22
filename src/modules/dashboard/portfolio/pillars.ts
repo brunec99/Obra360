@@ -177,7 +177,9 @@ function custoOf(row: PortfolioRow): PillarCell | undefined {
         }
       : points !== undefined
         ? { text: `${signedPoints(points)} no físico`, tone, title: `% físico real − planejado no peso vigente: ${signedPoints(points)}` }
-        : { text: 'sem medição', tone: 'neutral', title: 'Nenhuma medição fechada até o fim do período' };
+        : c.status === 'no-baseline'
+          ? { text: 'sem linha de base', tone: 'neutral', title: 'Sem linha de base manual: o planejado sai da linha de base' }
+          : { text: 'sem medição', tone: 'neutral', title: 'Nenhuma medição fechada até o fim do período' };
   return cellOf([main, ...budgetPieces(c.money, c.services, c.servicesWithCost)]);
 }
 

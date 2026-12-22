@@ -221,9 +221,10 @@ export function planPrevisionCosts(costs: readonly LobCostItem[], shares: Previs
 export const PREVISION_ZERO_DESCRIPTION = 'Sem custo no Prevision (peso zero)';
 
 /** Pacotes com blocos que ficam sem nenhum item depois do plano: no Prevision as atividades deles não
- * têm item de orçamento ligado, ou seja, pesam zero. Ganham um item de R$ 0 para o peso por custo
- * valer (a regra do IDP só troca o peso por duração pelo custo quando todo pacote com blocos tem item;
- * zero conta). Pacote que já tem algum item não entra. */
+ * têm item de orçamento ligado, ou seja, pesam zero. Ganham um item de R$ 0 que deixa isso registrado na
+ * visão Custos (até 22/12/2026 o item era o que fazia o peso por custo valer, porque a regra pedia item em
+ * todo pacote com blocos; desde então o pacote sem item também pesa zero, fora a parte do indireto).
+ * Pacote que já tem algum item não entra. */
 export function zeroCostPackages(plan: PrevisionCostPlan, packagesWithBlocks: Iterable<LobId>): LobId[] {
   const covered = new Set<LobId>(plan.byPackage.keys());
   for (const item of plan.untouched) if (item.serviceId) covered.add(item.serviceId);

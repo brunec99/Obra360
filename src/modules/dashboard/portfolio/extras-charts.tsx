@@ -498,8 +498,8 @@ export function CardOwnersList({ owners }: { owners: PortfolioCardOwners }) {
  * mês)"), também na obra ainda sem IDP. Uma linha só com a medição: na folha inteira do PDF ela não quebra; ao lado do
  * Quadro de Restrições quebra em duas, e `BALANCE_SIDE_MAX` (portfolio-print.tsx) conta com isso.
  *
- * 12/12/2026: com linha de base manual, a linha de baixo traz também o IDP sobre o previsto (real ÷ previsto pelo
- * cronograma atual), logo depois da medição, só o número; a dica traz a faixa e o real × previsto. Só texto, sem cor: a
+ * 12/12/2026: a linha de baixo traz também o IDP sobre o previsto (real ÷ previsto pelo cronograma atual), logo depois
+ * da medição, só o número; a dica traz a faixa e o real × previsto. Só texto, sem cor: a
  * etiqueta colorida e a ordem seguem o IDP da linha de base. Medido no Chromium em A4 (meia folha): com a linha de base
  * "Prevision — linha de base ativa (12/12/2026)" a linha de baixo continua em duas linhas (passa a três só com nome de
  * linha de base a partir de uns 55 caracteres), então `BALANCE_SIDE_MAX` segue valendo. */
@@ -519,19 +519,20 @@ export function IdpRows({ rows }: { rows: readonly PortfolioRow[] }) {
               <div key={row.work.id} className="pf-rowx">
                 <Name work={row.work} sub={weighting} />
                 <span className="muted">
-                  {lob.status === 'no-measurement' ? 'sem medição fechada até o fim do período' : 'nada planejado até a data da medição'}
+                  {lob.status === 'no-baseline'
+                    ? 'sem linha de base: sem IDP'
+                    : lob.status === 'no-measurement'
+                      ? 'sem medição fechada até o fim do período'
+                      : 'nada planejado até a data da medição'}
                 </span>
                 <span />
                 {durations && <span className="sub2">{durations}</span>}
               </div>
             );
           // A linha de baixo: a medição, a referência do IDP e as durações. Com a duração da linha de base, o nome dela já
-          // vem na frase das durações e não se repete; sem ela, a referência e a duração do planejamento.
-          const reference = spans.baseline
-            ? ''
-            : lob.baselineName
-              ? `linha de base ${lob.baselineName}`
-              : 'sem linha de base, pelo cronograma atual';
+          // vem na frase das durações e não se repete; sem ela, a referência e a duração do planejamento. Desde 22/12/2026
+          // todo IDP tem linha de base (sem ela a obra cai no "sem linha de base" acima).
+          const reference = !spans.baseline && lob.baselineName ? `linha de base ${lob.baselineName}` : '';
           const span = spans.baseline ? durations : spans.plan ? `Duração do planejamento ${formatMonths(spans.plan.months)}` : '';
           const second = idpCurrentView(lob);
           return (
@@ -540,7 +541,7 @@ export function IdpRows({ rows }: { rows: readonly PortfolioRow[] }) {
               className="pf-rowx"
               title={`${row.work.name}\nReal ${pct(lob.real)} × planejado ${pct(lob.planned)}${
                 lob.measurementDate ? ` na medição de ${formatDate(lob.measurementDate)}` : ''
-              }\n${lob.baselineName ? `Linha de base: ${lob.baselineName}` : 'Planejado pelo cronograma atual'} · ${weighting}${
+              }\n${lob.baselineName ? `Linha de base: ${lob.baselineName} · ` : ''}${weighting}${
                 second
                   ? `\n${IDP_CURRENT_LABEL} ${second.value} · ${second.label}: real ${pct(lob.real)} × previsto ${pct(second.current)} (${IDP_CURRENT_HINT})`
                   : ''
@@ -1938,11 +1939,14 @@ export function CostRows({
           const withValue = earned !== undefined && plannedValue !== undefined;
           const share = c.money ? appropriatedShare(c.money) : undefined;
           const weight = c.weighting === 'cost' ? 'peso por custo' : 'peso por duração';
+          // Sem linha de base manual não há planejado (22/12/2026, regra do usuário): o motivo no lugar das barras.
+          const noBaseline = c.status === 'no-baseline';
+          const gap = noBaseline ? 'sem linha de base' : 'sem medição fechada até o fim do período';
           return (
             <div
               key={row.work.id}
               className="pf-rowx"
-              title={`${row.work.name}\n${measured ? `Físico real ${pct(c.real!)} × planejado ${pct(c.planned!)} (${weight})` : 'Sem medição fechada'}${
+              title={`${row.work.name}\n${measured ? `Físico real ${pct(c.real!)} × planejado ${pct(c.planned!)} (${weight})` : noBaseline ? 'Sem linha de base' : 'Sem medição fechada'}${
                 withValue ? `\nValor agregado ${reais(earned)} × valor planejado ${reais(plannedValue)}` : ''
               }`}
             >
@@ -1953,7 +1957,7 @@ export function CostRows({
                   <span className="me" style={{ width: `${clamp(c.real!)}%` }} />
                 </span>
               ) : (
-                <span className="muted">sem medição fechada até o fim do período</span>
+                <span className="muted">{gap}</span>
               )}
               <span className="meta">
                 {withValue ? (

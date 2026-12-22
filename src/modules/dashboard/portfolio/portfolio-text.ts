@@ -60,9 +60,10 @@ import type { PortfolioData, PortfolioRow, PortfolioWork } from './types';
  * programadas no período (só quando há alguma) e a parte do curto prazo somando as obras diz as NCs de todas e os
  * empreiteiros ligados ao Hub (empresas do cadastro de equipes ligadas ao portal), no total e por obra.
  *
- * Desde 12/12/2026 (IDP sobre o previsto): a Linha de Balanço de cada obra com linha de base manual traz, logo depois
- * do IDP, "IDP sobre o previsto X,XX (faixa)", o real ÷ previsto pelo cronograma atual na mesma data e no mesmo peso
- * (na versão completa, também o real × previsto). Sem linha de base o número seria o IDP repetido e não sai.
+ * Desde 12/12/2026 (IDP sobre o previsto): a Linha de Balanço de cada obra traz, logo depois do IDP, "IDP sobre o
+ * previsto X,XX (faixa)", o real ÷ previsto pelo cronograma atual na mesma data e no mesmo peso (na versão completa,
+ * também o real × previsto). Desde 22/12/2026 (regra do usuário) a obra sem linha de base manual não tem IDP e sai
+ * "IDP — (sem linha de base)".
  *
  * Desde 14/12/2026 (empresa sem ligação com o Sienge): o Diário de Obra de cada obra diz a mão de obra como foi ao
  * Sienge nos diários enviados desde 14/12/2026 (na lista × no Sienge, no coringa e de fora, em pessoas·dia) e as
@@ -218,7 +219,14 @@ function balanceText(row: PortfolioRow, compact: boolean, detail: boolean): stri
   const { lob, legalization } = row.balance!;
   const parts: string[] = [];
   if (lob) {
-    if (lob.idp === undefined) parts.push(lob.status === 'no-measurement' ? 'IDP — (sem medição fechada)' : 'IDP — (nada planejado)');
+    if (lob.idp === undefined)
+      parts.push(
+        lob.status === 'no-baseline'
+          ? 'IDP — (sem linha de base)'
+          : lob.status === 'no-measurement'
+            ? 'IDP — (sem medição fechada)'
+            : 'IDP — (nada planejado)',
+      );
     else {
       const extra = lob.real !== undefined && lob.planned !== undefined ? `real × plan. ${pct(lob.real)} × ${pct(lob.planned)}` : '';
       const when = !compact && lob.measurementDate ? `medição de ${formatDate(lob.measurementDate)}` : '';
@@ -229,7 +237,7 @@ function balanceText(row: PortfolioRow, compact: boolean, detail: boolean): stri
           .map(t => `, ${t}`)
           .join('')}`,
       );
-      // IDP sobre o previsto (12/12/2026): só com linha de base manual.
+      // IDP sobre o previsto (12/12/2026), junto do IDP.
       const second = idpCurrentView(lob);
       if (second)
         parts.push(
@@ -439,7 +447,7 @@ function costText(row: PortfolioRow, compact: boolean): string {
         c.weighting === 'cost' ? 'peso por custo' : 'peso por duração'
       })`,
     );
-  else parts.push('sem medição fechada');
+  else parts.push(c.status === 'no-baseline' ? 'sem linha de base (sem planejado)' : 'sem medição fechada');
   if (c.money?.earned !== undefined && c.money.plannedValue !== undefined)
     parts.push(
       `VA × VP ${reaisShort(c.money.earned)} × ${reaisShort(c.money.plannedValue)} (desvio ${signedReais(c.money.earned - c.money.plannedValue)})`,

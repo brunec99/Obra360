@@ -6,18 +6,24 @@
  *  1. IDP = % físico real ÷ % físico planejado, na mesma data, com os mesmos blocos e o mesmo peso.
  *     Com o peso por custo, é o índice do valor agregado (valor agregado ÷ valor planejado).
  *  3. A data é a da última medição fechada; a medição aberta não conta.
- *  4. O planejado sai da linha de base escolhida; sem escolha, da manual mais recente; sem linha de
- *     base manual, do cronograma atual. Bloco criado depois da linha de base usa as datas atuais.
+ *  4. O planejado sai SEMPRE de uma linha de base: a escolhida; sem escolha, a de referência (cadeado);
+ *     sem referência, a manual mais recente. Obra sem linha de base manual não tem IDP (`no-baseline`,
+ *     22/12/2026). Bloco que não está na linha de base usa as datas atuais.
  *  5. Custo por pacote de serviço (soma dos itens apropriados), repartido entre os blocos do pacote
  *     pela duração.
- *  6. Enquanto algum pacote com blocos estiver sem item de custo, tudo segue pesado pela duração.
- *     Um item de valor zero conta como informado.
+ *  6. (22/12/2026, regra do usuário: "os pesos vêm do valor orçado do serviço; caso não tenha orçamento
+ *     para a obra, vêm da duração") O peso é o custo sempre que a obra tem orçamento apropriado a algum
+ *     pacote com blocos (soma acima de zero). Pacote com blocos e sem orçamento próprio pesa só a parte
+ *     dele no indireto (zero sem indireto). Só a obra sem orçamento apropriado (nenhum item em pacote com
+ *     blocos, ou todos somando zero) é pesada pela duração. Antes (11/11), um único pacote sem custo
+ *     levava a obra inteira para a duração.
  *
  * Custo indireto (15/12/2026, pedido do Gabriel Andrade, regra do usuário "como no Agilean"): o item sem
  * pacote (não apropriado) é o custo indireto da obra e entra no peso repartido em PARTES IGUAIS entre os
  * pacotes com blocos; dentro do pacote, pela duração dos blocos, como o custo próprio. Antes ele ficava
- * de fora do peso, o que equivalia a reparti-lo na proporção do custo apropriado. A regra 6 não muda:
- * o pacote precisa de item próprio para o peso passar ao custo. Item num pacote sem blocos continua fora.
+ * de fora do peso, o que equivalia a reparti-lo na proporção do custo apropriado. O indireto sozinho não
+ * faz a obra ter orçamento: sem nada apropriado aos pacotes, o peso segue a duração (regra 6). Item num
+ * pacote sem blocos continua fora.
  *  7. Um peso só na aba: o avanço físico, o previsto até hoje, a curva das Medições e o IDP usam o
  *     mesmo `LobWeights`.
  * 10. Faixas: 1,00 ou mais verde; 0,90 a 0,99 amarelo; abaixo de 0,90 vermelho, pelo número mostrado
@@ -116,13 +122,15 @@ export function serviceCosts(costs: readonly LobCostItem[]): Map<LobId, number> 
 export type LobWeighting = 'cost' | 'duration';
 export interface LobWeights {
   mode: LobWeighting;
-  /** Por que ficou na duração: falta custo em algum pacote com blocos, ou todos têm custo e a soma é zero. */
+  /** Por que ficou na duração (regra 6, 22/12/2026): nenhum pacote com blocos tem orçamento próprio
+   * (`missing`), ou os que têm somam zero (`zero`). */
   fallback?: 'missing' | 'zero';
   /** Peso de cada bloco: custo do pacote × duração do bloco ÷ duração somada do pacote, ou a duração. */
   weight: Map<LobId, number>;
   /** Pacotes com ao menos um bloco, na ordem da obra (marco não conta como bloco, 16/12/2026). */
   servicesWithBlocks: LobId[];
-  /** Pacotes com blocos e sem item de custo (regra 6), na ordem da obra. */
+  /** Pacotes com blocos e sem item de custo próprio, na ordem da obra. No peso por custo eles pesam só a
+   * parte do indireto (zero sem indireto); a tela de custos os aponta para apropriar. */
   missingServiceIds: LobId[];
   /** Custo apropriado aos pacotes com blocos (zero quando nenhum tem custo), sem o indireto. */
   totalCost: number;
@@ -143,9 +151,9 @@ export function indirectCostOf(services: readonly Pick<LobService, 'id'>[], cost
   return cents(costs.reduce((sum, item) => (item.serviceId && known.has(item.serviceId) ? sum : sum + item.amount), 0));
 }
 
-/** O peso dos blocos (regras 5 e 6): por custo quando todo pacote com blocos tem custo e a soma passa
- * de zero; senão, pela duração, que é o peso de antes do IDP. No peso por custo, cada pacote com blocos
- * pesa o custo próprio mais a parte igual do indireto (15/12/2026).
+/** O peso dos blocos (regras 5 e 6): por custo quando a obra tem orçamento apropriado aos pacotes com
+ * blocos (soma acima de zero); senão, pela duração, que é o peso de antes do IDP. No peso por custo, cada
+ * pacote com blocos pesa o custo próprio (zero sem item) mais a parte igual do indireto (15/12/2026).
  *
  * Marco (16/12/2026, pedido da Giovanna, regra 20 do modelo): peso ZERO nos dois modos. Ele não conta como
  * "bloco" do pacote: um serviço só de marcos não entra em `servicesWithBlocks` (não pede custo, então não
@@ -165,7 +173,7 @@ export function lobWeights(services: readonly LobService[], activities: readonly
   const weightedCost = servicesWithBlocks.length ? cents(totalCost + indirectCost) : totalCost;
   const costTotals = { totalCost, indirectCost, indirectShare, weightedCost };
   const weight = new Map<LobId, number>();
-  if (servicesWithBlocks.length && !missingServiceIds.length && weightedCost > 0) {
+  if (servicesWithBlocks.length && totalCost > 0 && weightedCost > 0) {
     for (const a of activities)
       weight.set(
         a.id,
@@ -176,7 +184,9 @@ export function lobWeights(services: readonly LobService[], activities: readonly
   for (const a of activities) weight.set(a.id, Math.max(0, a.durationDays));
   return {
     mode: 'duration',
-    ...(servicesWithBlocks.length ? { fallback: missingServiceIds.length ? ('missing' as const) : ('zero' as const) } : {}),
+    ...(servicesWithBlocks.length
+      ? { fallback: missingServiceIds.length === servicesWithBlocks.length ? ('missing' as const) : ('zero' as const) }
+      : {}),
     weight,
     servicesWithBlocks,
     missingServiceIds,
@@ -191,7 +201,7 @@ export const weightingLabel = (mode: LobWeighting) => (mode === 'cost' ? 'peso p
 
 /** A linha de base do IDP (regra 4): a escolhida; sem escolha, a **referência dos indicadores** (16/12/2026, regra 9
  * do modelo da Giovanna, migração 0080: a travada com cadeado); sem referência marcada, a manual mais recente, como
- * antes; sem manual, nenhuma (o planejado sai do cronograma atual). Na virada a 0080 marca como referência a manual
+ * antes; sem manual, nenhuma (e então não há IDP, 22/12/2026). Na virada a 0080 marca como referência a manual
  * mais recente de cada obra, então nenhum número muda. */
 export function performanceBaseline(baselines: readonly LobBaseline[], chosenId?: LobId): LobBaseline | undefined {
   if (chosenId) {
@@ -249,11 +259,12 @@ export interface LobPerformancePoint {
   /** IDP sobre o previsto: real ÷ `current`; indefinido quando o cronograma atual não previa nada até a data. */
   idpCurrent?: number;
 }
-export type LobPerformanceStatus = 'no-blocks' | 'no-measurement' | 'nothing-planned' | 'ok';
+/** `no-baseline` (22/12/2026): a obra não tem linha de base manual, e o IDP só existe contra a linha de base. */
+export type LobPerformanceStatus = 'no-blocks' | 'no-baseline' | 'no-measurement' | 'nothing-planned' | 'ok';
 export interface LobPerformance {
   status: LobPerformanceStatus;
   weights: LobWeights;
-  /** A linha de base de onde saiu o planejado; ausente = cronograma atual. */
+  /** A linha de base de onde saiu o planejado; ausente só com `no-blocks` ou `no-baseline`. */
   baseline?: Pick<LobBaseline, 'id' | 'name' | 'automatic' | 'createdAt' | 'reference'>;
   /** A última medição fechada (regra 3); ausente sem medição fechada. */
   point?: LobPerformancePoint;
@@ -268,7 +279,7 @@ function pointOf(
   rounds: LobMeasurement[],
   items: LobData['items'],
   measurement: LobMeasurement,
-  baseline?: LobBaseline,
+  baseline: LobBaseline,
   calendar?: LobCalendar,
 ): LobPerformancePoint {
   // Só as rodadas até esta (inclusive): duas medições no mesmo dia dão dois pontos diferentes.
@@ -278,10 +289,7 @@ function pointOf(
   const real = physicalProgress(list, percents, weights) ?? 0;
   const plan = physicalProgress(list, planned, weights) ?? 0;
   const idp = idpOf(real, plan);
-  // Sem linha de base, o planejado já é o cronograma atual: os dois índices são o mesmo número.
-  const current = baseline
-    ? (physicalProgress(list, plannedPercents(activities, measurement.date, undefined, calendar), weights) ?? 0)
-    : plan;
+  const current = physicalProgress(list, plannedPercents(activities, measurement.date, undefined, calendar), weights) ?? 0;
   const idpCurrent = idpOf(real, current);
   return {
     measurementId: measurement.id,
@@ -296,7 +304,8 @@ function pointOf(
 }
 
 /** O IDP da obra na última medição fechada e a série por medição. `baselineId` é a linha de base
- * escolhida na tela (seletor "Linha de base" da Linha de Balanço); vazio cai na regra 4. */
+ * escolhida na tela (seletor "Linha de base" da Linha de Balanço); vazio cai na regra 4. Sem linha de base
+ * manual não há IDP (`no-baseline`, 22/12/2026): o planejado nunca sai do cronograma atual. */
 export function lobPerformance(data: PerformanceData, options: { baselineId?: LobId } = {}): LobPerformance {
   const weights = lobWeights(data.services, data.activities, data.costs);
   const chosen = performanceBaseline(data.baselines, options.baselineId);
@@ -311,6 +320,7 @@ export function lobPerformance(data: PerformanceData, options: { baselineId?: Lo
     : undefined;
   const base = { weights, ...(baseline ? { baseline } : {}) };
   if (!data.activities.length) return { status: 'no-blocks', ...base, series: [] };
+  if (!chosen) return { status: 'no-baseline', ...base, series: [] };
   const closed = closedMeasurements(data.measurements);
   if (!closed.length) return { status: 'no-measurement', ...base, series: [] };
   const series = closed.map((m, index) =>

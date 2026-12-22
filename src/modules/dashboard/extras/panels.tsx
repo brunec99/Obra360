@@ -472,7 +472,7 @@ function LobDurationLine({ lob, paper }: { lob: LobBlock; paper: boolean }) {
   );
 }
 
-/** IDP sobre o previsto (12/12/2026): o quarto cartão, só com linha de base manual (sem ela seria o IDP repetido). É
+/** IDP sobre o previsto (12/12/2026): o quarto cartão, junto do IDP (desde 22/12/2026 só há IDP com linha de base manual). É
  * secundário: o número sai menor e sem a cor da faixa (a etiqueta diz a faixa), e o cartão não pinta o quadro. No papel
  * o `.dsh-mini` tem duas colunas, então o cartão ocupa a vaga ao lado de "Medição", na fileira que já existe; a dica
  * curta ("previsto 52%") cabe numa linha para o cartão não passar da altura do de "Medição" e o quadro não crescer na
@@ -564,7 +564,7 @@ export function BalancePanel({ data, variant, ctx }: { data: BalancePanelData; v
               <Mini
                 label="Real × planejado"
                 value={`${pct(lob.real ?? 0)} × ${pct(lob.planned ?? 0)}`}
-                hint={lob.baselineName ? `linha de base ${lob.baselineName}` : 'planejado pelo cronograma atual'}
+                hint={lob.baselineName ? `linha de base ${lob.baselineName}` : undefined}
               />
               <Mini
                 label="Medição"
@@ -657,16 +657,20 @@ export function CostPanel({ data, variant, ctx }: { data: CostBlock; variant: Va
   const earnedReady = money?.earned !== undefined && money.plannedValue !== undefined;
   const deviation = earnedReady ? (money.earned ?? 0) - (money.plannedValue ?? 0) : undefined;
   const deviationTone: Tone | undefined = earnedReady && money.plannedValue ? idpTone((money.earned ?? 0) / money.plannedValue) : undefined;
-  // Por que ainda não há valor agregado, na ordem em que se resolve: apropriar o orçamento, todo pacote com custo
-  // (o peso passa a custo), fechar uma medição.
+  // Por que ainda não há valor agregado, na ordem em que se resolve: apropriar o orçamento, salvar uma linha de base,
+  // fechar uma medição. Desde 22/12/2026 (regra do usuário) o peso é o custo com qualquer pacote com orçamento: a duração
+  // só fica com o orçamento somando zero, e o planejado (e o IDP) só sai contra a linha de base.
+  const noBaseline = data.status === 'no-baseline';
   const whyNoEarned =
     data.servicesWithCost === 0
       ? 'O valor agregado aparece quando o orçamento for apropriado aos pacotes na visão Custos da aba 1.1.'
-      : data.weighting === 'duration'
-        ? `O valor agregado só sai com peso por custo, quando todo pacote com blocos tiver custo (hoje ${data.servicesWithCost} de ${data.services}).`
-        : !measured
-          ? `O valor agregado aparece na primeira medição fechada (nenhuma até ${refDay}).`
-          : '';
+      : noBaseline
+        ? 'Sem linha de base manual: o planejado e o valor agregado saem contra a linha de base salva na aba 1.1.'
+        : data.weighting === 'duration'
+          ? 'O orçamento apropriado aos pacotes soma zero: o peso segue a duração e não há valor agregado.'
+          : !measured
+            ? `O valor agregado aparece na primeira medição fechada (nenhuma até ${refDay}).`
+            : '';
   const moneyTable: GridTable | undefined = money && {
     label: 'Custo em reais',
     columns: [NAME('Valor'), { label: 'R$', width: '128px', kind: 'num' }],
@@ -706,7 +710,7 @@ export function CostPanel({ data, variant, ctx }: { data: CostBlock; variant: Va
           <Mini
             label="Físico real × planejado"
             value={measured ? `${pct(data.real ?? 0)} × ${pct(data.planned ?? 0)}` : '—'}
-            hint={weightingText(data)}
+            hint={noBaseline ? `sem linha de base · ${weightingText(data)}` : weightingText(data)}
           />
           {money && (
             <Mini
@@ -718,20 +722,30 @@ export function CostPanel({ data, variant, ctx }: { data: CostBlock; variant: Va
           <Mini
             label="Pacotes com custo"
             value={`${data.servicesWithCost}/${data.services}`}
-            hint="pacotes com blocos na Linha de Balanço"
+            hint={
+              data.weighting === 'cost' && data.servicesWithCost < data.services
+                ? 'os sem orçamento próprio pesam só o indireto'
+                : 'pacotes com blocos na Linha de Balanço'
+            }
           />
           <Mini label="Itens sem pacote" value={data.unassignedItems} hint="itens do orçamento não apropriados" />
           <Mini
             label="Medição"
             value={data.measurementNumber !== undefined ? `nº ${data.measurementNumber}` : '—'}
-            hint={data.measurementDate ? `fechada em ${formatDate(data.measurementDate)}` : `nenhuma fechada até ${refDay}`}
+            hint={
+              data.measurementDate
+                ? `fechada em ${formatDate(data.measurementDate)}`
+                : noBaseline
+                  ? 'sem linha de base'
+                  : `nenhuma fechada até ${refDay}`
+            }
           />
           <Mini label="Orçamento do Sienge" value={data.siengeLinked ? 'Ligado' : 'Não ligado'} hint="Configurações da obra" />
         </div>
       </Block>
       <Block
         title="Em reais"
-        desc="Valor agregado e planejado só com medição fechada e peso por custo. Desvio negativo = o executado vale menos que o planejado na data."
+        desc="Valor agregado e planejado só com linha de base, medição fechada e peso por custo. Desvio negativo = o executado vale menos que o planejado na data."
       >
         {moneyTable ? (
           <>

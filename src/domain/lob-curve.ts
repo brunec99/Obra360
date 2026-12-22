@@ -242,5 +242,5 @@ export const curveWeightingText = (weights: LobWeights) =>
     : weights.fallback === 'zero'
       ? 'ponderado pela duração, porque os custos apropriados somam zero'
       : weights.fallback === 'missing'
-        ? 'ponderado pela duração, porque há pacotes sem custo'
+        ? 'ponderado pela duração, porque a obra não tem orçamento apropriado aos pacotes'
         : 'ponderado pela duração';

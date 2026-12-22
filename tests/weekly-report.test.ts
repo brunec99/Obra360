@@ -101,6 +101,7 @@ const bucket = (key: string, planned: number, fulfilled: number, extra: Partial<
 });
 const shortOf = (series: BucketPpc[], causes: { cause: string; total: number }[] = []): PortfolioShort =>
   ({ current: series[series.length - 1], series, causes }) as unknown as PortfolioShort;
+// Desde 22/12/2026 todo IDP sai contra uma linha de base manual (sem ela, `no-baseline`).
 const lob = (real: number, planned: number, measurementDate = '2026-11-27'): LobBlock => ({
   status: 'ok',
   idp: real / planned,
@@ -109,6 +110,7 @@ const lob = (real: number, planned: number, measurementDate = '2026-11-27'): Lob
   measurementDate,
   measurementNumber: 3,
   weighting: 'cost',
+  baselineName: 'LB março',
 });
 const medium = (late: number, finishVariance?: number): PortfolioMedium =>
   ({ late, ...(finishVariance !== undefined ? { finishVariance } : {}) }) as PortfolioMedium;
@@ -422,13 +424,13 @@ test('físico (02/12/2026): com as durações da Linha de Balanço, o planejamen
   });
 });
 
-test('físico (12/12/2026): com linha de base, o IDP sobre o previsto no detalhe e no ponto de atenção; sem ela, não sai', () => {
+test('físico (12/12/2026): o IDP sobre o previsto no detalhe e no ponto de atenção; bloco sem ele, não sai', () => {
   const current = currentWeek();
   const atmos = current.portfolio.rows.find(item => item.work.name === 'Atmos')!;
-  // Linha de base manual: planejado 43,0% pela linha de base (IDP 0,89) e 39,4% pelo cronograma atual (0,97).
+  // Planejado 43,0% pela linha de base (IDP 0,89) e 39,4% pelo cronograma atual (0,97).
   atmos.balance = {
     ...atmos.balance!,
-    lob: { ...atmos.balance!.lob!, baselineName: 'LB março', current: 39.4, idpCurrent: 38.2 / 39.4 },
+    lob: { ...atmos.balance!.lob!, current: 39.4, idpCurrent: 38.2 / 39.4 },
   };
   const report = buildWeeklyReport(sources({ current }));
   const prazo = section(report.sections, 'prazo');
@@ -443,7 +445,7 @@ test('físico (12/12/2026): com linha de base, o IDP sobre o previsto no detalhe
       'Atmos: 4,8 p.p. atrás no físico (IDP 0,89; IDP sobre o previsto 0,97) e 6 tarefas atrasadas no médio prazo.',
     ),
   );
-  // Sem linha de base (as outras obras), o bloco não traz o segundo índice e nada muda.
+  // As outras obras vêm sem o segundo índice no bloco (resposta antiga): nada muda.
   assert.deepEqual(cells(prazo, 'Brizz')?.[1], { main: '−1,2 p.p.', detail: '54,0% de 55,2% · IDP 0,98 · med. 20/11', tone: 'warn' });
   assert.doesNotMatch(JSON.stringify(cells(prazo, 'Tauá')), /IDP sobre o previsto/);
 });
@@ -481,6 +483,15 @@ test('cartão de módulo sem dado em nenhuma obra sai', () => {
       ['PPC das obras', '—', 'nenhuma obra apurou'],
     ],
   );
+});
+
+test('físico (22/12/2026): Linha de Balanço sem linha de base manual não tem IDP e a célula diz "sem linha de base"', () => {
+  const current = currentWeek();
+  const brizz = current.portfolio.rows.find(item => item.work.name === 'Brizz')!;
+  brizz.balance = { ...brizz.balance!, lob: { status: 'no-baseline', weighting: 'cost' } };
+  const report = buildWeeklyReport(sources({ current }));
+  assert.deepEqual(cells(section(report.sections, 'prazo'), 'Brizz')?.[1], { main: '—', detail: 'sem linha de base' });
+  assert.ok(!report.attention.some(line => line.startsWith('Brizz:') && line.includes('físico')), report.attention.join('\n'));
 });
 
 test('seção Prazo: células, cores, legalização e "Sem dado de prazo"', () => {

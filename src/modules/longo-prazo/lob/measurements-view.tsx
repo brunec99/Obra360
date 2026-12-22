@@ -25,7 +25,7 @@ import { formatDate, workPath } from '@/shared/format';
 import { useLob } from './lob-api';
 import { buildSheet, formatPercent, MeasurementSheet, Pill } from './measurement-sheet';
 import type { LobExecute } from './measurement-photos';
-import { idpReference, IdpWeightNote } from './lob-view';
+import { idpReference, IdpWeightNote, noBaselineIdpText } from './lob-view';
 import { LOB_PRINT_LOGOS } from './lob-print';
 import { MeasurementPrint } from './measurement-print';
 import { measurementReport } from './measurement-report';
@@ -107,13 +107,13 @@ const oneDecimal = (value: number) => `${value.toLocaleString('pt-BR', { minimum
 
 /** Quadro "IDP por medição" (11/11/2026, modelo "IDP na Linha de Balanço"): uma linha por medição fechada,
  * da mais nova para a mais antiga, com real ÷ planejado e o IDP na cor da faixa (regra 10). O planejado
- * segue a regra 4 sem escolha (a linha de base manual mais recente ou o cronograma atual): o seletor de
- * linha de base é da visão Linha de Balanço. Lista compacta, para caber na coluna de 17rem.
+ * segue a regra 4 sem escolha (a referência, a do cadeado, ou a linha de base manual mais recente): o seletor
+ * de linha de base é da visão Linha de Balanço. Lista compacta, para caber na coluna de 17rem.
  *
- * IDP sobre o previsto (12/12/2026): com linha de base manual, cada medição ganha uma linha secundária com o
- * real ÷ o previsto pelo cronograma atual na mesma data (`idpCurrent`), sem cor de faixa: a cor, a faixa e o
- * número principal seguem só o IDP da linha de base. Sem linha de base manual o planejado já é o cronograma
- * atual e a linha não aparece (seria o mesmo número). */
+ * IDP sobre o previsto (12/12/2026): cada medição ganha uma linha secundária com o real ÷ o previsto pelo
+ * cronograma atual na mesma data (`idpCurrent`), sem cor de faixa: a cor, a faixa e o número principal seguem
+ * só o IDP da linha de base. Desde 22/12/2026 (regra do usuário) a obra sem linha de base manual não tem IDP: o
+ * quadro fica vazio, com o motivo e o caminho para salvar uma. */
 export function IdpSeries({
   performance,
   costsHref,
@@ -126,7 +126,8 @@ export function IdpSeries({
   costsUnavailable: boolean;
 }) {
   const points = [...performance.series].reverse();
-  const withCurrent = !!performance.baseline;
+  // Com IDP há sempre linha de base (22/12/2026): o segundo índice aparece onde o cronograma atual previa algo.
+  const withCurrent = points.some(point => point.idpCurrent !== undefined);
   return (
     <section data-tour="longo-medicoes-idp" aria-labelledby="lob-idp-series" className="panel p-4">
       <p id="lob-idp-series" className="text-xs font-bold text-slate-700">
@@ -136,14 +137,20 @@ export function IdpSeries({
         Real ÷ planejado {idpReference(performance)} · {weightingLabel(performance.weights.mode)}. A medição aberta não entra.
         {withCurrent && ` Abaixo de cada medição, o ${IDP_CURRENT_LABEL}: ${IDP_CURRENT_HINT}.`}
       </p>
-      {performance.weights.fallback && (
+      {/* O aviso do peso (regra 6): duração na obra sem orçamento, ou pacotes sem orçamento próprio no peso por custo. */}
+      {performance.status !== 'no-baseline' && (performance.weights.fallback || performance.weights.missingServiceIds.length > 0) && (
         <p className="text-[11px] leading-4 text-slate-500">
           <IdpWeightNote performance={performance} costsHref={costsHref} readOnly={readOnly} costsUnavailable={costsUnavailable} />
         </p>
       )}
       {!points.length ? (
-        <p className="mt-2 text-xs text-slate-500">
-          <b className="text-slate-700">—</b> {performance.status === 'no-blocks' ? 'sem blocos ainda' : 'sem medição'}
+        <p className="mt-2 text-xs text-slate-500" data-testid="medicoes-idp-motivo">
+          <b className="text-slate-700">—</b>{' '}
+          {performance.status === 'no-blocks'
+            ? 'sem blocos ainda'
+            : performance.status === 'no-baseline'
+              ? noBaselineIdpText(readOnly, true)
+              : 'sem medição'}
         </p>
       ) : (
         <ol className="custom-scrollbar mt-2 max-h-72 divide-y divide-slate-100 overflow-y-auto">
@@ -167,7 +174,7 @@ export function IdpSeries({
                     ? `real ${oneDecimal(point.real)} ÷ plan. ${oneDecimal(point.planned)}`
                     : 'nada previsto até a data'}
                 </span>
-                {withCurrent && point.idpCurrent !== undefined && (
+                {point.idpCurrent !== undefined && (
                   <span
                     className="block text-[11px] text-slate-500 tabular-nums"
                     data-testid="medicoes-idp-previsto"
@@ -328,10 +335,10 @@ export function MeasurementsView({ workId }: { workId: string }) {
       </p>
       <p>
         O quadro <strong>IDP por medição</strong> divide o avanço real pelo planejado na data de cada medição salva, contra a linha de base
-        de referência (a do cadeado; sem ela, a manual mais recente; sem nenhuma, o cronograma atual), no mesmo peso do avanço físico: por
-        custo quando todos os pacotes têm custo, senão pela duração. Com linha de base manual, cada medição mostra também o{' '}
-        <strong>{IDP_CURRENT_LABEL}</strong>: o real dividido pelo previsto pelo cronograma atual na mesma data. A cor e a faixa seguem só o
-        IDP da linha de base.
+        de referência (a do cadeado; sem ela, a manual mais recente; obra sem linha de base manual fica sem IDP), no mesmo peso do avanço
+        físico: pelo custo quando a obra tem orçamento apropriado aos pacotes (o pacote sem orçamento próprio pesa só a parte do indireto),
+        senão pela duração. Cada medição mostra também o <strong>{IDP_CURRENT_LABEL}</strong>: o real dividido pelo previsto pelo cronograma
+        atual na mesma data. A cor e a faixa seguem só o IDP da linha de base.
       </p>
     </HelpNote>
   );
@@ -509,7 +516,7 @@ export function MeasurementsView({ workId }: { workId: string }) {
     );
 
   // Avanço físico da obra (regra 18), só com medições fechadas; desde 11/11/2026 no peso da aba (custo
-  // com todos os pacotes custeados, senão duração), o mesmo do IDP.
+  // quando a obra tem orçamento apropriado aos pacotes, senão duração, 22/12/2026), o mesmo do IDP.
   const physical = progress?.physical;
   const planned = progress?.planned;
   const costsHref = `${workPath(workId, 'longo-prazo')}?visao=custos`;

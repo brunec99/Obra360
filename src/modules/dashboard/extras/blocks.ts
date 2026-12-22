@@ -569,16 +569,19 @@ const performanceUntil = (data: LobBlockData, range: ExtrasRange) => {
   return lobPerformance({ ...data, measurements, items: data.items.filter(item => kept.has(item.measurementId)) });
 };
 
-/** O IDP da última medição fechada até o fim do período, no peso vigente (custo, ou duração sem custo
- * cadastrado). Só percentuais e o índice: nenhum valor em reais sai daqui. Sem bloco lançado, sem dado.
+/** O IDP da última medição fechada até o fim do período, no peso vigente (custo, ou duração na obra sem orçamento
+ * apropriado). Só percentuais e o índice: nenhum valor em reais sai daqui. Sem bloco lançado, sem dado.
+ *
+ * 22/12/2026 (regra do usuário: "IDP = % físico real ÷ % físico planejado da linha de base"): sem linha de base manual
+ * não há IDP; o bloco sai com `status` `no-baseline` e sem real, planejado nem medição, e os quadros dizem "sem linha
+ * de base".
  *
  * Desde 02/12/2026 (cartões "Duração da linha de base" e "Duração do planejamento" da aba 1.1): as durações em meses
  * do plano atual e da mesma linha de base do IDP (`lobDurations`), com início e término. O plano é o de hoje: a
  * Linha de Balanço não guarda versões, então o fim do período não muda a duração.
  *
- * Desde 12/12/2026 (IDP sobre o previsto): com linha de base manual, também o previsto pelo cronograma atual na mesma
- * data e o real ÷ ele (`current`, `idpCurrent`). Sem linha de base os dois seriam o planejado e o IDP de novo, e
- * ficam de fora.
+ * Desde 12/12/2026 (IDP sobre o previsto): também o previsto pelo cronograma atual na mesma data e o real ÷ ele
+ * (`current`, `idpCurrent`). Desde 22/12/2026 o ponto só existe com linha de base, então os dois vêm sempre com ele.
  *
  * Desde 16/12/2026 (pedido da Giovanna, regra 20 do modelo): os marcos, para o "Próximos marcos" da aba 0, do Dashboard
  * geral e dos PDFs, e os cumpridos no período, para o resumo de sábado. A referência é o fim do período ou, se ele
@@ -596,9 +599,7 @@ export function buildLobBlock(data: LobBlockData, range: ExtrasRange): LobBlock 
     ...(point ? { real: point.real, planned: point.planned, measurementDate: point.date, measurementNumber: point.number } : {}),
     weighting: performance.weights.mode,
     ...(performance.baseline ? { baselineName: performance.baseline.name } : {}),
-    ...(point && performance.baseline
-      ? { current: point.current, ...(point.idpCurrent !== undefined ? { idpCurrent: point.idpCurrent } : {}) }
-      : {}),
+    ...(point ? { current: point.current, ...(point.idpCurrent !== undefined ? { idpCurrent: point.idpCurrent } : {}) } : {}),
     ...(durations.plan ? { planDuration: durations.plan } : {}),
     ...(durations.baseline ? { baselineDuration: durations.baseline } : {}),
     ...(milestones ? { milestones } : {}),
@@ -619,11 +620,17 @@ const cents = (value: number) => Math.round(value * 100) / 100;
  * é a base do peso por custo; só assim valor agregado = orçamento × % real é o mesmo número que o IDP pondera. O
  * item apropriado a um pacote sem bloco não entra no avanço físico de nenhum bloco, então não entra no orçamento
  * (nem no agregado); o item sem pacote sai à parte em `unassigned`. Agregado e planejado só no peso por custo: no
- * peso por duração (algum pacote com blocos sem custo) o % real não é proporcional ao dinheiro.
+ * peso por duração o % real não é proporcional ao dinheiro.
  *
  * Desde 15/12/2026 o item sem pacote é o custo indireto e entra no peso em partes iguais entre os pacotes com
  * blocos: agregado e planejado saem de `weightedCost` (apropriado + indireto), a mesma base do peso. O
- * `budget` continua sendo o apropriado aos pacotes, que é o que o quadro compara com o orçamento carregado. */
+ * `budget` continua sendo o apropriado aos pacotes, que é o que o quadro compara com o orçamento carregado.
+ *
+ * Desde 22/12/2026 (regra do usuário: "os pesos vêm do valor orçado do serviço; caso não tenha orçamento para a obra,
+ * vêm da duração"): o peso é o custo com qualquer orçamento apropriado a pacote com blocos, então agregado e planejado
+ * saem também com orçamento parcial (o pacote sem orçamento próprio pesa só a parte do indireto). A duração fica só
+ * para a obra sem orçamento apropriado. E sem linha de base manual não há ponto (`status` `no-baseline`): sem real,
+ * planejado nem agregado. */
 export function buildCostBlock(
   data: LobBlockData,
   range: ExtrasRange,
@@ -636,6 +643,7 @@ export function buildCostBlock(
   const budget = weights.totalCost;
   const valued = point && weights.mode === 'cost';
   return {
+    status: performance.status,
     services: weights.servicesWithBlocks.length,
     servicesWithCost: weights.servicesWithBlocks.length - weights.missingServiceIds.length,
     unassignedItems: unassignedItems.length,

@@ -264,6 +264,11 @@ test('regra 9: cartões do topo e o resumo da folha', () => {
     ['—', '—', '—', '—', '—'],
   );
   assert.equal(empty[0].hint, 'sem linha de base');
+  assert.equal(empty[4].hint, 'sem medição para comparar');
+  // 22/12/2026: sem IDP, o motivo do cartão da tela (sem linha de base manual não há IDP).
+  const noBaseline = printCards({ durations: {}, physical: 38, idpReason: 'sem linha de base manual' });
+  assert.equal(noBaseline[4].value, '—');
+  assert.equal(noBaseline[4].hint, 'sem linha de base manual');
 
   const d = data(2, [block('a', EST, 'p1', '2026-11-02'), block('b', EST, 'p2', '2026-11-16')]);
   const chart = printChart({ data: d, today: TODAY, percents: { a: 100 } });

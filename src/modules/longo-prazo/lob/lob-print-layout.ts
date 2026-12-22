@@ -475,8 +475,12 @@ export function printCards(input: {
   planned?: number;
   physical?: number;
   lastMeasurement?: { number: number; date: LocalDate };
-  /** `current`: o IDP sobre o previsto (cronograma atual), só com linha de base (12/12/2026). */
+  /** `current`: o IDP sobre o previsto (cronograma atual, 12/12/2026); sai sempre que há IDP, porque desde 22/12/2026
+   * (regra do usuário) não há IDP sem linha de base. */
   idp?: { value: string; label: string; alert: boolean; current?: string };
+  /** Por que o IDP ficou sem número (22/12/2026), como no cartão da tela: "sem linha de base manual", "nada previsto
+   * até a data"; ausente = "sem medição para comparar", como antes. */
+  idpReason?: string;
 }): PrintCard[] {
   const { durations, durationDiff } = input;
   return [
@@ -517,7 +521,7 @@ export function printCards(input: {
         ? input.idp.current
           ? `${input.idp.label} (linha de base) · sobre o previsto ${input.idp.current}`
           : input.idp.label
-        : 'sem medição para comparar',
+        : (input.idpReason ?? 'sem medição para comparar'),
       alert: input.idp?.alert,
     },
   ];

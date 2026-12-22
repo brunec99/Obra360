@@ -31,7 +31,9 @@ function Deviation({ value, against }: { value: number; against: string }) {
   );
 }
 
-/** A linha do critério do peso, com o caminho até a visão Custos quando falta custo em algum pacote. */
+/** A linha do critério do peso, com o caminho até a visão Custos. Desde 22/12/2026 (regra 6 nova): na obra sem
+ * orçamento apropriado o peso é a duração; com orçamento, o peso é o custo e os pacotes sem orçamento próprio
+ * aparecem contados, só como aviso (pesam a parte do indireto, ou zero). */
 function WeightNote({
   curve,
   costsHref,
@@ -44,15 +46,20 @@ function WeightNote({
   costsUnavailable: boolean;
 }) {
   const { weights } = curve;
-  const missing = weights.fallback === 'missing';
+  const noBudget = weights.fallback === 'missing';
+  const missing = weights.missingServiceIds.length;
+  const partial = weights.mode === 'cost' && missing > 0;
   return (
     <p data-tour="longo-curva-peso" className="text-xs text-slate-500">
       Avanço <strong className="font-semibold text-slate-700">{curveWeightingText(weights)}</strong>
-      {missing &&
-        !costsUnavailable &&
-        ` (${weights.missingServiceIds.length} de ${plural(weights.servicesWithBlocks.length, 'pacote', 'pacotes')})`}
-      {missing && costsUnavailable && ' (a apropriação de custos ainda não foi ativada no banco)'}.{' '}
-      {missing && !costsUnavailable && (
+      {noBudget && costsUnavailable && ' (a apropriação de custos ainda não foi ativada no banco)'}.{' '}
+      {partial && (
+        <span className="font-semibold text-warning">
+          {missing} de {plural(weights.servicesWithBlocks.length, 'pacote', 'pacotes')} sem orçamento próprio:{' '}
+          {missing === 1 ? 'pesa' : 'pesam'} {weights.indirectCost > 0 ? 'só a parte do indireto' : 'zero'}.{' '}
+        </span>
+      )}
+      {(partial || (noBudget && !costsUnavailable)) && (
         <>
           <Link className="text-link font-semibold print:hidden" href={costsHref}>
             {readOnly ? 'Ver custos' : 'Apropriar custos'}
@@ -261,11 +268,11 @@ export function LobCurveView({ workId }: { workId: string }) {
         medição leva tudo o que foi realizado até ali.
       </p>
       <p>
-        O peso de cada bloco é o mesmo do avanço físico e do IDP: pelo custo quando todos os pacotes com blocos têm custo apropriado, senão
-        pela duração. No peso por custo, o custo indireto (itens sem pacote) entra em partes iguais entre os pacotes com blocos. A linha de
-        base é a escolhida no seletor; sem escolha, a de referência (a do cadeado), como no IDP. Bloco criado depois da linha de base entra
-        nela com as datas atuais. O <strong>marco</strong> (evento de um dia, sem duração) não pesa na curva: cumprido ou não, ele não muda
-        o previsto nem o realizado (16/12/2026).
+        O peso de cada bloco é o mesmo do avanço físico e do IDP: pelo custo quando a obra tem orçamento apropriado aos pacotes, senão pela
+        duração. No peso por custo, o custo indireto (itens sem pacote) entra em partes iguais entre os pacotes com blocos, e o pacote sem
+        orçamento próprio pesa só essa parte. A linha de base é a escolhida no seletor; sem escolha, a de referência (a do cadeado), como no
+        IDP. Bloco criado depois da linha de base entra nela com as datas atuais. O <strong>marco</strong> (evento de um dia, sem duração)
+        não pesa na curva: cumprido ou não, ele não muda o previsto nem o realizado (16/12/2026).
       </p>
     </HelpNote>
   );
@@ -290,7 +297,7 @@ export function LobCurveView({ workId }: { workId: string }) {
             value={selectedBaseline}
             onChange={event => setBaselineId(event.target.value)}
           >
-            {/* Sem linha de base manual não há padrão (regra do IDP): a curva abre sem a série. */}
+            {/* Sem linha de base manual não há padrão (como no IDP, que sem ela não sai, 22/12/2026): a curva abre sem a série. */}
             {!hasDefaultBaseline && <option value="">Nenhuma</option>}
             {baselines.map(b => (
               <option key={b.id} value={b.id}>

@@ -727,11 +727,29 @@ const cost = (serviceId: string, amount: number): LobCostItem => ({
   createdAt: NOW,
   updatedAt: NOW,
 });
+const LOB_ACTIVITIES = [act('a1', 'A', '2026-11-02', 10), act('a2', 'A', '2026-11-16', 10), act('b1', 'B', '2026-11-02', 20)];
+/** Linha de base manual com as datas do cronograma atual (22/12/2026: sem linha de base manual não há IDP). Os testes
+ * que não são sobre a linha de base usam esta, que dá o mesmo planejado de antes. */
+const SAME_AS_PLAN: LobBaseline = {
+  id: 'bl-plan',
+  workId: W,
+  name: 'LB do plano',
+  automatic: false,
+  createdBy: 'u1',
+  createdAt: '2026-10-01T12:00:00Z',
+  snapshot: LOB_ACTIVITIES.map(a => ({
+    activityId: a.id,
+    serviceId: a.serviceId,
+    localId: a.localId,
+    start: a.start,
+    durationDays: a.durationDays,
+  })),
+};
 // A obra do teste do IDP (`lob-performance.test.ts`): pelo custo, 23,5% real ÷ 25% planejado = 0,94 em 06/11.
 const LOB = {
   services: [service('A', 0), service('B', 1)],
-  activities: [act('a1', 'A', '2026-11-02', 10), act('a2', 'A', '2026-11-16', 10), act('b1', 'B', '2026-11-02', 20)],
-  baselines: [],
+  activities: LOB_ACTIVITIES,
+  baselines: [SAME_AS_PLAN],
   measurements: [measurement('m1', 1, '2026-11-06'), measurement('m2', 2, '2026-11-20')],
   items: [item('m1', 'a1', 50), item('m1', 'b1', 10), item('m2', 'a1', 100), item('m2', 'b1', 60)],
   costs: [cost('A', 900), cost('B', 100)],
@@ -746,6 +764,7 @@ test('Linha de Balanço: o IDP é o da última medição fechada até o fim do p
   assert.equal(Math.round(block.idp! * 100) / 100, 0.94);
   assert.equal(Math.round(block.real! * 10) / 10, 23.5);
   assert.equal(block.planned, 25);
+  assert.equal(block.baselineName, 'LB do plano');
   assert.ok(!JSON.stringify(block).includes('900'));
   // Um período que alcança a segunda medição usa a segunda.
   assert.equal(buildLobBlock(LOB, { start: '2026-11-16', end: '2026-11-21', today: '2026-11-30' })!.measurementNumber, 2);
@@ -759,9 +778,23 @@ test('Linha de Balanço: sem medição até a data, sem custo e sem bloco', () =
   assert.equal(buildLobBlock({ ...LOB, activities: [] }, WEEK), undefined);
 });
 
+test('Linha de Balanço (22/12/2026): sem linha de base manual não há IDP; a automática não conta', () => {
+  for (const baselines of [[], [{ ...SAME_AS_PLAN, name: 'Antes do lançamento', automatic: true }]]) {
+    const block = buildLobBlock({ ...LOB, baselines }, WEEK)!;
+    assert.equal(block.status, 'no-baseline');
+    // Nada do ponto: nem IDP, nem real × planejado, nem medição, nem o IDP sobre o previsto.
+    for (const key of ['idp', 'real', 'planned', 'measurementDate', 'measurementNumber', 'baselineName', 'current', 'idpCurrent'])
+      assert.ok(!(key in block), key);
+    // O peso e a duração do planejamento continuam.
+    assert.equal(block.weighting, 'cost');
+    assert.ok(block.planDuration);
+    assert.equal(block.baselineDuration, undefined);
+  }
+});
+
 test('Linha de Balanço (02/12/2026): durações do planejamento e da linha de base do IDP, em meses', () => {
   // Sem linha de base: só o planejamento. De 02/11 a 27/11 (último dia útil de a2 e b1) são 26 dias corridos.
-  const plain = buildLobBlock(LOB, WEEK)!;
+  const plain = buildLobBlock({ ...LOB, baselines: [] }, WEEK)!;
   assert.deepEqual(plain.planDuration, { start: '2026-11-02', finish: '2026-11-27', months: 0.9 });
   assert.equal(plain.baselineDuration, undefined);
 
@@ -813,7 +846,7 @@ test('Linha de Balanço (02/12/2026): durações do planejamento e da linha de b
   assert.equal(empty.baselineDuration, undefined);
 });
 
-test('Linha de Balanço (12/12/2026): IDP sobre o previsto só com linha de base, e o IDP segue o da linha de base', () => {
+test('Linha de Balanço (12/12/2026): IDP sobre o previsto ao lado do IDP, e o IDP segue o da linha de base', () => {
   // Na linha de base a1 começava em 26/10: em 06/11 estava toda prevista (10 dias úteis). Pelo custo, a linha de base
   // previa (450 × 100% + 100 × 25%) ÷ 1000 = 47,5% e o cronograma atual, 25% (o planejado de sempre deste LOB).
   const october: LobBaseline = {
@@ -839,10 +872,14 @@ test('Linha de Balanço (12/12/2026): IDP sobre o previsto só com linha de base
   assert.equal(Math.round(withBaseline.idpCurrent! * 100) / 100, 0.94);
   assert.ok(!JSON.stringify(withBaseline).includes('900'));
 
-  // Sem linha de base manual o planejado já é o cronograma atual: o segundo índice seria o mesmo número e não vem.
+  // Linha de base com as datas do cronograma atual: os dois índices dão o mesmo número.
   const plain = buildLobBlock(LOB, WEEK)!;
   assert.equal(Math.round(plain.idp! * 100) / 100, 0.94);
-  assert.ok(!('current' in plain) && !('idpCurrent' in plain));
+  assert.equal(plain.current, plain.planned);
+  assert.equal(plain.idpCurrent, plain.idp);
+  // Sem linha de base manual (22/12/2026) não há IDP nem o segundo índice.
+  const none = buildLobBlock({ ...LOB, baselines: [] }, WEEK)!;
+  assert.ok(!('idp' in none) && !('current' in none) && !('idpCurrent' in none));
   // Com linha de base e sem medição fechada até o fim do período, também não.
   const before = buildLobBlock({ ...LOB, baselines: [october] }, { start: '2026-10-26', end: '2026-10-31', today: '2026-11-14' })!;
   assert.equal(before.status, 'no-measurement');
@@ -893,22 +930,44 @@ test('custo: o papel consulta não recebe reais, só contagens e percentuais', (
   for (const value of ['900', '1000', '235', '250']) assert.ok(!JSON.stringify(block).includes(value), value);
 });
 
-test('custo: pacote com blocos sem custo deixa o peso na duração, com orçamento parcial e sem valor agregado', () => {
+test('custo (22/12/2026): com orçamento parcial o peso é o custo, o pacote sem orçamento pesa só o indireto e o agregado sai', () => {
+  // Só A tem orçamento e não há indireto: B pesa zero. Em 06/11, a1 em 50% (450 × 50%) ÷ 900 = 25% real e o mesmo
+  // planejado (a1 prevista em 50%).
   const block = buildCostBlock({ ...LOB, costs: [cost('A', 900)] }, WEEK, { siengeLinked: false, money: true })!;
-  assert.equal(block.weighting, 'duration');
+  assert.equal(block.status, 'ok');
+  assert.equal(block.weighting, 'cost');
   assert.equal(block.services, 2);
   assert.equal(block.servicesWithCost, 1);
-  assert.ok(block.real !== undefined);
-  assert.deepEqual(block.money, { budget: 900, unassigned: 0 });
+  assert.equal(block.real, 25);
+  assert.equal(block.planned, 25);
+  assert.deepEqual(block.money, { budget: 900, unassigned: 0, earned: 225, plannedValue: 225 });
+  // Com 100 de indireto, 50 para cada pacote com blocos: A pesa 950 e B, só os 50 do indireto. Real (475 × 50% + 50 ×
+  // 10%) ÷ 1.000 = 24,25%; planejado (475 × 50% + 50 × 25%) ÷ 1.000 = 25%.
+  const shared = buildCostBlock({ ...LOB, costs: [cost('A', 900), looseCost(100)] }, WEEK, { siengeLinked: false, money: true })!;
+  assert.equal(shared.weighting, 'cost');
+  assert.equal(shared.servicesWithCost, 1);
+  assert.equal(Math.round(shared.real! * 100) / 100, 24.25);
+  assert.equal(Math.round(shared.planned! * 100) / 100, 25);
+  assert.deepEqual(shared.money, { budget: 900, unassigned: 100, earned: 242.5, plannedValue: 250 });
   // Peso por custo, mas sem medição fechada até o fim do período: orçamento sem agregado.
   const before = buildCostBlock(
     LOB,
     { start: '2026-10-26', end: '2026-10-31', today: '2026-11-14' },
     { siengeLinked: false, money: true },
   )!;
+  assert.equal(before.status, 'no-measurement');
   assert.equal(before.weighting, 'cost');
   assert.equal(before.real, undefined);
   assert.deepEqual(before.money, { budget: 1000, unassigned: 0 });
+});
+
+test('custo (22/12/2026): sem linha de base manual não há real × planejado nem valor agregado', () => {
+  const block = buildCostBlock({ ...LOB, baselines: [] }, WEEK, { siengeLinked: true, money: true })!;
+  assert.equal(block.status, 'no-baseline');
+  assert.equal(block.weighting, 'cost');
+  assert.equal(block.servicesWithCost, 2);
+  for (const key of ['real', 'planned', 'measurementDate', 'measurementNumber']) assert.ok(!(key in block), key);
+  assert.deepEqual(block.money, { budget: 1000, unassigned: 0 });
 });
 
 test('custo: sem bloco e sem item de custo, sem dado; só orçamento sem pacote ainda é bloco', () => {

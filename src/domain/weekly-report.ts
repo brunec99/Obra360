@@ -56,11 +56,12 @@ import {
  *   Linha de Balanço, para a célula ficar coerente (IDP = real ÷ planejado); sem isso, do plano de longo prazo,
  *   sem IDP. O desvio é real − planejado com uma casa, e é ele que decide "atrás" no cartão e na frase. Desde
  *   02/12/2026 o detalhe traz também a duração do planejamento contra a linha de base, em meses ("planejamento 25,7
- *   meses (+1,2 mês vs linha de base)"), só quando o físico vem da Linha de Balanço. Desde 12/12/2026, com linha de
- *   base manual, o detalhe e o ponto de atenção do físico trazem também o IDP sobre o previsto (real ÷ previsto pelo
- *   cronograma atual, na mesma data e no mesmo peso: "IDP 0,89 · IDP sobre o previsto 0,97"); sem linha de base ele
- *   seria o IDP repetido e não sai. O desvio, a cor e a obra mais atrasada continuam saindo do planejado da linha de
- *   base.
+ *   meses (+1,2 mês vs linha de base)"), só quando o físico vem da Linha de Balanço. Desde 12/12/2026 o detalhe e o
+ *   ponto de atenção do físico trazem também o IDP sobre o previsto (real ÷ previsto pelo cronograma atual, na mesma
+ *   data e no mesmo peso: "IDP 0,89 · IDP sobre o previsto 0,97"). O desvio, a cor e a obra mais atrasada continuam
+ *   saindo do planejado da linha de base. Desde 22/12/2026 (regra do usuário: "IDP = % físico real ÷ % físico planejado
+ *   da linha de base"), a Linha de Balanço sem linha de base manual não tem IDP: a célula diz "sem linha de base" (ou
+ *   mostra o físico do plano de longo prazo, quando a obra tem um medido).
  * - Médio prazo: 1 ou 2 tarefas atrasadas em âmbar, 3 ou mais em vermelho.
  * - Produtividade: parcela medida abaixo de 50% em âmbar.
  * - Graves: o Dashboard geral não tem "Morte + Severa em aberto" (os graves dele são os feitos no período); a
@@ -282,7 +283,7 @@ interface Physical {
   delta: number;
   date?: LocalDate;
   idp?: number;
-  /** IDP sobre o previsto (12/12/2026): real ÷ previsto pelo cronograma atual; só com linha de base manual. */
+  /** IDP sobre o previsto (12/12/2026): real ÷ previsto pelo cronograma atual; junto do IDP. */
   idpCurrent?: number;
   /** "planejamento 25,7 meses (+1,2 mês vs linha de base)", só quando o físico vem da Linha de Balanço (02/12/2026). */
   duration?: string;
@@ -319,6 +320,8 @@ function physicalOf(row: PortfolioRow | undefined): Physical | undefined {
 /** Por que não há físico, quando a obra tem Linha de Balanço ou plano de longo prazo. */
 function physicalGap(row: PortfolioRow | undefined): string | undefined {
   const status = row?.balance?.lob?.status;
+  // 22/12/2026 (regra do usuário): sem linha de base manual a Linha de Balanço não tem planejado nem IDP.
+  if (status === 'no-baseline') return 'sem linha de base';
   if (status === 'nothing-planned') return 'nada planejado até a medição';
   if (status === 'no-measurement' || row?.longTerm) return 'sem medição';
   return undefined;

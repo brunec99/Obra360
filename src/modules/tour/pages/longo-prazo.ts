@@ -55,7 +55,7 @@ export const steps: TourStep[] = [
   {
     target: 'longo-lob-idp',
     title: 'IDP · desempenho de prazo',
-    body: 'Avanço real ÷ planejado na última medição fechada (a aberta não conta), contra a linha de base escolhida no filtro; sem escolha, a referência dos indicadores (a do cadeado em Linhas de base); sem nenhuma, o cronograma atual. 1,00 ou mais é verde (em dia), de 0,90 a 0,99 amarelo (atenção) e abaixo de 0,90 vermelho (atrasado). Enquanto faltar custo em algum pacote com blocos, tudo pesa pela duração e o cartão diz quantos faltam.',
+    body: 'Avanço real ÷ planejado da linha de base na última medição fechada (a aberta não conta): a escolhida no filtro ou, sem escolha, a referência dos indicadores (a do cadeado em Linhas de base). Obra sem linha de base manual fica sem IDP. 1,00 ou mais é verde (em dia), de 0,90 a 0,99 amarelo (atenção) e abaixo de 0,90 vermelho (atrasado). O peso vem do orçamento dos pacotes; obra sem orçamento pesa pela duração. Pacote sem orçamento próprio pesa só a parte do indireto, e o cartão diz quantos são.',
   },
   {
     target: 'longo-lob-filtros',
@@ -167,7 +167,7 @@ export const steps: TourStep[] = [
   {
     target: 'longo-custos-resumo',
     title: 'Resumo dos custos',
-    body: 'Quantos pacotes com blocos já têm custo, o total apropriado e o peso que vale na aba. Enquanto algum pacote com blocos estiver sem custo, o avanço físico, as Medições e o IDP seguem pesados pela duração.',
+    body: 'Quantos pacotes com blocos já têm custo, o total apropriado e o peso que vale na aba. Com orçamento na obra, o avanço físico, as Medições e o IDP pesam pelo custo, e o pacote sem orçamento próprio pesa só a parte do indireto; obra sem orçamento apropriado pesa pela duração.',
   },
   {
     target: 'longo-custos-pacotes',
@@ -231,7 +231,7 @@ export const steps: TourStep[] = [
   {
     target: 'longo-medicoes-idp',
     title: 'IDP por medição',
-    body: 'Real ÷ planejado na data de cada medição salva, da mais nova para a mais antiga, com a cor da faixa. O planejado vem da linha de base de referência (a do cadeado; sem nenhuma, do cronograma atual) e o peso é o mesmo do avanço físico. Com linha de base, embaixo de cada medição vem o IDP sobre o previsto (real ÷ cronograma atual). A medição aberta não entra.',
+    body: 'Real ÷ planejado na data de cada medição salva, da mais nova para a mais antiga, com a cor da faixa. O planejado vem da linha de base de referência (a do cadeado); obra sem linha de base manual fica sem IDP. O peso é o mesmo do avanço físico. Embaixo de cada medição vem o IDP sobre o previsto (real ÷ cronograma atual). A medição aberta não entra.',
   },
   {
     target: 'longo-medicoes-abas',
@@ -263,7 +263,7 @@ export const steps: TourStep[] = [
   {
     target: 'longo-curva-peso',
     title: 'Peso do avanço',
-    body: 'Diz se o avanço está ponderado pelo custo dos pacotes ou pela duração (quando falta custo em algum pacote). É o mesmo peso dos cartões "Avanço físico" e "IDP".',
+    body: 'Diz se o avanço está ponderado pelo custo dos pacotes ou pela duração (quando a obra não tem orçamento apropriado) e quantos pacotes estão sem orçamento próprio. É o mesmo peso dos cartões "Avanço físico" e "IDP".',
   },
   {
     target: 'longo-curva-grafico',

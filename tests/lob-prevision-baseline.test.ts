@@ -111,13 +111,14 @@ test('obra já carregada: linha de base manual pelo nome do serviço e do local;
 
   // O IDP passa a sair contra a linha de base do Prevision: em 13/11 nada estava planejado pelo
   // cronograma atual (tudo começa em 16/11), mas a alvenaria já devia estar pronta pela linha de base.
+  // Sem a linha de base não há IDP (22/12/2026: o planejado nunca sai do cronograma atual).
   const performance = {
     ...data,
     measurements: [measurement('m1', 1, '2026-11-13')],
     items: [item('m1', 'a1', 50)],
     costs: [],
   };
-  assert.equal(lobPerformance({ ...performance, baselines: [] }).status, 'nothing-planned');
+  assert.equal(lobPerformance({ ...performance, baselines: [] }).status, 'no-baseline');
   const withBase = lobPerformance({ ...performance, baselines: [built.baseline] });
   assert.equal(withBase.status, 'ok');
   assert.equal(withBase.baseline?.name, options.name);

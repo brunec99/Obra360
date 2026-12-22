@@ -334,7 +334,19 @@ test('IDP, avanço previsto, legalização e dashboard leem o calendário de `da
   const base = {
     services: [service],
     activities: [act('a', '2026-11-02', 5)],
-    baselines: [],
+    // Linha de base manual com as datas de hoje (sem ela não há IDP, 22/12/2026); sem término gravado, o
+    // previsto dela também segue o calendário da obra.
+    baselines: [
+      {
+        id: 'lb',
+        workId: W,
+        name: 'LB',
+        automatic: false,
+        createdBy: 'u1',
+        createdAt: NOW,
+        snapshot: [{ activityId: 'a', serviceId: 's1', localId: 'l1', start: '2026-11-02', durationDays: 5 }],
+      },
+    ],
     measurements: [
       { id: 'm1', workId: W, number: 1, date: '2026-11-05', status: 'closed' as const, createdBy: 'u1', createdAt: NOW, updatedAt: NOW },
     ],

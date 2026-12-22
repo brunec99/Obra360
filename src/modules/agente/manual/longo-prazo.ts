@@ -829,7 +829,7 @@ Escolha a medição na lista "Rodadas" e clique em "Gerar PDF", ao lado de "Expo
 ## O que sai no PDF
 - Faixa azul com os logos, "Relatório de medição nº N", a obra, a data da medição e quem salvou; embaixo, quando e por quem o PDF foi gerado e quantos blocos, lançamentos e fotos a medição tem.
 - Quatro cartões: avanço físico acumulado (com o avanço nesta medição, em pontos), previsto até a data da medição (com o desvio), IDP da medição (na cor da faixa: verde a partir de 1,00, amarelo de 0,90 a 0,99, vermelho abaixo) e blocos lançados (com fotos e atrasados).
-- Uma linha diz de onde sai o planejado: a linha de base de referência (sem ela, o cronograma atual) e o peso (custo ou duração). São os mesmos números do quadro "IDP por medição".
+- Uma linha diz de onde sai o planejado: a linha de base de referência e o peso (custo ou duração). São os mesmos números do quadro "IDP por medição". Desde 22/12/2026, obra sem linha de base manual sai sem IDP ("—"), porque o IDP só existe contra a linha de base.
 - Desde 12/12/2026, com linha de base manual: o segundo cartão se chama "Linha de base até <data>"; o cartão do IDP diz "sobre a linha de base" e traz embaixo, em cinza, o IDP sobre o previsto (real ÷ previsto pelo cronograma atual); a tabela da evolução ganha a coluna "IDP s/ prev.".
 - "Evolução por medição": gráfico do realizado e do planejado acumulados em cada medição até esta, e a tabela com real, planejado, desvio, IDP e avanço de cada uma (as 10 mais recentes; as mais antigas ficam só no gráfico).
 - "Serviços da medição": as mesmas linhas do "Exportar CSV" (os blocos atuais na data e os lançados nas outras abas), agrupadas por local do mais alto para o mais baixo, com previsto, anterior, realizado, avanço, desvio, início e término reais e a observação (atrasado, motivo do atraso, observação, "não lançado").
@@ -870,12 +870,12 @@ A Claudia não gera o PDF pelo chat: quem pedir deve abrir a visão Medições d
     ],
     screen: 'longo-prazo',
     body: `## O que é o IDP
-O IDP (índice de desempenho de prazo) mede se a obra anda no ritmo planejado: é o avanço físico real dividido pelo avanço físico planejado, na mesma data, com os mesmos blocos e o mesmo peso. Aparece com duas casas ("0,94") no quinto cartão dos indicadores da Linha de Balanço ("IDP · desempenho de prazo"), no quadro "IDP por medição" da visão Medições e por pacote na visão Custos. A assistente também informa o IDP quando consulta a Linha de Balanço.
+O IDP (índice de desempenho de prazo) mede se a obra anda no ritmo da linha de base: é o % físico real dividido pelo % físico planejado da linha de base, na mesma data, com os mesmos blocos e o mesmo peso. Aparece com duas casas ("0,94") no quinto cartão dos indicadores da Linha de Balanço ("IDP · desempenho de prazo"), no quadro "IDP por medição" da visão Medições e por pacote na visão Custos. A assistente também informa o IDP quando consulta a Linha de Balanço.
 
 ## A data e o planejado
-- A data é a da última medição fechada; a medição em aberto não conta. O cartão "Avanço físico" continua mostrando o "previsto até hoje", que é outra comparação.
-- **Os três números do avanço** (01/12/2026, pedido do Gabriel Andrade): no cartão "Avanço físico", o número grande é o **real** (medido); embaixo vêm o **previsto até hoje** pelo cronograma atual (as datas como estão agora) e a **linha de base até hoje**: o avanço que a linha de base esperava para hoje, com o nome dela e a diferença do real em pontos percentuais (vermelho abaixo, verde acima, "em linha" com menos de 0,05 pp). A linha de base é a mesma do IDP: a escolhida no seletor "Linha de base" ou, sem escolha, a manual mais recente. Bloco criado depois da linha de base conta pelas datas atuais. Sem linha de base manual, o cartão diz para escolher uma no seletor. O planejado do IDP é o mesmo cálculo, mas na data da última medição fechada, não hoje.
-- O planejado sai da linha de base escolhida no seletor "Linha de base" da Linha de Balanço; sem escolha, da **referência dos indicadores** (o cadeado em "Linhas de base"); sem ela, da manual mais recente; sem manual, do cronograma atual. Um bloco criado depois da linha de base usa as datas atuais. O cartão diz contra o que comparou ("contra a linha de base …" ou "contra o cronograma atual"). No Essenza, desde 09/12/2026, essa referência é "Prevision — linha de base ativa (09/12/2026)", a linha de base ativa do Prevision: o IDP passou de 1,00 para 0,82. Brizz, Atmos e Tauá desde 12/12/2026: seção "IDP sobre o previsto".
+- A data é a da última medição fechada; a medição em aberto não conta.
+- **Os três números do avanço** (01/12/2026, pedido do Gabriel Andrade): no cartão "Avanço físico", o número grande é o **real** (medido); embaixo, o **previsto até hoje** pelo cronograma atual e a **linha de base até hoje** (o que a linha de base do IDP esperava para hoje, com o nome e a diferença do real em pontos percentuais: vermelho abaixo, verde acima, "em linha" com menos de 0,05 pp). Sem linha de base manual, o cartão pede para escolher uma no seletor. O planejado do IDP é o mesmo cálculo, na data da última medição fechada.
+- O planejado sai **sempre de uma linha de base** (regra do usuário, 22/12/2026): a escolhida no seletor "Linha de base"; sem escolha, da **referência dos indicadores** (o cadeado em "Linhas de base"); sem ela, da manual mais recente. A automática ("Antes do lançamento …") não conta. **Sem linha de base manual não há IDP**: o planejado nunca sai do cronograma atual. Bloco criado depois da linha de base usa as datas atuais. O cartão diz contra qual linha de base comparou. No Essenza, desde 09/12/2026, essa referência é "Prevision — linha de base ativa (09/12/2026)", a linha de base ativa do Prevision: o IDP passou de 1,00 para 0,82. Brizz, Atmos e Tauá desde 12/12/2026: seção "IDP sobre o previsto".
 
 ## Faixas de cor
 - 1,00 ou mais: verde, "em dia".
@@ -884,13 +884,15 @@ O IDP (índice de desempenho de prazo) mede se a obra anda no ritmo planejado: �
 A cor sai do número mostrado, com duas casas.
 
 ## Sem número
+- Sem linha de base manual (desde 22/12/2026): "—" e "sem linha de base manual", com o caminho ("Salvar linha de base" e o cadeado). Vale também para Medições, visão Custos, Dashboards, resumo semanal e a assistente.
 - Sem medição fechada: o cartão mostra "—" e "sem medição".
 - Nada previsto até a data da medição (a medição é anterior ao primeiro bloco do planejado): "—" e "nada previsto até a data".
 
 ## Peso por custo ou por duração
-- Há um peso só na aba. Enquanto algum pacote de serviço com blocos estiver sem custo, tudo segue pesado pela duração dos blocos, e o cartão diz "Faltam custos em N de M pacotes", com o link "Apropriar custos" ("Ver custos" no perfil de consulta).
-- Com o custo de todos os pacotes com blocos apropriado, o avanço físico, o previsto até hoje, o quadro das Medições e o IDP passam juntos para o peso por custo. Cada cartão diz qual peso vale ("peso por custo" ou "peso por duração").
-- O custo de um pacote se reparte entre os blocos dele pela duração. Um valor zero conta como informado; se todos os custos somarem zero, o peso volta à duração e o cartão avisa.
+- Um peso só na aba (avanço físico, previsto até hoje, Medições e IDP); cada cartão diz qual vale.
+- Desde 22/12/2026 (regra do usuário: "os pesos vêm do valor orçado do serviço; caso não tenha orçamento para a obra, vêm da duração"): peso por **custo** sempre que algum pacote com blocos tem orçamento apropriado. O pacote **sem orçamento próprio** pesa só a parte dele no indireto (zero sem indireto); o cartão diz "N de M pacotes sem orçamento próprio", com o link "Apropriar custos" ("Ver custos" no perfil de consulta).
+- Só a obra **sem orçamento apropriado** aos pacotes (o indireto sozinho não basta) vai pela duração dos blocos. Antes, um pacote sem custo levava a obra inteira para a duração; por isso o IDP das obras com orçamento parcial mudou em 22/12/2026.
+- O custo do pacote se reparte entre os blocos dele pela duração. Valor zero conta como informado; tudo somando zero volta à duração, com aviso.
 - Com o peso por custo, o IDP é o mesmo índice do valor agregado (valor agregado ÷ valor planejado).
 
 ## A visão Custos
@@ -903,7 +905,7 @@ Aberta pelo botão "Custos" da Linha de Balanço (o selo mostra quantos pacotes 
 - Planejador, gestor e admin apropriam. O perfil de consulta vê a visão com as porcentagens de cada item e pacote, nunca os valores em reais; o peso e o IDP saem iguais.
 
 ## Sugerir com a Claudia
-Na visão Custos, o botão "Sugerir com a Claudia" aparece para quem pode editar, sempre que há itens do orçamento sem pacote. Ao clicar, a Claudia lê o código e a descrição de cada item não apropriado e propõe o pacote de serviço da Linha de Balanço a que ele pertence; o valor em reais não é enviado à IA. Custos indiretos, como administração, canteiro e taxas, ela deixa sem pacote. Orçamentos grandes vão em lotes de 300 itens, com o andamento na tela ("lote 2 de 5") e a opção de cancelar os lotes seguintes; cada clique lê até 3.000 itens. As sugestões entram só na tela, sem gravar nada: cada item sugerido ganha o selo "Sugestão da Claudia", com "confira" quando ela ficou em dúvida, e todos aparecem juntos no quadro "Sugestões da Claudia", com os duvidosos primeiro. O engenheiro da obra confere, troca o pacote onde estiver errado (ou devolve o item a "Não apropriado") e clica em "Salvar"; "Desfazer sugestões" devolve de uma vez os itens sugeridos a não apropriados. O selo some quando a pessoa mexe no item ou salva. O orçamento entra por "Buscar do Sienge" (ligação direta, ver abaixo) ou por "Colar do orçamento", que aceita a exportação do Sienge com as colunas código, descrição e valor. O uso da Claudia aqui conta no mesmo limite mensal de IA da obra e da pessoa.
+Na visão Custos, o botão "Sugerir com a Claudia" aparece para quem pode editar, sempre que há itens do orçamento sem pacote. Ao clicar, a Claudia lê o código e a descrição de cada item não apropriado e propõe o pacote de serviço da Linha de Balanço a que ele pertence; o valor em reais não é enviado à IA. Custos indiretos, como administração, canteiro e taxas, ela deixa sem pacote. Orçamentos grandes vão em lotes de 300 itens, com o andamento na tela ("lote 2 de 5") e a opção de cancelar os lotes seguintes; cada clique lê até 3.000 itens. As sugestões entram só na tela, sem gravar nada: cada item sugerido ganha o selo "Sugestão da Claudia", com "confira" quando ela ficou em dúvida, e todos aparecem juntos no quadro "Sugestões da Claudia", com os duvidosos primeiro. O engenheiro da obra confere, troca o pacote onde estiver errado (ou devolve o item a "Não apropriado") e clica em "Salvar"; "Desfazer sugestões" devolve de uma vez os itens sugeridos a não apropriados. O selo some quando a pessoa mexe no item ou salva. O uso da Claudia aqui conta no mesmo limite mensal de IA da obra e da pessoa.
 
 ## Buscar do Sienge
 Na visão Custos, o botão "Buscar do Sienge" aparece para quem pode editar (planejador, gestor e admin). Ele lê o orçamento do empreendimento do Sienge ligado à obra; o sistema só consulta o Sienge, nada é alterado lá.
@@ -914,10 +916,10 @@ Na visão Custos, o botão "Buscar do Sienge" aparece para quem pode editar (pla
 - **Prévia**: uma linha diz quantas linhas vêm, o total, quantas são novas, atualizadas e iguais, e quantos itens saem da tela.
 - **"Trazer N linhas"** põe as linhas na tela, sem gravar: as novas entram como não apropriadas, para apontar ao pacote à mão ou com "Sugerir com a Claudia". Só "Salvar" grava.
 - **Nova busca**: cada linha é reconhecida pelo código, que leva a unidade construtiva na frente ("UC7 03.001.004"). O item que já estava apropriado mantém o pacote e só atualiza a descrição e o valor. Os itens do Sienge das unidades marcadas que não vieram na busca (saíram do orçamento, zeraram ou estavam em outro nível de detalhe) saem da tela, para o custo não contar duas vezes. Ao trocar o nível de detalhe, a linha nova herda a apropriação do mesmo ramo quando ele estava todo apropriado: num pacote só, ou repartida entre pacotes na mesma proporção; com alguma parte do ramo sem pacote, a linha entra como não apropriada.
-- **Item repartido entre pacotes**: o mesmo código pode aparecer em vários pacotes, uma linha em cada (é assim nos pesos do Prevision, abaixo). A busca trata essas linhas como um item só: se o valor mudou no Sienge, o valor novo é repartido entre elas na mesma proporção de antes, e a repartição continua.
+- **Item repartido entre pacotes**: o mesmo código pode aparecer em vários pacotes, uma linha em cada (como nos pesos do Prevision). A busca trata essas linhas como um item só: se o valor mudou no Sienge, o valor novo é repartido entre elas na mesma proporção de antes, e a repartição continua.
 - Itens digitados ou colados da planilha (código sem "UC") nunca são mexidos pela busca. Se o mesmo orçamento já tinha sido colado da planilha, exclua esses itens para o custo não contar duas vezes.
 - Mensagens: "O usuário de API do Sienge não tem esta consulta liberada" pede liberar as "Planilhas de Orçamento" no Painel de Integrações do Sienge; "Sienge não configurado" indica que faltam as variáveis do Sienge no servidor (é com quem administra o servidor); "Limite de consultas ao Sienge atingido" pede esperar um minuto.
-- Se o avanço físico ou o IDP não batem com o Prevision: o Prevision pesa pelo financeiro; aqui o peso só vira custo quando todos os pacotes com blocos têm custo apropriado. Até lá vale a duração, e os números ficam diferentes.`,
+- Se o avanço ou o IDP não batem com o Prevision (que pesa pelo financeiro, como o peso por custo daqui): confira o que está apropriado a cada pacote e a linha de base de referência.`,
   },
   {
     id: 'longo-prazo-custo-indireto-rateio',
@@ -948,7 +950,7 @@ Desde 15/12/2026, o que fica em "Não apropriados" na visão Custos é o **custo
 - O cartão **"Custo indireto · não apropriado"** fica sempre à vista no alto da visão Custos: o total, quantos itens são e quanto cada pacote recebe ("em partes iguais: R$ X em cada um dos N pacotes com blocos"). Sem item sem pacote, ele mostra R$ 0,00.
 - Na tabela dos pacotes, embaixo do custo de cada pacote, aparece "+ R$ X indireto": a parte igual que ele recebe. A coluna "Peso" já conta essa parte.
 - O cartão "Custo apropriado" mostra o custo dos pacotes com blocos e, com indireto, o total que vai ao peso ("com o indireto, R$ Y no peso").
-- A regra de antes continua: o peso só passa ao custo quando todo pacote com blocos tem ao menos um item próprio (o indireto sozinho não basta). Item apropriado a um pacote sem blocos continua fora do peso.
+- Desde 22/12/2026, o peso é o custo assim que algum pacote com blocos tem item próprio; o pacote sem item próprio pesa só a parte dele no indireto. O indireto sozinho não basta: sem nenhum item apropriado a pacote com blocos, a obra segue pela duração. Item apropriado a um pacote sem blocos continua fora do peso.
 - Antes de 15/12/2026, o item sem pacote ficava fora do peso. Por isso o IDP e o avanço físico pelo custo podem ter mudado um pouco nas obras com itens não apropriados.
 - Nos Dashboards, o valor agregado e o valor planejado em reais contam o custo indireto também.
 
@@ -987,7 +989,7 @@ Para a linha do orçamento que serve a alguns pacotes só (por exemplo, os balan
 - Logo abaixo da conta do IDP, o cartão mostra o **IDP sobre o previsto**: o mesmo real dividido pelo previsto do **cronograma atual** (as datas como estão hoje), na mesma data da medição e no mesmo peso. Exemplo: "IDP sobre o previsto 1,02 (em dia) · 13,5% ÷ 13,2% pelo cronograma atual".
 - O IDP principal continua sendo o da linha de base: é ele que dá a cor do cartão, as faixas, o "pior IDP" dos dashboards e a ordenação. O IDP sobre o previsto é informação ao lado, para ver se a obra cumpre o cronograma reprogramado.
 - Leitura: IDP da linha de base abaixo de 1 e IDP sobre o previsto perto de 1 quer dizer que a obra está atrasada em relação ao que foi contratado, mas cumpre a reprogramação.
-- Só aparece quando há linha de base manual. Sem ela, o IDP já é sobre o cronograma atual e os dois números seriam iguais.
+- Aparece sempre junto do IDP. Como, desde 22/12/2026, a obra sem linha de base manual não tem IDP, ela também não tem o IDP sobre o previsto.
 - O cronograma atual é o de hoje (o sistema não guarda o cronograma de cada dia). Nas medições antigas, cujos blocos já foram reprogramados para as datas reais, o IDP sobre o previsto tende a 1,00.
 - Aparece também no quadro "IDP por medição", na visão Custos, no PDF da medição, na impressão da Linha de Balanço, nos Dashboards (aba 0 e geral) e no resumo semanal.
 
@@ -1025,7 +1027,7 @@ Desde 02/12/2026, no Atmos e no Essenza, os itens do Sienge da visão Custos est
 O "Buscar do Sienge" trata as linhas de mesmo código como um item só: se o valor mudou no Sienge, o valor novo é repartido entre os pacotes na mesma proporção de antes, e a repartição do Prevision continua. A soma das linhas de um item é sempre o valor dele no Sienge.
 
 ## Por que o IDP mudou
-Com o custo de todos os pacotes com blocos apropriado, o avanço físico, o previsto até hoje, as Medições e o IDP passam para o peso por custo. Por isso, nessas obras, o IDP deixou de ser o do peso por duração e ficou mais perto do que o Prevision mostra no avanço financeiro.`,
+Com o custo apropriado aos pacotes, o avanço físico, o previsto até hoje, as Medições e o IDP passam para o peso por custo (desde 22/12/2026 basta um pacote com orçamento próprio; o pacote sem orçamento próprio pesa só a parte do indireto). Por isso, nessas obras, o IDP deixou de ser o do peso por duração e ficou mais perto do que o Prevision mostra no avanço financeiro.`,
   },
   {
     id: 'longo-prazo-bloco-linhas-restricoes-detalhes',
@@ -1331,7 +1333,7 @@ Fica na aba 1.1, na visão "Curva S", ao lado de "Medições". Todos os perfis p
 - O valor de cada mês é o do último dia do mês.
 - A medição em aberto não entra. Mês sem medição nova repete a última, sem ponto na curva e com ganho zero. Meses futuros e meses anteriores à primeira medição ficam sem realizado; por isso o primeiro mês medido concentra todo o realizado até ali.
 - A linha de base é escolhida no seletor da própria visão. Sem escolha, vale a referência dos indicadores (a do cadeado; sem ela, a manual mais recente), como no IDP. Obra sem linha de base mostra só previsto e realizado.
-- O peso é o mesmo do avanço físico e do IDP: pelo custo quando todos os pacotes com blocos têm custo apropriado, senão pela duração. A tela diz qual está valendo.
+- O peso é o mesmo do avanço físico e do IDP: pelo custo quando a obra tem orçamento apropriado aos pacotes (o pacote sem orçamento próprio pesa só a parte do indireto), senão pela duração. A tela diz qual está valendo.
 - As datas seguem o calendário de dias úteis da obra.
 
 ## Limites

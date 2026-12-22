@@ -33,7 +33,7 @@ import {
 import { ComparisonTable } from '../src/modules/dashboard/portfolio/portfolio-charts';
 import { controlFlowItems, flowSheets, pillarFlowItems } from '../src/modules/dashboard/portfolio/portfolio-print';
 import { portfolioText } from '../src/modules/dashboard/portfolio/portfolio-text';
-import type { PortfolioRow, PortfolioWork } from '../src/modules/dashboard/portfolio/types';
+import type { PortfolioBalance, PortfolioRow, PortfolioWork } from '../src/modules/dashboard/portfolio/types';
 
 /** Dashboard geral com todos os campos (01/12/2026, premissa do usuário "adicione ao dashboard geral TODOS os campos
  * que existam") e o pedido "prazo, custo, qualidade e SST": Diário de Obra (3.4), listas completas do histograma e
@@ -148,7 +148,14 @@ const hidden = { status: 'hidden' } as const;
 const ready = <T>(data: T | undefined) => (data === undefined ? ({ status: 'absent' } as const) : ({ status: 'ready', data } as const));
 function row(
   work: PortfolioWork,
-  blocks: { headcount?: HeadcountBlock; production?: ProductionBlock; daily?: DailyBlock; cost?: CostBlock; checklist?: ChecklistBlock },
+  blocks: {
+    headcount?: HeadcountBlock;
+    production?: ProductionBlock;
+    daily?: DailyBlock;
+    cost?: CostBlock;
+    checklist?: ChecklistBlock;
+    balance?: PortfolioBalance;
+  },
 ): PortfolioRow {
   const input: PortfolioWorkInput = {
     work,
@@ -164,6 +171,7 @@ function row(
     daily: ready(blocks.daily),
     cost: ready(blocks.cost),
     checklist: ready(blocks.checklist),
+    ...(blocks.balance ? { balance: ready(blocks.balance) } : {}),
   };
   return extractRow(input, october);
 }
@@ -345,6 +353,38 @@ test('custo: orçamento carregado e % apropriado com os reais; sem os reais (con
   ].join('\n');
   assert.doesNotMatch(out, /R\$/);
   assert.match(out, /0\/10/);
+});
+
+test('custo e IDP (22/12/2026): obra sem linha de base manual fica sem IDP e sem real × planejado, com o motivo', () => {
+  // Sem linha de base manual o domínio não dá ponto: o custo vem sem real, planejado e medição, e o IDP sem número.
+  const noBaseline = row(horizonte, {
+    cost: cost({
+      status: 'no-baseline',
+      servicesWithCost: 10,
+      weighting: 'cost',
+      real: undefined,
+      planned: undefined,
+      measurementDate: undefined,
+      measurementNumber: undefined,
+      money: { budget: 1_000_000, unassigned: 0 },
+    }),
+    balance: { lob: { status: 'no-baseline', weighting: 'cost' } },
+  });
+  const data = aggregatePortfolio({ period: october, rows: [noBaseline], shown: ALL });
+  assert.equal(data.totals.balance.withIdp, 0);
+  const costRows = render(createElement(CostRows, { rows: data.rows, total: data.totals.cost }));
+  assert.match(costRows, /<span class="muted">sem linha de base<\/span>/);
+  assert.doesNotMatch(costRows, /sem medição fechada/);
+  const table = render(
+    createElement(ComparisonTable, { data, modules: new Set<PortfolioModule>(['balanco', 'custo']), variant: 'screen' }),
+  );
+  assert.match(table, /Sem linha de base manual: o IDP compara o real com a linha de base\./);
+  assert.match(table, /Sem linha de base manual: o planejado sai da linha de base\./);
+  assert.match(render(createElement(PillarsTable, { pillars: data.pillars })), />sem linha de base</);
+  const said = portfolioText(data);
+  assert.match(said, /IDP — \(sem linha de base\)/);
+  assert.match(said, /sem linha de base \(sem planejado\)/);
+  assert.doesNotMatch(said, /cronograma atual/);
 });
 
 test('Prazo · Custo · Qualidade · SST: um tom por pilar, pelas faixas de origem; "—" sem dado; pilar sem módulo some', () => {

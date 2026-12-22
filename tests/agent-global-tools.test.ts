@@ -191,6 +191,33 @@ function lobData(): LobData {
     costs: [],
   };
 }
+/** A mesma Linha de Balanço com uma linha de base manual igual ao cronograma atual (22/12/2026: sem linha de base
+ * manual não há IDP; os testes que não são sobre a linha de base usam esta). */
+const BASELINE_NAME = 'Aprovada em outubro';
+function lobWithBaseline(): LobData {
+  const lob = lobData();
+  return {
+    ...lob,
+    baselines: [
+      {
+        ...stamp,
+        workId: 'w1',
+        createdBy: 'u1',
+        id: 'bl-out',
+        name: BASELINE_NAME,
+        automatic: false,
+        createdAt: '2026-10-01T12:00:00Z',
+        snapshot: lob.activities.map(a => ({
+          activityId: a.id,
+          serviceId: a.serviceId,
+          localId: a.localId,
+          start: a.start,
+          durationDays: a.durationDays,
+        })),
+      },
+    ],
+  };
+}
 /** Custo apropriado aos dois pacotes (Pintura vale o dobro da Alvenaria), em valores que não podem vazar no texto. */
 const fullCosts = (): LobData['costs'] => {
   const base = { ...stamp, workId: 'w1', createdBy: 'u1' };
@@ -556,21 +583,26 @@ test('consultar_vagoes: status, tabela por sequência, restrições, pendências
 });
 
 test('consultar_lob: avanço medido × previsto, serviços em ordem, blocos atrasados com motivo e medição aberta', async () => {
-  const out = await runGlobalTool('consultar_lob', { obra: 'OB1' }, gctx());
+  const out = await runGlobalTool(
+    'consultar_lob',
+    { obra: 'OB1' },
+    gctx({ loader: fakeLoader({ lob: async () => lobWithBaseline() }).loader }),
+  );
   assert.equal(out.error, undefined);
   assert.equal(out.consulted, 'Linha de Balanço · Residencial Horizonte');
   assert.deepEqual(out.workIds, ['w1']);
   assert.deepEqual(out.result.split('\n'), [
     'Obra Residencial Horizonte (OB1). Linha de Balanço: 2 serviços, 2 locais, 3 blocos; cronograma de 05/10/2026 a 06/11/2026.',
     'Avanço físico medido: 48%; previsto para hoje: 68% (20 pontos abaixo do previsto); peso por duração.',
-    // Em 23/10: real (10×100 + 10×20) ÷ 25 = 48; planejado (10×100 + 10×50) ÷ 25 = 60.
-    'IDP (desempenho de prazo) na medição nº 1 de 23/10/2026: 0,80 — atrasado (real 48,0% ÷ planejado 60,0%, contra o cronograma atual); faltam custos em 2 de 2 pacotes, então o peso é a duração.',
+    // Em 23/10: real (10×100 + 10×20) ÷ 25 = 48; planejado (10×100 + 10×50) ÷ 25 = 60. A linha de base tem as datas
+    // do cronograma, então o IDP sobre o previsto dá o mesmo número.
+    `IDP (desempenho de prazo) na medição nº 1 de 23/10/2026: 0,80 — atrasado (real 48,0% ÷ planejado 60,0%, contra a linha de base "${BASELINE_NAME}"); a obra não tem orçamento apropriado aos pacotes com blocos, então o peso é a duração. IDP sobre o previsto (real ÷ previsto pelo cronograma atual, na mesma data e no mesmo peso): 0,80 — atrasado (real 48,0% ÷ previsto 60,0%).`,
     'Última medição fechada: nº 1, de 23/10/2026.',
     'Medição nº 2 aberta (em preenchimento), com data 30/10/2026: os valores dela ainda não contam.',
     'Blocos atrasados (previsto para hoje ao menos 10 pontos acima do medido): 1 de 3.',
-    'Esperado pela linha de base: a obra não tem linha de base manual na Linha de Balanço.',
+    `Esperado para hoje pela linha de base "${BASELINE_NAME}": 68% (medido 20 pontos abaixo da linha de base).`,
     // 02/12/2026: os cartões de duração da aba 1.1; de 05/10 a 06/11 são 33 dias corridos ÷ 30,4375 = 1,1 mês.
-    'Duração do planejamento 1,1 mês (sem linha de base).',
+    `Duração da linha de base 1,1 mês (“${BASELINE_NAME}”) · planejamento 1,1 mês (igual à linha de base).`,
     '',
     'serviço | equipe | locais | período | previsto hoje | medido | IDP na última medição | situação',
     'Alvenaria | Alfa | 2 | 05/10/2026–30/10/2026 | 85% | 60% | 0,80 | atrasado: 1 de 2 blocos, até 5 dias úteis',
@@ -594,14 +626,14 @@ const lobWith = async (lob: LobData) =>
   (await runGlobalTool('consultar_lob', {}, gctx({ loader: fakeLoader({ lob: async () => lob }).loader }))).result.split('\n');
 
 test('consultar_lob: com todos os pacotes custeados, avanço, previsto e IDP passam ao peso por custo, sem valor em reais', async () => {
-  const lines = await lobWith({ ...lobData(), costs: fullCosts() });
+  const lines = await lobWith({ ...lobWithBaseline(), costs: fullCosts() });
   // Peso por pacote: Alvenaria 1.234.567,89 e Pintura 2.469.135,78, cada um mais a metade dos 999.999,99 sem pacote
   // (custo indireto, 15/12/2026): Alvenaria pesa 36,9% da obra. Hoje: medido 60% × 36,9% = 22%; previsto 85% × 36,9%
   // = 31%. Em 23/10 a Pintura não começou: 22,1% ÷ 27,7% = 0,80, o mesmo IDP de antes.
   assert.equal(lines[1], 'Avanço físico medido: 22%; previsto para hoje: 31% (9 pontos abaixo do previsto); peso por custo.');
   assert.equal(
     lines[2],
-    'IDP (desempenho de prazo) na medição nº 1 de 23/10/2026: 0,80 — atrasado (real 22,1% ÷ planejado 27,7%, contra o cronograma atual), peso por custo (com o custo indireto, os itens sem pacote, em partes iguais entre os pacotes com blocos).',
+    `IDP (desempenho de prazo) na medição nº 1 de 23/10/2026: 0,80 — atrasado (real 22,1% ÷ planejado 27,7%, contra a linha de base "${BASELINE_NAME}"), peso por custo (com o custo indireto, os itens sem pacote, em partes iguais entre os pacotes com blocos). IDP sobre o previsto (real ÷ previsto pelo cronograma atual, na mesma data e no mesmo peso): 0,80 — atrasado (real 22,1% ÷ previsto 27,7%).`,
   );
   // Dentro do pacote o peso é a duração nos dois modos: o IDP por serviço não muda.
   assert.ok(lines.includes('Alvenaria | Alfa | 2 | 05/10/2026–30/10/2026 | 85% | 60% | 0,80 | atrasado: 1 de 2 blocos, até 5 dias úteis'));
@@ -675,10 +707,10 @@ test('consultar_lob: o IDP segue a linha de base manual mais recente e diz o nom
 
 test('consultar_lob: sem medição fechada ou sem nada previsto até a data, o IDP fica sem número', async () => {
   const open = lobData().measurements.filter(m => m.status === 'open');
-  const noClosed = await lobWith({ ...lobData(), measurements: open });
+  const noClosed = await lobWith({ ...lobWithBaseline(), measurements: open });
   assert.equal(
     noClosed[2],
-    'IDP (desempenho de prazo): — (sem medição fechada); faltam custos em 2 de 2 pacotes, então o peso é a duração.',
+    'IDP (desempenho de prazo): — (sem medição fechada); a obra não tem orçamento apropriado aos pacotes com blocos, então o peso é a duração.',
   );
   assert.equal(noClosed[3], 'Nenhuma medição fechada: o medido de todos os blocos é zero.');
   assert.ok(
@@ -687,22 +719,63 @@ test('consultar_lob: sem medição fechada ou sem nada previsto até a data, o I
   );
   // Medição fechada antes do primeiro bloco começar: nada previsto até a data.
   const early = await lobWith({
-    ...lobData(),
+    ...lobWithBaseline(),
     measurements: [{ ...lobData().measurements[0], date: '2026-10-02' }],
     items: [],
     costs: fullCosts(),
   });
   assert.equal(
     early[2],
-    'IDP (desempenho de prazo) na medição nº 1 de 02/10/2026: — (nada previsto até a data, contra o cronograma atual), peso por custo (com o custo indireto, os itens sem pacote, em partes iguais entre os pacotes com blocos).',
+    `IDP (desempenho de prazo) na medição nº 1 de 02/10/2026: — (nada previsto até a data, contra a linha de base "${BASELINE_NAME}"), peso por custo (com o custo indireto, os itens sem pacote, em partes iguais entre os pacotes com blocos).`,
   );
+});
+
+test('consultar_lob (22/12/2026): sem linha de base manual não há IDP, nem da obra nem dos serviços; a automática não conta', async () => {
+  const lob = lobWithBaseline();
+  // Só a linha de base automática (a gravada antes do lançamento do fluxo): ela não é linha de base do IDP.
+  const lines = await lobWith({ ...lob, baselines: lob.baselines.map(b => ({ ...b, name: 'Antes do lançamento', automatic: true })) });
+  assert.equal(
+    lines[2],
+    'IDP (desempenho de prazo): — (sem linha de base manual: o IDP compara o real com a linha de base; salve uma pelo botão "Salvar linha de base" da aba 1.1); a obra não tem orçamento apropriado aos pacotes com blocos, então o peso é a duração.',
+  );
+  // O avanço medido × previsto para hoje continua, e a medição fechada também.
+  assert.equal(lines[1], 'Avanço físico medido: 48%; previsto para hoje: 68% (20 pontos abaixo do previsto); peso por duração.');
+  assert.equal(lines[3], 'Última medição fechada: nº 1, de 23/10/2026.');
+  assert.ok(lines.includes('Esperado pela linha de base: a obra não tem linha de base manual na Linha de Balanço.'), lines.join('\n'));
+  assert.ok(
+    lines.includes('Alvenaria | Alfa | 2 | 05/10/2026–30/10/2026 | 85% | 60% | - | atrasado: 1 de 2 blocos, até 5 dias úteis'),
+    lines.join('\n'),
+  );
+  assert.ok(!lines.join('\n').includes('cronograma atual)'), 'o planejado do IDP nunca sai do cronograma atual');
+});
+
+test('consultar_lob (22/12/2026): com orçamento só num pacote, o peso é o custo e o pacote sem orçamento pesa só o indireto', async () => {
+  const own = fullCosts().filter(item => item.serviceId === 'S1');
+  const indirect = fullCosts().filter(item => !item.serviceId);
+  // Alvenaria com 1.234.567,89 próprios e a Pintura sem item: cada uma recebe metade dos 999.999,99 do indireto.
+  const partial = await lobWith({ ...lobWithBaseline(), costs: [...own, ...indirect] });
+  assert.ok(partial[1].endsWith('; peso por custo.'), partial[1]);
+  assert.ok(
+    partial[2].includes(
+      ', peso por custo (com o custo indireto, os itens sem pacote, em partes iguais entre os pacotes com blocos); 1 de 2 pacotes sem orçamento próprio pesa só a parte do indireto.',
+    ),
+    partial[2],
+  );
+  // Sem indireto, o pacote sem orçamento próprio não pesa: o avanço e o IDP saem só da Alvenaria.
+  const noIndirect = await lobWith({ ...lobWithBaseline(), costs: own });
+  assert.equal(
+    noIndirect[2],
+    `IDP (desempenho de prazo) na medição nº 1 de 23/10/2026: 0,80 — atrasado (real 60,0% ÷ planejado 75,0%, contra a linha de base "${BASELINE_NAME}"), peso por custo; 1 de 2 pacotes sem orçamento próprio não pesa (a obra não tem custo indireto). IDP sobre o previsto (real ÷ previsto pelo cronograma atual, na mesma data e no mesmo peso): 0,80 — atrasado (real 60,0% ÷ previsto 75,0%).`,
+  );
+  const text = [...partial, ...noIndirect].join('\n');
+  for (const leak of ['R$', '1.234.567', '999.999']) assert.ok(!text.includes(leak), `vazou "${leak}"`);
 });
 
 test('consultar_lob: carga sem `costs` (antes da migração 0044) vale como sem custo', async () => {
   const withoutCosts: Partial<LobData> = lobData();
   delete withoutCosts.costs;
   const lines = await lobWith(withoutCosts as LobData);
-  assert.ok(lines[2].endsWith('; faltam custos em 2 de 2 pacotes, então o peso é a duração.'), lines[2]);
+  assert.ok(lines[2].endsWith('; a obra não tem orçamento apropriado aos pacotes com blocos, então o peso é a duração.'), lines[2]);
 });
 
 test('consultar_lob: traz as últimas 10 alterações do histórico (quando, quem, o que mudou, blocos) no fim', async () => {

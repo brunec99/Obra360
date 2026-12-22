@@ -115,11 +115,14 @@ export function dailyResponsiblesText(responsibles: DailyResponsiblesBlock): str
 
 // ─── Linha de Balanço ───────────────────────────────────────────────────────────────────────────────
 export const weightingText = (lob: Pick<LobBlock, 'weighting'>) => (lob.weighting === 'cost' ? 'peso por custo' : 'peso por duração');
-/** O que dizer no lugar do IDP quando ele não existe. */
-export function lobStatusText(lob: LobBlock): string {
+/** O que dizer no lugar do IDP quando ele não existe. `no-baseline` (22/12/2026, regra do usuário): o IDP compara o real
+ * com a linha de base, então a obra sem linha de base manual não tem IDP. */
+export function lobStatusText(lob: Pick<LobBlock, 'status'>): string {
   switch (lob.status) {
     case 'no-blocks':
       return 'Linha de Balanço sem blocos lançados.';
+    case 'no-baseline':
+      return 'Sem linha de base manual: sem IDP. O IDP compara o real com a linha de base salva na aba 1.1.';
     case 'no-measurement':
       return 'Nenhuma medição fechada até a data: sem IDP.';
     case 'nothing-planned':
@@ -133,8 +136,8 @@ export const idpView = (lob: LobBlock) =>
     ? undefined
     : { value: formatIdp(lob.idp), tone: idpTone(lob.idp) as Tone, label: IDP_TONE_LABEL[idpTone(lob.idp)] };
 /** IDP sobre o previsto (12/12/2026): real ÷ previsto pelo cronograma atual, com o número, a faixa e o previsto. Só
- * com linha de base manual (o bloco só traz `idpCurrent` nesse caso) e só junto do IDP: é informação secundária, não
- * decide cor de quadro, ordem nem o pior IDP. */
+ * junto do IDP (que, desde 22/12/2026, só existe com linha de base manual): é informação secundária, não decide cor de
+ * quadro, ordem nem o pior IDP. */
 export const idpCurrentView = (lob: Pick<LobBlock, 'idp' | 'idpCurrent' | 'current'>) =>
   lob.idp === undefined || lob.idpCurrent === undefined
     ? undefined

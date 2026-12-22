@@ -16,7 +16,7 @@ import { performanceBaseline } from '@/domain/lob-performance';
  * Referência dos indicadores (16/12/2026, regra 9 do modelo da Giovanna): a linha de base travada com cadeado, a que
  * IDP, Curva S, dashboards, PDF, Claudia e o resumo de sábado usam. Fica no alto da lista, não pode ser excluída e
  * troca por "Tornar referência", com confirmação (a troca entra no Histórico). Sem nenhuma marcada, o sistema usa a
- * manual mais recente, como antes, e a lista diz qual é. */
+ * manual mais recente, como antes, e a lista diz qual é. Sem nenhuma manual a obra fica sem IDP (22/12/2026). */
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const errorMessage = (error: unknown) => (error instanceof Error && error.message ? error.message : 'Falha na comunicação com o servidor.');
@@ -86,7 +86,10 @@ export function LobBaselinesPanel({
           ? ` Hoje: "${reference.name}".`
           : fallback
             ? ` Nenhuma marcada: o sistema usa a manual mais recente, "${fallback.name}".`
-            : ' Nenhuma ainda: o planejado sai do cronograma atual.'}{' '}
+            : // 22/12/2026 (regra do usuário): sem linha de base manual não há IDP (a automática só conta como referência).
+              ` ${ordered.length ? 'Nenhuma marcada e nenhuma manual' : 'Nenhuma ainda'}: sem linha de base manual não há IDP.${
+                readOnly ? '' : ' Salve uma abaixo e torne-a referência (cadeado).'
+              }`}{' '}
         Uma linha de base nova entra na lista sem trocar a referência.
       </p>
       <ul className="space-y-3">

@@ -41,6 +41,17 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '2.1.4',
+    date: '2026-12-22',
+    level: 'fix',
+    title: 'IDP do longo prazo: sempre contra a linha de base e pesado pelo orçamento',
+    changes: [
+      'O IDP é o % físico real dividido pelo % físico planejado pela linha de base. Obra sem linha de base salva não mostra IDP: o planejado não sai mais do cronograma atual.',
+      'O peso de cada serviço é o valor orçado dele. Antes, bastava um pacote sem custo para a obra inteira voltar a pesar pela duração; agora a duração só vale para a obra sem orçamento. Pacote sem orçamento próprio pesa só a parte dele no custo indireto.',
+      'Atmos, Blentt, Brizz, Essenza, Mozine e Tauá não mudam de número: já tinham orçamento em todos os pacotes e linha de base.',
+    ],
+  },
+  {
     version: '2.1.3',
     date: '2026-12-21',
     level: 'fix',
@@ -49,6 +60,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'O ícone da aba do navegador passa a ser o símbolo da logo da ATR, as três pétalas azuis.',
       'O atalho na tela inicial do celular e no Dock do Mac também mostra a logo da ATR, sobre fundo branco. Quem já tinha o atalho precisa apagá-lo e adicionar de novo para ver o ícone novo.',
     ],
+    commit: '63c4a5469da9',
   },
   {
     version: '2.1.2',

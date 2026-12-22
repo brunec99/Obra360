@@ -613,16 +613,20 @@ test('quadros por módulo renderizam com os números de exemplo', () => {
   assert.equal(idp.match(/Duração da linha de base/g)?.length, 2, 'na linha e na dica, só na obra que tem');
   assert.match(idp, /title="[^"]*\nDuração da linha de base 24,5 meses/);
   assert.match(idp, /<span class="sub2">Medição 7 de 28\/10\/2026 · linha de base LB março<\/span>/);
-  // Sem linha de base: a referência do IDP e a duração do planejamento.
+  // Sem linha de base manual (22/12/2026, regra do usuário): sem IDP, com o motivo, e a duração do planejamento.
   const noBaseline = render(
     createElement(IdpRows, {
-      rows: [{ ...data.rows[0], balance: { lob: lob(0.93, { baselineName: undefined, planDuration: DURATIONS.planDuration }) } }],
+      rows: [
+        {
+          ...data.rows[0],
+          balance: { lob: lob(undefined, { status: 'no-baseline', baselineName: undefined, planDuration: DURATIONS.planDuration }) },
+        },
+      ],
     }),
   );
-  assert.match(
-    noBaseline,
-    /<span class="sub2">Medição 7 de 28\/10\/2026 · sem linha de base, pelo cronograma atual · Duração do planejamento 25,7 meses<\/span>/,
-  );
+  assert.match(noBaseline, /<span class="muted">sem linha de base: sem IDP<\/span>/);
+  assert.match(noBaseline, /class="sub2">Duração do planejamento 25,7 meses \(sem linha de base\)</);
+  assert.doesNotMatch(noBaseline, /cronograma atual|IDP \d/);
   // Obra ainda sem medição fechada: a duração aparece do mesmo jeito.
   const waiting = render(
     createElement(IdpRows, {
@@ -662,15 +666,14 @@ test('quadros por módulo renderizam com os números de exemplo', () => {
 test('IDP sobre o previsto (12/12/2026): na linha, na dica e no texto da Claudia; cor, ordem e pior IDP seguem a linha de base', () => {
   // Horizonte, com linha de base: 41% ÷ 44% = 0,93 pela linha de base e 41% ÷ 39,8% = 1,03 pelo cronograma atual.
   // Mirante: IDP 1,02 pela linha de base e 0,50 sobre o previsto, abaixo de todos os IDPs, para provar que o segundo
-  // índice não entra no pior IDP, nas obras atrasadas nem na ordenação. Aurora fica sem linha de base.
+  // índice não entra no pior IDP, nas obras atrasadas nem na ordenação. Aurora fica sem o segundo índice (o cronograma
+  // atual não previa nada até a data; desde 22/12/2026 todo IDP tem linha de base).
   const list = rows().map(r =>
     r.work.id === 'h'
       ? { ...r, balance: { ...r.balance!, lob: { ...r.balance!.lob!, current: 39.8, idpCurrent: 41 / 39.8 } } }
       : r.work.id === 'm'
         ? { ...r, balance: { ...r.balance!, lob: { ...r.balance!.lob!, current: 82, idpCurrent: 0.5 } } }
-        : r.work.id === 'a'
-          ? { ...r, balance: { ...r.balance!, lob: { ...r.balance!.lob!, baselineName: undefined } } }
-          : r,
+        : r,
   );
   const data = aggregatePortfolio({ period: october, rows: list, shown: ALL });
   assert.deepEqual([data.totals.balance.withIdp, data.totals.balance.behind, data.totals.balance.worst?.work.code], [3, 2, 'AUR']);
@@ -693,8 +696,8 @@ test('IDP sobre o previsto (12/12/2026): na linha, na dica e no texto da Claudia
   assert.match(idp, /dsh-tag good">IDP 1,02 · em dia/);
   assert.match(idp, /IDP sobre o previsto 0,50/);
   assert.match(idp, /IDP sobre o previsto: real ÷ previsto pelo cronograma atual, na mesma data e no mesmo peso/);
-  // Aurora, sem linha de base: a linha de antes, sem o segundo índice.
-  assert.match(idp, /<span class="sub2">Medição 7 de 28\/10\/2026 · sem linha de base, pelo cronograma atual<\/span>/);
+  // Aurora, sem o segundo índice: a medição e a linha de base, como antes.
+  assert.match(idp, /<span class="sub2">Medição 7 de 28\/10\/2026 · linha de base LB março<\/span>/);
   // Nenhuma obra com o segundo índice: a legenda não o explica.
   assert.doesNotMatch(render(createElement(IdpRows, { rows: rows() })), /sobre o previsto/);
 

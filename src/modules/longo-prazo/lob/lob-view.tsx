@@ -81,6 +81,7 @@ import {
   weightingLabel,
   type IdpTone,
   type LobPerformance,
+  type LobWeights,
 } from '@/domain/lob-performance';
 import { lobCriticalPath } from '@/domain/lob-critical';
 import { compareScenario } from '@/domain/lob-scenario';
@@ -480,13 +481,26 @@ function SaveStatus({ sync }: { sync: LobSync }) {
 const IDP_CARD_TONE: Record<IdpTone, 'success' | 'warning' | 'danger'> = { good: 'success', warn: 'warning', bad: 'danger' };
 const IDP_PILL_TONE: Record<IdpTone, 'ok' | 'warn' | 'late'> = { good: 'ok', warn: 'warn', bad: 'late' };
 
-/** De onde sai o planejado do IDP (regra 4): a linha de base escolhida, a manual mais recente ou o cronograma atual. */
+/** De onde sai o planejado do IDP (regra 4): a linha de base escolhida, a de referência (cadeado) ou a manual mais
+ * recente. Desde 22/12/2026 (regra do usuário: "IDP = % físico real ÷ % físico planejado da linha de base") não há
+ * IDP sem linha de base: o planejado nunca sai do cronograma atual, e sem nenhuma o texto fica genérico. */
 export const idpReference = (performance: LobPerformance) =>
-  performance.baseline ? `contra a linha de base “${performance.baseline.name}”` : 'contra o cronograma atual';
+  performance.baseline ? `contra a linha de base “${performance.baseline.name}”` : 'contra a linha de base';
 
-/** A linha da regra 6 (falta custo em algum pacote com blocos) ou do custo somando zero, com o caminho
- * até a visão Custos. Nada quando o peso já é o custo. Sem a migração 0044 (`costsUnavailable`) não há
- * onde apropriar: em vez do aviso em vermelho, diz que a apropriação ainda não foi ativada. */
+/** O motivo do IDP sem número quando a obra não tem linha de base manual (`no-baseline`, 22/12/2026, regra do
+ * usuário). Quem edita recebe o caminho; quem só consulta, só o motivo. `elsewhere`: a tela não tem o botão
+ * “Salvar linha de base”, que fica na visão Linha de Balanço (Custos, Medições). */
+export const noBaselineIdpText = (readOnly: boolean, elsewhere = false) =>
+  readOnly
+    ? 'sem linha de base manual'
+    : `sem linha de base manual: salve uma em “Salvar linha de base”${elsewhere ? ' na Linha de Balanço' : ''} e torne-a referência (cadeado)`;
+
+/** O que o peso diz ao IDP (regra 6), com o caminho até a visão Custos. Desde 22/12/2026 (regra do usuário: "os
+ * pesos vêm do valor orçado do serviço; caso não tenha orçamento para a obra, vêm da duração"): com orçamento na
+ * obra o peso é o custo, e os pacotes com blocos sem orçamento próprio aparecem em âmbar, só como aviso (eles pesam
+ * a parte do indireto, ou zero); a obra sem orçamento apropriado pesa pela duração. Antes, um pacote sem custo
+ * levava tudo para a duração e o aviso era vermelho. Nada quando todo pacote com blocos tem orçamento. Sem a
+ * migração 0044 (`costsUnavailable`) não há onde apropriar: diz que a apropriação ainda não foi ativada. */
 export function IdpWeightNote({
   performance,
   costsHref,
@@ -498,27 +512,51 @@ export function IdpWeightNote({
   readOnly: boolean;
   costsUnavailable?: boolean;
 }) {
-  const { fallback, missingServiceIds, servicesWithBlocks } = performance.weights;
+  const { mode, fallback, missingServiceIds, servicesWithBlocks, indirectCost } = performance.weights;
   if (fallback && costsUnavailable)
     return <span className="mt-1 block">A apropriação de custos ainda não foi ativada no banco: peso por duração.</span>;
+  const link = (
+    <Link className="text-link font-semibold" href={costsHref}>
+      {readOnly ? 'Ver custos' : 'Apropriar custos'}
+    </Link>
+  );
   if (fallback === 'missing')
+    return <span className="mt-1 block">A obra não tem orçamento apropriado aos pacotes: peso por duração. {link}</span>;
+  if (fallback === 'zero') return <span className="mt-1 block">Os custos apropriados somam zero: peso por duração.</span>;
+  const missing = missingServiceIds.length;
+  if (mode === 'cost' && missing)
     return (
-      <span className="mt-1 block font-semibold text-danger">
-        Faltam custos em {missingServiceIds.length} de {plural(servicesWithBlocks.length, 'pacote', 'pacotes')}.{' '}
-        <Link className="text-link font-semibold" href={costsHref}>
-          {readOnly ? 'Ver custos' : 'Apropriar custos'}
-        </Link>
+      <span className="mt-1 block font-semibold text-warning" data-testid="idp-sem-orcamento">
+        {missing} de {plural(servicesWithBlocks.length, 'pacote', 'pacotes')} sem orçamento próprio: {missing === 1 ? 'pesa' : 'pesam'}{' '}
+        {indirectCost > 0 ? 'só a parte do indireto' : 'zero'}. {link}
       </span>
     );
-  if (fallback === 'zero') return <span className="mt-1 block">Os custos apropriados somam zero: peso por duração.</span>;
   return null;
+}
+
+/** O `title` do selo "Custos N/M" da barra (22/12/2026, regra 6 nova): quantos pacotes com blocos têm orçamento
+ * próprio e o que isso faz no peso do IDP. */
+export function costsBadgeTitle(weights: LobWeights) {
+  const total = weights.servicesWithBlocks.length;
+  if (!total) return 'Custos por pacote de serviço: o peso do IDP';
+  const withCost = total - weights.missingServiceIds.length;
+  const count = `${withCost} de ${plural(total, 'pacote com blocos tem', 'pacotes com blocos têm')} orçamento próprio`;
+  if (weights.mode === 'cost')
+    return withCost === total
+      ? `${count}: o IDP pesa pelo custo`
+      : `${count}: o IDP pesa pelo custo, e os outros pesam ${weights.indirectCost > 0 ? 'só a parte do indireto' : 'zero'}`;
+  return weights.fallback === 'zero'
+    ? `${count}, mas os custos apropriados somam zero: o IDP pesa pela duração`
+    : `${count}: sem orçamento apropriado na obra, o IDP pesa pela duração`;
 }
 
 /** Quinto indicador (11/11/2026, modelo "IDP na Linha de Balanço"): real ÷ planejado na última medição
  * fechada, na cor da faixa (regra 10), com a conta, a referência e o peso na dica (regras 1, 3, 4 e 7);
- * sem número nos casos da regra 11. Desde 12/12/2026, com linha de base, a dica traz também o IDP sobre
- * o previsto (real ÷ cronograma atual na mesma data); a cor e a faixa seguem só o da linha de base. */
-function IdpCard({
+ * sem número nos casos da regra 11. Desde 12/12/2026 a dica traz também o IDP sobre o previsto (real ÷
+ * cronograma atual na mesma data); a cor e a faixa seguem só o da linha de base. Desde 22/12/2026 (regra do
+ * usuário) a obra sem linha de base manual fica sem número (`no-baseline`), com o caminho para salvar uma, e o
+ * IDP sobre o previsto sai sempre que há IDP. Exportado para os testes. */
+export function IdpCard({
   performance,
   costsHref,
   readOnly,
@@ -540,6 +578,15 @@ function IdpCard({
       {referenceNote}
     </>
   );
+  // O segundo índice (12/12/2026): também quando a linha de base não previa nada até a medição, mas o
+  // cronograma atual sim (como nas Medições e no PDF).
+  const current =
+    point?.idpCurrent !== undefined ? (
+      <span className="block tabular-nums" data-testid="idp-previsto" title={`${IDP_CURRENT_LABEL}: ${IDP_CURRENT_HINT}`}>
+        {IDP_CURRENT_LABEL} <b className="text-slate-700">{formatIdp(point.idpCurrent)}</b> ({IDP_TONE_LABEL[idpTone(point.idpCurrent)]}) ·{' '}
+        {pct(point.real)} ÷ {pct(point.current)} pelo cronograma atual
+      </span>
+    ) : null;
   if (status === 'ok' && point?.idp !== undefined) {
     const tone = idpTone(point.idp);
     return (
@@ -558,12 +605,7 @@ function IdpCard({
               {pct(point.real)} ÷ {pct(point.planned)} em {dayMonth(point.date)} (medição nº {point.number}) · {idpReference(performance)} ·{' '}
               {weight}
             </span>
-            {performance.baseline && point.idpCurrent !== undefined ? (
-              <span className="block tabular-nums" data-testid="idp-previsto" title={`${IDP_CURRENT_LABEL}: ${IDP_CURRENT_HINT}`}>
-                {IDP_CURRENT_LABEL} <b className="text-slate-700">{formatIdp(point.idpCurrent)}</b> (
-                {IDP_TONE_LABEL[idpTone(point.idpCurrent)]}) · {pct(point.real)} ÷ {pct(point.current)} pelo cronograma atual
-              </span>
-            ) : null}
+            {current}
             {note}
           </>
         }
@@ -573,24 +615,23 @@ function IdpCard({
   const reason =
     status === 'no-blocks'
       ? 'sem blocos ainda'
-      : status === 'no-measurement'
-        ? `sem medição · ${weight}`
-        : `nada previsto até a data${point ? ` (medição nº ${point.number}, ${dayMonth(point.date)})` : ''} · ${idpReference(performance)} · ${weight}`;
+      : status === 'no-baseline'
+        ? noBaselineIdpText(readOnly)
+        : status === 'no-measurement'
+          ? `sem medição · ${idpReference(performance)} · ${weight}`
+          : `nada previsto até a data${point ? ` (medição nº ${point.number}, ${dayMonth(point.date)})` : ''} · ${idpReference(performance)} · ${weight}`;
   return (
     <StatCard
       label="IDP · desempenho de prazo"
       value="—"
       hint={
         <>
-          <span className="block">{reason}</span>
-          {/* A linha de base não previa nada até a medição, mas o cronograma atual sim (como nas Medições e no PDF). */}
-          {status === 'nothing-planned' && performance.baseline && point?.idpCurrent !== undefined ? (
-            <span className="block tabular-nums" data-testid="idp-previsto" title={`${IDP_CURRENT_LABEL}: ${IDP_CURRENT_HINT}`}>
-              {IDP_CURRENT_LABEL} <b className="text-slate-700">{formatIdp(point.idpCurrent)}</b> (
-              {IDP_TONE_LABEL[idpTone(point.idpCurrent)]}) · {pct(point.real)} ÷ {pct(point.current)} pelo cronograma atual
-            </span>
-          ) : null}
-          {status !== 'no-blocks' && note}
+          <span className="block" data-testid="idp-motivo">
+            {reason}
+          </span>
+          {status === 'nothing-planned' && current}
+          {/* Sem blocos ou sem linha de base não há IDP, então o aviso do peso fica de fora. */}
+          {status !== 'no-blocks' && status !== 'no-baseline' && note}
         </>
       }
     />
@@ -1229,9 +1270,18 @@ function LobViewInner({ workId }: { workId: string }) {
                   value: formatIdp(point.idp),
                   label: IDP_TONE_LABEL[tone].toLowerCase(),
                   alert: tone === 'bad',
-                  ...(performance.baseline && point.idpCurrent !== undefined ? { current: formatIdp(point.idpCurrent) } : {}),
+                  ...(point.idpCurrent !== undefined ? { current: formatIdp(point.idpCurrent) } : {}),
                 }
               : undefined,
+          // 22/12/2026: o motivo do IDP sem número, como no cartão (a folha não convida a salvar nada).
+          idpReason:
+            performance.status === 'no-blocks'
+              ? 'sem blocos'
+              : performance.status === 'no-baseline'
+                ? noBaselineIdpText(true)
+                : performance.status === 'nothing-planned'
+                  ? 'nada previsto até a data'
+                  : undefined,
         })}
         summary={printSummary(chart, packages)}
         filters={printFilters({
@@ -1713,22 +1763,14 @@ function LobViewInner({ workId }: { workId: string }) {
             <Ruler size={15} aria-hidden /> Nova medição
           </Link>
         )}
-        {/* Custos por pacote (11/11/2026): o selo diz quantos pacotes com blocos já têm custo (regra 6). */}
+        {/* Custos por pacote (11/11/2026): o selo diz quantos pacotes com blocos têm orçamento próprio. Desde
+            22/12/2026 (regra 6 nova) o âmbar só avisa: com orçamento na obra o IDP já pesa pelo custo. */}
         {!inScenario && (
-          <Link
-            data-tour="longo-lob-custos"
-            href={costsHref}
-            className="button-ghost"
-            title={
-              performance.weights.servicesWithBlocks.length
-                ? `${withCost} de ${plural(performance.weights.servicesWithBlocks.length, 'pacote com blocos tem', 'pacotes com blocos têm')} custo apropriado`
-                : 'Custos por pacote de serviço: o peso do IDP'
-            }
-          >
+          <Link data-tour="longo-lob-custos" href={costsHref} className="button-ghost" title={costsBadgeTitle(performance.weights)}>
             <Coins size={15} aria-hidden /> Custos
             {performance.weights.servicesWithBlocks.length > 0 && (
               <span
-                className={`badge-muted px-2 py-0 tabular-nums ${performance.weights.fallback === 'missing' ? 'border-warning-ring bg-warning-soft text-warning' : ''}`}
+                className={`badge-muted px-2 py-0 tabular-nums ${performance.weights.missingServiceIds.length ? 'border-warning-ring bg-warning-soft text-warning' : ''}`}
               >
                 {withCost}/{performance.weights.servicesWithBlocks.length}
               </span>
@@ -1939,11 +1981,12 @@ function LobViewInner({ workId }: { workId: string }) {
             no painel do bloco e na Tabela.
           </p>
           <p>
-            O <strong>IDP</strong> (desempenho de prazo) é o avanço real ÷ o planejado na última medição fechada, contra a linha de base
-            escolhida (sem escolha, a <strong>referência dos indicadores</strong>, a do cadeado em Linhas de base): 1,00 ou mais está em
-            dia, abaixo de 0,90 atrasado. Com o custo de todos os pacotes apropriado em <strong>Custos</strong>, ele e o avanço físico
-            passam a pesar pelo custo; até lá, pela duração. O custo indireto (itens sem pacote) entra em partes iguais entre os pacotes com
-            blocos.
+            O <strong>IDP</strong> (desempenho de prazo) é o avanço real ÷ o planejado <strong>da linha de base</strong> na última medição
+            fechada: a escolhida no filtro ou, sem escolha, a <strong>referência dos indicadores</strong> (a do cadeado em Linhas de base).
+            Obra sem linha de base manual fica sem IDP. 1,00 ou mais está em dia, abaixo de 0,90 atrasado. O peso vem do{' '}
+            <strong>orçamento</strong> apropriado em <strong>Custos</strong>: com orçamento na obra, ele e o avanço físico pesam pelo custo,
+            e o pacote sem orçamento próprio pesa só a parte dele no custo indireto (itens sem pacote, em partes iguais entre os pacotes com
+            blocos); obra sem orçamento pesa pela duração.
           </p>
           <p>
             Em <strong>Cronograma</strong>, <strong>Novo cenário</strong> copia o oficial para testar outra sequência sem mexer nele: no
@@ -2252,11 +2295,12 @@ function LobViewInner({ workId }: { workId: string }) {
             }
             onChange={event => setBaselineId(event.target.value)}
           >
-            {/* Vazio = nada no gráfico; o IDP cai na regra 4 (a referência, a do cadeado) e diz qual usa na dica. */}
+            {/* Vazio = nada no gráfico; o IDP cai na regra 4 (a referência, a do cadeado) e diz qual usa na dica. Sem
+                linha de base manual não há IDP (22/12/2026). */}
             <option value="">
               {defaultIdpBaseline
                 ? `Linha de base: nenhuma no gráfico (IDP e datas: ${defaultIdpBaseline.reference ? 'referência ' : ''}“${defaultIdpBaseline.name}”)`
-                : 'Linha de base: nenhuma'}
+                : 'Linha de base: nenhuma manual (sem IDP)'}
             </option>
             {[...data.baselines]
               .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
