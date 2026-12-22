@@ -14,7 +14,7 @@
  *  - `attachPrevisionBaseline`: põe as datas nos blocos de um `PrevisionSchedule` (carga nova pela API).
  *  - `buildPrevisionBaseline`: monta uma linha de base manual para uma obra JÁ carregada, bloco a
  *    bloco pelo nome do serviço e do local. Bloco sem linha de base no Prevision fica fora da foto, e o
- *    IDP o conta pelas datas atuais (regra 4 do IDP). */
+ *    IDP o deixa de fora (regra 4 do IDP, 22/12/2026; antes, entrava pelas datas atuais). */
 import {
   activityFinish,
   LOB_LIMITS,

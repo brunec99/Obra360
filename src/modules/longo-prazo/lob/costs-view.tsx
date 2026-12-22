@@ -12,12 +12,13 @@ import {
   IDP_CURRENT_LABEL,
   IDP_TONE_LABEL,
   idpTone,
-  lobPerformance,
-  servicePerformance,
-  weightingLabel,
   type IdpTone,
+  lobPerformance,
   type LobPerformance,
   type LobServicePerformance,
+  outsideIdpText,
+  servicePerformance,
+  weightingLabel,
 } from '@/domain/lob-performance';
 import { HelpNote } from '@/modules/layout/help-note';
 import { useConfirm } from '@/modules/layout/confirm';
@@ -680,7 +681,7 @@ export function CostsView({ workId }: { workId: string }) {
           : performance.status === 'nothing-planned' && point
             ? `nada previsto até a data (${shortDate(point.date)}, medição nº ${point.number}) · ${baselineText}`
             : point
-              ? `${pct(point.real)} ÷ ${pct(point.planned)} em ${shortDate(point.date)} (medição nº ${point.number}) · ${baselineText} · ${weightingLabel(weights.mode)}`
+              ? `${pct(point.real)} ÷ ${pct(point.planned)} em ${shortDate(point.date)} (medição nº ${point.number}) · ${baselineText} · ${weightingLabel(weights.mode)}${outsideIdpText(performance) ? ` · ${outsideIdpText(performance)}` : ''}`
               : undefined;
   // Regra 6 nova (22/12/2026): com orçamento na obra o IDP pesa pelo custo e o pacote sem orçamento próprio fica
   // só com a parte do indireto; a duração vale só para a obra sem orçamento apropriado.

@@ -771,6 +771,22 @@ test('consultar_lob (22/12/2026): com orçamento só num pacote, o peso é o cus
   for (const leak of ['R$', '1.234.567', '999.999']) assert.ok(!text.includes(leak), `vazou "${leak}"`);
 });
 
+test('consultar_lob (22/12/2026): bloco fora da linha de base não entra no IDP, e a Claudia diz quantos', async () => {
+  const lob = lobWithBaseline();
+  const first = lob.activities[0].id;
+  const lines = await lobWith({
+    ...lob,
+    baselines: lob.baselines.map(b => ({ ...b, snapshot: b.snapshot.filter(e => e.activityId !== first) })),
+  });
+  const idp = lines.find(line => line.startsWith('IDP (desempenho de prazo)'))!;
+  assert.match(
+    idp,
+    /1 bloco fora da linha de base não entra no IDP \([\d,]+% do peso\): o real e o planejado do IDP são só dos blocos da linha de base\./,
+  );
+  // Com todos os blocos na linha de base, nada de aviso.
+  assert.ok(!(await lobWith(lobWithBaseline())).some(line => line.includes('fora da linha de base')));
+});
+
 test('consultar_lob: carga sem `costs` (antes da migração 0044) vale como sem custo', async () => {
   const withoutCosts: Partial<LobData> = lobData();
   delete withoutCosts.costs;

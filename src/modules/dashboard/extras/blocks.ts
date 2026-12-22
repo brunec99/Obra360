@@ -642,6 +642,9 @@ export function buildCostBlock(
   const unassignedItems = data.costs.filter(item => !item.serviceId);
   const budget = weights.totalCost;
   const valued = point && weights.mode === 'cost';
+  // Bloco fora da linha de base não entra no IDP (regra 4, 22/12/2026): o real e o planejado do ponto são só dos blocos
+  // da linha de base, então agregado e planejado saem da parte do peso que está nela, e agregado ÷ planejado é o IDP.
+  const idpCost = weights.weightedCost * (1 - (performance.outside?.share ?? 0));
   return {
     status: performance.status,
     services: weights.servicesWithBlocks.length,
@@ -657,8 +660,8 @@ export function buildCostBlock(
             unassigned: cents(unassignedItems.reduce((sum, item) => sum + item.amount, 0)),
             ...(valued
               ? {
-                  earned: cents((weights.weightedCost * point.real) / 100),
-                  plannedValue: cents((weights.weightedCost * point.planned) / 100),
+                  earned: cents((idpCost * point.real) / 100),
+                  plannedValue: cents((idpCost * point.planned) / 100),
                 }
               : {}),
           },

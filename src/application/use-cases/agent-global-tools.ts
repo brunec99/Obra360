@@ -29,6 +29,7 @@ import {
   IDP_TONE_LABEL,
   idpTone,
   lobPerformance,
+  outsideIdpText,
   plannedPercents,
   servicePerformance,
   weightingLabel,
@@ -720,7 +721,12 @@ export function idpLine(performance: LobPerformance): string {
     point.idpCurrent !== undefined
       ? ` ${IDP_CURRENT_LABEL} (${IDP_CURRENT_HINT}): ${formatIdp(point.idpCurrent)} — ${IDP_TONE_LABEL[idpTone(point.idpCurrent)]} (real ${pct1(point.real)} ÷ previsto ${pct1(point.current)}).`
       : '';
-  return `${at}: ${formatIdp(point.idp)} — ${IDP_TONE_LABEL[idpTone(point.idp)]} (real ${pct1(point.real)} ÷ planejado ${pct1(point.planned)}, ${reference})${weight}${current}`;
+  // Regra 4 (22/12/2026, decisão do usuário): o bloco fora da linha de base não entra no IDP.
+  const outside = outsideIdpText(performance);
+  const scope = outside
+    ? ` ${outside[0].toUpperCase()}${outside.slice(1)}: o real e o planejado do IDP são só dos blocos da linha de base.`
+    : '';
+  return `${at}: ${formatIdp(point.idp)} — ${IDP_TONE_LABEL[idpTone(point.idp)]} (real ${pct1(point.real)} ÷ planejado ${pct1(point.planned)}, ${reference})${weight}${scope}${current}`;
 }
 
 /** A Linha de Balanço em texto: avanço medido × previsto da obra e de cada serviço, IDP, blocos atrasados e

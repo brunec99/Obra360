@@ -43,6 +43,7 @@ import {
   OFF_DAY_FILL,
   OFF_DAY_OPACITY,
   baselineDatesText,
+  baselineDeviations,
   clip,
   deviationBadge,
   deviationText,
@@ -109,6 +110,11 @@ export interface LobChartProps {
   baseline?: LobBaseline;
   /** Dentro de um cenário (16/12/2026): o `baseline` é o oficial de agora, e os textos dizem "no oficial". */
   compareOfficial?: boolean;
+  /** Linha de base só das datas da dica (22/12/2026, pedido do usuário: "ao colocar o mouse em cima também" deve
+   * aparecer o início e o término da linha de base): sem `baseline` escolhida, a dica mostra as datas e o desvio por
+   * esta (a de referência ou a manual mais recente, a mesma da Tabela e da janela da tarefa), sem desenhar o tracejado
+   * nem os selos. */
+  tipBaseline?: LobBaseline;
   /** Quando muda, o gráfico encaixa a escala de novo (a pessoa pediu o zoom outra vez). Entre um
    * pedido e outro a escala fica congelada: editar datas não redesenha a obra inteira. */
   fitToken?: number;
@@ -1726,7 +1732,9 @@ export function LobChart(props: LobChartProps) {
     const measured = Math.min(100, percents[a.id] ?? 0);
     const planned = plannedPercent(a, today, calendar);
     const late = isLate(a, measured, today, calendar);
-    const deviation = activeBlock.deviation;
+    // Sem linha de base escolhida, as datas da dica saem da de referência (22/12/2026), sem tracejado.
+    const tipOnly = !baseline && props.tipBaseline ? props.tipBaseline : undefined;
+    const deviation = activeBlock.deviation ?? (tipOnly ? baselineDeviations(tipOnly, calendar)(a) : undefined);
     type Row = { label: string; value: string; tone?: 'danger' | 'success' };
     // No cenário com "Comparar com o oficial", a "linha de base" do gráfico é o oficial de agora.
     const baseLabel = compareOfficial ? 'No oficial' : 'Linha de base';
@@ -1840,6 +1848,7 @@ export function LobChart(props: LobChartProps) {
         {ghostTip && baseline && (
           <p className="mt-0.5 truncate text-slate-500">{compareOfficial ? 'no oficial' : `linha de base “${baseline.name}”`}</p>
         )}
+        {tipOnly && <p className="mt-0.5 truncate text-slate-500">linha de base “{tipOnly.name}”</p>}
         <dl className="mt-1.5">
           {rows.map(r => (
             <div key={r.label} className="mt-1 flex justify-between gap-2.5 text-slate-500">

@@ -271,6 +271,22 @@ test('linha de base manual: o planejado sai dela e o rodapé dos cartões diz qu
   // Blocos de 20 dias na linha de base: o planejado cai e o IDP sobe em relação à linha de base das datas de hoje.
   assert.ok(r.series[1].planned < report('m2').series[1].planned);
 });
+test('bloco fora da linha de base (22/12/2026): fica fora do IDP, mas entra no avanço e no planejado dos cartões', () => {
+  const d = data();
+  // A alvenaria do térreo não está na linha de base; em 20/11 tem 50% medido.
+  d.baselines = [{ ...d.baselines[0], snapshot: d.baselines[0].snapshot.filter(e => e.activityId !== 'alv-t') }];
+  d.items = [...d.items, item('m2', 'alv-t', 50, 0)];
+  const r = report('m2', d);
+  const last = r.series.at(-1)!;
+  // Avanço da obra inteira: (100 + 30 + 50) ÷ 3; planejado pela linha de base, a alvenaria pelas datas atuais (50%).
+  close(last.real, 60);
+  close(last.planned, 200 / 3);
+  // IDP só com a estrutura: (100 + 30) ÷ 2 = 65% contra (100 + 50) ÷ 2 = 75%.
+  close(last.idp!, 65 / 75);
+  assert.match(r.basis, /1 bloco fora da linha de base não entra no IDP \(33,3% do peso\)/);
+  assert.equal(r.cards[0].value, '60,0%');
+});
+
 const printed = (r: ReturnType<typeof report>) =>
   renderToStaticMarkup(createElement(MeasurementPrint, { report: r, printedAt: 'Gerado em 12/12/2026 às 10:00' }));
 

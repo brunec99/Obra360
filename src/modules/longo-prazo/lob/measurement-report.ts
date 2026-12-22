@@ -1,4 +1,4 @@
-import { closedMeasurements, type LobData, type LobMeasurement, type LobPhoto, type LocalDate } from '@/domain/lob';
+import { closedMeasurements, type LobBaseline, type LobData, type LobMeasurement, type LobPhoto, type LocalDate } from '@/domain/lob';
 import {
   formatIdp,
   IDP_CURRENT_HINT,
@@ -6,6 +6,7 @@ import {
   IDP_TONE_LABEL,
   idpTone,
   lobPerformance,
+  outsideIdpText,
   weightedProgress,
   weightingLabel,
   type IdpTone,
@@ -27,6 +28,10 @@ import { buildSheet, type SheetRow } from './measurement-sheet';
  *    Sem linha de base manual (22/12/2026, regra do usuário: "IDP = % físico real ÷ % físico planejado da linha de
  *    base") o PDF não traz IDP: a evolução e os cartões seguem com o avanço real e o previsto pelo cronograma atual,
  *    sem as colunas do IDP, e o cartão do IDP diz "sem linha de base manual".
+ *    Bloco fora da linha de base (22/12/2026, decisão do usuário: "tirar esses blocos do cálculo do IDP"): fica fora
+ *    do IDP e do IDP sobre o previsto, mas o avanço físico, o planejado pela linha de base e o desvio dos cartões e da
+ *    evolução são da obra inteira, como o cartão "Avanço físico" da tela (o bloco fora conta pelas datas atuais no
+ *    planejado). O rodapé dos cartões diz quantos ficaram fora.
  * 3. "Avanço na medição" = acumulado desta medição menos o da medição salva anterior, em pontos.
  * 4. A tabela traz as mesmas linhas do "Exportar CSV": os blocos atuais na data e os lançados nas outras abas,
  *    agrupados por local, do mais alto para o mais baixo.
@@ -62,7 +67,7 @@ export interface ReportPoint {
   /** % previsto na data pelo cronograma atual; só com linha de base manual (sem ela é o próprio `planned`, que
    * então já sai do cronograma atual e não entra em IDP nenhum). */
   currentPlanned?: number;
-  /** IDP sobre o previsto: real ÷ `currentPlanned`; ausente sem linha de base manual ou sem nada previsto pelo
+  /** IDP sobre o previsto da medição, só com os blocos da linha de base (regra 2, 22/12/2026); ausente sem linha de base manual ou sem nada previsto pelo
    * cronograma atual até a data. */
   idpCurrent?: number;
   /** Real − planejado, em pontos. */
@@ -167,15 +172,18 @@ export function reportRows(data: LobData, measurement: LobMeasurement): SheetRow
   );
 }
 
-/** Sem linha de base manual (regra 2, 22/12/2026): o avanço real e o previsto pelo cronograma atual de cada medição
- * salva, no peso da aba, sem IDP. As mesmas contas do ponto do IDP (só as rodadas até a medição, inclusive). */
-function progressPoints(data: LobData, weights: LobWeights): LobPerformancePoint[] {
+/** O avanço da obra inteira em cada medição salva (regra 2, 22/12/2026), no peso da aba: o real, o planejado pela
+ * linha de base (sem ela, o previsto pelo cronograma atual) e o previsto pelo cronograma atual. Só as rodadas até a
+ * medição, inclusive, como no ponto do IDP. O IDP de cada medição sai à parte, de `lobPerformance`, que deixa de fora
+ * os blocos que não estão na linha de base. */
+function progressPoints(data: LobData, weights: LobWeights, baseline?: LobBaseline): LobPerformancePoint[] {
   const closed = closedMeasurements(data.measurements);
   return closed.map((m, index) => {
-    const progress = weightedProgress({ ...data, measurements: closed.slice(0, index + 1) }, m.date, weights);
+    const progress = weightedProgress({ ...data, measurements: closed.slice(0, index + 1) }, m.date, weights, baseline);
     const real = progress.physical ?? 0;
-    const planned = progress.planned ?? 0;
-    return { measurementId: m.id, number: m.number, date: m.date, real, planned, current: planned };
+    const current = progress.planned ?? 0;
+    const planned = baseline ? (progress.baselinePlanned ?? 0) : current;
+    return { measurementId: m.id, number: m.number, date: m.date, real, planned, current };
   });
 }
 
@@ -189,23 +197,29 @@ export function reportSeries(data: LobData, measurement: LobMeasurement) {
   const performance = lobPerformance(asClosed);
   // Com IDP há sempre linha de base (22/12/2026); sem ela a série é só do avanço.
   const withIdp = !!performance.baseline;
-  const all = performance.status === 'no-baseline' ? progressPoints(asClosed, performance.weights) : performance.series;
+  const chosen = performance.baseline ? asClosed.baselines.find(b => b.id === performance.baseline!.id) : undefined;
+  // O avanço é da obra inteira; o IDP, só dos blocos da linha de base (regra 2).
+  const all = progressPoints(asClosed, performance.weights, chosen);
+  const idpOf = new Map(performance.series.map(p => [p.measurementId, p]));
   const index = all.findIndex(p => p.measurementId === measurement.id);
   const points = index < 0 ? [] : all.slice(0, index + 1);
   // Regra 6: o segundo índice anda junto com o IDP.
   const withIdpCurrent = withIdp;
-  const series = points.map((p: LobPerformancePoint, i): ReportPoint => ({
-    number: p.number,
-    date: p.date,
-    real: p.real,
-    planned: p.planned,
-    ...(p.idp !== undefined ? { idp: p.idp } : {}),
-    ...(withIdpCurrent ? { currentPlanned: p.current, ...(p.idpCurrent !== undefined ? { idpCurrent: p.idpCurrent } : {}) } : {}),
-    deviation: p.real - p.planned,
-    ...(i > 0 ? { gain: p.real - points[i - 1].real } : {}),
-    current: p.measurementId === measurement.id,
-    draft: p.measurementId === measurement.id && measurement.status === 'open',
-  }));
+  const series = points.map((p: LobPerformancePoint, i): ReportPoint => {
+    const idp = idpOf.get(p.measurementId);
+    return {
+      number: p.number,
+      date: p.date,
+      real: p.real,
+      planned: p.planned,
+      ...(idp?.idp !== undefined ? { idp: idp.idp } : {}),
+      ...(withIdpCurrent ? { currentPlanned: p.current, ...(idp?.idpCurrent !== undefined ? { idpCurrent: idp.idpCurrent } : {}) } : {}),
+      deviation: p.real - p.planned,
+      ...(i > 0 ? { gain: p.real - points[i - 1].real } : {}),
+      current: p.measurementId === measurement.id,
+      draft: p.measurementId === measurement.id && measurement.status === 'open',
+    };
+  });
   return { performance, series, withIdp, withIdpCurrent };
 }
 
@@ -314,6 +328,7 @@ export function measurementReport(input: {
       ? `Planejado pela linha de base “${baseline.name}”`
       : 'Sem linha de base manual, não há IDP: o previsto é o do cronograma atual',
     weightingLabel(performance.weights.mode),
+    ...(outsideIdpText(performance) ? [outsideIdpText(performance)] : []),
     'previsto de cada bloco pela proporção dos dias úteis até a data',
     ...(withIdpCurrent ? [`${IDP_CURRENT_LABEL}: ${IDP_CURRENT_HINT}`] : []),
   ].join(' · ');

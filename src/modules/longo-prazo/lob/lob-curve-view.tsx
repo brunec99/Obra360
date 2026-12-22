@@ -271,8 +271,9 @@ export function LobCurveView({ workId }: { workId: string }) {
         O peso de cada bloco é o mesmo do avanço físico e do IDP: pelo custo quando a obra tem orçamento apropriado aos pacotes, senão pela
         duração. No peso por custo, o custo indireto (itens sem pacote) entra em partes iguais entre os pacotes com blocos, e o pacote sem
         orçamento próprio pesa só essa parte. A linha de base é a escolhida no seletor; sem escolha, a de referência (a do cadeado), como no
-        IDP. Bloco criado depois da linha de base entra nela com as datas atuais. O <strong>marco</strong> (evento de um dia, sem duração)
-        não pesa na curva: cumprido ou não, ele não muda o previsto nem o realizado (16/12/2026).
+        IDP. Na curva, o bloco que não está na linha de base entra nela com as datas atuais (no IDP ele fica de fora). O{' '}
+        <strong>marco</strong> (evento de um dia, sem duração) não pesa na curva: cumprido ou não, ele não muda o previsto nem o realizado
+        (16/12/2026).
       </p>
     </HelpNote>
   );

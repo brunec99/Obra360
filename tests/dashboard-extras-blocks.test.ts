@@ -921,6 +921,17 @@ test('custo: orçamento dos pacotes com blocos, itens sem pacote, valor agregado
   assert.equal(later.measurementNumber, 2);
 });
 
+test('custo (22/12/2026): bloco fora da linha de base fica fora do IDP e do agregado', () => {
+  // b1 (B, 100 de 1.000 no peso) não está na linha de base: o IDP fica só com a1 e a2 (450 cada). Em 06/11, a1 em 50%
+  // medido e previsto: 25% ÷ 25%. Agregado e planejado saem dos 900 da linha de base.
+  const outside = { ...SAME_AS_PLAN, snapshot: SAME_AS_PLAN.snapshot.filter(e => e.activityId !== 'b1') };
+  const block = buildCostBlock({ ...LOB, baselines: [outside] }, WEEK, { siengeLinked: false, money: true })!;
+  assert.equal(block.real, 25);
+  assert.equal(block.planned, 25);
+  assert.deepEqual(block.money, { budget: 1000, unassigned: 0, earned: 225, plannedValue: 225 });
+  assert.equal(buildLobBlock({ ...LOB, baselines: [outside] }, WEEK)!.idp, 1);
+});
+
 test('custo: o papel consulta não recebe reais, só contagens e percentuais', () => {
   const block = buildCostBlock({ ...LOB, costs: [...LOB.costs, looseCost(50)] }, WEEK, { siengeLinked: false, money: false })!;
   assert.equal('money' in block, false);

@@ -8,7 +8,10 @@
  *  3. A data é a da última medição fechada; a medição aberta não conta.
  *  4. O planejado sai SEMPRE de uma linha de base: a escolhida; sem escolha, a de referência (cadeado);
  *     sem referência, a manual mais recente. Obra sem linha de base manual não tem IDP (`no-baseline`,
- *     22/12/2026). Bloco que não está na linha de base usa as datas atuais.
+ *     22/12/2026). Bloco que não está na linha de base FICA FORA DO IDP (22/12/2026, decisão do usuário: "tirar
+ *     esses blocos do cálculo do IDP"): sai do real e do planejado, e o IDP sobre o previsto usa os mesmos
+ *     blocos. O avanço físico da obra (cartão "Avanço físico", Curva S, PDF da medição) continua com eles.
+ *     Antes, o bloco fora da linha de base entrava pelas datas atuais.
  *  5. Custo por pacote de serviço (soma dos itens apropriados), repartido entre os blocos do pacote
  *     pela duração.
  *  6. (22/12/2026, regra do usuário: "os pesos vêm do valor orçado do serviço; caso não tenha orçamento
@@ -248,13 +251,14 @@ export interface LobPerformancePoint {
   measurementId: LobId;
   number: number;
   date: LocalDate;
-  /** % físico real na data, no peso vigente. */
+  /** % físico real na data, no peso vigente, só dos blocos que estão na linha de base do IDP (regra 4). */
   real: number;
-  /** % físico planejado na data pela linha de base do IDP, no mesmo peso. */
+  /** % físico planejado na data pela linha de base do IDP, nos mesmos blocos e no mesmo peso. */
   planned: number;
   /** Indefinido quando nada estava planejado até a data. */
   idp?: number;
-  /** % físico previsto na data pelo cronograma atual (datas de hoje de cada bloco), no mesmo peso (12/12/2026). */
+  /** % físico previsto na data pelo cronograma atual (datas de hoje de cada bloco), nos mesmos blocos e no mesmo peso
+   * (12/12/2026). */
   current: number;
   /** IDP sobre o previsto: real ÷ `current`; indefinido quando o cronograma atual não previa nada até a data. */
   idpCurrent?: number;
@@ -270,6 +274,23 @@ export interface LobPerformance {
   point?: LobPerformancePoint;
   /** Uma por medição fechada, da mais antiga à mais nova (visão Medições). */
   series: LobPerformancePoint[];
+  /** Blocos com duração que não estão na linha de base do IDP e por isso ficam fora dele (regra 4, 22/12/2026), e a
+   * fatia deles no peso da obra (0 a 1). Só com linha de base. */
+  outside?: { blocks: number; share: number };
+}
+
+/** Os blocos do IDP (regra 4, 22/12/2026): só os que estão na foto da linha de base. O marco fora dela não conta como
+ * bloco fora (pesa zero). */
+export function idpScope(activities: readonly LobActivity[], baseline: LobBaseline, weights: ReadonlyMap<LobId, number>) {
+  const frozen = new Set(baseline.snapshot.map(e => e.activityId));
+  const inside = activities.filter(a => frozen.has(a.id));
+  const outsideList = activities.filter(a => !frozen.has(a.id) && a.durationDays > 0);
+  const weightOf = (list: readonly LobActivity[]) => list.reduce((sum, a) => sum + (weights.get(a.id) ?? 0), 0);
+  const total = weightOf(activities);
+  return {
+    inside,
+    outside: { blocks: outsideList.length, share: total > 0 ? weightOf(outsideList) / total : 0 },
+  };
 }
 type PerformanceData = Pick<LobData, 'services' | 'activities' | 'baselines' | 'measurements' | 'items' | 'costs' | 'calendar'>;
 
@@ -321,13 +342,15 @@ export function lobPerformance(data: PerformanceData, options: { baselineId?: Lo
   const base = { weights, ...(baseline ? { baseline } : {}) };
   if (!data.activities.length) return { status: 'no-blocks', ...base, series: [] };
   if (!chosen) return { status: 'no-baseline', ...base, series: [] };
+  const { inside, outside } = idpScope(data.activities, chosen, weights.weight);
+  const scoped = { ...base, outside };
   const closed = closedMeasurements(data.measurements);
-  if (!closed.length) return { status: 'no-measurement', ...base, series: [] };
+  if (!closed.length) return { status: 'no-measurement', ...scoped, series: [] };
   const series = closed.map((m, index) =>
-    pointOf(data.activities, weights.weight, closed.slice(0, index + 1), data.items, m, chosen, data.calendar),
+    pointOf(inside, weights.weight, closed.slice(0, index + 1), data.items, m, chosen, data.calendar),
   );
   const point = series[series.length - 1];
-  return { status: point.idp === undefined ? 'nothing-planned' : 'ok', ...base, point, series };
+  return { status: point.idp === undefined ? 'nothing-planned' : 'ok', ...scoped, point, series };
 }
 
 /** O avanço físico e o previsto numa data no peso vigente (regra 7), para o cartão "Avanço físico"
@@ -368,7 +391,8 @@ export interface LobServicePerformance {
   indirect?: number;
   /** Fatia do pacote no peso da obra (0–100), no peso vigente; ausente para pacote sem blocos. */
   share?: number;
-  /** Real e planejado do pacote na data da última medição fechada; ausentes sem medição fechada ou sem blocos. */
+  /** Real e planejado do pacote na data da última medição fechada, só dos blocos que estão na linha de base (regra 4,
+   * 22/12/2026); ausentes sem medição fechada ou sem bloco na linha de base. */
   real?: number;
   planned?: number;
   idp?: number;
@@ -388,6 +412,8 @@ export function servicePerformance(data: PerformanceData, performance: LobPerfor
   const percents = point ? measuredPercents(rounds, data.items) : {};
   const chosen = performance.baseline ? data.baselines.find(b => b.id === performance.baseline!.id) : undefined;
   const planned = point ? plannedPercents(data.activities, point.date, chosen, data.calendar) : {};
+  // O IDP do pacote usa os mesmos blocos do IDP da obra: os que estão na linha de base (regra 4, 22/12/2026).
+  const frozen = chosen ? new Set(chosen.snapshot.map(e => e.activityId)) : undefined;
   return [...data.services].sort(byOrder).map(service => {
     // Marco (16/12/2026, regra 20) não é bloco do pacote no peso: um serviço só de marcos aparece como "sem
     // blocos" (o custo dele não entra no IDP), sem fatia, sem indireto e sem IDP próprio.
@@ -403,9 +429,10 @@ export function servicePerformance(data: PerformanceData, performance: LobPerfor
       ...(blocks.length && performance.weights.indirectShare > 0 ? { indirect: cents(performance.weights.indirectShare) } : {}),
       ...(blocks.length && totalWeight > 0 ? { share: (100 * weight) / totalWeight } : {}),
     };
-    if (point && blocks.length) {
-      const real = physicalProgress(blocks, percents) ?? 0;
-      const plan = physicalProgress(blocks, planned) ?? 0;
+    const idpBlocks = frozen ? blocks.filter(a => frozen.has(a.id)) : blocks;
+    if (point && idpBlocks.length) {
+      const real = physicalProgress(idpBlocks, percents) ?? 0;
+      const plan = physicalProgress(idpBlocks, planned) ?? 0;
       const idp = idpOf(real, plan);
       Object.assign(row, { real, planned: plan, ...(idp !== undefined ? { idp } : {}) });
     }
@@ -420,6 +447,17 @@ export function servicePerformance(data: PerformanceData, performance: LobPerfor
 export function maskCosts(costs: readonly LobCostItem[]): LobCostItem[] {
   const total = costs.reduce((sum, item) => sum + item.amount, 0);
   return costs.map(item => ({ ...item, amount: total > 0 ? Math.round((item.amount / total) * 100 * 10000) / 10000 : 0 }));
+}
+
+/** O aviso dos blocos fora do IDP (regra 4, 22/12/2026), igual em toda tela, PDF e texto da Claudia: "74 blocos fora
+ * da linha de base não entram no IDP (7,5% do peso)". Vazio sem bloco fora. */
+export function outsideIdpText(performance: Pick<LobPerformance, 'outside'>): string {
+  const outside = performance.outside;
+  if (!outside?.blocks) return '';
+  const share = (100 * outside.share).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return outside.blocks === 1
+    ? `1 bloco fora da linha de base não entra no IDP (${share}% do peso)`
+    : `${outside.blocks} blocos fora da linha de base não entram no IDP (${share}% do peso)`;
 }
 
 /** O nome do segundo índice em toda tela, PDF e texto da Claudia (12/12/2026). */

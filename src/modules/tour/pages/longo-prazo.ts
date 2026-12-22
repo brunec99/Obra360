@@ -55,7 +55,7 @@ export const steps: TourStep[] = [
   {
     target: 'longo-lob-idp',
     title: 'IDP · desempenho de prazo',
-    body: 'Avanço real ÷ planejado da linha de base na última medição fechada (a aberta não conta): a escolhida no filtro ou, sem escolha, a referência dos indicadores (a do cadeado em Linhas de base). Obra sem linha de base manual fica sem IDP. 1,00 ou mais é verde (em dia), de 0,90 a 0,99 amarelo (atenção) e abaixo de 0,90 vermelho (atrasado). O peso vem do orçamento dos pacotes; obra sem orçamento pesa pela duração. Pacote sem orçamento próprio pesa só a parte do indireto, e o cartão diz quantos são.',
+    body: 'Avanço real ÷ planejado da linha de base na última medição fechada (a aberta não conta): a escolhida no filtro ou, sem escolha, a referência dos indicadores (a do cadeado em Linhas de base). Obra sem linha de base manual fica sem IDP, e o bloco que não está na linha de base fica fora dele. 1,00 ou mais é verde (em dia), de 0,90 a 0,99 amarelo (atenção) e abaixo de 0,90 vermelho (atrasado). O peso vem do orçamento dos pacotes; obra sem orçamento pesa pela duração. Pacote sem orçamento próprio pesa só a parte do indireto, e o cartão diz quantos são.',
   },
   {
     target: 'longo-lob-filtros',

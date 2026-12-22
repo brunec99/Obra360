@@ -41,6 +41,18 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '2.1.5',
+    date: '2026-12-22',
+    level: 'fix',
+    title: 'IDP só com os blocos da linha de base; datas da linha de base na tarefa',
+    changes: [
+      'O bloco que não está na linha de base fica fora do IDP: não entra no real nem no planejado. O cartão do IDP diz quantos ficaram fora e quanto pesam. O avanço físico da obra continua com eles.',
+      'Blentt passou de 0,78 para 0,77 e Mozine de 0,80 para 0,79; Atmos, Brizz, Essenza e Tauá não mudaram.',
+      'Ao abrir uma tarefa do longo prazo, o início e o término da linha de base aparecem logo abaixo do título, em qualquer aba.',
+      'Ao passar o mouse sobre um bloco, a dica mostra as datas da linha de base e o desvio mesmo sem linha de base escolhida no seletor.',
+    ],
+  },
+  {
     version: '2.1.4',
     date: '2026-12-22',
     level: 'fix',
@@ -50,6 +62,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'O peso de cada serviço é o valor orçado dele. Antes, bastava um pacote sem custo para a obra inteira voltar a pesar pela duração; agora a duração só vale para a obra sem orçamento. Pacote sem orçamento próprio pesa só a parte dele no custo indireto.',
       'Atmos, Blentt, Brizz, Essenza, Mozine e Tauá não mudam de número: já tinham orçamento em todos os pacotes e linha de base.',
     ],
+    commit: '49422fe1b2d8',
   },
   {
     version: '2.1.3',

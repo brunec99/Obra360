@@ -16,6 +16,7 @@ import {
   lobPerformance,
   lobWeights,
   maskCosts,
+  outsideIdpText,
   parseMoney,
   performanceBaseline,
   servicePerformance,
@@ -355,12 +356,31 @@ test('IDP sobre o previsto (12/12/2026): real ÷ cronograma atual na mesma data,
   assert.equal(early.point?.idpCurrent, undefined);
 });
 
-test('bloco criado depois da linha de base entra com as datas atuais', () => {
+test('bloco fora da linha de base fica fora do IDP (22/12/2026), mas continua no avanço físico', () => {
   const lb = baseline('lb1', '2026-11-01T00:00:00Z', false);
+  // b2 não está na foto: o pacote B (100) se divide entre b1 e b2, 50 cada; b2 já tem 80% medido.
   const late = act('b2', 'B', '2026-11-02', 20);
-  const result = lobPerformance(obra({ activities: [...activities, late], baselines: [lb] }));
-  // b2 não está na foto, usa 02/11: 25% previsto, com o mesmo peso de b1 (o pacote B se divide em dois).
-  close(result.point?.planned, (450 * 50 + 50 * 25 + 50 * 25) / 1000);
+  const data = obra({ activities: [...activities, late], baselines: [lb], items: [...items, item('m1', 'b2', 80)] });
+  const result = lobPerformance(data);
+  // IDP só com a1, a2 e b1 (450 + 450 + 50 = 950): real (450×50 + 50×10) ÷ 950, planejado (450×50 + 50×25) ÷ 950.
+  close(result.point?.real, (450 * 50 + 50 * 10) / 950);
+  close(result.point?.planned, (450 * 50 + 50 * 25) / 950);
+  close(result.point?.idp, (450 * 50 + 50 * 10) / (450 * 50 + 50 * 25));
+  // O IDP sobre o previsto usa os mesmos blocos.
+  close(result.point?.current, (450 * 50 + 50 * 25) / 950);
+  assert.deepEqual(result.outside, { blocks: 1, share: 0.05 });
+  assert.equal(outsideIdpText(result), '1 bloco fora da linha de base não entra no IDP (5,0% do peso)');
+  assert.equal(outsideIdpText(lobPerformance(obra())), '');
+  // O avanço físico da obra continua com b2.
+  close(weightedProgress(data, '2026-11-06').physical, (450 * 50 + 50 * 10 + 50 * 80) / 1000);
+  // O IDP do pacote B também fica só com b1.
+  const b = servicePerformance(data, result).find(r => r.serviceId === 'B')!;
+  close(b.real, 10);
+  close(b.idp, 0.4);
+  // Marco fora da linha de base não conta como bloco fora; sem linha de base, nada de "fora".
+  const marco = act('m', 'A', '2026-11-20', 0);
+  assert.equal(lobPerformance(obra({ activities: [...activities, marco], baselines: [lb] })).outside?.blocks, 0);
+  assert.equal(lobPerformance(obra({ baselines: [] })).outside, undefined);
 });
 
 test('regra 11: sem blocos, sem linha de base, sem medição fechada ou sem nada previsto até a data, não há IDP', () => {

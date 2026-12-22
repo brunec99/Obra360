@@ -371,6 +371,27 @@ export function LobTaskDialog({
                 {plural(activity.durationDays, 'dia útil', 'dias úteis')} · previsto até hoje {planned}% · medido {measured}%
               </p>
             )}
+            {/* 22/12/2026, pedido do usuário: "ao abrir uma tarefa do longo prazo deve aparecer qual a data de início e
+                término da linha de base dela". No topo, à vista em todas as abas; o detalhe com o desvio segue na aba Geral. */}
+            <p className="mt-0.5 text-xs tabular-nums text-slate-500" data-testid="lob-task-baseline-dates">
+              {!baseline ? (
+                'Linha de base: nenhuma manual'
+              ) : deviation?.status === 'compared' ? (
+                <>
+                  Linha de base:{' '}
+                  <b className="font-semibold text-slate-700">
+                    {milestone
+                      ? dateLabel(deviation.baselineStart)
+                      : `${dateLabel(deviation.baselineStart)} → ${dateLabel(deviation.baselineFinish)}`}
+                  </b>
+                  {!milestone && ` · ${plural(deviation.baselineDurationDays, 'dia útil', 'dias úteis')}`} · “{baseline.name}”
+                </>
+              ) : (
+                <>
+                  Linha de base: {milestone ? 'este marco' : 'este bloco'} não está em “{baseline.name}”
+                </>
+              )}
+            </p>
           </div>
           <button type="button" className="button-ghost shrink-0 px-2" onClick={() => void close()} aria-label="Fechar sem aplicar">
             <X size={16} aria-hidden />

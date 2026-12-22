@@ -10,11 +10,12 @@ import {
   IDP_CURRENT_LABEL,
   IDP_TONE_LABEL,
   idpTone,
+  type IdpTone,
   lobPerformance,
+  type LobPerformance,
+  outsideIdpText,
   weightedProgress,
   weightingLabel,
-  type IdpTone,
-  type LobPerformance,
 } from '@/domain/lob-performance';
 import { HelpNote } from '@/modules/layout/help-note';
 import { useToast } from '@/modules/layout/toast';
@@ -135,6 +136,7 @@ export function IdpSeries({
       </p>
       <p className="mt-0.5 text-[11px] leading-4 text-slate-500">
         Real ÷ planejado {idpReference(performance)} · {weightingLabel(performance.weights.mode)}. A medição aberta não entra.
+        {outsideIdpText(performance) ? ` ${outsideIdpText(performance)}.` : ''}
         {withCurrent && ` Abaixo de cada medição, o ${IDP_CURRENT_LABEL}: ${IDP_CURRENT_HINT}.`}
       </p>
       {/* O aviso do peso (regra 6): duração na obra sem orçamento, ou pacotes sem orçamento próprio no peso por custo. */}

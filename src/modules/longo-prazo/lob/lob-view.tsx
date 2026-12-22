@@ -75,13 +75,14 @@ import {
   IDP_CURRENT_LABEL,
   IDP_TONE_LABEL,
   idpTone,
+  type IdpTone,
   lobPerformance,
+  type LobPerformance,
+  type LobWeights,
+  outsideIdpText,
   performanceBaseline,
   weightedProgress,
   weightingLabel,
-  type IdpTone,
-  type LobPerformance,
-  type LobWeights,
 } from '@/domain/lob-performance';
 import { lobCriticalPath } from '@/domain/lob-critical';
 import { compareScenario } from '@/domain/lob-scenario';
@@ -575,6 +576,12 @@ export function IdpCard({
   const note = (
     <>
       <IdpWeightNote performance={performance} costsHref={costsHref} readOnly={readOnly} costsUnavailable={costsUnavailable} />
+      {/* Regra 4 (22/12/2026, decisão do usuário): o bloco fora da linha de base não entra no IDP. */}
+      {outsideIdpText(performance) && (
+        <span className="mt-1 block" data-testid="idp-fora-linha-base">
+          {outsideIdpText(performance)}.
+        </span>
+      )}
       {referenceNote}
     </>
   );
@@ -2509,6 +2516,7 @@ function LobViewInner({ workId }: { workId: string }) {
             measurementDates={measurementDates}
             baseline={officialGhost ?? baseline}
             compareOfficial={!!officialGhost}
+            tipBaseline={officialGhost ? undefined : datesBaseline}
             hiddenServiceIds={hiddenServiceIds}
             visibleLocalIds={localFilter}
             range={range}

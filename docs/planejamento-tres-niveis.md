@@ -3451,7 +3451,7 @@ Na leitura do `takt-hub` em 22/12/2026 (só leitura, script descartável), nenhu
 
 1. **Planejado sempre da linha de base** (`lobPerformance` em `src/domain/lob-performance.ts`): a ordem continua a escolhida no seletor → a de referência (cadeado) → a manual mais recente; as automáticas não contam. Sem nenhuma, o estado é o novo `no-baseline` (checado logo depois de `no-blocks`, antes de `no-measurement`): sem número, sem série. Fora de `no-blocks` e `no-baseline`, `performance.baseline` sempre existe. O "IDP sobre o previsto" (real ÷ cronograma atual) continua como segundo índice e passa a sair sempre que há IDP.
 2. **Peso pelo orçamento** (`lobWeights`): peso por custo sempre que a obra tem orçamento apropriado a algum pacote com blocos (soma acima de zero). Pacote com blocos sem item próprio pesa só a parte dele no indireto (`indirectShare`; zero sem indireto) e continua listado em `missingServiceIds`, agora só para a tela apontar o que falta apropriar. O indireto sozinho não faz a obra ter orçamento. Peso pela duração só sem orçamento apropriado: `fallback: 'missing'` (nenhum pacote com blocos tem item próprio) ou `'zero'` (os itens apropriados somam zero).
-3. Não mudou: data = última medição fechada; custo do pacote repartido entre os blocos pela duração; indireto em partes iguais entre os pacotes com blocos; faixas de cor; bloco que não está na linha de base usa as datas atuais (ver Pendências).
+3. Não mudou: data = última medição fechada; custo do pacote repartido entre os blocos pela duração; indireto em partes iguais entre os pacotes com blocos; faixas de cor. O bloco que não está na linha de base ainda entrava pelas datas atuais; na V2.1.5 ele saiu do IDP (seção seguinte).
 4. Curva S (`curveWeightingText`): o motivo do peso pela duração passa a ser "porque a obra não tem orçamento apropriado aos pacotes".
 5. **Linha de Balanço** (`lob-view.tsx`, `costs-view.tsx`, `measurements-view.tsx`, `lob-curve-view.tsx`, `lob-baselines-panel.tsx`): sem linha de base manual, o cartão do IDP, a visão Custos e o quadro "IDP por medição" mostram "—" e "sem linha de base manual: salve uma em “Salvar linha de base” e torne-a referência (cadeado)" (quem só consulta vê só "sem linha de base manual"); o seletor vazio diz "nenhuma manual (sem IDP)". O vermelho "Faltam custos em N de M pacotes" saiu: no peso por custo, o aviso âmbar diz "N de M pacotes sem orçamento próprio: pesam só a parte do indireto" (ou "pesam zero"), com o link para Custos; sem orçamento na obra, "A obra não tem orçamento apropriado aos pacotes: peso por duração". O selo "Custos N/M" fica âmbar sempre que algum pacote com blocos está sem orçamento próprio. O IDP sobre o previsto sai sempre que há IDP.
 6. **PDF da medição** (`measurement-report.ts`, `measurement-print.tsx`): sem linha de base manual, o PDF sai sem IDP, mas com o avanço: real e previsto pelo cronograma atual por medição (`weightedProgress`), cartão do IDP com "—" e "sem linha de base manual", tabela da evolução sem as colunas de IDP e com "Prev." no lugar de "Plan.". A impressão A3 da Linha de Balanço leva o motivo no cartão do IDP (`idpReason`).
@@ -3470,6 +3470,51 @@ Na leitura do `takt-hub` em 22/12/2026 (só leitura, script descartável), nenhu
 
 ### Pendências
 
-- **Bloco fora da linha de base** ainda é planejado pelas datas atuais (regra 4 de 11/11). Na leitura de 22/12 eram 74 blocos no Atmos (7,5% do peso: grua, cremalheiras, piso do subsolo e infras do subsolo), 42 no Blentt (1,8%), 32 na Mozine (3,1%), 11 no Brizz (1,9%) e 5 no Essenza (0,3%); nenhum criado depois da linha de base: são atividades que o Prevision ou o relatório do Agilean trazia sem datas de linha de base. Com planejado zero para eles, o IDP ficaria Atmos 0,91 → 0,92, Blentt 0,78 → 0,79, Mozine 0,80 → 0,82; tirando-os do real e do planejado, Atmos 0,91, Blentt 0,77, Mozine 0,79. Aguarda a decisão do usuário.
+- **Bloco fora da linha de base**: decidido no mesmo dia, ver a seção seguinte.
 - Conferir logado (publicada em 22/12/2026; CI, imagem e e2e verdes).
+
+## Linha de Balanço: bloco fora da linha de base sai do IDP e datas da linha de base na tarefa (22/12/2026, decisões do usuário)
+
+**Pedidos do usuário** (22/12/2026), depois da V2.1.4: (1) sobre os blocos que não estão na linha de base, entre "planejado zero", "fora do cálculo" ou "como está", a resposta foi "tirar esses blocos do cálculo do IDP"; (2) "ao abrir uma tarefa do longo prazo deve aparecer qual a data de início e término da linha de base dela. Ao colocar o mouse em cima também".
+
+### Diagnóstico
+
+1. Nenhum dos blocos fora da linha de base foi criado depois dela: são atividades que o Prevision (REST) ou o relatório do Agilean traziam sem datas de linha de base. Na leitura de 22/12: Atmos 74 blocos (7,5% do peso: grua, cremalheiras, piso e infras do subsolo), Blentt 42 (1,8%), Mozine 32 (3,1%), Brizz 11 (1,9%), Essenza 5 (0,3%), Tauá 0. Com "planejado zero" o IDP subiria com o tempo (no Atmos, uns 8% acima no fim da obra mesmo em dia); por isso a escolha foi tirá-los.
+2. A janela "Informações da tarefa" já tinha o quadro "Linha de base" (desde 08/12), mas mais abaixo na aba Geral, depois dos campos de data. A dica do mouse só trazia as datas da linha de base com uma linha de base escolhida no seletor: sem escolha (o normal), não mostrava.
+
+### Comportamento entregue (V2.1.5, sem migração)
+
+1. **IDP só com os blocos da linha de base** (`src/domain/lob-performance.ts`): `idpScope` separa os blocos que estão na foto da linha de base; o real, o planejado e o previsto pelo cronograma atual de cada ponto (`real`, `planned`, `current`) saem só deles, então o IDP e o IDP sobre o previsto usam os mesmos blocos. `LobPerformance.outside` diz quantos blocos com duração ficaram fora e a fatia deles no peso (0 a 1); o marco fora da linha de base não conta (pesa zero). O IDP por pacote da visão Custos (`servicePerformance`) também fica só com os blocos da linha de base. `outsideIdpText` dá o aviso igual em toda parte: "74 blocos fora da linha de base não entram no IDP (7,5% do peso)".
+2. **O avanço físico continua da obra inteira**: o cartão "Avanço físico" (real, previsto até hoje e linha de base até hoje), a Curva S e o PDF da medição seguem com todos os blocos. No PDF, os cartões e a evolução (real, planejado pela linha de base, desvio, ganho) são da obra inteira, e as colunas e o cartão do IDP vêm de `lobPerformance` (`measurement-report.ts`, `progressPoints` com a linha de base); o rodapé dos cartões diz quantos blocos ficaram fora.
+3. **Telas**: o aviso aparece no cartão do IDP (`lob-view.tsx`), na dica do IDP da visão Custos e no quadro "IDP por medição". Tour e ajuda da Curva S ajustados.
+4. **Dashboards** (`buildCostBlock`): valor agregado e planejado em reais saem da parte do peso que está na linha de base (`weightedCost × (1 − outside.share)`), para agregado ÷ planejado continuar sendo o IDP.
+5. **Claudia**: a linha do IDP do `consultar_lob` acrescenta "N blocos fora da linha de base não entram no IDP (X% do peso): o real e o planejado do IDP são só dos blocos da linha de base."; manual (`longo-prazo-idp-custos`) com a regra.
+6. **Janela da tarefa** (`lob-task-dialog.tsx`): logo abaixo do título, em qualquer aba, "Linha de base: seg 02/11/2026 → sex 13/11/2026 · 10 dias úteis · “nome”" (marco: só a data), "Linha de base: este bloco não está em “nome”" ou "Linha de base: nenhuma manual". A linha de base é a mesma da Tabela e do quadro da aba Geral: a escolhida no seletor ou, sem escolha, a de referência (ou a manual mais recente).
+7. **Dica do mouse** (`lob-chart.tsx`, prop nova `tipBaseline`): sem linha de base escolhida no seletor, a dica traz a linha "Linha de base" com início → término e o "Desvio" pela mesma linha de base da janela, com o nome dela embaixo do título, sem desenhar o tracejado nem os selos. Dentro de um cenário com "Comparar com o oficial", segue o oficial, como antes.
+
+### IDP das obras (leitura de 22/12/2026, só leitura)
+
+| Obra | Antes (V2.1.4) | Agora (V2.1.5) | Fora da linha de base |
+| --- | --- | --- | --- |
+| Atmos | 0,91 (24,51% ÷ 26,85%) | 0,91 (26,44% ÷ 28,95%) | 74 blocos, 7,5% |
+| Blentt | 0,78 | 0,77 | 42 blocos, 1,8% |
+| Brizz | 0,97 | 0,97 | 11 blocos, 1,9% |
+| Essenza | 0,81 | 0,81 | 5 blocos, 0,3% |
+| Mozine | 0,80 | 0,79 | 32 blocos, 3,1% |
+| Tauá | 0,98 | 0,98 | nenhum |
+
+O IDP sobre o previsto do Atmos foi de 0,99 para 1,00; os outros não mudaram.
+
+### Validação
+
+- `tests/lob-performance.test.ts`: bloco fora da linha de base fora do real, do planejado e do previsto, `outside` e o texto, avanço físico com ele, IDP do pacote sem ele, marco fora não conta.
+- `tests/lob-measurement-report.test.ts`: PDF com bloco fora da linha de base (avanço e planejado da obra inteira, IDP sem ele, rodapé).
+- `tests/dashboard-extras-blocks.test.ts` (agregado e planejado da parte da linha de base) e `tests/agent-global-tools.test.ts` (frase da Claudia).
+- `tests/lob-task-dialog.test.ts` (novo): a linha do topo da janela nos três casos e igual em duas abas.
+- A dica do mouse não tem teste automático (só aparece com o mouse em cima); conferida no código.
+
+### Pendências
+
+- Conferir logado: o cartão do IDP do Atmos com o aviso dos 74 blocos, a janela de uma tarefa e a dica do mouse sem linha de base escolhida.
+- Os blocos fora da linha de base do Atmos (grua, cremalheiras) pesam 7,5%: se forem escopo contratado, vale gravar uma linha de base que os inclua para eles voltarem ao IDP.
 
