@@ -1,6 +1,6 @@
 # Classes de usuário (20/12/2026)
 
-**Estado:** código implementado na branch `classes-usuario`, **sem commit**. Migração `supabase/migrations/0083_user_classes.sql` **criada, não aplicada**. **Não publicado.** Versão prevista: **V2.2.1** (entrada já no topo de `src/domain/app-version.ts`).
+**Estado:** **publicado em 22/12/2026 como V2.2.1**, commit `55399578b06d` (anterior no ar: `dd1000779dcf`, V2.1.5). Migração `supabase/migrations/0083_user_classes.sql` **aplicada no `takt-hub` em 22/12/2026**, antes da publicação. Falta a conferência logada e o administrador resolver os 20 com "acesso anterior" (ver Pendências).
 
 ## O pedido
 
@@ -91,10 +91,18 @@ Feitas em 21/12/2026, na pasta de trabalho `Obra360-classes` (ramo `classes-usua
   - Nenhum erro no console além do 400 esperado do nome repetido; documento sem rolagem perdida (`scrollTop` 0).
 - Manual e versão: `node --import tsx --test tests/agent*.test.ts tests/app-version.test.ts` verde em 20/12/2026 (184 testes), com o manual dentro dos tetos (seção até 9.000 caracteres, índice até 25.000; o índice está em 24.935, quase no teto).
 
+## Publicação (22/12/2026)
+
+O usuário, em 22/12/2026: "eu acho que não foi para frente aquele menu que permite criar tipos de usuário […] se isso não foi para frente, isso tem que ir" e, depois, "pode aplicar a 0083 e publicar a V2.2.1".
+
+- O ramo foi trazido para o `origin/main` de 22/12/2026 (`a1307fe`, V2.1.5); o único conflito foi `src/domain/app-version.ts` (V2.2.1 no topo com a data 22/12, commit `dd1000779dcf` preenchido na V2.1.5).
+- Sequência do CI refeita na pasta de trabalho: `verify:portal-kit`, `typecheck`, `lint` (0 erros, 36 avisos), `format:check`, `npm test` **3.066 de 3.066**, `validate:migrations`, `next build` e a fumaça no navegador 12 de 12. `npm audit` sem alerta alto. No GitHub, CI e Imagem do `55399578b06d` com `success`.
+- **0083 no `takt-hub`:** primeiro um ensaio numa transação com rollback, depois a aplicação de verdade, com o mesmo resultado: 8 classes criadas; dos 48 perfis que não são admin, **28 saíram com classe** (Engenharia da obra 13, Segurança do trabalho 8, Coordenação de obras 2, Administrativo de obra 2, Planejamento corporativo 1, Suprimentos 1, Diretoria 1; 2 deles com "Concluir apontamentos" somada) e **20 ficaram com o "acesso anterior"**; nenhum admin recebeu classe; `module_access` de todos os perfis idêntico antes e depois (ninguém ganhou nem perdeu acesso); RLS ligada e `grant` para `service_role`.
+- Publicado com `ssh atr-publicar obra360 publicar 55399578b06d`; o `ver` seguinte mostra `NO_AR_COMMIT=55399578b06d`.
+
 ## Pendências
 
-- **Aplicar a 0083 no `takt-hub` antes de publicar** e conferir na tela Banco de dados; conferir a contagem logo depois (32 e 17 na primeira leitura de 20/12/2026, 28 e 20 na segunda).
 - **Conferir logado** em produção: salvar uma classe e ver o impacto, dar e tirar classe, a última classe recusada, "Aplicar" a sugestão, o lote, o cadastro com classe, o "Aguardando liberação" com quem está sem classe, a visão Acesso final e um módulo aparecendo e sumindo no menu de quem tem a classe.
-- **Resolver os 17 com "acesso anterior"**: tarefa do administrador, na tela.
+- **Resolver os 20 com "acesso anterior"**: tarefa do administrador, na tela.
 - **A Claudia não gerencia classes** (decisão da regra 15): se um dia for pedido, entra como proposta a aplicar, como as demais.
 - Os nomes e as marcas das 8 classes podem ser ajustados pelo admin depois da publicação (regra 16).
