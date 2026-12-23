@@ -1,5 +1,7 @@
 # Menu numerado em grupos e três módulos novos nas liberações (12/11/2026)
 
+> **20/12/2026:** desde as [classes de usuário](classes-usuario.md), os módulos deste documento (inclusive os três que passaram a ser liberados por pessoa aqui) não se liberam mais pessoa a pessoa na visão "Módulos": vêm da classe da pessoa, definida em Configurações → "Classes de usuário". O que segue é o registro de 12/11/2026 e das atualizações seguintes. Código sem commit e migração 0083 criada, não aplicada, nesta data.
+
 **Pedido do usuário:** "vamos ajustar esses menus": 1 Prazo (1.1 longo, 1.2 médio, 1.3 curto, 1.4 Quadro de Restrições), 2 Controles de obra (2.1 terminalidade, 2.2 histograma, 2.3 produtividade), 3 SST (3.1 vistoria de segurança, 3.2 checklist de equipamentos); e "confira qual destes itens não está em configuração nas liberações".
 
 **Situação:** **a migração `0049_restrictions_sst_access.sql` foi aplicada no `takt-hub` em 12/11/2026**, a pedido do usuário, numa transação (pelo pooler), com a contagem lida antes e depois: dos 30 perfis não-admin, 0 tinham os módulos novos e 19 tinham Vagões; depois, 30 com `seguranca`, 30 com `checklist` e 19 com `restricoes`; os 3 admins não foram tocados; o total de módulos foi de 248 para 327 (30 + 30 + 19). **O código foi enviado ao `main` no mesmo dia, junto com este documento**, depois da migração (a ordem importa: o código novo sem a 0049 tiraria as três telas de todos os não-admins). Não rodar a 0049 de novo: ela devolveria os módulos a quem o admin já tiver revogado.
@@ -47,7 +49,7 @@
 
 ## Pendente
 
-- Revogar na grade (Configurações → Usuários → Módulos) quem não deve ter segurança, checklist ou o quadro: hoje todos os não-admins têm os dois de SST.
+- Revogar na grade (Configurações → Usuários → Módulos) quem não deve ter segurança, checklist ou o quadro: hoje todos os não-admins têm os dois de SST. *Desde 20/12/2026 isso se resolve pela classe de usuário: tirar o módulo da classe, ou dar à pessoa outra classe ([Classes de usuário](classes-usuario.md)).*
 - Conferir, com um usuário não-admin real, o menu e o desvio para o Dashboard de quem não tem o módulo.
 - Dúvidas de texto que ficaram como estavam: o cartão "Restrições vencidas" dos dashboards fala das restrições impeditivas dos vagões (não do Quadro de Restrições) e pode confundir; o botão "Criar pendência" e os cards seguem chamados de "pendência".
 

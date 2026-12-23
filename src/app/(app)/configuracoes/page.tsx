@@ -8,17 +8,30 @@ export default function ConfiguracoesPage() {
       <h1 className="page-title">Configurações</h1>
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
         <p className="text-sm text-slate-500">
-          Papéis e acessos dos usuários, insumos e macrofluxo padrão do cronograma de suprimentos, o estado do banco e as versões do
-          sistema.
+          Classes de usuário, papéis e acessos dos usuários, insumos e macrofluxo padrão do cronograma de suprimentos, o estado do banco e
+          as versões do sistema.
         </p>
         <div data-tour="config-ajuda" className="inline-flex">
           <HelpNote title="Como funciona: configurações" compact>
             <p>
-              <strong>Usuários e acessos</strong>: o convite cria o perfil com o papel escolhido. Na grade, cada linha é uma pessoa e cada
-              coluna uma obra (ou um módulo, na visão Módulos): clique na célula para liberar ou revogar. Para várias pessoas de uma vez,
-              marque a caixa ao lado dos nomes, escolha as obras e os módulos na barra que aparece (os dois podem ir no mesmo lote) e clique
-              em Liberar ou Revogar. A grade pesquisa por nome ou e-mail, filtra por papel e por obra e ordena pelo cabeçalho. Quem é Admin
-              herda o que o Gestor pode.
+              <strong>Classes de usuário</strong>: uma classe é um conjunto de módulos e permissões (como &quot;Concluir apontamentos&quot;)
+              definido uma vez, no quadro &quot;Classes de usuário&quot;. Toda pessoa que não é admin tem ao menos uma classe e abre a soma
+              das classes dela, em todas as obras liberadas para ela; não há mais módulo liberado pessoa a pessoa. Marcar ou desmarcar um
+              módulo na classe fica pendente até Salvar alterações, e a barra mostra antes quem ganha e quem perde (descontando quem
+              continua com o módulo por outra classe); salvo, vale na hora para todos da classe. Uma classe só se exclui quando ninguém a
+              tem. Os avisos por e-mail (lista de presença, embargo do checklist, divergência de nota e empresa sem ligação com o Sienge)
+              não entram nas classes: ficam por pessoa, na visão Classes da grade.
+            </p>
+            <p>
+              <strong>Usuários e acessos</strong>: o cadastro cria o perfil com o papel e ao menos uma classe. Na grade, cada linha é uma
+              pessoa; na visão Obras, cada coluna é uma obra; na visão Classes, uma classe (e, nas últimas colunas, os avisos por e-mail); a
+              visão Acesso final mostra, só para leitura, os módulos que cada pessoa abre e de qual classe vem cada um. Clique na célula
+              para liberar ou revogar; a última classe de alguém não sai com um clique (dê outra antes). Quem ainda não recebeu classe
+              depois da troca aparece como &quot;Acesso anterior&quot;, com o acesso de antes e uma sugestão de classe para aplicar. Para
+              várias pessoas de uma vez, marque a caixa ao lado dos nomes, escolha obras, classes e avisos na barra que aparece (podem ir no
+              mesmo lote) e clique em Liberar ou Revogar. A grade pesquisa por nome ou e-mail, filtra por papel, por obra e por classe e
+              ordena pelo cabeçalho. O papel continua por pessoa: a classe diz quais telas ela abre; o papel, se ela edita. Quem é Admin
+              herda o que o Gestor pode, vê todos os módulos sem classe e só recebe os avisos marcados.
             </p>
             <p>
               <strong>Suprimentos</strong> (cronograma de suprimentos): o cadastro único dos insumos com o fluxo interno (EAP, alçadas,

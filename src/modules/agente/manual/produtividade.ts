@@ -42,7 +42,7 @@ export const sections: ManualSection[] = [
 
 ### Quem pode o quê
 
-- O módulo é liberado por pessoa, por um administrador (Configurações → Usuários → Módulos).
+- O módulo é liberado pela classe de usuário: um administrador o marca na classe (Configurações → Classes de usuário) ou dá à pessoa uma classe que o inclua.
 - Quem tem o módulo e a obra **lança, edita e exclui**. O papel **consulta** só visualiza.
 
 ### Lançar

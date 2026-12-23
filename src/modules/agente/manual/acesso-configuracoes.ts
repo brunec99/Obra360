@@ -2,7 +2,8 @@ import type { ManualSection } from './types';
 
 /** Manual das telas de acesso e configuração (29/10/2026): entrar e sair, perfis e módulos, lista de
  * obras, Configurações do administrador, Configurações da obra e a navegação geral do sistema. Escrito a
- * partir do código das telas; quando o tour ou a documentação divergiam, valeu o código. */
+ * partir do código das telas; quando o tour ou a documentação divergiam, valeu o código. Desde 20/12/2026 os
+ * módulos vêm das classes de usuário (seção `configuracoes-classes-usuario`; regras em `src/application/user-classes.ts`). */
 export const sections: ManualSection[] = [
   {
     id: 'acesso-entrar-sair',
@@ -38,7 +39,7 @@ Desde 01/12/2026 o Obra 360 só abre pelo **Portal Inteligência** (https://inte
 ### O que você precisa
 
 - **Ter o Obra 360 liberado para você no Portal.** Quem libera é o administrador do Portal; quem ainda não tem acesso pede pelo próprio Portal, e o administrador aprova lá, em Solicitações.
-- **Ter obras liberadas no Obra 360.** O Portal só deixa você entrar; o que você vê lá dentro (papel, obras e módulos) é decidido pelo administrador do Obra 360, em Configurações.
+- **Ter obras liberadas no Obra 360.** O Portal só deixa você entrar; o que você vê lá dentro (papel, obras e a classe de usuário, que diz quais módulos você abre) é decidido pelo administrador do Obra 360, em Configurações.
 
 ### Passo a passo
 
@@ -53,7 +54,7 @@ Quem abre o endereço do Obra 360 direto, sem sessão, é levado ao Portal. Depo
 
 ### No primeiro acesso a lista de obras vem vazia
 
-Entrar e ver obras são coisas separadas. Quem o Portal libera e ainda não tinha cadastro no Obra 360 entra como **Consulta, sem nenhuma obra nem módulo**, e aparece para os administradores em Configurações, no painel "Aguardando liberação". Até um administrador liberar, a tela "Obras" mostra "Você ainda não tem acesso a nenhuma obra. Peça a um administrador para liberar em Configurações." Isso não é erro: fale com quem administra o Obra 360 e diga quais obras precisa ver.
+Entrar e ver obras são coisas separadas. Quem o Portal libera e ainda não tinha cadastro no Obra 360 entra como **Consulta, sem nenhuma obra e sem classe de usuário** (portanto, sem módulo), e aparece para os administradores em Configurações, no painel "Aguardando liberação". Até um administrador liberar, a tela "Obras" mostra "Você ainda não tem acesso a nenhuma obra. Peça a um administrador para liberar em Configurações." Isso não é erro: fale com quem administra o Obra 360 e diga quais obras precisa ver e o que faz nelas (é isso que decide a sua classe).
 
 ### Sair ou trocar de conta
 
@@ -65,7 +66,7 @@ Para entrar com outra conta: saia do Obra 360, saia também do Portal e entre no
 
 - **Esqueci a senha.** Não existe senha do Obra 360. A senha é a do Portal Inteligência (ou a da conta Google, se você entra no Portal com o Google): use a troca de senha do Portal ou fale com o administrador dele.
 - **O Portal não mostra o cartão do Obra 360.** O sistema não foi liberado para você no Portal: peça pelo próprio Portal.
-- **Posso dar acesso a um fornecedor ou cliente com e-mail de fora?** Só se o administrador do Portal liberar a pessoa lá. Dentro do Obra 360 ela vê só as obras e os módulos que um administrador liberar.`,
+- **Posso dar acesso a um fornecedor ou cliente com e-mail de fora?** Só se o administrador do Portal liberar a pessoa lá. Dentro do Obra 360 ela vê só as obras liberadas e os módulos da classe que um administrador der a ela.`,
   },
   {
     id: 'acesso-erros-pedido',
@@ -111,21 +112,21 @@ Dentro do sistema:
 - **Sessão expirada. Entre de novo pelo Portal Inteligência.** Recarregue a página: o sistema leva ao Portal e, depois da entrada, de volta à mesma página.
 - **Você não tem acesso a esta obra.** Peça a liberação a um administrador.
 - **Seu perfil permite apenas consulta.** Você é "Consulta" e tentou alterar algo. Peça a mudança de papel a um administrador.
-- **Módulo não liberado para você. Peça a liberação a um administrador.** O módulo (por exemplo, curto prazo ou terminalidade) não foi liberado para você: peça a um administrador (veja a seção de perfis e módulos). Até 08/11/2026 a mesma recusa dizia "Módulo disponível apenas para desenvolvimento."
+- **Módulo não liberado para você. Peça a liberação a um administrador.** O módulo (por exemplo, curto prazo ou terminalidade) não está em nenhuma das suas classes de usuário: peça a um administrador uma classe que o inclua (veja a seção de perfis e módulos). Até 08/11/2026 a mesma recusa dizia "Módulo disponível apenas para desenvolvimento."
 
 ## Como pedir acesso
 
 O botão "Solicitar acesso" saiu em 01/12/2026, junto com a tela de login. Agora:
 
 1. **Quem não tem o Obra 360 no Portal** pede pelo próprio Portal Inteligência; o administrador do Portal aprova em Solicitações.
-2. **Quem já entra mas não vê obras** fala com um administrador do Obra 360 e diz quais obras e módulos precisa. A pessoa já aparece para ele em Configurações, no painel "Aguardando liberação".
+2. **Quem já entra mas não vê obras** fala com um administrador do Obra 360 e diz quais obras precisa e o que faz nelas, para ele dar a classe de usuário certa. A pessoa já aparece para ele em Configurações, no painel "Aguardando liberação".
 
 O sistema não manda aviso por e-mail ao administrador do Obra 360: se tiver pressa, avise por outro canal.`,
   },
   {
     id: 'acesso-perfis-modulos',
-    title: 'Perfis, permissões e módulos liberados',
-    summary: 'O que cada papel (Consulta, Planejador, Gestor, Admin) pode fazer e quais módulos aparecem só para quem teve liberação.',
+    title: 'Perfis, permissões e módulos liberados pela classe',
+    summary: 'O que cada papel (Consulta, TST, Planejador, Gestor, Admin) pode fazer e quais módulos dependem da classe de usuário.',
     keywords: [
       'permissão',
       'permissões',
@@ -175,16 +176,16 @@ Cada pessoa cadastrada tem um papel, mostrado embaixo do nome na lateral, que va
 | Alterar linhas de semana já encerrada (a partir da quarta-feira seguinte) | Não | Não | Não | Sim |
 | Cadastrar, editar e excluir empreiteiros e equipes | Não | Sim | Sim | Sim |
 | Definir a semana 1 e o local da obra | Não | Sim | Sim | Sim |
-| Editar nos demais módulos liberados por pessoa (terminalidade, longo prazo, vagões, médio prazo, Quadro de Restrições...) | Não | Se liberado | Se liberado | Sim |
+| Editar nos demais módulos que a classe libera (terminalidade, longo prazo, vagões, médio prazo, Quadro de Restrições...) | Não | Se liberado | Se liberado | Sim |
 | Cadastrar obra | Não | Não | Sim | Sim |
 | Liberar vagão em caráter excepcional | Não | Não | Sim | Sim |
 | Reabrir vagão terminal | Não | Não | Sim | Sim |
-| Cadastrar usuários, definir papel, liberar obras e módulos, excluir perfil, ver quem aguarda liberação | Não | Não | Não | Sim |
-| Ver todos os módulos sem liberação; abrir Configurações e Agente de IA | Não | Não | Não | Sim |
-| Lançar e finalizar apontamentos na Vistoria de segurança (aba 4.1, módulo "Segurança do trabalho") | Só o papel TST, com o módulo liberado | Não | Não | Sim |
-| Só finalizar apontamentos em aberto na Vistoria de segurança (aba 4.1) | Com a liberação "Concluir apontamentos" e o módulo | Com a liberação e o módulo | Com a liberação e o módulo | Sim |
+| Cadastrar usuários, definir papel, liberar obras, montar as classes de usuário e dar classes, excluir perfil, ver quem aguarda liberação | Não | Não | Não | Sim |
+| Ver todos os módulos sem classe; abrir Configurações e Agente de IA | Não | Não | Não | Sim |
+| Lançar e finalizar apontamentos na Vistoria de segurança (aba 4.1, módulo "Segurança do trabalho") | Só o papel TST, com o módulo na classe | Não | Não | Sim |
+| Só finalizar apontamentos em aberto na Vistoria de segurança (aba 4.1) | Com "Concluir apontamentos" e o módulo nas classes | Com os dois nas classes | Com os dois nas classes | Sim |
 
-O papel **TST** (técnico de segurança do trabalho) é, no resto do sistema, igual ao Consulta: só vê. A diferença é a aba 4.1, "Vistoria de segurança" (antiga aba 6), onde ele lança, edita, finaliza e reabre os apontamentos, e a aba 4.2, "Checklist de equipamentos", onde ele grava as inspeções (o cadastro do checklist é só do admin). Desde 12/11/2026 o papel sozinho não basta: o TST também precisa ter os módulos **"Segurança do trabalho"** e **"Checklist de equipamentos"** liberados, senão as abas nem aparecem para ele. Ao marcar alguém como TST, o administrador libera também esses dois módulos.
+O papel **TST** (técnico de segurança do trabalho) é, no resto do sistema, igual ao Consulta: só vê. A diferença é a aba 4.1, "Vistoria de segurança" (antiga aba 6), onde ele lança, edita, finaliza e reabre os apontamentos, e a aba 4.2, "Checklist de equipamentos", onde ele grava as inspeções (o cadastro do checklist é só do admin). Desde 12/11/2026 o papel sozinho não basta: o TST também precisa ter os módulos **"Segurança do trabalho"** e **"Checklist de equipamentos"** numa das suas classes de usuário, senão as abas nem aparecem para ele. Ao marcar alguém como TST, o administrador dá também uma classe com esses dois módulos (a classe "Segurança do trabalho" que veio pronta tem os dois).
 
 Regras que valem para todos:
 
@@ -192,33 +193,33 @@ Regras que valem para todos:
 - Quem é Consulta recebe **"Seu perfil permite apenas consulta."** ao tentar alterar algo; os botões de edição nem aparecem.
 - Um administrador não tira o próprio papel de admin nem exclui o próprio perfil: outro admin faz isso.
 
-## Módulos: abertos e liberados por pessoa
+## Módulos: abertos a todos e liberados pela classe de usuário
 
-Os módulos liberados por pessoa aparecem só para quem os tem liberados. Desde 08/11/2026 o curto prazo e a terminalidade fazem parte desse grupo; antes eram abertos a todos. Desde 12/11/2026 também fazem parte a **Vistoria de segurança** (4.1), o **Checklist de equipamentos** (4.2) e o **Quadro de Restrições** (1.4): a segurança era aberta a todos para consulta, e o quadro vinha junto com o módulo Vagões.
+Desde 20/12/2026 o módulo não se libera mais pessoa a pessoa: o administrador define, em Configurações, no quadro **"Classes de usuário"**, o que cada classe acessa, e dá a cada pessoa ao menos uma classe; quem tem duas ou mais recebe a soma (detalhes na seção das classes de usuário). Os módulos liberados aparecem só para quem os tem numa das suas classes. Desde 08/11/2026 o curto prazo e a terminalidade fazem parte desse grupo; antes eram abertos a todos. Desde 12/11/2026 também fazem parte a **Vistoria de segurança** (4.1), o **Checklist de equipamentos** (4.2) e o **Quadro de Restrições** (1.4): a segurança era aberta a todos para consulta, e o quadro vinha junto com o módulo Vagões.
 
 **Abertos a todos** (basta ter a obra liberada): só a lista de obras, a aba **0 "Dashboard da obra"** (cada quadro só aparece para quem pode abrir o módulo de origem) e **"Configurações da obra"** (em Apoio). O **Dashboard geral** segue a regra dele (duas obras ou mais, e sempre admin e desenvolvedor); a aba **"Suprimentos"** dele depende do módulo **Suprimentos** (desde 15/12/2026; o antigo módulo Compras, com as mesmas liberações). A tela "Configurações" geral é só de administradores, menos as seções **"Suprimentos"** e **"Macrofluxo padrão"**, que quem tem o módulo Suprimentos também edita (o de-para de uma obra, também quem tem o Longo prazo sem ser consulta).
 
-**Liberados por pessoa, pelo administrador** (Configurações → Usuários, visão "Módulos", célula por pessoa ou em lote):
+**Liberados pela classe de usuário** (o administrador marca o módulo na classe, em Configurações → "Classes de usuário", e dá a classe à pessoa na grade de usuários, visão "Classes"):
 
-- No grupo **1 · Prazo**: aba 1.1 **"Cronograma de longo prazo"**; aba 1.2 **"Cronograma de médio prazo"**; aba 1.3 **"Cronograma de curto prazo"**; aba 1.4 **"Quadro de Restrições"** (coluna "Quadro de Restrições", separada da de "Vagões" desde 12/11/2026). O módulo **"Vagões"** libera o **Planejamento de vagão**, que não tem item no menu: aparece como o botão "Planejamento de vagão" dentro da aba 1.1.
-- No grupo **2 · Custo** (desde 19/12/2026): aba 2.1 **"Controle de custos"** (coluna "Controle de custos").
+- No grupo **1 · Prazo**: aba 1.1 **"Cronograma de longo prazo"**; aba 1.2 **"Cronograma de médio prazo"**; aba 1.3 **"Cronograma de curto prazo"**; aba 1.4 **"Quadro de Restrições"** (marca própria, separada da de "Vagões" desde 12/11/2026). O módulo **"Vagões"** libera o **Planejamento de vagão**, que não tem item no menu: aparece como o botão "Planejamento de vagão" dentro da aba 1.1.
+- No grupo **2 · Custo** (desde 19/12/2026): aba 2.1 **"Controle de custos"**.
 - No grupo **3 · Controles de obra**: aba 3.1 **"Terminalidade"**, aba 3.2 **"Histograma de mão de obra"**, aba 3.3 **"Controle de produtividade"** aba 3.4 **"Diário de Obra"** (desde 24/11/2026) e aba 3.5 **"Estoque"** (desde 30/11/2026). O módulo **"Suprimentos"** (desde 15/12/2026; de 09/12 a 15/12/2026 era o módulo "Compras" da central de compras, e as liberações continuaram), que não é aba da obra: libera a aba **"Suprimentos" do Dashboard geral** (cronograma de suprimentos) e os cadastros **Suprimentos** e **Macrofluxo padrão** em Configurações.
-- No grupo **4 · SST**: aba 4.1 **"Vistoria de segurança"** (coluna "Segurança do trabalho") e aba 4.2 **"Checklist de equipamentos"** (coluna "Checklist de equipamentos"). Dentro delas as regras de gravação não mudaram: quem tem o módulo consulta, só TST e admin gravam, e o cadastro do checklist é só do admin.
+- No grupo **4 · SST**: aba 4.1 **"Vistoria de segurança"** (módulo "Segurança do trabalho", com a permissão "Concluir apontamentos" à parte) e aba 4.2 **"Checklist de equipamentos"**. Dentro delas as regras de gravação não mudaram: quem tem o módulo consulta, só TST e admin gravam, e o cadastro do checklist é só do admin.
 - Em Apoio: **"Modelo federado"**, **"Arquivos IFC"**, **"Dívidas"** e **"Integrações"**.
 
-Administradores e desenvolvedores veem todos sem liberação. Módulo liberado não muda o papel: quem é Consulta continua só vendo.
+Administradores e desenvolvedores veem todos sem classe. A classe não muda o papel: quem é Consulta continua só vendo, mesmo com o módulo na classe. Os quatro avisos por e-mail (lista de presença, embargo, divergência de nota e empresa sem ligação com o Sienge) não abrem tela e continuam marcados por pessoa.
 
 O **link ou QR do operador** do Checklist de equipamentos continua sem login e não depende de módulo.
 
-Quem já usava o curto prazo e a terminalidade em 08/11/2026 continuou com os dois liberados; o administrador revoga de quem não deve ter. O mesmo valeu em 12/11/2026 (migração 0049): todo não-admin ganhou "Segurança do trabalho" e "Checklist de equipamentos", e quem tinha "Vagões" ganhou o "Quadro de Restrições". Usuário cadastrado depois começa sem nenhum módulo, inclusive esses: o administrador libera.
+Quem já usava o curto prazo e a terminalidade em 08/11/2026 continuou com os dois liberados. O mesmo valeu em 12/11/2026 (migração 0049): todo não-admin ganhou "Segurança do trabalho" e "Checklist de equipamentos", e quem tinha "Vagões" ganhou o "Quadro de Restrições". Na troca para as classes (20/12/2026) ninguém ganhou nem perdeu acesso: quem batia exatamente com uma classe saiu com ela; os demais ficaram com o **"acesso anterior"** (a lista de módulos que já tinham) até o administrador aplicar uma classe. Quem chega pelo Portal começa sem classe e sem módulo; quem o administrador cadastra já nasce com a classe escolhida.
 
-### O que acontece sem a liberação
+### O que acontece sem o módulo
 
 - O item **não aparece** na lateral nem na faixa de abas do celular; a numeração das abas não muda (é normal ver, por exemplo, só a 0, a 1.3, a 3.1 e a 4.1), e um grupo sem nenhuma aba liberada não aparece.
 - O endereço de uma aba não liberada **redireciona para o Dashboard da obra** (aba 0) da mesma obra, sem mensagem. Até 08/11/2026 o desvio era para o curto prazo.
 - O modo de campo da terminalidade ("/campo/terminalidade") e os PDFs do curto prazo e da terminalidade também recusam quem não tem o módulo.
 - Sem o módulo "Vagões", o botão "Planejamento de vagão" não aparece na aba 1.1.
-- Um pedido feito pela tela a um módulo não liberado responde **"Módulo não liberado para você. Peça a liberação a um administrador."** (até 08/11/2026, "Módulo disponível apenas para desenvolvimento."). Para liberar, fale com um administrador.`,
+- Um pedido feito pela tela a um módulo não liberado responde **"Módulo não liberado para você. Peça a liberação a um administrador."** (até 08/11/2026, "Módulo disponível apenas para desenvolvimento."). Peça a um administrador uma classe que inclua o módulo (ou que ele o marque na sua classe, o que vale para todos dela).`,
   },
   {
     id: 'obras-lista',
@@ -280,7 +281,7 @@ Clique em **"Salvar"** (ou "Cancelar"). Ao salvar, a obra **já fica liberada pa
     id: 'configuracoes-usuarios-acessos',
     title: 'Configurações (admin): usuários, acessos, banco de dados e versões',
     summary:
-      'Tela do administrador: cadastrar usuário sem e-mail, quem aguarda liberação, grade pessoa × obra ou × módulo, papel, TST, excluir perfil, migrações, versões.',
+      'Tela do administrador: cadastrar usuário, quem aguarda liberação, grade pessoa × obra, × classe ou acesso final, lote, papel, TST, excluir, migrações, versões.',
     keywords: [
       'configurações',
       'cadastrar usuário',
@@ -297,10 +298,7 @@ Clique em **"Salvar"** (ou "Cancelar"). Ao salvar, a obra **já fica liberada pa
       'definir papel',
       'mudar papel',
       'marcar como tst',
-      'liberar segurança do trabalho',
-      'liberar checklist de equipamentos',
-      'liberar quadro de restrições',
-      'coluna quadro de restrições',
+      'visão classes',
       'coluna aviso de divergência de nota',
       'excluir usuário',
       'pedidos de acesso',
@@ -316,30 +314,30 @@ Clique em **"Salvar"** (ou "Cancelar"). Ao salvar, a obra **já fica liberada pa
 
 Fica no grupo **"Administração"** da lateral e só aparece para quem tem papel **Admin**; quem não é admin vê "Acesso restrito a administradores."
 
-Blocos: "Usuários e acessos", "Suprimentos", "Macrofluxo padrão", "Banco de dados" e "Versões do sistema". O "Takt por obra" saiu em 20/12/2026. No mesmo grupo da lateral, o link **"Agente de IA"** mostra ao administrador o consumo e os limites da assistente Claudia (outra seção).
+Os blocos são **"Classes de usuário"** (desde 20/12/2026; o que cada classe acessa, na seção das classes de usuário), "Usuários e acessos", "Suprimentos" e "Macrofluxo padrão" (do cronograma de suprimentos), "Banco de dados" e "Versões do sistema" (desde 01/12/2026). O "Takt por obra" saiu em 20/12/2026. No mesmo grupo da lateral, o link **"Agente de IA"** mostra ao administrador o consumo e os limites da assistente Claudia (outra seção).
 
 ## Usuários e acessos
 
 ### Aguardando liberação
 
-Desde 01/12/2026 a entrada é só pelo Portal Inteligência, e os antigos "Pedidos de acesso" da tela de login saíram. Quem o Portal libera e ainda não tinha cadastro entra sozinho, como **Consulta, sem obras e sem módulos**, e não vê nada. O painel **"Aguardando liberação"** só aparece quando há alguém assim (qualquer pessoa sem obra liberada, exceto admin): mostra o nome e o e-mail de cada uma. Libere as obras e os módulos na grade logo abaixo; o filtro "Sem obra liberada" mostra só essas pessoas. Quem não deve usar o Obra 360 se revoga no Portal: excluir o perfil aqui não basta, porque ela entra de novo como Consulta sem obra.
+Desde 01/12/2026 a entrada é só pelo Portal Inteligência, e os antigos "Pedidos de acesso" da tela de login saíram. Quem o Portal libera e ainda não tinha cadastro entra sozinho, como **Consulta, sem obras e sem classe**, e não vê nada. O painel **"Aguardando liberação"** só aparece quando há alguém assim (quem não é admin e ainda não tem obra liberada ou classe de usuário): mostra o nome e o e-mail de cada uma. Libere as obras (visão "Obras") e dê a classe (visão "Classes") na grade logo abaixo; os filtros "Sem obra liberada" e "Sem classe" mostram essas pessoas. Quem não deve usar o Obra 360 se revoga no Portal: excluir o perfil aqui não basta, porque ela entra de novo como Consulta sem obra.
 
 ### Cadastrar usuário
 
-Serve para a pessoa já chegar com papel e obras, sem passar por "Aguardando liberação". Informe o **"E-mail"** (@atrincorporadora.com.br ou @taktengenharia.com.br; para um e-mail de fora, como um Gmail de empreiteiro, marque a confirmação de **conta externa** que aparece), o **"Nome (opcional)"** (vazio, vale o começo do e-mail) e o **"Papel"** (Consulta, TST, Planejador, Gestor ou Admin), e clique em **"Cadastrar"**. O usuário novo começa sem obras e sem módulos, inclusive curto prazo, terminalidade, segurança do trabalho, checklist de equipamentos e Quadro de Restrições: libere o que ele precisa na grade. Para um TST, libere também os módulos "Segurança do trabalho" e "Checklist de equipamentos": sem eles, as abas 4.1 e 4.2 não aparecem para ele. **Nenhum e-mail é enviado**: avise a pessoa para entrar pelo Portal Inteligência com esse e-mail; o Obra 360 precisa estar liberado para ela no Portal. Se ela já usa outro sistema da empresa com a mesma conta, a conta é reaproveitada. Desde 01/12/2026, se essa conta reaproveitada foi criada fora do Obra 360 e o Portal não tem como confirmar a origem dela, o perfil é criado, mas aparece o aviso **"[e-mail] cadastrado, mas ainda não entra."**, que fica na tela até você fechar: o Portal recusaria a entrada como "conta não verificada", e só o Thiago (AIRON Labs), que administra o Portal, libera essa conta. Mande a ele o e-mail da pessoa.
+Serve para a pessoa já chegar com papel e classe, sem passar por "Aguardando liberação". Informe o **"E-mail"** (@atrincorporadora.com.br ou @taktengenharia.com.br; para um e-mail de fora, como um Gmail de empreiteiro, marque a confirmação de **conta externa** que aparece), o **"Nome (opcional)"** (vazio, vale o começo do e-mail), o **"Papel"** (Consulta, TST, Planejador, Gestor ou Admin) e, desde 20/12/2026, **ao menos uma classe de usuário** (para Admin não é pedida), e clique em **"Cadastrar"**. O usuário novo começa sem obras e com os módulos das classes escolhidas: libere as obras na grade. Para um TST, escolha uma classe com "Segurança do trabalho" e "Checklist de equipamentos": sem eles, as abas 4.1 e 4.2 não aparecem para ele. **Nenhum e-mail é enviado**: avise a pessoa para entrar pelo Portal Inteligência com esse e-mail; o Obra 360 precisa estar liberado para ela no Portal. Se ela já usa outro sistema da empresa com a mesma conta, a conta é reaproveitada. Desde 01/12/2026, se essa conta reaproveitada foi criada fora do Obra 360 e o Portal não tem como confirmar a origem dela, o perfil é criado, mas aparece o aviso **"[e-mail] cadastrado, mas ainda não entra."**, que fica na tela até você fechar: o Portal recusaria a entrada como "conta não verificada", e só o Thiago (AIRON Labs), que administra o Portal, libera essa conta. Mande a ele o e-mail da pessoa.
 
-Mensagens: "Só contas @... podem ser cadastradas." (domínio errado), "Usuário já cadastrado. Altere o papel e as obras na lista abaixo." e "[e-mail] cadastrado, mas ainda não entra." (conta reaproveitada que o Portal recusaria; chame o Thiago).
+Mensagens: "Só contas @... podem ser cadastradas." (domínio errado), "Escolha ao menos uma classe para a pessoa." (faltou a classe), "Usuário já cadastrado. Altere o papel e as obras na lista abaixo." e "[e-mail] cadastrado, mas ainda não entra." (conta reaproveitada que o Portal recusaria; chame o Thiago).
 
 ### A grade de acessos
 
 Uma linha por pessoa (nome, e-mail e, na sua, o selo "você") e uma coluna por obra, com código, nome e quantos dos listados têm aquela obra. Célula marcada é obra liberada: **clique para liberar ou revogar; vale na hora, sem botão de salvar.** Quem não tem a obra não a vê na lista de obras; quem não tem nenhuma recebe "Sem obra liberada" na linha. Se o servidor recusar, o aviso "Não foi possível salvar." explica e a célula volta.
 
-- **"Obras" / "Módulos"** troca as colunas. Em "Módulos", cada célula libera ou bloqueia um módulo liberado por pessoa: longo prazo, vagões, médio prazo, curto prazo, Quadro de Restrições, terminalidade, histograma, controle de produtividade, Diário de Obra (desde 24/11/2026), Estoque (desde 30/11/2026), Suprimentos (desde 09/12/2026, com o nome Compras até 15/12), segurança do trabalho, checklist de equipamentos, modelo federado, arquivos IFC, dívidas e integrações (as colunas "Curto prazo" e "Terminalidade" existem desde 08/11/2026; "Quadro de Restrições", "Segurança do trabalho" e "Checklist de equipamentos", desde 12/11/2026). Os abertos a todos não viram coluna: são só o Dashboard da obra e as Configurações da obra. Nas linhas de administradores as células ficam em cinza, sem clique, porque admin vê tudo. Ao lado de "Segurança do trabalho" há, desde 15/11/2026, a coluna **"Concluir apontamentos"**: não é uma tela, é uma liberação dentro da Vistoria de segurança (aba 4.1), para obra sem TST o tempo todo. Quem a tem finaliza os apontamentos em aberto, com a foto da correção, sem virar TST (não lança, não edita, não reabre e não exclui). Ela só tem efeito junto com o módulo "Segurança do trabalho" e a obra liberada, só o administrador marca, e também entra no lote. Ao lado de "Checklist de equipamentos" há, desde 01/12/2026, a coluna **"Aviso de embargo"**, que também não é uma tela: é para o engenheiro da obra, que passa a receber, junto com os TSTs da obra, o e-mail de embargo do equipamento quando um item do checklist é apontado como não conforme em 3 inspeções seguidas (vale nas obras liberadas para a pessoa; só o administrador marca, e também entra no lote). Ao lado de "Estoque" há, desde 07/12/2026, a coluna **"Aviso de divergência de nota"**, também sem tela: quem a tem recebe, nas obras liberadas, o e-mail de "Avisar o Suprimentos" quando a nota da entrada de nota (aba 3.5) não bate com o pedido de compra (o Suprimentos e o engenheiro da obra; só o admin marca, e entra no lote).
-- **Várias pessoas de uma vez (liberação em lote):** marque a caixa ao lado do nome de cada pessoa. A caixa do cabeçalho "Usuário" marca todos os listados (com filtro, só os filtrados), e Shift+clique marca o intervalo entre duas caixas. Aparece uma barra com "N usuários selecionados" e dois campos, "Obras" e "Módulos", em qualquer visão da grade: escolha as obras, os módulos ou os dois no mesmo lote (ou "Todas"/"Todos"), e clique em **"Liberar para N pessoas"** ou **"Revogar de N pessoas"**. O número conta só quem muda de fato; quem já tem (ou já não tem) fica como está. Revogar pede confirmação; liberar vale na hora. A seleção continua ao pesquisar e filtrar, então dá para montar a turma pesquisando nome a nome; quem saiu da lista continua marcado e entra no lote, e a barra avisa ("N estão fora da lista atual e também entram"). Nos módulos, admins ficam de fora, porque já veem tudo; se o lote também levar obras, para eles só as obras mudam. "Limpar seleção" desmarca todos. Papel e exclusão continuam linha a linha.
-- **"Pesquisar nome ou e-mail"**: cada palavra digitada precisa aparecer, sem diferença de acento. Filtros **"Todos os papéis"** e **"Todas as obras"** (com "Sem obra liberada" e "Com acesso a [obra]"); "Limpar filtros" desfaz. O contador diz "N de M usuários".
+- **"Obras" / "Classes" / "Acesso final"** troca as colunas (até 20/12/2026 eram "Obras" / "Módulos"). Em **"Classes"**, uma coluna por classe de usuário: clique para dar ou tirar a classe da pessoa (vale na hora; a última classe de alguém não sai com um clique). As quatro últimas colunas da visão Classes são os **avisos por e-mail**, que não abrem tela e continuam por pessoa: **"Aviso da lista de presença"** (histograma), **"Aviso de embargo"** (o engenheiro da obra recebe, com os TSTs, o e-mail da 3ª não conformidade seguida no checklist), **"Aviso de divergência de nota"** (a nota da entrada de nota, aba 3.5, não bate com o pedido de compra) e **"Aviso de empresa sem ligação com o Sienge"** (Diário de Obra). Valem nas obras liberadas para a pessoa e, para o admin, só se marcados. **"Acesso final"** é só para conferir: a grade de módulos de antes (longo prazo, vagões, médio prazo, curto prazo, Quadro de Restrições, Controle de custos, terminalidade, histograma, controle de produtividade, Diário de Obra, Estoque, Suprimentos (desde 09/12/2026, com o nome Compras até 15/12), segurança do trabalho, Concluir apontamentos, checklist de equipamentos, modelo federado, arquivos IFC, dívidas e integrações), com o que a pessoa abre de fato e de qual classe veio cada marca; a do acesso anterior aparece em âmbar. Os abertos a todos não viram coluna: são só o Dashboard da obra e as Configurações da obra. O quadro das classes, o "acesso anterior" e a sugestão de classe estão na seção das classes de usuário.
+- **Várias pessoas de uma vez (liberação em lote):** marque a caixa ao lado do nome de cada pessoa. A caixa do cabeçalho "Usuário" marca todos os listados (com filtro, só os filtrados), e Shift+clique marca o intervalo entre duas caixas. Aparece uma barra com "N usuários selecionados" e três campos, **"Obras"**, **"Classes"** e **"Avisos"** (até 20/12/2026, "Obras" e "Módulos"), em qualquer visão da grade: escolha o que for no mesmo lote, e clique em **"Liberar para N pessoas"** ou **"Revogar de N pessoas"**. O número conta só quem muda de fato; quem já tem (ou já não tem) fica como está, e Revogar **nunca tira a única classe** de alguém. Revogar pede confirmação; liberar vale na hora. A seleção continua ao pesquisar e filtrar, então dá para montar a turma pesquisando nome a nome; quem saiu da lista continua marcado e entra no lote, e a barra avisa ("N estão fora da lista atual e também entram"). Admin não precisa de classe; os avisos valem para ele se marcados. "Limpar seleção" desmarca todos. Papel e exclusão continuam linha a linha.
+- **"Pesquisar nome ou e-mail"**: cada palavra digitada precisa aparecer, sem diferença de acento. Filtros **"Todos os papéis"**, **"Todas as obras"** (com "Sem obra liberada" e "Com acesso a [obra]") e **"Todas as classes"** (uma classe, "Sem classe" ou "Acesso anterior (a conferir)"); "Limpar filtros" desfaz. O contador diz "N de M usuários".
 - Clique em **"Usuário"** ou **"Papel"** no cabeçalho para ordenar; de novo, inverte.
-- **"Papel"**: a lista troca o papel assim que você escolhe outro: Consulta, TST, Planejador, Gestor ou Admin. O **TST** (técnico de segurança do trabalho) lança e finaliza apontamentos na aba 4.1, Vistoria de segurança (antiga aba 6), e grava as inspeções da aba 4.2, Checklist de equipamentos, nas obras liberadas para a pessoa, e consulta o resto do sistema; ao escolher, aparece "[nome] agora é TST.". **O papel não libera as abas:** desde 12/11/2026, ao marcar alguém como TST, libere também, na visão "Módulos", as colunas "Segurança do trabalho" e "Checklist de equipamentos". O Admin também lança na aba 4.1. Na sua própria linha fica travado ("Ninguém tira o próprio acesso de administrador."). Quem estava com a aba 4.1 aberta precisa recarregá-la (no celular, atualizar a obra no modo de campo).
-- **Excluir**: a lixeira no fim da linha, depois de confirmar "Excluir [nome]?". A pessoa perde o perfil no Obra 360 (papel, obras e módulos); **a conta e o acesso aos outros sistemas da ATR continuam**. Se o Obra 360 continuar liberado para ela no Portal, ela volta a entrar como Consulta, sem obra: para tirar o acesso de vez, revogue também no Portal. Não aparece na sua própria linha.
+- **"Papel"**: a lista troca o papel assim que você escolhe outro: Consulta, TST, Planejador, Gestor ou Admin. O **TST** (técnico de segurança do trabalho) lança e finaliza apontamentos na aba 4.1, Vistoria de segurança (antiga aba 6), e grava as inspeções da aba 4.2, Checklist de equipamentos, nas obras liberadas para a pessoa, e consulta o resto do sistema; ao escolher, aparece "[nome] agora é TST.". **O papel não libera as abas:** ao marcar alguém como TST, dê também, na visão "Classes", uma classe com "Segurança do trabalho" e "Checklist de equipamentos" (a classe "Segurança do trabalho" tem os dois). O Admin também lança na aba 4.1. Na sua própria linha fica travado ("Ninguém tira o próprio acesso de administrador."). Quem estava com a aba 4.1 aberta precisa recarregá-la (no celular, atualizar a obra no modo de campo).
+- **Excluir**: a lixeira no fim da linha, depois de confirmar "Excluir [nome]?". A pessoa perde o perfil no Obra 360 (papel, obras, classes e avisos); **a conta e o acesso aos outros sistemas da ATR continuam**. Se o Obra 360 continuar liberado para ela no Portal, ela volta a entrar como Consulta, sem obra: para tirar o acesso de vez, revogue também no Portal. Não aparece na sua própria linha.
 
 ## Banco de dados
 
@@ -348,6 +346,71 @@ Mostra "N de M migrações aplicadas · verificado em ..." e uma tabela com "Sit
 ## Versões do sistema
 
 Desde 01/12/2026. Lista cada publicação do Obra 360, da mais nova para a mais antiga: "Versão", "Data", "Tipo" ("Evolução", "Funcionalidade nova" ou "Correção e melhoria"), "O que mudou" e "Commit". A primeira linha, marcada **"Em uso"**, é a versão que está rodando, a mesma da lateral. O número segue **V A.B.C**: A muda em evoluções grandes (como troca de domínio ou de servidor), B em funcionalidade nova e C em correções e pequenas melhorias; ao subir um número, os da direita voltam a 1 (V3.3.2 → V3.4.1 → V4.1.1). Quem publica anota a versão; a tela só mostra.`,
+  },
+  {
+    id: 'configuracoes-classes-usuario',
+    title: 'Classes de usuário: o que cada classe acessa e as classes de cada pessoa',
+    summary:
+      'Quadro "Classes de usuário" (módulos por classe, salvar, criar, duplicar, excluir), visões Classes e Acesso final, acesso anterior e sugestão.',
+    keywords: [
+      'classe de usuário',
+      'classes de usuário',
+      'nova classe',
+      'duplicar classe',
+      'excluir classe',
+      'renomear classe',
+      'dar classe',
+      'tirar classe',
+      'trocar a classe',
+      'acesso final',
+      'acesso anterior',
+      'sem classe',
+      'sugestão de classe',
+      'salvar alterações',
+      'liberar módulo',
+      'liberar segurança do trabalho',
+      'liberar checklist de equipamentos',
+      'liberar quadro de restrições',
+    ],
+    screen: 'configuracoes-gerais',
+    body: `## Classes de usuário (desde 20/12/2026)
+
+Desde 20/12/2026 o acesso aos módulos não se libera mais pessoa a pessoa. Uma **classe de usuário** é um conjunto de módulos e permissões definido uma vez (por exemplo, "Engenharia da obra" ou "Segurança do trabalho"). O administrador dá a cada pessoa **ao menos uma classe**, e ela abre o que estiver marcado nas classes dela; com duas classes ou mais, recebe a **soma**. Só administradores veem e mudam as classes, em **Configurações**.
+
+Continuam **por pessoa**, fora das classes:
+
+- o **papel** (Consulta, TST, Planejador, Gestor ou Admin): a classe diz quais telas a pessoa abre; o papel, se ela edita;
+- as **obras** (visão "Obras" da grade): a classe vale em todas as obras liberadas para a pessoa;
+- os quatro **avisos por e-mail** ("Aviso da lista de presença", "Aviso de embargo", "Aviso de divergência de nota" e "Aviso de empresa sem ligação com o Sienge"): dizem quem recebe e-mail na obra, não o que a pessoa abre.
+
+O **administrador** vê todos os módulos e não precisa de classe; os avisos valem para ele só se marcados.
+
+## O quadro "Classes de usuário"
+
+Cada **coluna é uma classe** (com quantas pessoas a têm) e cada **linha, um módulo do menu**, mais as permissões que não são tela, como "Concluir apontamentos". O Dashboard da obra e as Configurações da obra continuam abertos a todos e não entram.
+
+- **Marcar ou desmarcar**: clique na célula. A marca fica **pendente** (tracejada) até **"Salvar alterações"**; "Descartar" desfaz. Antes de salvar, a barra diz quem ganha e quem perde cada módulo, descontando quem continua com ele por outra classe. Salvo, vale na hora para todos da classe.
+- **Clique no nome da classe** para renomear, mudar a descrição, **duplicar** ou **excluir**. O nome tem até 60 caracteres e não repete outro ("Já existe uma classe com esse nome."); a descrição, até 240.
+- **Excluir** só quando ninguém tem a classe. Com membros, o aviso diz quantos são ("N pessoas ainda têm esta classe. Troque a classe delas antes de excluir."), e o filtro de classe da grade mostra quem.
+- **"+ Nova classe"** cria outra; **"Duplicar classe"** cria uma cópia com as mesmas marcas, para ajustar.
+
+Vieram 8 classes prontas, tiradas das liberações de 20/12/2026, que podem ser renomeadas e ajustadas: **Engenharia da obra**, **Coordenação de obras**, **Planejamento corporativo**, **Suprimentos**, **Administrativo de obra**, **Segurança do trabalho** (vistoria e checklist), **Diretoria** e **Concluir apontamentos**. Esta última é **complementar**: só tem a permissão de finalizar apontamentos de segurança com a foto da correção, sem ser TST, e se soma à classe principal (vale junto com o módulo "Segurança do trabalho"). Não existe um módulo a mais marcado só numa pessoa: caso fora do padrão vira classe complementar.
+
+## Na grade de usuários
+
+- **Visão "Classes"**: uma coluna por classe; clique na célula para **dar ou tirar a classe** da pessoa (vale na hora). **A última classe de alguém não sai com um clique** ("Toda pessoa precisa de ao menos uma classe. Dê outra classe antes de retirar esta."): para trocar, dê a nova e depois retire a antiga; para cortar todo o acesso, retire as obras ou exclua o usuário. Nas linhas de admin as células de classe ficam em cinza, sem clique. As quatro últimas colunas são os avisos por e-mail, marcados pessoa a pessoa, também na linha do admin.
+- **Visão "Acesso final"**: só leitura. É a grade de módulos de antes, com o que a pessoa abre de fato e, em cada marca, de qual classe ela veio; a marca do acesso anterior aparece em âmbar.
+- **Lote**: a barra de seleção tem "Obras", "Classes" e "Avisos". Liberar e Revogar contam só quem muda, e a revogação nunca tira a única classe de alguém (essa pessoa fica como está).
+- **"Cadastrar usuário"** pede o papel e ao menos uma classe ("Escolha ao menos uma classe para a pessoa."); para Admin, a classe não é pedida.
+
+### Sem classe e acesso anterior
+
+- **"Sem classe"**: quem entrou pelo Portal e ainda não recebeu classe. Não abre módulo nenhum e aparece em "Aguardando liberação" até ter obra e classe.
+- **"Acesso anterior"**: quem não recebeu classe na troca de 20/12/2026 e ficou com a lista de módulos que tinha, sem perder nada. Esse acesso não se edita por célula. Ao lado vem uma **sugestão** de classe, com o que a pessoa ganharia, e o botão **"Aplicar"**, que troca o acesso anterior pela classe sugerida; também dá para escolher outra classe, uma pessoa por vez ou em lote. O filtro "Acesso anterior (a conferir)" mostra quem falta.
+
+Na troca ninguém ganhou nem perdeu acesso: quem batia exatamente com uma classe (ou com uma classe mais a complementar) saiu com ela; os demais ficaram com o acesso anterior.
+
+A Claudia não cria, não muda nem dá classes: isso fica com o administrador, nesta tela.`,
   },
   {
     id: 'obra-configuracoes-equipes',

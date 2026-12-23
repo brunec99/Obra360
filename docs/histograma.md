@@ -411,7 +411,7 @@ não foi mexida, porque o pedido foi só do histograma.
 4. **Semana e mês mostram a média por dia útil lançado.** Sábado e domingo têm equipe reduzida e ficam
    fora da média; se o período só tiver fim de semana, valem os dias que houver. No grão "dia" o valor é a
    soma do dia.
-5. **Acesso:** módulo liberado por pessoa (`histograma` em `RESTRICTED_SECTIONS`). Quem tem o módulo e a
+5. **Acesso:** módulo liberado por pessoa (`histograma` em `RESTRICTED_SECTIONS`; desde 20/12/2026, pelas [classes de usuário](classes-usuario.md)). Quem tem o módulo e a
    obra lança, edita e exclui; o papel consulta só visualiza (`canWriteHeadcount`).
 6. **Fora do snapshot do planejamento**, como a terminalidade e a segurança: rotas próprias em
    `/api/histograma`. Uma obra de dois anos passa de dez mil linhas, então o POST devolve só o que mudou

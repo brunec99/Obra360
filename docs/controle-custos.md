@@ -35,7 +35,7 @@ com elas.
    tempo.
 6. **Ciclo semanal.** Toda segunda-feira às 7h (Brasília) o sistema lê o Sienge, grava a foto da semana e manda o
    resumo por e-mail. A tela avisa quando a última medição fechada tem mais de 7 dias.
-7. **Acesso.** Liberado por pessoa, como o Estoque. No Tauá: Gabriel (Takt), Antoni, Gustavo e Alice.
+7. **Acesso.** Liberado por pessoa, como o Estoque (desde 20/12/2026, pelas [classes de usuário](classes-usuario.md)). No Tauá: Gabriel (Takt), Antoni, Gustavo e Alice.
 8. **Detalhe.** O clique no pacote abre os itens do orçamento e os documentos do Sienge que somam o realizado e o
    comprometido.
 9. **Blocos fora dos pacotes.**

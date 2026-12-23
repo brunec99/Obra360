@@ -614,7 +614,7 @@ Obra 360 quando o sinal volta. Subir para o Obra 360 não é enviar ao Sienge.
 7. **Foto sem local, ou com local ainda não ligado ao local do Sienge, não entra no Relatório Fotográfico
    do Sienge**: sobe como anexo comum. A tela avisa antes do envio.
 8. **Acesso:** módulo liberado por pessoa (`diario` em `RESTRICTED_SECTIONS`; o admin marca em
-   Configurações → Usuários → Módulos). Quem tem o módulo e a obra preenche e envia; o papel consulta só
+   Configurações → Usuários → Módulos; desde 20/12/2026, pelas [classes de usuário](classes-usuario.md)). Quem tem o módulo e a obra preenche e envia; o papel consulta só
    lê (`canWriteDailyReport`); só o admin exclui do Sienge e reabre (`canAdminDailyReport`) e liga empresa
    a tipo de equipe.
 9. **Ligações.** A obra precisa estar ligada ao empreendimento em Configurações da obra ("Orçamento do

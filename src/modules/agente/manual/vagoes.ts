@@ -69,7 +69,7 @@ A marca **"Takt vencido"** no detalhe (e "Atrasado" na coluna "Prazo" da lista) 
 
 ### Quem vê esta tela
 
-O Planejamento de vagão é um módulo liberado por pessoa: aparece para administradores, para quem desenvolve o sistema e para quem recebeu o módulo "Vagões" liberado pelo administrador em Configurações → Usuários → Módulos. Desde 12/11/2026 essa liberação **não vale mais para o Quadro de Restrições**, que tem módulo próprio. Quem não tem o módulo não vê o botão "Planejamento de vagão" na aba 1.1 e, abrindo o endereço, é levado ao Dashboard da obra (aba 0). O perfil Consulta vê tudo, mas não tem nenhum botão de ação; planejador, gestor e admin registram. Algumas ações exigem gestor ou admin, indicadas nas seções seguintes.`,
+O Planejamento de vagão é um módulo liberado por pessoa: aparece para administradores, para quem desenvolve o sistema e para quem tem o módulo "Vagões" numa das suas classes de usuário (Configurações → Classes de usuário). Desde 12/11/2026 essa liberação **não vale mais para o Quadro de Restrições**, que tem módulo próprio. Quem não tem o módulo não vê o botão "Planejamento de vagão" na aba 1.1 e, abrindo o endereço, é levado ao Dashboard da obra (aba 0). O perfil Consulta vê tudo, mas não tem nenhum botão de ação; planejador, gestor e admin registram. Algumas ações exigem gestor ou admin, indicadas nas seções seguintes.`,
   },
   {
     id: 'vagoes-lista',
@@ -445,7 +445,7 @@ Só quem criou o card ou um administrador exclui. Para tirar um card do caminho 
 
 ## Quem vê
 
-Desde 12/11/2026 o Quadro de Restrições é um **módulo próprio**, liberado por pessoa pelo administrador (Configurações → Usuários → Módulos, coluna "Quadro de Restrições"); antes vinha junto com o módulo "Vagões". Quem tinha "Vagões" nessa data ganhou o quadro (migração 0049); usuário novo começa sem. Administradores e quem desenvolve o sistema veem sem liberação. Sem o módulo, o item 1.4 não aparece no menu e o endereço leva ao Dashboard da obra. Os botões "Criar pendência" do médio e do longo prazo só aparecem para quem tem o Quadro de Restrições liberado.`,
+Desde 12/11/2026 o Quadro de Restrições é um **módulo próprio**, liberado pela classe de usuário (Configurações → Classes de usuário, linha "Quadro de Restrições"); antes vinha junto com o módulo "Vagões". Quem tinha "Vagões" nessa data ganhou o quadro (migração 0049); usuário novo começa sem. Administradores e quem desenvolve o sistema veem sem classe. Sem o módulo, o item 1.4 não aparece no menu e o endereço leva ao Dashboard da obra. Os botões "Criar pendência" do médio e do longo prazo só aparecem para quem tem o Quadro de Restrições liberado.`,
   },
   {
     id: 'restricoes-etiqueta-filtro',

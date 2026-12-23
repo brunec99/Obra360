@@ -1070,7 +1070,7 @@ async function supplyTool(args: Record<string, unknown>, ctx: GlobalToolContext)
   if (!loaded.ok) return failure('Não foi possível ler o cronograma de suprimentos agora. Tente de novo em instantes.');
   if (!loaded.value)
     return failure(
-      'A aba Suprimentos (cronograma de suprimentos) não está liberada para esta pessoa: um administrador libera o módulo Suprimentos em Configurações, na grade de usuários.',
+      'A aba Suprimentos (cronograma de suprimentos) não está liberada para esta pessoa: um administrador dá a ela uma classe de usuário com o módulo Suprimentos, em Configurações.',
     );
   if (!loaded.value.available) return failure(loaded.value.message);
   const names = Object.fromEntries(ctx.works.map(w => [w.id, w.name]));

@@ -573,6 +573,19 @@ Fase 1 da central de compras (proposta da Giovanna / Suprimentos de 08/12/2026, 
 
 **Pendências.** Uso real logado: perguntar "o que o Suprimentos precisa comprar nos próximos 30 dias?" e conferir com a aba Compras; pedir uma restrição MAT ligada a um serviço com pacote e ver o chip do pacote no card criado. Quando houver obra com pacotes ligados de verdade, conferir os avisos de "sem pacote ligado" contra "Ligar serviços".
 
+## Manual e respostas: classes de usuário (20/12/2026)
+
+Com as [classes de usuário](classes-usuario.md) (regra 15: o manual e as respostas sobre liberação falam de classes; a Claudia não muda classes), o manual mudou junto. Código sem commit, não publicado.
+
+- Seção nova `configuracoes-classes-usuario` (tela `configuracoes-gerais`): o que é uma classe, o que continua por pessoa (papel, obras, avisos), o quadro "Classes de usuário" (pendente até "Salvar alterações", impacto, renomear, duplicar, excluir só sem membros, "+ Nova classe"), as 8 classes semeadas, as visões "Classes" e "Acesso final", a última classe que não sai, "Sem classe", "Acesso anterior" com "Aplicar", lote, cadastro com classe e a frase de que a Claudia não mexe em classes.
+- `acesso-perfis-modulos`: "Módulos: abertos a todos e liberados pela classe de usuário"; tabela dos papéis, TST e "Concluir apontamentos" pela classe; a troca sem ganho nem perda e o "acesso anterior".
+- `configuracoes-usuarios-acessos`: blocos da tela, "Aguardando liberação" sem obra ou sem classe, cadastro com classe (e a recusa "Escolha ao menos uma classe para a pessoa."), visões "Obras" / "Classes" / "Acesso final" com os quatro avisos, lote com Obras, Classes e Avisos, filtro de classe. O módulo "Suprimentos (desde 09/12/2026, com o nome Compras até 15/12)" e o "Aviso de divergência de nota", que `tests/agent-manual.test.ts` confere, continuam no texto.
+- `acesso-entrar-sair` e `acesso-erros-pedido`: primeiro acesso sem obra e sem classe; o "Módulo não liberado para você." explicado como módulo fora das classes da pessoa (a frase da recusa, `RESTRICTED_MODULE_MESSAGE`, não mudou).
+- Nas telas (`agente`, `apoio-bim`, `checklist`, `curto-prazo`, `custos`, `dashboard`, `dashboard-geral`, `diario`, `estoque`, `geral`, `histograma`, `longo-prazo`, `medio-prazo`, `produtividade`, `seguranca`, `suprimentos`, `terminalidade`, `vagoes`): "liberado por pessoa em Configurações → Usuários → Módulos" virou "liberado pela classe de usuário (Configurações → Classes de usuário)", e os avisos por e-mail apontam para a visão "Classes".
+- Recusas das ferramentas: `agent-global-tools.ts` (cronograma de suprimentos) e `agent-restriction-tools.ts` (Quadro de Restrições) agora dizem que um administrador dá à pessoa uma classe de usuário com o módulo.
+
+**Validação (20/12/2026).** `node --import tsx --test tests/agent*.test.ts tests/app-version.test.ts` verde (184 testes). Tetos do manual respeitados: a maior seção mexida ficou com 8.973 caracteres (`checklist-equipamentos`, teto 9.000) e o índice com 24.935 (teto 25.000, sem folga para outra seção sem enxugar resumos). Não houve pergunta real à Claudia.
+
 ## Próximas etapas
 
 - **Ferramentas de detalhe dos controles** (levantamento de 23/11/2026): ferramentas próprias para a lista de cards do Quadro de Restrições, o histograma por dia e por função, as inspeções do checklist e as tarefas da legalização; `listar_tarefas_mes` com escolha do cronograma do mês; leitura da aba Acessos.

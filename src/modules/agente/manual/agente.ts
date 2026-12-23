@@ -158,7 +158,7 @@ De qualquer tela da obra — curto, médio ou longo prazo — conte o que está 
 - **Etiqueta (desde 01/12/2026).** Toda restrição precisa de uma: **MAT** (material), **MO** (mão de obra), **SST** (segurança do trabalho) ou **Método** (projeto, definição, sequência, procedimento). Ela escolhe pelo que você contou quando é evidente ("falta de bloco" é MAT) e, se não for, pergunta antes de propor. Cada linha da proposta começa com a etiqueta ("[MAT] Comprar bloco cerâmico…"); item sem etiqueta fica de fora, com o motivo. Para listar, ela também filtra o quadro por etiqueta ("quais restrições de SST estão abertas?").
 - **Responsável e tempo de execução.** O responsável é quem você indicar (precisa ter acesso à obra); sem indicar, é você. O tempo de execução em dias úteis é opcional (sem ele, 0).
 - O cartão vem com o chip **"Restrição"** e o título "Criar N restrições no Quadro de Restrições", até 20 por proposta. Ao **Aplicar**, os cards nascem na coluna "A fazer", com a linha "criou a pendência" no histórico e o e-mail ao responsável, como no botão "Nova restrição". Para desfazer, exclua o card no quadro (quem criou ou um admin).
-- Precisa ter o **Quadro de Restrições liberado** para você (grade de usuários em Configurações). Quem tem perfil de consulta também aplica esta proposta, como no quadro. Ela **não** move, edita, conclui nem comenta cards: isso é na aba 1.4.
+- Precisa ter o **Quadro de Restrições liberado** para você (pela sua classe de usuário, em Configurações). Quem tem perfil de consulta também aplica esta proposta, como no quadro. Ela **não** move, edita, conclui nem comenta cards: isso é na aba 1.4.
 
 ## O cartão da proposta
 

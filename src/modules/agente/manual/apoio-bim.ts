@@ -41,7 +41,7 @@ O sistema trata o IFC como uma base de dados, não como um desenho. No envio, o 
 Cada envio empilha uma versão nova (v1, v2, v3…). A mais recente é a "versão atual"; as anteriores ficam como "histórico", disponíveis no quantitativo, no visualizador e no federado. Nenhuma versão é substituída ou excluída, e não existe botão para apagar modelo ou versão. Para corrigir um nome, use "Renomear"; para corrigir um arquivo, envie uma versão nova.
 
 ## Quem vê e quem pode
-- É um módulo liberado por pessoa: o item "Arquivos IFC" só aparece na lateral para administradores, desenvolvedores e pessoas com o módulo liberado. O administrador libera por pessoa em "Configurações" (fora da obra), na grade de usuários, visão "Módulos", clicando na célula. Sem liberação, o item não aparece e o endereço digitado leva ao Dashboard da obra (aba 0).
+- É um módulo liberado pela classe de usuário: o item "Arquivos IFC" só aparece na lateral para administradores, desenvolvedores e pessoas com o módulo numa das suas classes. O administrador marca o módulo na classe, em "Configurações" (fora da obra), no quadro "Classes de usuário", ou dá à pessoa uma classe que o inclua. Sem o módulo, o item não aparece e o endereço digitado leva ao Dashboard da obra (aba 0).
 - Dentro do módulo, o perfil de consulta vê os modelos, usa o quantitativo e o visualizador e baixa o arquivo guardado, mas não vê "Cadastrar modelo", "Renomear" nem "Enviar nova versão". Planejador, gestor e administrador fazem tudo isso, sempre só nas obras liberadas para eles.`,
   },
   {
@@ -373,7 +373,7 @@ A tela "Modelo federado" reúne versões de vários modelos IFC da obra (arquite
 Nas obras que têm modelos no Orçamento 4D, a tela abre na fonte "Modelos do Orçamento 4D" (seção "federacao-orcamento-4d"). O que esta seção descreve é a fonte "Arquivos IFC do Obra 360": clique nesse botão, logo abaixo do título, para chegar a ela.
 
 ## Quem vê e quem pode
-Módulo liberado por pessoa: aparece para administradores, desenvolvedores e pessoas com "Modelo federado" liberado em "Configurações" (liberação separada da de "Arquivos IFC"); sem liberação, o endereço leva ao Dashboard da obra (aba 0). O perfil de consulta monta, carrega e explora o conjunto e abre composições salvas, mas não salva: no lugar do formulário aparece "Seu perfil permite consultar e explorar as composições salvas.". Planejador, gestor e administrador salvam.
+Módulo liberado pela classe de usuário: aparece para administradores, desenvolvedores e pessoas com "Modelo federado" numa das suas classes, em "Configurações" (marca separada da de "Arquivos IFC"); sem o módulo, o endereço leva ao Dashboard da obra (aba 0). O perfil de consulta monta, carrega e explora o conjunto e abre composições salvas, mas não salva: no lugar do formulário aparece "Seu perfil permite consultar e explorar as composições salvas.". Planejador, gestor e administrador salvam.
 
 ## Montar o conjunto
 - O painel "Modelos do conjunto" lista os modelos da obra, com o contador "incluídos/total". Ao abrir a tela, todo modelo que tem versão já vem marcado na versão mais recente.

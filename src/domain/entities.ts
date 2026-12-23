@@ -356,6 +356,10 @@ export interface User extends RecordBase {
   /** Módulos em desenvolvimento liberados pelo admin para a pessoa (seções da obra, como
    * "medio-prazo"), sem torná-la admin nem desenvolvedora. Os abertos a todos não entram aqui. */
   modules?: string[];
+  /** Classes de usuário da pessoa (migração 0083, `profiles.class_ids`, 20/12/2026): o que ela acessa é a soma delas,
+   * já gravada em `modules` pelo servidor, mais os avisos marcados nela. Gravado só pela rota `/api/admin/classes`,
+   * fora do `commit_planning`. Ausente = sem classe (com o "acesso anterior" em `modules`, ou sem nada). */
+  classIds?: string[];
   /** Técnico de segurança do trabalho (migração 0040, `profiles.tst`): tipo que se soma ao papel. Só quem
    * é TST lança e finaliza apontamentos na aba 6 (Segurança do trabalho). Ausente = não é TST. */
   tst?: boolean;

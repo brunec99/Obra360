@@ -36,7 +36,7 @@ A aba **"Suprimentos"** do **Dashboard geral** (menu Empreendimentos, fora das o
 
 ## Quem vê
 
-- É o módulo **"Suprimentos"** (o antigo módulo Compras, com as mesmas liberações), liberado por pessoa pelo administrador em Configurações → Usuários → Módulos. Administradores e quem desenvolve o sistema veem sem liberação.
+- É o módulo **"Suprimentos"** (o antigo módulo Compras, com as mesmas liberações), liberado pela classe de usuário: o administrador o marca na classe (Configurações → Classes de usuário) ou dá à pessoa uma classe que o inclua, como a "Suprimentos". Administradores e quem desenvolve o sistema veem sem classe.
 - A aba lista as **obras ativas liberadas** à pessoa. Entram no cronograma só as obras com **pelo menos um serviço da Linha de Balanço ligado ao macrofluxo padrão**; as outras aparecem num aviso ("fica fora do cronograma") até alguém fazer o de-para delas.
 - Quem tem o módulo também mantém os cadastros (Configurações › Suprimentos e › Macrofluxo padrão) e registra a etapa de cada contratação. Quem só consulta vê tudo sem alterar.
 

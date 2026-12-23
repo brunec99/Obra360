@@ -54,7 +54,7 @@ As seções abaixo sobre salvamento, exportar e importar valem para o Planejador
 O "?" ao lado da descrição ("Como funciona") explica como as visões se encaixam.
 
 ## Quem vê e quem edita
-- É um módulo liberado por pessoa: a aba só aparece para administradores, para quem desenvolve o sistema e para quem teve o módulo "Longo prazo" liberado pelo admin na tela de usuários das Configurações. Quem não tem acesso é levado ao Dashboard da obra (aba 0); se a aba não aparece no menu, peça a liberação ao administrador.
+- É um módulo liberado pela classe de usuário: a aba só aparece para administradores, para quem desenvolve o sistema e para quem tem o módulo "Longo prazo" numa das suas classes (Configurações → Classes de usuário). Quem não tem acesso é levado ao Dashboard da obra (aba 0); se a aba não aparece no menu, peça ao administrador uma classe que a inclua.
 - Perfil de consulta vê tudo e não altera nada: o Planejador avisa "Seu perfil é de consulta: o plano aparece aqui, mas não pode ser alterado" e mostra só "Linhas de base", "Medições", "Pavimentos" e "Exportar".
 - Planejador, gestor e admin veem também "Novo serviço", "Recalcular", "Gerar vagões" e "Importar", e podem definir linhas de base da obra.
 

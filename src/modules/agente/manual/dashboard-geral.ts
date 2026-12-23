@@ -41,7 +41,7 @@ A lista de obras continua sendo a página inicial do sistema.
 
 - O item e o botão aparecem para quem tem **duas obras ou mais** liberadas (com uma só não há o que comparar), e **sempre** para admin e desenvolvedor.
 - Cada pessoa vê **as mesmas obras da lista de obras**, e nenhuma outra.
-- Os quadros e as colunas seguem os **módulos liberados**, como na aba 0: longo prazo, vagões, médio prazo, curto prazo, terminalidade e segurança do trabalho para quem o admin liberou (curto prazo e terminalidade entraram nessa regra em 08/11/2026 e a segurança do trabalho em 12/11/2026; admin e desenvolvedor veem todos). Módulo que você não pode abrir não aparece nem vira coluna. A segurança aparece para quem tem o módulo "Segurança do trabalho" liberado, como a aba 4.1 (antes de 12/11/2026, para todos com a obra), e não só para TST e admin.
+- Os quadros e as colunas seguem os **módulos liberados**, como na aba 0: longo prazo, vagões, médio prazo, curto prazo, terminalidade e segurança do trabalho para quem os tem pela classe de usuário (curto prazo e terminalidade entraram nessa regra em 08/11/2026 e a segurança do trabalho em 12/11/2026; admin e desenvolvedor veem todos). Módulo que você não pode abrir não aparece nem vira coluna. A segurança aparece para quem tem o módulo "Segurança do trabalho" liberado, como a aba 4.1 (antes de 12/11/2026, para todos com a obra), e não só para TST e admin.
 - O papel "Consulta" também vê a página e gera o PDF, como nas outras telas de leitura.
 
 ## A página, de cima para baixo
@@ -584,7 +584,7 @@ A segurança do trabalho não se recorta por empreiteiro: a vistoria não regist
 ## "A segurança do trabalho não aparece"
 
 - Na **aba 0** de cada obra ela ainda não existe: nesta etapa, o quadro de segurança está só no Dashboard geral.
-- Desde 12/11/2026 o quadro, as colunas e o cartão de segurança só aparecem para quem tem o módulo "Segurança do trabalho" liberado (Configurações → Usuários → Módulos). Quem já usava a vistoria foi mantido; usuário novo começa sem. Peça a liberação a um administrador.
+- Desde 12/11/2026 o quadro, as colunas e o cartão de segurança só aparecem para quem tem o módulo "Segurança do trabalho" numa das suas classes de usuário (Configurações → Classes de usuário). Quem já usava a vistoria foi mantido; usuário novo começa sem. Peça a um administrador uma classe que o inclua.
 - No geral, confira a chave "Segurança" em "Quadros".
 - Obra sem nenhum apontamento até o fim do período mostra "—" nas colunas de segurança e é citada embaixo do quadro.
 - "A segurança do trabalho não está disponível neste ambiente." quer dizer que o banco ainda não tem a aba 4.1; se a leitura falhar, só o quadro de segurança fica indisponível e o resto da página abre normalmente.

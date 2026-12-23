@@ -61,6 +61,8 @@ O documento do Thiago deixou duas opções para quem chega pelo Portal sem perfi
 - Em Configurações, o painel **"Aguardando liberação"** lista quem não é admin e não tem obra liberada (nome e
   e-mail). Ele substitui os "Pedidos de acesso" e some quando não há ninguém. O filtro "Sem obra liberada" da grade já
   existia.
+  *Desde 20/12/2026* ([classes de usuário](classes-usuario.md)) quem chega pelo Portal entra também sem classe, e o painel
+  lista quem não é admin e está sem obra ou sem classe; o filtro "Sem classe" mostra essas pessoas.
 - **Excluir um perfil não tira o acesso** se o Obra 360 continuar liberado no Portal: a pessoa volta como consulta sem
   obra. Para tirar de vez, revogar no Portal. Os textos da exclusão e do manual dizem isso.
 

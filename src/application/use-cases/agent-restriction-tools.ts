@@ -264,7 +264,7 @@ async function loaded(ctx: RestrictionToolContext): Promise<{ value: Restriction
   return {
     error:
       load.reason === 'sem_acesso'
-        ? 'O Quadro de Restrições (aba 1.4) não está liberado para esta pessoa: um administrador libera em Configurações, na grade de usuários.'
+        ? 'O Quadro de Restrições (aba 1.4) não está liberado para esta pessoa: um administrador dá a ela uma classe de usuário com o módulo, em Configurações.'
         : 'O Quadro de Restrições não está disponível nesta instalação.',
   };
 }

@@ -213,6 +213,7 @@ const isRestrictedSection = (section: string) => RESTRICTED.has(section);
  * divergência de nota" do estoque (07/12/2026) e "Aviso de empresa sem ligação com o Sienge" do Diário de Obra
  * (14/12/2026). */
 const PERMISSIONS = new Set<string>(MODULES.filter(m => m.permission).map(m => m.section));
+const NOTICE_SET = new Set<string>(MODULES.filter(m => m.notice).map(m => m.section));
 /** O que o admin libera por pessoa: as seções restritas e as permissões. */
 export const grantableSection = (section: string) => isRestrictedSection(section) || PERMISSIONS.has(section);
 
@@ -378,8 +379,10 @@ export function accessBatchChange(
       : user.workIds.filter(id => !works.includes(id));
     if (next.length !== user.workIds.length) change.workIds = next;
   }
-  const sections = batch.sections ?? [];
-  if (sections.length && user.role !== 'admin') {
+  // Admin vê todos os módulos: no lote, para ele só contam os avisos por e-mail, que valem para o admin só se marcados
+  // (20/12/2026; desde as classes de usuário, o lote de módulos por pessoa leva só avisos).
+  const sections = (batch.sections ?? []).filter(s => user.role !== 'admin' || NOTICE_SET.has(s));
+  if (sections.length) {
     const current = normalizeModules(user.modules ?? []);
     const next = normalizeModules(batch.enabled ? [...current, ...sections] : current.filter(s => !sections.includes(s)));
     if (next.join() !== current.join()) change.modules = next;

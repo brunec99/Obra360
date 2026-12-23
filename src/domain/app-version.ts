@@ -41,6 +41,20 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '2.2.1',
+    date: '2026-12-22',
+    level: 'feature',
+    title: 'Classes de usuário em Configurações: o acesso aos módulos passa a vir da classe da pessoa',
+    changes: [
+      'Novo quadro “Classes de usuário” em Configurações (só admin): cada coluna é uma classe e cada linha, um módulo do menu. O administrador marca o que a classe acessa e confirma em “Salvar alterações”; antes de salvar, a barra diz quem ganha e quem perde cada módulo. Vale na hora para todos da classe.',
+      'Cada classe se renomeia, ganha descrição, se duplica e se exclui (só quando ninguém a tem). “+ Nova classe” cria outra. Vêm 8 classes prontas, tiradas das liberações de hoje: Engenharia da obra, Coordenação de obras, Planejamento corporativo, Suprimentos, Administrativo de obra, Segurança do trabalho, Diretoria e Concluir apontamentos (complementar).',
+      'Na grade de usuários, a visão “Módulos” dá lugar a “Classes”, para dar ou tirar a classe de cada pessoa, e a “Acesso final”, só para conferir o que cada um abre e de qual classe veio. Quem tem duas classes recebe a soma. A última classe de alguém não sai com um clique: dê outra antes.',
+      'Os quatro avisos por e-mail (lista de presença, embargo, divergência de nota e empresa sem ligação com o Sienge) continuam por pessoa, nas últimas colunas da visão Classes. Papel e obras também continuam por pessoa, e o administrador segue vendo tudo sem classe.',
+      'A barra de seleção em lote leva obras, classes e avisos. O “Cadastrar usuário” pede o papel e ao menos uma classe.',
+      'Ninguém ganha nem perde acesso na troca: quem já batia com uma classe saiu com ela; os demais ficam com o “acesso anterior” até o administrador aplicar a classe sugerida na própria grade.',
+    ],
+  },
+  {
     version: '2.1.5',
     date: '2026-12-22',
     level: 'fix',
@@ -51,6 +65,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Ao abrir uma tarefa do longo prazo, o início e o término da linha de base aparecem logo abaixo do título, em qualquer aba.',
       'Ao passar o mouse sobre um bloco, a dica mostra as datas da linha de base e o desvio mesmo sem linha de base escolhida no seletor.',
     ],
+    commit: 'dd1000779dcf',
   },
   {
     version: '2.1.4',

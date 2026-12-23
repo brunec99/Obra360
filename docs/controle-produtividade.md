@@ -38,7 +38,7 @@ aplicada no Supabase e o histórico da planilha ainda não foi importado.** Sem 
    de empreiteiros soma o que já foi lançado ao cadastro "Empreiteiros e equipes" da obra (desde 12/12/2026).
 5. **Sem unicidade por dia.** O mesmo serviço e empreiteiro pode ter duas frentes no dia (trechos na
    observação), diferente do histograma.
-6. **Acesso:** módulo liberado por pessoa (`produtividade` em `RESTRICTED_SECTIONS`). Quem tem o módulo e
+6. **Acesso:** módulo liberado por pessoa (`produtividade` em `RESTRICTED_SECTIONS`; desde 20/12/2026, pelas [classes de usuário](classes-usuario.md)). Quem tem o módulo e
    a obra lança, edita e exclui; o papel consulta só visualiza (`canWriteProduction`).
 7. **Fora do snapshot do planejamento**, com rotas próprias em `/api/produtividade`; o POST devolve só o
    que mudou e a tela aplica a mesma mutação (`applyProductionMutation`).

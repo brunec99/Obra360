@@ -222,6 +222,8 @@ A pedido do usuário, quem está testando o curto prazo pode receber acesso ao *
 
 ## Módulos liberados por usuário (14/10/2026)
 
+> **20/12/2026:** desde as [classes de usuário](classes-usuario.md), módulos e permissões não se liberam mais por pessoa: vêm da classe da pessoa (Configurações → "Classes de usuário"), e `module_access` passou a ser recalculado a partir das classes. `set_module_access` aceita só os avisos por e-mail. Registro mantido como era.
+
 No mesmo dia, o usuário pediu que a tela de usuários mostrasse **todas as funcionalidades** e deixasse liberar cada uma com um clique. A permissão de teste (só médio prazo) virou uma **lista de módulos por pessoa**:
 
 - `profiles.module_access text[]` (migração **0031, aplicada em 14/10/2026**; coluna conferida no banco, todos os perfis começam sem módulos liberados): copia quem tinha `test_access` para `['medio-prazo']` e reescreve `commit_planning` com a coluna nova no upsert de `profiles`. A coluna `test_access` fica no banco, sem uso.
@@ -246,6 +248,8 @@ Quem entra com o Google e não tem cadastro vê, abaixo do aviso, o botão **"So
 
 ## Tela de usuários em grade (28/10/2026)
 
+> **20/12/2026:** desde as [classes de usuário](classes-usuario.md), módulos e permissões não se liberam mais por pessoa: a grade tem as visões "Obras", "Classes" e "Acesso final" (só leitura) no lugar de "Obras" e "Módulos". Registro mantido como era.
+
 **Pedido do usuário:** "São muitos usuários e está difícil de ajustar. Possibilite classificar por nome e monte uma visualização melhor." Com 18 pessoas, 7 obras e 10 módulos, a tela empilhava um cartão por pessoa, com um chip por obra e outro por módulo: mais de 300 chips numa coluna, na ordem do banco e sem busca. Além disso, cada clique esperava o servidor e depois a recarga do planejamento inteiro, que para o admin traz todas as obras (passou de 23 mil compromissos com a importação do mesmo dia).
 
 **O que mudou (Configurações → Usuários e acessos):**
@@ -264,6 +268,8 @@ Quem entra com o Google e não tem cadastro vê, abaixo do aviso, o botão **"So
 - **Não validado:** a tela logada em produção. A prévia foi apagada antes do commit.
 
 ## Liberação em lote na grade de usuários (08/11/2026)
+
+> **20/12/2026:** desde as [classes de usuário](classes-usuario.md), módulos e permissões não se liberam mais por pessoa: a barra do lote leva Obras, Classes e Avisos; `set_access_batch` aceita só obras e avisos, e as classes em lote vão por `/api/admin/classes`. Registro mantido como era.
 
 **Pedido do usuário:** "em configurações permita que eu faça um batch select para acelerar a liberação de permissões por usuários." Na grade, liberar uma obra nova para dez pessoas eram dez cliques, cada um uma ida ao servidor; liberar três módulos para cinco pessoas, quinze.
 
@@ -310,6 +316,8 @@ Quem entra com o Google e não tem cadastro vê, abaixo do aviso, o botão **"So
 **Validação:** testes novos em `tests/module-access.test.ts` (`accessBatchChange` com obras e módulos juntos, inclusive admin) e `tests/user-list.test.ts` (`bulkTargetsLabel`). Sequência do CI rodada localmente (tipos, lint, Prettier, 1.355 testes, migrações, build e e2e). Tela aberta com `next dev` local, Supabase falso e as APIs respondidas pelo Playwright com as regras reais (`applyCommand`), a 1280 px e a 390 px: os dois campos na barra; "Todas" as obras mais dois módulos dando "Liberar para 3 pessoas" e **um** comando com `workIds` e `sections`; o aviso do admin; a escolha mantida ao trocar para a visão Módulos; o diálogo "Revogar 2 obras e 2 módulos de 3 pessoas?"; e nenhuma rolagem horizontal da página no celular. **Não validado:** a tela logada em produção com o banco real.
 
 ## Curto prazo e terminalidade liberados por pessoa (08/11/2026)
+
+> **20/12/2026:** desde as [classes de usuário](classes-usuario.md), módulos e permissões não se liberam mais por pessoa: curto prazo e terminalidade, como os demais módulos, vêm da classe de usuário da pessoa. Registro mantido como era.
 
 **Pedido do usuário:** "coloque terminalidade e curto prazo no pool de funções que são liberadas apenas para pessoas selecionadas." Até aqui as abas 4 e 5 eram abertas a todos que tinham a obra liberada.
 

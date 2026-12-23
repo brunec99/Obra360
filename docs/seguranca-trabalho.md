@@ -280,6 +280,8 @@ Divergências achadas ao escrever o manual, deixadas como estão de propósito:
 
 ## 15/11/2026 — Liberação "Concluir apontamentos"
 
+> **20/12/2026:** desde as [classes de usuário](classes-usuario.md), "Concluir apontamentos" não é mais coluna por pessoa: vem da classe (a classe complementar "Concluir apontamentos", semeada pela 0083, ou outra que a tenha marcada), e `set_module_access` / `set_access_batch` recusam a permissão. O comportamento dentro da aba não mudou. Registro mantido como era.
+
 Pedido do usuário: há obras que não têm TST o tempo todo, e o engenheiro precisa de autonomia para concluir apontamentos; criar, nas liberações, uma liberação de concluir apontamentos que os admins marcam.
 
 ### Comportamento entregue (implementado)

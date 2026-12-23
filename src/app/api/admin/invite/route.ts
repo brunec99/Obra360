@@ -3,6 +3,12 @@ import { getRouteProfile } from '@/infrastructure/auth/supabase-server';
 import { getServiceClient } from '@/infrastructure/repositories/supabase/client';
 import { ACCESS_DOMAINS_LABEL, isAllowedEmail, isExternalEmail } from '@/application/access-request';
 import { AVISO_CONTA_SEM_ORIGEM, ORIGEM_CADASTRO_ADMIN, contaEntraPeloPortal } from '@/infrastructure/auth/portal-login';
+import {
+  UserClassRuleError,
+  UserClassesUnavailableError,
+  classesForNewProfile,
+  listUserClasses,
+} from '@/infrastructure/repositories/supabase/user-class-repository';
 
 export const runtime = 'nodejs';
 const ROLES = ['viewer', 'planner', 'manager', 'admin'] as const;
@@ -19,7 +25,7 @@ export async function POST(request: NextRequest) {
   const profile = await getRouteProfile();
   if (profile?.role !== 'admin') return NextResponse.json({ error: 'Somente administradores podem cadastrar usuários.' }, { status: 403 });
 
-  let body: { email?: string; name?: string; role?: string; tst?: boolean; workIds?: string[]; external?: boolean };
+  let body: { email?: string; name?: string; role?: string; tst?: boolean; workIds?: string[]; classIds?: string[]; external?: boolean };
   try {
     body = await request.json();
   } catch {
@@ -40,6 +46,18 @@ export async function POST(request: NextRequest) {
       );
   }
 
+  // Classes de usuário (20/12/2026, regra 11): quem não é admin nasce com ao menos uma classe, e os módulos saem dela.
+  // Sem a 0083 (ou sem classe cadastrada), o cadastro segue como antes, sem módulo.
+  let classes: { class_ids: string[]; module_access: string[] } | null = null;
+  try {
+    classes = await classesForNewProfile(body.classIds);
+    if (!classes && role !== 'admin' && (await listUserClasses()).length)
+      return NextResponse.json({ error: 'Escolha ao menos uma classe para a pessoa.' }, { status: 400 });
+  } catch (error) {
+    if (error instanceof UserClassRuleError) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (!(error instanceof UserClassesUnavailableError)) throw error;
+  }
+
   const service = getServiceClient();
   const created = await service.auth.admin.createUser({ email, email_confirm: true, app_metadata: { origem: ORIGEM_CADASTRO_ADMIN } });
   const userId = created.data.user?.id ?? (await findUserIdByEmail(email));
@@ -58,7 +76,7 @@ export async function POST(request: NextRequest) {
   const tst = body.tst === true && role === 'viewer';
   const { error: profileError } = await service
     .from('profiles')
-    .upsert({ id: userId, name, role, work_ids: workIds, ...(tst ? { tst: true } : {}) });
+    .upsert({ id: userId, name, role, work_ids: workIds, ...(tst ? { tst: true } : {}), ...(classes ?? {}) });
   if (profileError) return NextResponse.json({ error: `Conta criada, mas o perfil falhou: ${profileError.message}` }, { status: 500 });
 
   // Conta reaproveitada: o Portal vai deixá-la entrar? Se a leitura falhar, não avisa (o kit decide na entrada).

@@ -49,7 +49,7 @@ export const sections: ManualSection[] = [
 
 ### Quem pode o quê
 
-- O módulo é liberado por pessoa, por um administrador (Configurações → Usuários → Módulos).
+- O módulo é liberado pela classe de usuário: um administrador o marca na classe (Configurações → Classes de usuário) ou dá à pessoa uma classe que o inclua.
 - Quem tem o módulo e a obra **monta e copia a lista de presença**. O papel **consulta** só vê a lista e os gráficos.
 - A **mão de obra do Diário de Obra (aba 3.4)** vem daqui e no diário é só leitura: para mudar, corrige-se a lista do dia e copia-se de novo. Desde 04/12/2026 o diário não é enviado ao Sienge se o dia não tem efetivo (ou seja, sem a lista do dia copiada).
 
@@ -224,7 +224,7 @@ No ⋯ da linha, **Trocar a marca à mão**: escolha a marca e escreva o **motiv
 ### Quando sai e-mail, e para quem
 
 - Só quando alguém que **não está liberado aparece como liberado**: marca trocada à mão de ❌ ou 🟡 para ✅ ou ⭕. Trocar para uma marca pior e pôr avulso não geram e-mail.
-- Sai na cópia, um e-mail para cada pessoa: quem tem a obra e a marca **Aviso da lista de presença** na grade de acessos (na prática, a responsável de SST, o engenheiro da obra e o Bruno) e o almoxarife que montou a lista. O corpo diz para quem mais foi e traz o link da lista daquele dia.
+- Sai na cópia, um e-mail para cada pessoa: quem tem a obra e a marca **Aviso da lista de presença** na grade de usuários (visão "Classes", colunas dos avisos) (na prática, a responsável de SST, o engenheiro da obra e o Bruno) e o almoxarife que montou a lista. O corpo diz para quem mais foi e traz o link da lista daquele dia.
 - A mesma troca, com o mesmo motivo, não repete o e-mail ao copiar de novo; uma troca nova gera e-mail só com a novidade. A janela "Mensagem pronta" avisa quando o e-mail saiu, e o histórico marca "e-mail enviado".
 
 ### Conferência da lista postada no grupo

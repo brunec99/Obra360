@@ -1,4 +1,5 @@
 import { accessBatchChange, grantableSection, normalizeModules } from '../module-access';
+import { CLASS_MODULES_MESSAGE, isNoticeSection } from '../user-classes';
 import {
   scheduleTasks,
   planSnapshot,
@@ -2053,6 +2054,9 @@ export function applyCommand(data: PlanningData, command: Command, context: Comm
       if (!target) throw new Error('Usuário não encontrado.');
       if (typeof command.enabled !== 'boolean') throw new Error('Informe se o módulo fica liberado ou bloqueado.');
       if (!grantableSection(command.section)) throw new Error('Esse módulo não é liberado por pessoa.');
+      // 20/12/2026: módulos e permissões vêm das classes de usuário (rota `/api/admin/classes`); por pessoa ficam só
+      // os avisos por e-mail (regra 6 do modelo das classes).
+      if (!isNoticeSection(command.section)) throw new Error(CLASS_MODULES_MESSAGE);
       const current = new Set(target.modules ?? []);
       if (command.enabled) current.add(command.section);
       else current.delete(command.section);
@@ -2078,6 +2082,7 @@ export function applyCommand(data: PlanningData, command: Command, context: Comm
       if (!workIds.length && !sections.length) throw new Error('Escolha ao menos uma obra ou um módulo.');
       for (const workId of workIds) if (!data.works.some(w => w.id === workId)) throw new Error('Obra não encontrada.');
       for (const section of sections) if (!grantableSection(section)) throw new Error('Esse módulo não é liberado por pessoa.');
+      for (const section of sections) if (!isNoticeSection(section)) throw new Error(CLASS_MODULES_MESSAGE);
       const targets = userIds.map(id => {
         const target = data.users.find(u => u.id === id);
         if (!target) throw new Error('Usuário não encontrado.');

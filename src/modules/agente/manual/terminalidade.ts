@@ -36,7 +36,7 @@ export const sections: ManualSection[] = [
 
 No menu da obra, renumerado em 12/11/2026, a Terminalidade é a **aba 3.1**, a primeira do grupo **3 · Controles de obra** (antes era a aba 5). Não confunda com o **Quadro de Restrições** (aba 1.4, grupo 1 · Prazo): é o Kanban que até essa data se chamava "Lista de pendência" e ficava na antiga aba 2.
 
-Desde 08/11/2026 a aba é **liberada por pessoa**: aparece para quem tem a obra e o módulo "Terminalidade" liberados pelo administrador (Configurações → Usuários, visão "Módulos"); admin e desenvolvedor veem sempre. Antes era aberta a todos com a obra; quem já a usava em 08/11/2026 continuou com acesso. Sem o módulo, a aba some da lateral, o endereço leva ao Dashboard da obra (aba 0), e o modo de campo e o PDF também recusam. O botão "?" ("Como funciona") do cabeçalho abre a explicação da tela, e o "Como usar a lista", ao lado do título "Lista de pendências", resume a ordem, a classificação e os cliques.
+Desde 08/11/2026 a aba é **liberada por pessoa**: aparece para quem tem a obra liberada e o módulo "Terminalidade" numa das suas classes de usuário (desde 20/12/2026, Configurações → Classes de usuário); admin e desenvolvedor veem sempre. Antes era aberta a todos com a obra; quem já a usava em 08/11/2026 continuou com acesso. Sem o módulo, a aba some da lateral, o endereço leva ao Dashboard da obra (aba 0), e o modo de campo e o PDF também recusam. O botão "?" ("Como funciona") do cabeçalho abre a explicação da tela, e o "Como usar a lista", ao lado do título "Lista de pendências", resume a ordem, a classificação e os cliques.
 
 ## Colunas da lista
 
@@ -382,7 +382,7 @@ Clique no nome dele no quadro "Abertas por responsável terceiro" ou "Abertas po
 
 - "Seu perfil permite apenas consulta.": o papel "Consulta" não grava. Peça ao admin para mudar o papel nas Configurações.
 - "Você não tem acesso a esta obra.": a obra precisa ser liberada para você pelo admin.
-- "Módulo não liberado para você. Peça a liberação a um administrador.": desde 08/11/2026 a terminalidade é liberada por pessoa, e o módulo "Terminalidade" não está liberado para você. Peça ao admin. Até essa data a mensagem era "Módulo disponível apenas para desenvolvimento."
+- "Módulo não liberado para você. Peça a liberação a um administrador.": desde 08/11/2026 a terminalidade é liberada por pessoa, e o módulo "Terminalidade" não está em nenhuma das suas classes de usuário. Peça ao admin uma classe que o inclua. Até essa data a mensagem era "Módulo disponível apenas para desenvolvimento."
 - "Não foi possível abrir a foto. Se o link venceu, ela volta em instantes; senão, recarregue a página.": os links das fotos valem uma hora; a aba renova sozinha, e recarregar resolve.
 - "Registro não encontrado. Recarregue a página.": outra pessoa alterou ou excluiu a pendência.
 - "Esta obra ainda não tem pavimentos cadastrados.": cadastre os locais em "Configurações da obra", no computador.

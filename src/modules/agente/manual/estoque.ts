@@ -93,7 +93,7 @@ A tela **não mostra saldo nenhum**: no lugar da posição aparece o motivo e o 
 
 ### Quem vê
 
-O módulo é **liberado por pessoa**, por um administrador (Configurações → Usuários → Módulos, coluna "Estoque"). Sem o módulo, a aba não aparece no menu e o endereço leva ao Dashboard da obra.
+O módulo é **liberado pela classe de usuário**: um administrador marca "Estoque" na classe (Configurações → Classes de usuário) ou dá à pessoa uma classe que o inclua. Sem o módulo, a aba não aparece no menu e o endereço leva ao Dashboard da obra.
 
 ### Se a tela disser que está indisponível
 
@@ -383,7 +383,7 @@ Se a nota ainda estiver no Sienge, a tela diz isso e **nada muda**: exclua lá p
 ### "Avisar o Suprimentos" e o e-mail
 
 - O botão aparece quando o confronto não bate. Ele grava a entrada como **Divergente** e manda um e-mail com a nota, o pedido e o erro de cada linha (na linha convertida, também a conta na unidade do pedido, como "5 un = 25 l"). Nada vai ao Sienge.
-- Recebem as pessoas com a marca **"Aviso de divergência de nota"** e a obra liberada (na prática, o Suprimentos e o engenheiro da obra). O administrador marca em Configurações → Usuários, visão "Módulos", na coluna ao lado de "Estoque". A marca não abre tela nenhuma: só põe a pessoa na lista do e-mail.
+- Recebem as pessoas com a marca **"Aviso de divergência de nota"** e a obra liberada (na prática, o Suprimentos e o engenheiro da obra). O administrador marca pessoa a pessoa em Configurações → Usuários, visão "Classes", nas colunas dos avisos (os avisos não entram nas classes). A marca não abre tela nenhuma: só põe a pessoa na lista do e-mail.
 
 ### Os números da entrada de nota
 
@@ -661,7 +661,7 @@ A visão **Análises** responde quanto dinheiro está parado no almoxarifado, o 
 
 ### Para abrir a aba
 
-O módulo **"Estoque"** é liberado por pessoa, por um administrador, em **Configurações → Usuários → Módulos**. A pessoa também precisa ter a obra liberada. Administradores veem todas as obras e todos os módulos.
+O módulo **"Estoque"** vem da classe de usuário: um administrador o marca na classe, em **Configurações → Classes de usuário**, ou dá à pessoa uma classe que o inclua. A pessoa também precisa ter a obra liberada. Administradores veem todas as obras e todos os módulos.
 
 Não existe um papel "almoxarife" no sistema: o almoxarife é a pessoa que tem o módulo Estoque e a obra.
 

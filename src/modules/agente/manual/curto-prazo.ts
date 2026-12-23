@@ -68,7 +68,7 @@ No cabeçalho da aba, "Como funciona" abre a explicação longa e "Como usar" in
 
 ## Quem pode fazer o quê
 
-- **Quem vê a aba**: desde 08/11/2026 o curto prazo é **liberado por pessoa**: aparece para quem tem a obra e o módulo "Curto prazo" liberados pelo administrador (Configurações → Usuários, visão "Módulos"); admin e desenvolvedor veem sempre. Antes era aberto a todos com a obra; quem já o usava em 08/11/2026 continuou com acesso. Sem o módulo, a aba some da lateral, o endereço leva ao Dashboard da obra (aba 0), os PDFs também recusam e um pedido ao servidor responde "Módulo não liberado para você. Peça a liberação a um administrador."
+- **Quem vê a aba**: desde 08/11/2026 o curto prazo é **liberado por pessoa**: aparece para quem tem a obra liberada e o módulo "Curto prazo" numa das suas classes de usuário (desde 20/12/2026, Configurações → Classes de usuário); admin e desenvolvedor veem sempre. Antes era aberto a todos com a obra; quem já o usava em 08/11/2026 continuou com acesso. Sem o módulo, a aba some da lateral, o endereço leva ao Dashboard da obra (aba 0), os PDFs também recusam e um pedido ao servidor responde "Módulo não liberado para você. Peça a liberação a um administrador."
 - **Consulta (viewer)**: só lê. Sem caixa de marcar, "Desfazer", linha nova, "Inserir linha acima", alça ⠿, ✕ ou alça de arrastar valores; Status, causa e justificativa desabilitados. Pode gerar os PDFs e ver o Fechamento.
 - **Planejador, gestor e admin**: incluem, editam e excluem linhas da semana aberta e apontam em qualquer semana.
 - **Admin**: também altera linhas de semana encerrada.
@@ -588,6 +588,6 @@ Observações:
 
 **Sou do perfil consulta e não consigo apontar.** O perfil de consulta só lê; peça a um administrador para alterar seu papel em Configurações.
 
-**A aba 1.3 (antiga aba 4) sumiu (ou o endereço abre o Dashboard da obra).** Desde 08/11/2026 o curto prazo é liberado por pessoa. Sem o módulo "Curto prazo" liberado para você, a aba não aparece e o endereço leva à aba 0. Peça a liberação a um administrador.`,
+**A aba 1.3 (antiga aba 4) sumiu (ou o endereço abre o Dashboard da obra).** Desde 08/11/2026 o curto prazo é liberado por pessoa. Sem o módulo "Curto prazo" em nenhuma das suas classes de usuário, a aba não aparece e o endereço leva à aba 0. Peça a um administrador uma classe que o inclua.`,
   },
 ];

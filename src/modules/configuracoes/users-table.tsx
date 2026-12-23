@@ -8,30 +8,67 @@ import type { Command } from '@/application/use-cases/commands';
 import type { User, Work } from '@/domain/entities';
 import { MODULES, accessBatchChange, type ModuleInfo } from '@/application/module-access';
 import {
+  CLASS_MODULES,
+  NOTICE_MODULES,
+  classBatchChange,
+  classStatus,
+  isLastClass,
+  legacyModules,
+  moduleSources,
+  suggestClasses,
+  type UserClass,
+} from '@/application/user-classes';
+import { PRESENCE_NOTICE_PERMISSION } from '@/domain/presence';
+import { CHECKLIST_EMBARGO_PERMISSION } from '@/domain/checklist-streak';
+import { STOCK_ENTRY_NOTICE_PERMISSION } from '@/domain/stock-entry';
+import { SIENGE_UNLINKED_NOTICE_PERMISSION } from '@/domain/sienge-crew-match';
+import { Callout } from '@/modules/planejamento/ui';
+import type { UserClassesState } from './use-user-classes';
+import {
   DEFAULT_USER_SORT,
   EMPTY_USER_FILTER,
+  LEGACY_ACCESS,
+  NO_CLASS,
   NO_WORK,
   USER_TYPE_LABELS,
   USER_TYPE_ORDER,
+  bulkAccessLabel,
   isFiltered,
   listUsers,
+  losesLastClass,
   nextUserSort,
+  suggestionLabel,
   worksByName,
   type UserFilter,
   type UserSort,
   type UserSortKey,
   type UserType,
-  bulkTargetsLabel,
   typeToProfile,
   userType,
 } from './user-list';
 
-/** Grade de acessos (28/10/2026): uma linha por pessoa e uma coluna por obra, ou por módulo em
- * desenvolvimento. Substituiu os cartões empilhados, um por pessoa com um chip por obra e por módulo,
- * que com dezenas de pessoas viravam centenas de chips sem ordem nem busca. */
-type View = 'obras' | 'modulos';
-const RESTRICTED_MODULES = MODULES.filter(m => !m.open);
+/** Grade de acessos (28/10/2026): uma linha por pessoa e uma coluna por obra. Substituiu os cartões empilhados, um
+ * por pessoa com um chip por obra e por módulo, que com dezenas de pessoas viravam centenas de chips sem ordem nem
+ * busca. Desde 20/12/2026 (classes de usuário, modelo de 16 regras aprovado) os módulos não se liberam mais pessoa a
+ * pessoa: a visão Módulos deu lugar à visão Classes (uma coluna por classe, mais os quatro avisos por e-mail, que
+ * ficam por pessoa) e à visão "Acesso final", só de leitura, com o que cada pessoa abre e de qual classe vem. */
+type View = 'obras' | 'classes' | 'acesso';
+const VIEW_LABELS: Record<View, string> = { obras: 'Obras', classes: 'Classes', acesso: 'Acesso final' };
 const OPEN_MODULES = MODULES.filter(m => m.open);
+
+/** Rótulos curtos dos avisos: o cabeçalho da coluna ("Aviso · embargo") e o chip do lote ("Embargo do checklist"). O
+ * nome inteiro e a explicação ficam no título. Aviso novo sem rótulo aqui usa o nome do catálogo. */
+const NOTICE_SHORT: Record<string, { column: string; chip: string }> = {
+  [PRESENCE_NOTICE_PERMISSION]: { column: 'presença', chip: 'Lista de presença' },
+  [CHECKLIST_EMBARGO_PERMISSION]: { column: 'embargo', chip: 'Embargo do checklist' },
+  [STOCK_ENTRY_NOTICE_PERMISSION]: { column: 'nota', chip: 'Divergência de nota' },
+  [SIENGE_UNLINKED_NOTICE_PERMISSION]: { column: 'sem ligação', chip: 'Empresa sem ligação' },
+};
+const noticeColumn = (m: ModuleInfo) => (NOTICE_SHORT[m.section] ? `Aviso · ${NOTICE_SHORT[m.section].column}` : m.label);
+const noticeChip = (m: ModuleInfo) => NOTICE_SHORT[m.section]?.chip ?? m.label;
+
+const modulesCount = (n: number) => (n === 1 ? '1 módulo' : `${n} módulos`);
+const sectionLabel = (section: string) => MODULES.find(m => m.section === section)?.label ?? section;
 
 /** Comando de acesso na grade: o provedor projeta a mudança no clique e o servidor confirma por trás.
  * A recusa vira aviso, porque não cabe mensagem embaixo de cada célula; a recarga desfaz a célula. */
@@ -115,27 +152,140 @@ function AccessCell({ user, work }: { user: User; work: Work }) {
   );
 }
 
-function ModuleCell({ user, module }: { user: User; module: ModuleInfo }) {
+/** Aviso por e-mail da pessoa (regra 6 das classes): fica por pessoa, fora das classes, e grava como antes
+ * (`set_module_access`, que desde 20/12/2026 só aceita aviso). O aviso não é acesso: o admin só recebe se estiver
+ * marcado, então a célula dele vale e aceita o clique. */
+function NoticeCell({ user, module }: { user: User; module: ModuleInfo }) {
   const { busy, run } = useAccessCommand();
-  // O aviso (01/12/2026, "Aviso de embargo") não é acesso: o admin só recebe se estiver marcado, então a célula dele vale.
-  const admin = user.role === 'admin' && !module.notice;
-  const granted = admin || (user.modules ?? []).includes(module.section);
+  const granted = (user.modules ?? []).includes(module.section);
   return (
     <Toggle
-      tourId="config-user-modules"
+      tourId="config-user-notices"
       on={granted}
-      locked={admin}
       busy={busy}
       label={`${module.label} para ${user.name}`}
-      title={
-        admin
-          ? `${module.label}: administradores ${module.permission ? 'têm todas as liberações' : 'veem todos os módulos'}.`
-          : `${user.name} · ${module.label} (${module.hint}): ${granted ? 'liberado. Clique para bloquear.' : 'bloqueado. Clique para liberar.'}`
-      }
+      title={`${user.name} · ${module.label} (${module.hint}): ${granted ? 'recebe. Clique para tirar.' : 'não recebe. Clique para marcar.'}`}
       onClick={() => run({ type: 'set_module_access', userId: user.id, section: module.section, enabled: !granted })}
     />
   );
 }
+
+const LAST_CLASS_TITLE = 'Toda pessoa precisa de ao menos uma classe.';
+const LAST_CLASS_HINT = 'Dê outra classe antes de retirar esta.';
+
+/** Célula da visão Classes: dá ou tira a classe da pessoa pela rota das classes, que recalcula os módulos dela (a
+ * grade mostra a pessoa regravada por cima do planejamento, `mergeUsers`). A última classe não sai com um clique
+ * (regra 10): o clique só explica, sem ir ao servidor. Admin vê todos os módulos e não precisa de classe (regra 7):
+ * célula cinza, sem clique. */
+function ClassCell({ user, userClass, classes }: { user: User; userClass: UserClass; classes: UserClassesState }) {
+  const { toast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const admin = user.role === 'admin';
+  const on = admin || (user.classIds ?? []).includes(userClass.id);
+  const last = isLastClass(user, userClass.id);
+  const click = async () => {
+    if (busy || admin) return;
+    if (last) {
+      toast({ title: LAST_CLASS_TITLE, description: LAST_CLASS_HINT, tone: 'info' });
+      return;
+    }
+    setBusy(true);
+    try {
+      await classes.run({ action: 'assign', userId: user.id, classId: userClass.id, enabled: !on });
+    } catch (cause) {
+      toast({ title: 'Não foi possível salvar.', description: cause instanceof Error ? cause.message : undefined, tone: 'danger' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Toggle
+      tourId="config-user-classes"
+      on={on}
+      locked={admin}
+      busy={busy}
+      label={`Classe ${userClass.name} para ${user.name}`}
+      title={
+        admin
+          ? 'Administradores veem todos os módulos.'
+          : last
+            ? `${userClass.name} é a única classe de ${user.name}. ${LAST_CLASS_TITLE} ${LAST_CLASS_HINT}`
+            : `${user.name} · ${userClass.name}: ${on ? 'tem a classe. Clique para retirar.' : 'sem a classe. Clique para dar.'}`
+      }
+      onClick={() => void click()}
+    />
+  );
+}
+
+/** Célula da visão "Acesso final" (regra 13), só de leitura: a marca diz se a pessoa abre o módulo e o título, de
+ * qual classe ele vem. Em amarelo, o acesso anterior (antes das classes); em cinza, o admin, que vê tudo. */
+type FinalTone = 'class' | 'legacy' | 'admin';
+const FINAL_TONE: Record<FinalTone, string> = {
+  class: 'border-primary bg-primary text-white',
+  legacy: 'border-warning-ring bg-warning-soft text-warning',
+  admin: 'border-slate-200 bg-slate-100 text-slate-500',
+};
+function FinalCell({ on, tone, label }: { on: boolean; tone: FinalTone; label: string }) {
+  return (
+    <span
+      role="img"
+      data-tour="config-user-final"
+      aria-label={label}
+      title={label}
+      className={`mx-auto flex size-8 items-center justify-center rounded-lg border ${on ? FINAL_TONE[tone] : 'border-slate-200 bg-white text-transparent'}`}
+    >
+      <Check size={16} strokeWidth={3} aria-hidden />
+    </span>
+  );
+}
+
+/** Sugestão de classe para quem está com o acesso anterior (regra 14): a classe (ou a soma de duas) que reproduz o
+ * acesso de hoje, com o que a pessoa ganha e perde, e "Aplicar", que troca o acesso anterior pela sugestão. */
+function LegacySuggestion({ user, classes }: { user: User; classes: UserClassesState }) {
+  const { toast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const suggestion = suggestClasses(user, classes.classes);
+  if (!suggestion) return null;
+  const names = suggestion.classIds.map(id => classes.classes.find(c => c.id === id)?.name ?? id);
+  const detail = [
+    suggestion.gains.length ? `Ganha: ${suggestion.gains.map(sectionLabel).join(', ')}.` : '',
+    suggestion.losses.length ? `Perde: ${suggestion.losses.map(sectionLabel).join(', ')}.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const apply = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await classes.run({ action: 'replace', userId: user.id, classIds: suggestion.classIds });
+      toast({
+        title: `${user.name} agora tem ${names.length === 1 ? `a classe ${names[0]}` : `as classes ${names.join(' e ')}`}.`,
+        description: 'O acesso anterior deu lugar à soma das classes; os avisos por e-mail continuam como estavam.',
+        tone: 'success',
+      });
+    } catch (cause) {
+      toast({ title: 'Não foi possível salvar.', description: cause instanceof Error ? cause.message : undefined, tone: 'danger' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="mt-1 block text-xs leading-snug text-slate-600" title={detail || undefined}>
+      Sugestão: {suggestionLabel(suggestion, classes.classes)}.{' '}
+      <button
+        type="button"
+        className="text-link text-xs"
+        disabled={busy}
+        onClick={() => void apply()}
+        aria-label={`Aplicar a sugestão a ${user.name}: ${names.join(' + ')}`}
+      >
+        {busy ? 'Aplicando…' : 'Aplicar'}
+      </button>
+    </span>
+  );
+}
+
+const BADGE = 'mt-1 inline-block rounded-md border px-1.5 py-0.5 text-[11px] font-bold';
 
 /** Seletor "Papel", o tipo de usuário (05/11/2026): Consulta, TST, Planejador, Gestor e Admin. O TST
  * (técnico de segurança do trabalho) lança e finaliza apontamentos na aba 6 e consulta o resto do sistema;
@@ -302,7 +452,7 @@ function DeleteUserButton({ user, onDone }: { user: User; onDone: () => void }) 
         const ok = await confirm({
           title: `Excluir ${user.name}?`,
           description:
-            'A pessoa perde o perfil no Obra 360 (papel, obras e módulos). Se o Obra 360 continuar liberado para ela no Portal Inteligência, ela volta a entrar como consulta, sem obra: para tirar o acesso de vez, revogue também no Portal.',
+            'A pessoa perde o perfil no Obra 360 (papel, obras, classes e avisos). Se o Obra 360 continuar liberado para ela no Portal Inteligência, ela volta a entrar como consulta, sem obra: para tirar o acesso de vez, revogue também no Portal.',
           confirmLabel: 'Excluir usuário',
           tone: 'danger',
         });
@@ -332,51 +482,87 @@ const CELL = 'border-b border-slate-100 px-2 py-2 align-middle group-hover:bg-br
 const CHECKBOX = 'size-4 shrink-0 cursor-pointer accent-primary disabled:cursor-default';
 
 const people = (n: number) => (n === 1 ? '1 pessoa' : `${n} pessoas`);
-/** Liberação em lote (08/11/2026): o admin marca várias pessoas na grade e libera ou revoga as mesmas obras
- * e os mesmos módulos de uma vez, numa gravação só (`set_access_batch`), em vez de um clique por célula.
- * Desde 12/11/2026 a barra traz os dois campos juntos, Obras e Módulos, em qualquer visão da grade: o mesmo
- * lote pode levar obras, módulos ou os dois, e a escolha não se perde ao trocar de visão. A seleção sobrevive
- * à pesquisa e aos filtros, para dar para montar a turma pesquisando nome a nome; quem saiu da lista continua
- * marcado, entra no lote e a barra avisa quantos são. Os botões dizem quantas pessoas mudam de fato, pela
- * mesma conta do servidor (`accessBatchChange`), e só elas vão no comando. */
+/** Liberação em lote (08/11/2026): o admin marca várias pessoas na grade e libera ou revoga de uma vez, em vez de um
+ * clique por célula. A barra aparece em qualquer visão da grade e a escolha não se perde ao trocar de visão. A seleção
+ * sobrevive à pesquisa e aos filtros, para dar para montar a turma pesquisando nome a nome; quem saiu da lista
+ * continua marcado, entra no lote e a barra avisa quantos são. Desde as classes de usuário (20/12/2026, regra 12) os
+ * campos são Obras, Classes e Avisos (no lugar de Módulos), e o mesmo lote pode levar os três: obras e avisos numa
+ * gravação só do planejamento (`set_access_batch`), classes pela rota das classes, antes. Os botões dizem quantas
+ * pessoas mudam de fato, pelas mesmas contas do servidor (`accessBatchChange` e `classBatchChange`); a revogação
+ * nunca tira a única classe de ninguém, e quem ficaria sem classe fica como está. */
 type BulkOption = { id: string; short: string; name: string };
-const MODULE_OPTIONS: BulkOption[] = RESTRICTED_MODULES.map(m => ({ id: m.section, short: m.label, name: m.label }));
+const NOTICE_OPTIONS: BulkOption[] = NOTICE_MODULES.map(m => ({ id: m.section, short: noticeChip(m), name: m.label }));
 
-function BulkAccessBar({ selected, hidden, works, onClear }: { selected: User[]; hidden: number; works: Work[]; onClear: () => void }) {
+function BulkAccessBar({
+  selected,
+  hidden,
+  works,
+  classes,
+  classesReady,
+  onClear,
+}: {
+  selected: User[];
+  hidden: number;
+  works: Work[];
+  classes: UserClassesState;
+  /** As classes existem e podem entrar no lote (migração 0083 aplicada e ao menos uma classe cadastrada). */
+  classesReady: boolean;
+  onClear: () => void;
+}) {
   const c = usePlanning();
   const { toast } = useToast();
   const confirm = useConfirm();
   const [workTargets, setWorkTargets] = useState<string[]>([]);
-  const [moduleTargets, setModuleTargets] = useState<string[]>([]);
+  const [classTargets, setClassTargets] = useState<string[]>([]);
+  const [noticeTargets, setNoticeTargets] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const workOptions: BulkOption[] = works.map(w => ({ id: w.id, short: w.code, name: w.name }));
-  // Obra excluída enquanto a barra está aberta sai do lote sozinha: a escolha é lida contra as obras atuais.
+  const classOptions: BulkOption[] = classesReady ? classes.classes.map(k => ({ id: k.id, short: k.name, name: k.name })) : [];
+  const order = classOptions.map(o => o.id);
+  // Obra ou classe excluída enquanto a barra está aberta sai do lote sozinha: a escolha é lida contra as listas atuais.
   const chosenWorks = workOptions.filter(o => workTargets.includes(o.id));
-  const chosenModules = MODULE_OPTIONS.filter(o => moduleTargets.includes(o.id));
-  const any = chosenWorks.length + chosenModules.length > 0;
-  const batch = (enabled: boolean) => ({
-    ...(chosenWorks.length ? { workIds: chosenWorks.map(o => o.id) } : {}),
-    ...(chosenModules.length ? { sections: chosenModules.map(o => o.id) } : {}),
-    enabled,
+  const chosenClasses = classOptions.filter(o => classTargets.includes(o.id));
+  const chosenNotices = NOTICE_OPTIONS.filter(o => noticeTargets.includes(o.id));
+  const any = chosenWorks.length + chosenClasses.length + chosenNotices.length > 0;
+  const accessBatch = (enabled: boolean) =>
+    chosenWorks.length || chosenNotices.length
+      ? {
+          ...(chosenWorks.length ? { workIds: chosenWorks.map(o => o.id) } : {}),
+          ...(chosenNotices.length ? { sections: chosenNotices.map(o => o.id) } : {}),
+          enabled,
+        }
+      : null;
+  const classIds = chosenClasses.map(o => o.id);
+  const accessChanging = (enabled: boolean) => {
+    const batch = accessBatch(enabled);
+    return batch ? selected.filter(user => accessBatchChange(user, batch)) : [];
+  };
+  const classChanging = (enabled: boolean) =>
+    classIds.length ? selected.filter(user => classBatchChange(user, { classIds, enabled }, order)) : [];
+  const plan = (enabled: boolean) => {
+    const access = accessChanging(enabled);
+    const cls = classChanging(enabled);
+    const ids = new Set([...access, ...cls].map(u => u.id));
+    return { access, cls, users: selected.filter(u => ids.has(u.id)) };
+  };
+  const grant = plan(true);
+  const revoke = plan(false);
+  const what = bulkAccessLabel({
+    works: chosenWorks.map(o => o.name),
+    classes: chosenClasses.map(o => o.name),
+    notices: chosenNotices.map(o => o.name),
   });
-  const changing = (enabled: boolean) => (any ? selected.filter(user => accessBatchChange(user, batch(enabled))) : []);
-  const toGrant = changing(true);
-  const toRevoke = changing(false);
-  const admins = chosenModules.length ? selected.filter(u => u.role === 'admin').length : 0;
-  const what = bulkTargetsLabel(
-    chosenWorks.map(o => o.name),
-    chosenModules.map(o => o.name),
-  );
 
   const apply = async (enabled: boolean) => {
-    const users = enabled ? toGrant : toRevoke;
+    const { access, cls, users } = enabled ? grant : revoke;
     if (busy || c.state !== 'ready' || users.length === 0) return;
     if (!enabled) {
       const ok = await confirm({
         title: `Revogar ${what} de ${people(users.length)}?`,
         description: [
           chosenWorks.length ? 'Quem perde a obra deixa de vê-la na lista de obras.' : '',
-          chosenModules.length ? 'Quem perde o módulo deixa de ver a aba dele.' : '',
+          chosenClasses.length ? 'Quem perde a classe deixa de ver os módulos que vinham só dela; ninguém fica sem a única classe.' : '',
+          chosenNotices.length ? 'Quem perde o aviso deixa de receber o e-mail dele.' : '',
           'Dá para liberar de novo pela mesma barra ou pela célula.',
         ]
           .filter(Boolean)
@@ -387,14 +573,26 @@ function BulkAccessBar({ selected, hidden, works, onClear }: { selected: User[];
       if (!ok) return;
     }
     setBusy(true);
+    let classesSaved = false;
     try {
-      await c.execute({ type: 'set_access_batch', userIds: users.map(u => u.id), ...batch(enabled) });
+      // Classes primeiro (rota própria); obras e avisos depois, numa gravação só do planejamento.
+      if (cls.length) {
+        await classes.run({ action: 'batch', userIds: cls.map(u => u.id), classIds, enabled });
+        classesSaved = true;
+      }
+      const batch = accessBatch(enabled);
+      if (batch && access.length) await c.execute({ type: 'set_access_batch', userIds: access.map(u => u.id), ...batch });
       toast({
         title: enabled ? `Acesso liberado: ${what} para ${people(users.length)}.` : `Acesso revogado: ${what} de ${people(users.length)}.`,
         tone: 'success',
       });
     } catch (cause) {
-      toast({ title: 'Não foi possível salvar.', description: cause instanceof Error ? cause.message : undefined, tone: 'danger' });
+      const message = cause instanceof Error ? cause.message : undefined;
+      toast({
+        title: 'Não foi possível salvar.',
+        description: classesSaved ? `As classes foram gravadas; obras e avisos, não. ${message ?? ''}`.trim() : message,
+        tone: 'danger',
+      });
     } finally {
       setBusy(false);
     }
@@ -406,25 +604,39 @@ function BulkAccessBar({ selected, hidden, works, onClear }: { selected: User[];
         ? 'border-primary bg-primary text-white hover:bg-primary-strong'
         : 'border-slate-200 bg-white text-slate-600 hover:border-primary hover:text-primary-ink'
     }`;
-  // Admin vê todos os módulos: no lote só de módulos fica de fora; com obras junto, só as obras dele mudam.
+  // Admin vê todos os módulos e não usa classe: no lote, as classes não valem para ele; obras e avisos, sim.
+  const admins = chosenClasses.length ? selected.filter(u => u.role === 'admin').length : 0;
+  const others = [chosenWorks.length ? 'as obras' : '', chosenNotices.length ? 'os avisos' : ''].filter(Boolean).join(' e ');
   const adminHint =
     admins === 0
       ? ''
-      : chosenWorks.length
+      : others
         ? admins === 1
-          ? '1 admin já vê todos os módulos; para ele só as obras mudam.'
-          : `${admins} admins já veem todos os módulos; para eles só as obras mudam.`
+          ? `1 admin não usa classe (vê todos os módulos); para ele só ${others} mudam.`
+          : `${admins} admins não usam classe (veem todos os módulos); para eles só ${others} mudam.`
         : admins === selected.length
-          ? 'Admins já veem todos os módulos.'
+          ? 'Admins não usam classe: veem todos os módulos.'
           : admins === 1
-            ? '1 admin já vê todos os módulos e fica de fora.'
-            : `${admins} admins já veem todos os módulos e ficam de fora.`;
-  const hint = any ? adminHint : 'Escolha obras, módulos ou os dois.';
+            ? '1 admin não usa classe e fica de fora.'
+            : `${admins} admins não usam classe e ficam de fora.`;
+  // Regra 10 no lote: a revogação não tira a única classe de ninguém.
+  const kept = classIds.length ? selected.filter(u => losesLastClass(u, classIds, order)).length : 0;
+  const keptHint =
+    kept === 0
+      ? ''
+      : kept === 1
+        ? 'Na revogação, 1 ficaria sem classe e fica como está.'
+        : `Na revogação, ${kept} ficariam sem classe e ficam como estão.`;
+  const hint = any
+    ? [adminHint, keptHint].filter(Boolean).join(' ')
+    : classOptions.length
+      ? 'Escolha obras, classes, avisos ou mais de um.'
+      : 'Escolha obras, avisos ou os dois.';
 
   const group = (
     label: string,
     groupLabel: string,
-    allLabel: string,
+    allLabel: string | null,
     options: BulkOption[],
     targets: string[],
     setTargets: (update: (current: string[]) => string[]) => void,
@@ -434,15 +646,17 @@ function BulkAccessBar({ selected, hidden, works, onClear }: { selected: User[];
     return (
       <div role="group" aria-label={groupLabel} className="flex flex-wrap items-center gap-1.5">
         <span className="mr-1 w-16 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</span>
-        <button
-          type="button"
-          aria-pressed={all}
-          className={chip(all)}
-          disabled={busy || options.length === 0}
-          onClick={() => setTargets(() => (all ? [] : options.map(o => o.id)))}
-        >
-          {allLabel}
-        </button>
+        {allLabel && (
+          <button
+            type="button"
+            aria-pressed={all}
+            className={chip(all)}
+            disabled={busy || options.length === 0}
+            onClick={() => setTargets(() => (all ? [] : options.map(o => o.id)))}
+          >
+            {allLabel}
+          </button>
+        )}
         {options.map(o => {
           const on = targets.includes(o.id);
           return (
@@ -485,27 +699,28 @@ function BulkAccessBar({ selected, hidden, works, onClear }: { selected: User[];
         </button>
       </div>
       {group('Obras', 'Obras do lote', 'Todas', workOptions, workTargets, setWorkTargets, true)}
-      {group('Módulos', 'Módulos do lote', 'Todos', MODULE_OPTIONS, moduleTargets, setModuleTargets, false)}
+      {classOptions.length > 0 && group('Classes', 'Classes do lote', 'Todas', classOptions, classTargets, setClassTargets, false)}
+      {group('Avisos', 'Avisos por e-mail do lote', null, NOTICE_OPTIONS, noticeTargets, setNoticeTargets, false)}
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           className="button px-3 py-1.5 text-xs"
-          disabled={busy || toGrant.length === 0}
+          disabled={busy || grant.users.length === 0}
           onClick={() => void apply(true)}
-          title={toGrant.length === 0 && any ? 'Todos os selecionados já têm esse acesso.' : undefined}
+          title={grant.users.length === 0 && any ? 'Todos os selecionados já têm esse acesso.' : undefined}
         >
           <CheckCheck size={14} aria-hidden />
-          {busy ? 'Salvando…' : toGrant.length ? `Liberar para ${people(toGrant.length)}` : 'Liberar'}
+          {busy ? 'Salvando…' : grant.users.length ? `Liberar para ${people(grant.users.length)}` : 'Liberar'}
         </button>
         <button
           type="button"
           className="button-ghost px-3 py-1.5 text-xs"
-          disabled={busy || toRevoke.length === 0}
+          disabled={busy || revoke.users.length === 0}
           onClick={() => void apply(false)}
-          title={toRevoke.length === 0 && any ? 'Nenhum dos selecionados tem esse acesso.' : undefined}
+          title={revoke.users.length === 0 && any ? 'Nenhum dos selecionados perde esse acesso.' : undefined}
         >
           <X size={14} aria-hidden />
-          {toRevoke.length ? `Revogar de ${people(toRevoke.length)}` : 'Revogar'}
+          {revoke.users.length ? `Revogar de ${people(revoke.users.length)}` : 'Revogar'}
         </button>
         {hint && <span className="text-xs text-slate-500">{hint}</span>}
       </div>
@@ -560,12 +775,15 @@ export function UsersTable({
   works,
   emails,
   actorId,
+  classes,
   onDeleted,
 }: {
+  /** As pessoas do planejamento já com as classes gravadas por cima (`UserClassesState.mergeUsers`). */
   users: User[];
   works: Work[];
   emails: Record<string, string>;
   actorId: string;
+  classes: UserClassesState;
   onDeleted: () => void;
 }) {
   const [filter, setFilter] = useState<UserFilter>(EMPTY_USER_FILTER);
@@ -575,12 +793,23 @@ export function UsersTable({
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   // Última caixa clicada, para Shift+clique marcar (ou desmarcar) o intervalo até ela na ordem da lista.
   const anchor = useRef<string | null>(null);
-  const rows = useMemo(() => listUsers(users, emails, filter, sort), [users, emails, filter, sort]);
+  // As classes já existem no banco e têm ao menos uma cadastrada. Sem a 0083 (ou ainda lendo), ninguém tem classe
+  // gravada: os rótulos "Sem classe" e "Acesso anterior" e o filtro de classe ficariam errados para todos.
+  const classesReady = !classes.loading && !classes.unavailable && classes.classes.length > 0;
+  const classIds = useMemo(() => classes.classes.map(k => k.id), [classes.classes]);
+  // Classe excluída (ou classes fora do ar) com o filtro nela: o filtro volta para "Todas as classes".
+  const classFilterValid =
+    !filter.classId ||
+    (classesReady && (filter.classId === NO_CLASS || filter.classId === LEGACY_ACCESS || classIds.includes(filter.classId)));
+  const activeFilter = useMemo(() => (classFilterValid ? filter : { ...filter, classId: '' }), [filter, classFilterValid]);
+  const rows = useMemo(() => listUsers(users, emails, activeFilter, sort), [users, emails, activeFilter, sort]);
   const columns = useMemo(() => worksByName(works), [works]);
+  const classColumns = classesReady ? classes.classes : [];
   const patch = (change: Partial<UserFilter>) => setFilter(current => ({ ...current, ...change }));
   const total = users.length === 1 ? '1 usuário' : `${users.length} usuários`;
   const shown = rows.length === users.length ? total : `${rows.length} de ${total}`;
-  const span = 3 + (view === 'obras' ? columns.length : RESTRICTED_MODULES.length);
+  const span =
+    3 + (view === 'obras' ? columns.length : view === 'classes' ? classColumns.length + NOTICE_MODULES.length : CLASS_MODULES.length);
   // Quem foi excluído some da seleção sozinho: ela é lida contra a lista de usuários.
   const selectedUsers = users.filter(u => selected.has(u.id));
   const listedSelected = rows.filter(u => selected.has(u.id)).length;
@@ -600,6 +829,48 @@ export function UsersTable({
     mark(from >= 0 ? rows.slice(Math.min(from, to), Math.max(from, to) + 1).map(u => u.id) : [userId], on);
     anchor.current = userId;
   };
+
+  // Na visão Classes, o que impede as colunas de classe; as colunas dos avisos continuam valendo.
+  const classesNotice =
+    view !== 'classes' ? null : classes.unavailable ? (
+      <Callout tone="warning" role="status">
+        As classes de usuário dependem da migração 0083, que ainda não está aplicada no banco (veja em Banco de dados, abaixo). Até lá, os
+        módulos de cada pessoa ficam como estão (a visão Acesso final mostra quais são); os avisos por e-mail continuam nas colunas abaixo.
+      </Callout>
+    ) : classes.error && !classes.classes.length ? (
+      <Callout tone="danger" role="alert">
+        {classes.error}{' '}
+        <button type="button" className="text-link" onClick={() => void classes.reload()}>
+          Tentar de novo
+        </button>
+      </Callout>
+    ) : classes.loading ? (
+      <p role="status" className="text-xs text-slate-500">
+        Carregando as classes de usuário…
+      </p>
+    ) : !classes.classes.length ? (
+      <Callout tone="info" role="status">
+        Nenhuma classe cadastrada ainda: crie a primeira no quadro Classes de usuário, acima, e volte aqui para dar a classe a cada pessoa.
+        Os avisos por e-mail continuam nas colunas abaixo.
+      </Callout>
+    ) : null;
+
+  const finalCell = (user: User, module: ModuleInfo) => {
+    const status = classStatus(user);
+    if (status === 'admin') return <FinalCell on tone="admin" label={`${module.label}: administradores veem todos os módulos.`} />;
+    const on = (user.modules ?? []).includes(module.section);
+    if (!on) return <FinalCell on={false} tone="class" label={`${user.name} · ${module.label}: sem acesso.`} />;
+    if (classesReady && status === 'legacy')
+      return <FinalCell on tone="legacy" label={`${user.name} · ${module.label}: acesso anterior (antes das classes).`} />;
+    const from = classesReady ? (moduleSources(user, classes.classes)[module.section]?.classes ?? []) : [];
+    return (
+      <FinalCell on tone="class" label={`${user.name} · ${module.label}: ${from.length ? `vem de: ${from.join(', ')}.` : 'liberado.'}`} />
+    );
+  };
+
+  const headerCount = (count: number) => (
+    <span className="mt-0.5 block text-[10px] font-semibold normal-case tracking-normal tabular-nums text-slate-500">{count}</span>
+  );
 
   return (
     <div data-tour="config-users" className="panel overflow-hidden">
@@ -642,7 +913,24 @@ export function UsersTable({
             </option>
           ))}
         </select>
-        {isFiltered(filter) && (
+        {classesReady && (
+          <select
+            aria-label="Filtrar por classe"
+            className="field w-auto max-w-56 py-1.5 text-xs"
+            value={activeFilter.classId ?? ''}
+            onChange={e => patch({ classId: e.target.value })}
+          >
+            <option value="">Todas as classes</option>
+            <option value={NO_CLASS}>Sem classe</option>
+            <option value={LEGACY_ACCESS}>Acesso anterior (a conferir)</option>
+            {classes.classes.map(k => (
+              <option key={k.id} value={k.id}>
+                Com a classe {k.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {isFiltered(activeFilter) && (
           <button type="button" className="text-link text-xs" onClick={() => setFilter(EMPTY_USER_FILTER)}>
             Limpar filtros
           </button>
@@ -657,7 +945,7 @@ export function UsersTable({
             aria-label="Mostrar acessos por"
             className="inline-flex rounded-lg border border-slate-200 bg-slate-100/70 p-1"
           >
-            {(['obras', 'modulos'] as const).map(v => (
+            {(['obras', 'classes', 'acesso'] as const).map(v => (
               <button
                 key={v}
                 type="button"
@@ -665,7 +953,7 @@ export function UsersTable({
                 onClick={() => setView(v)}
                 className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${view === v ? 'bg-white text-primary-ink shadow-sm ring-1 ring-primary-ring' : 'text-slate-600 hover:text-slate-900'}`}
               >
-                {v === 'obras' ? 'Obras' : 'Módulos'}
+                {VIEW_LABELS[v]}
               </button>
             ))}
           </div>
@@ -677,12 +965,16 @@ export function UsersTable({
           selected={selectedUsers}
           hidden={selectedUsers.length - listedSelected}
           works={columns}
+          classes={classes}
+          classesReady={classesReady}
           onClear={() => {
             setSelected(new Set());
             anchor.current = null;
           }}
         />
       )}
+
+      {classesNotice && <div className="border-b border-slate-100 px-4 py-3">{classesNotice}</div>}
 
       <div className="max-h-[70vh] overflow-auto custom-scrollbar" role="region" aria-label="Grade de acessos" tabIndex={0}>
         <table className="w-full border-separate border-spacing-0 text-sm">
@@ -722,42 +1014,71 @@ export function UsersTable({
                 onSort={key => setSort(current => nextUserSort(current, key))}
                 className={`${HEAD} text-left`}
               />
-              {view === 'obras'
-                ? columns.map(work => {
-                    const count = rows.filter(u => u.workIds.includes(work.id)).length;
+              {view === 'obras' &&
+                columns.map(work => {
+                  const count = rows.filter(u => u.workIds.includes(work.id)).length;
+                  return (
+                    <th
+                      key={work.id}
+                      scope="col"
+                      title={`${work.name}: ${count} de ${rows.length} usuários listados com acesso`}
+                      className={`${HEAD} min-w-[5.5rem] text-center align-bottom`}
+                    >
+                      <span className="block">{work.code}</span>
+                      <span className="mx-auto block max-w-[5.5rem] truncate text-[10px] font-medium normal-case tracking-normal text-brand-700">
+                        {work.name}
+                      </span>
+                      {headerCount(count)}
+                    </th>
+                  );
+                })}
+              {view === 'classes' && (
+                <>
+                  {classColumns.map(k => {
+                    const count = rows.filter(u => u.role !== 'admin' && (u.classIds ?? []).includes(k.id)).length;
                     return (
                       <th
-                        key={work.id}
+                        key={k.id}
                         scope="col"
-                        title={`${work.name}: ${count} de ${rows.length} usuários listados com acesso`}
+                        title={`${k.name}${k.description ? ` (${k.description})` : ''}: ${count} de ${rows.length} usuários listados com a classe`}
                         className={`${HEAD} min-w-[5.5rem] text-center align-bottom`}
                       >
-                        <span className="block">{work.code}</span>
-                        <span className="mx-auto block max-w-[5.5rem] truncate text-[10px] font-medium normal-case tracking-normal text-brand-700">
-                          {work.name}
-                        </span>
-                        <span className="mt-0.5 block text-[10px] font-semibold normal-case tracking-normal tabular-nums text-slate-500">
-                          {count}
-                        </span>
+                        <span className="mx-auto block max-w-[6.5rem] text-[11px] leading-tight">{k.name}</span>
+                        {headerCount(count)}
                       </th>
                     );
-                  })
-                : RESTRICTED_MODULES.map(module => {
-                    const count = rows.filter(
-                      u => (u.role === 'admin' && !module.notice) || (u.modules ?? []).includes(module.section),
-                    ).length;
+                  })}
+                  {NOTICE_MODULES.map((module, i) => {
+                    const count = rows.filter(u => (u.modules ?? []).includes(module.section)).length;
                     return (
                       <th
                         key={module.section}
                         scope="col"
-                        title={`${module.label} (${module.hint}): ${count} de ${rows.length} usuários listados com acesso`}
-                        className={`${HEAD} min-w-[5.5rem] text-center align-bottom`}
+                        title={`${module.label} (${module.hint}): ${count} de ${rows.length} usuários listados recebem`}
+                        className={`${HEAD} min-w-[5rem] text-center align-bottom ${i === 0 ? 'border-l-2 border-l-slate-200' : ''}`}
                       >
-                        <span className="mx-auto block max-w-[6rem] text-[11px] leading-tight">{module.label}</span>
-                        <span className="mt-0.5 block text-[10px] font-semibold tabular-nums text-slate-500">{count}</span>
+                        <span className="mx-auto block max-w-[5.5rem] text-[11px] leading-tight">{noticeColumn(module)}</span>
+                        {headerCount(count)}
                       </th>
                     );
                   })}
+                </>
+              )}
+              {view === 'acesso' &&
+                CLASS_MODULES.map(module => {
+                  const count = rows.filter(u => u.role === 'admin' || (u.modules ?? []).includes(module.section)).length;
+                  return (
+                    <th
+                      key={module.section}
+                      scope="col"
+                      title={`${module.label} (${module.hint}): ${count} de ${rows.length} usuários listados com acesso`}
+                      className={`${HEAD} min-w-[5.5rem] text-center align-bottom`}
+                    >
+                      <span className="mx-auto block max-w-[6rem] text-[11px] leading-tight">{module.label}</span>
+                      {headerCount(count)}
+                    </th>
+                  );
+                })}
               <th scope="col" className={`${HEAD} w-12`}>
                 <span className="sr-only">Excluir</span>
               </th>
@@ -778,6 +1099,8 @@ export function UsersTable({
               const self = user.id === actorId;
               const checked = selected.has(user.id);
               const cell = `${CELL} ${checked ? 'bg-primary-soft' : ''}`;
+              // Sem classes no ar, ninguém tem classe gravada: os rótulos de classe não aparecem.
+              const status = classesReady ? classStatus(user) : null;
               return (
                 <tr key={user.id} className="group">
                   <th
@@ -802,6 +1125,23 @@ export function UsersTable({
                         {view === 'obras' && user.workIds.length === 0 && (
                           <span className="block text-xs font-semibold text-warning">Sem obra liberada</span>
                         )}
+                        {status === 'legacy' && (
+                          <span
+                            className={`${BADGE} border-warning-ring bg-warning-soft text-warning`}
+                            title="Ainda sem classe depois da troca: mantém o acesso de antes até você aplicar uma classe."
+                          >
+                            Acesso anterior · {modulesCount(legacyModules(user).length)}
+                          </span>
+                        )}
+                        {status === 'legacy' && view === 'classes' && <LegacySuggestion user={user} classes={classes} />}
+                        {status === 'none' && (
+                          <span
+                            className={`${BADGE} border-danger-ring bg-danger-soft text-danger`}
+                            title="Sem classe e sem módulo: a pessoa não abre nenhum módulo. Dê ao menos uma classe na visão Classes."
+                          >
+                            Sem classe
+                          </span>
+                        )}
                       </span>
                     </span>
                   </th>
@@ -809,17 +1149,32 @@ export function UsersTable({
                     <RoleSelect user={user} self={self} />
                     {user.role === 'admin' && <WeeklySummaryToggle user={user} />}
                   </td>
-                  {view === 'obras'
-                    ? columns.map(work => (
-                        <td key={work.id} className={`${cell} text-center`}>
-                          <AccessCell user={user} work={work} />
-                        </td>
-                      ))
-                    : RESTRICTED_MODULES.map(module => (
-                        <td key={module.section} className={`${cell} text-center`}>
-                          <ModuleCell user={user} module={module} />
+                  {view === 'obras' &&
+                    columns.map(work => (
+                      <td key={work.id} className={`${cell} text-center`}>
+                        <AccessCell user={user} work={work} />
+                      </td>
+                    ))}
+                  {view === 'classes' && (
+                    <>
+                      {classColumns.map(k => (
+                        <td key={k.id} className={`${cell} text-center`}>
+                          <ClassCell user={user} userClass={k} classes={classes} />
                         </td>
                       ))}
+                      {NOTICE_MODULES.map((module, i) => (
+                        <td key={module.section} className={`${cell} text-center ${i === 0 ? 'border-l-2 border-l-slate-200' : ''}`}>
+                          <NoticeCell user={user} module={module} />
+                        </td>
+                      ))}
+                    </>
+                  )}
+                  {view === 'acesso' &&
+                    CLASS_MODULES.map(module => (
+                      <td key={module.section} className={`${cell} text-center`}>
+                        {finalCell(user, module)}
+                      </td>
+                    ))}
                   <td className={`${cell} text-center`}>{!self && <DeleteUserButton user={user} onDone={onDeleted} />}</td>
                 </tr>
               );
@@ -829,18 +1184,16 @@ export function UsersTable({
       </div>
 
       <p className="border-t border-slate-100 px-4 py-2.5 text-xs text-slate-500">
-        O papel TST (técnico de segurança do trabalho) lança e finaliza apontamentos na aba 6, Segurança do trabalho, nas obras liberadas
-        para a pessoa, e consulta o resto do sistema; o admin também lança na aba 6. Para obra sem TST o tempo todo, a liberação “Concluir
-        apontamentos” (visão Módulos, ao lado de Segurança do trabalho) deixa a pessoa finalizar os apontamentos em aberto com a foto da
-        correção, sem lançar, editar, reabrir nem excluir; ela precisa também do módulo Segurança do trabalho. A liberação “Aviso de
-        embargo” (ao lado de Checklist de equipamentos) põe a pessoa, nas obras dela, na lista do e-mail de embargo, quando o mesmo item do
-        checklist sai não conforme 3 vezes seguidas; é a marca do engenheiro da obra, e vale também para administradores, que só recebem se
-        marcados.{' '}
-        {view === 'obras'
-          ? 'Clique na célula para liberar ou revogar a obra; vale na hora, sem botão de salvar. Quem não tem a obra liberada não a vê na lista de obras. O número no cabeçalho é quantos dos usuários listados têm a obra.'
-          : `${OPEN_MODULES.map(m => m.label).join(', ')} são abertos a todos e não aparecem aqui. Administradores veem todos os módulos, por isso as células deles ficam marcadas em cinza, sem clique. O número no cabeçalho é quantos dos usuários listados têm o módulo.`}{' '}
+        {view === 'obras' &&
+          'Clique na célula para liberar ou revogar a obra; vale na hora, sem botão de salvar. Quem não tem a obra liberada não a vê na lista de obras, e as classes da pessoa valem em todas as obras liberadas para ela. Administradores veem todas as obras (células em cinza). O número no cabeçalho é quantos dos usuários listados têm a obra.'}
+        {view === 'classes' &&
+          'Cada coluna é uma classe: clique na célula para dar ou tirar a classe da pessoa; vale na hora. O que cada classe abre se define no quadro Classes de usuário, acima, e a pessoa recebe a soma das classes dela em todas as obras liberadas para ela. A última classe de alguém não se retira com um clique: dê outra classe antes (para cortar todo o acesso, retire as obras ou exclua o usuário). As últimas colunas são os avisos por e-mail, que ficam por pessoa: dizem quem recebe o e-mail na obra e não abrem tela. Administradores veem todos os módulos (células das classes em cinza) e só recebem os avisos marcados. “Acesso anterior” é quem ainda não recebeu classe depois da troca: mantém o acesso de antes até você aplicar a sugestão ao lado do nome ou outra classe.'}
+        {view === 'acesso' &&
+          `Só leitura: o que cada pessoa abre de fato, a soma das classes dela. Passe o mouse na marca para ver de qual classe ela vem; em amarelo, o acesso anterior, de antes das classes. Para mudar, troque a classe da pessoa (visão Classes) ou o que a classe abre (quadro Classes de usuário). ${OPEN_MODULES.map(m => m.label).join(' e ')} são abertos a todos e não aparecem aqui. Administradores veem todos os módulos (células em cinza).`}{' '}
         Para várias pessoas de uma vez, marque a caixa ao lado do nome (Shift+clique marca o intervalo; a do cabeçalho marca todos os
-        listados), escolha as obras e os módulos na barra que aparece (dá para levar os dois no mesmo lote) e clique em Liberar ou Revogar.
+        listados), escolha obras, classes e avisos na barra que aparece (dá para levar os três no mesmo lote) e clique em Liberar ou
+        Revogar. O papel TST (técnico de segurança do trabalho) lança e finaliza apontamentos na Segurança do trabalho, nas obras liberadas,
+        e consulta o resto do sistema.
       </p>
     </div>
   );

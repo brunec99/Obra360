@@ -499,6 +499,14 @@ export const MIGRATION_CHECKS: MigrationCheck[] = [
       'A seção "Responsáveis pelo Diário de Obra" das Configurações da obra fica indisponível e nenhum lembrete do diário sai. O Diário de Obra segue normal.',
     critical: false,
   },
+  {
+    migration: '0083_user_classes',
+    label: 'Classes de usuário: o que cada classe acessa e as classes de cada pessoa',
+    probe: { kind: 'table', table: 'user_classes' },
+    effect:
+      'O quadro "Classes de usuário" e a visão Classes da grade de usuários ficam indisponíveis. Os acessos de hoje continuam valendo, mas não dá para mudá-los.',
+    critical: false,
+  },
 ];
 
 export type MigrationStatus = { migration: string; label: string; effect: string; critical: boolean; applied: boolean; detail?: string };

@@ -60,7 +60,7 @@ O botão **Gerar PDF** monta a folha em A4 deitado, no mesmo padrão do PDF das 
 
 ## Quem vê
 
-A aba é **liberada por pessoa**, como o Estoque: o administrador libera o módulo na grade de usuários (Configurações). Quem não tem a 2.1 não vê o item no menu, não abre a tela e não recebe nenhum número de custo nos dashboards, no PDF, no resumo semanal nem nas respostas da Claudia. O papel consulta vê a tela, mas não aperta "Atualizar do Sienge" ("Seu perfil permite apenas consulta.").
+A aba é **liberada pela classe de usuário**, como o Estoque: o administrador marca "Controle de custos" na classe (Configurações → Classes de usuário) ou dá à pessoa uma classe que o inclua. Quem não tem a 2.1 não vê o item no menu, não abre a tela e não recebe nenhum número de custo nos dashboards, no PDF, no resumo semanal nem nas respostas da Claudia. O papel consulta vê a tela, mas não aperta "Atualizar do Sienge" ("Seu perfil permite apenas consulta.").
 
 ## Onde mais aparece
 

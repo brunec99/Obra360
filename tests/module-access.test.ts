@@ -274,59 +274,64 @@ test('Catálogo: os abertos não são liberáveis, e a lista gravada é limpa e 
   assert.deepEqual(normalizeModules('medio-prazo'), []);
 });
 
-test('admin libera e bloqueia módulos; demais papéis e módulos abertos são recusados', () => {
+test('desde as classes de usuário (20/12/2026), por pessoa o admin marca só os avisos; módulos e permissões são recusados', () => {
   const data = createMockData();
   const admin = data.users.find(u => u.id === 'user-1')!;
   admin.role = 'admin';
   const other = data.users.find(u => u.id === 'user-2')!;
+  other.modules = ['medio-prazo'];
   const run = (actorId: string, command: Command) =>
-    applyCommand(data, command, { actorId, today: '2026-10-14', now: '2026-10-14T12:00:00Z', newId: () => 'id' });
-  run(admin.id, { type: 'set_module_access', userId: other.id, section: 'ifc', enabled: true });
-  run(admin.id, { type: 'set_module_access', userId: other.id, section: 'medio-prazo', enabled: true });
-  assert.deepEqual(other.modules, ['medio-prazo', 'ifc']);
-  run(admin.id, { type: 'set_module_access', userId: other.id, section: 'ifc', enabled: false });
+    applyCommand(data, command, { actorId, today: '2026-12-20', now: '2026-12-20T12:00:00Z', newId: () => 'id' });
+  // Módulos e a permissão "Concluir apontamentos" vêm das classes: o comando por pessoa recusa e nada muda.
+  for (const section of ['ifc', 'curto-prazo', 'terminalidade', 'seguranca-concluir'])
+    assert.throws(
+      () => run(admin.id, { type: 'set_module_access', userId: other.id, section, enabled: true }),
+      /classes de usuário/,
+      section,
+    );
+  assert.throws(
+    () => run(admin.id, { type: 'set_module_access', userId: other.id, section: 'medio-prazo', enabled: false }),
+    /classes de usuário/,
+  );
   assert.deepEqual(other.modules, ['medio-prazo']);
-  assert.throws(() => run(other.id, { type: 'set_module_access', userId: admin.id, section: 'ifc', enabled: true }), /administradores/);
   assert.throws(
     () => run(admin.id, { type: 'set_module_access', userId: other.id, section: 'dashboard', enabled: false }),
     /não é liberado/,
   );
-  // 08/11/2026: curto prazo e terminalidade passaram a ser liberados por pessoa.
-  run(admin.id, { type: 'set_module_access', userId: other.id, section: 'terminalidade', enabled: true });
-  run(admin.id, { type: 'set_module_access', userId: other.id, section: 'curto-prazo', enabled: true });
-  assert.deepEqual(other.modules, ['medio-prazo', 'curto-prazo', 'terminalidade']);
-  run(admin.id, { type: 'set_module_access', userId: other.id, section: 'curto-prazo', enabled: false });
-  run(admin.id, { type: 'set_module_access', userId: other.id, section: 'terminalidade', enabled: false });
-  assert.deepEqual(other.modules, ['medio-prazo']);
-  assert.throws(() => run(admin.id, { type: 'set_module_access', userId: 'x', section: 'ifc', enabled: true }), /não encontrado/);
-  // 15/11/2026: a permissão "Concluir apontamentos" é marcada pelo admin como um módulo, e só por ele.
-  run(admin.id, { type: 'set_module_access', userId: other.id, section: 'seguranca-concluir', enabled: true });
-  assert.deepEqual(other.modules, ['medio-prazo', 'seguranca-concluir']);
   assert.throws(
-    () => run(other.id, { type: 'set_module_access', userId: other.id, section: 'seguranca-concluir', enabled: true }),
+    () => run(other.id, { type: 'set_module_access', userId: admin.id, section: 'presenca-aviso', enabled: true }),
     /administradores/,
   );
-  run(admin.id, { type: 'set_access_batch', userIds: [other.id], sections: ['seguranca', 'seguranca-concluir'], enabled: true });
-  assert.deepEqual(other.modules, ['medio-prazo', 'seguranca', 'seguranca-concluir']);
-  run(admin.id, { type: 'set_access_batch', userIds: [other.id], sections: ['seguranca', 'seguranca-concluir'], enabled: false });
-  assert.deepEqual(other.modules, ['medio-prazo']);
-  // 01/12/2026: "Aviso de embargo" segue o mesmo caminho (célula e lote, só o admin).
+  assert.throws(
+    () => run(admin.id, { type: 'set_module_access', userId: 'x', section: 'presenca-aviso', enabled: true }),
+    /não encontrado/,
+  );
+  // Os avisos por e-mail continuam por pessoa (regra 6), na célula e no lote, só pelo admin.
   run(admin.id, { type: 'set_module_access', userId: other.id, section: 'checklist-embargo', enabled: true });
   assert.deepEqual(other.modules, ['medio-prazo', 'checklist-embargo']);
   assert.throws(
     () => run(other.id, { type: 'set_module_access', userId: other.id, section: 'checklist-embargo', enabled: false }),
     /administradores/,
   );
-  run(admin.id, { type: 'set_access_batch', userIds: [other.id], sections: ['checklist', 'checklist-embargo'], enabled: true });
-  assert.deepEqual(other.modules, ['medio-prazo', 'checklist', 'checklist-embargo']);
-  run(admin.id, { type: 'set_access_batch', userIds: [other.id], sections: ['checklist', 'checklist-embargo'], enabled: false });
+  run(admin.id, { type: 'set_access_batch', userIds: [other.id], sections: ['presenca-aviso', 'checklist-embargo'], enabled: true });
+  assert.deepEqual(other.modules, ['medio-prazo', 'presenca-aviso', 'checklist-embargo']);
+  run(admin.id, { type: 'set_access_batch', userIds: [other.id], sections: ['presenca-aviso', 'checklist-embargo'], enabled: false });
+  assert.deepEqual(other.modules, ['medio-prazo']);
+  assert.throws(
+    () => run(admin.id, { type: 'set_access_batch', userIds: [other.id], sections: ['checklist', 'checklist-embargo'], enabled: true }),
+    /classes de usuário/,
+  );
   assert.deepEqual(other.modules, ['medio-prazo']);
   const payload = planningDataToPayload(data) as unknown as Rows;
   const row = payload.profiles.find(r => r.id === other.id)!;
   assert.deepEqual(row.module_access, ['medio-prazo']);
+  // `class_ids` não vai no commit_planning: a coluna é só da rota das classes.
+  assert.equal('class_ids' in row, false);
   assert.deepEqual(rowsToPlanningData(payload).users.find(u => u.id === other.id)!.modules, ['medio-prazo']);
   delete row.module_access;
   assert.deepEqual(rowsToPlanningData(payload).users.find(u => u.id === other.id)!.modules, []);
+  (row as { class_ids?: string[] }).class_ids = ['engenharia-da-obra'];
+  assert.deepEqual(rowsToPlanningData(payload).users.find(u => u.id === other.id)!.classIds, ['engenharia-da-obra']);
 });
 
 test('acessos em lote (08/11/2026): só muda quem precisa, e admin não ganha nem perde módulo', () => {
@@ -374,20 +379,26 @@ test('set_access_batch: admin libera e revoga obras e módulos de várias pessoa
   assert.equal(ana.updatedAt, before);
   assert.equal(rafael.updatedAt, '2026-11-08T12:00:00Z');
 
-  run(admin.id, { type: 'set_access_batch', userIds: [ana.id, rafael.id, admin.id], sections: ['ifc', 'medio-prazo'], enabled: true });
-  assert.deepEqual(ana.modules, ['medio-prazo', 'ifc']);
-  assert.deepEqual(rafael.modules, ['medio-prazo', 'ifc']);
-  assert.equal(admin.modules, undefined);
+  // Desde as classes de usuário (20/12/2026) o lote por pessoa leva só avisos, e eles valem também para o admin.
+  run(admin.id, {
+    type: 'set_access_batch',
+    userIds: [ana.id, rafael.id, admin.id],
+    sections: ['estoque-divergencia', 'presenca-aviso'],
+    enabled: true,
+  });
+  assert.deepEqual(ana.modules, ['presenca-aviso', 'estoque-divergencia']);
+  assert.deepEqual(rafael.modules, ['presenca-aviso', 'estoque-divergencia']);
+  assert.deepEqual(admin.modules, ['presenca-aviso', 'estoque-divergencia']);
 
   run(admin.id, {
     type: 'set_access_batch',
     userIds: [ana.id, rafael.id],
     workIds: ['obra-1', 'obra-2'],
-    sections: ['ifc'],
+    sections: ['estoque-divergencia'],
     enabled: false,
   });
   assert.deepEqual([ana.workIds, rafael.workIds], [[], []]);
-  assert.deepEqual([ana.modules, rafael.modules], [['medio-prazo'], ['medio-prazo']]);
+  assert.deepEqual([ana.modules, rafael.modules], [['presenca-aviso'], ['presenca-aviso']]);
   const history = data.history.filter(h => h.action === 'set_access_batch');
   assert.equal(history.length, 3);
 
@@ -400,11 +411,12 @@ test('set_access_batch: admin libera e revoga obras e módulos de várias pessoa
   assert.throws(() => batch({ userIds: [ana.id, 'ninguem'] }), /Usuário não encontrado/);
   assert.throws(() => batch({ workIds: ['obra-x'] }), /Obra não encontrada/);
   assert.throws(() => batch({ workIds: undefined, sections: ['dashboard'] }), /não é liberado/);
+  assert.throws(() => batch({ workIds: undefined, sections: ['ifc'] }), /classes de usuário/);
   assert.throws(() => batch({ enabled: 'sim' as never }), /liberado ou revogado/);
   assert.throws(() => batch({ userIds: 'user-3' as never }), /Lista de usuários inválida/);
 
   const payload = planningDataToPayload(data) as unknown as Rows;
-  assert.deepEqual(payload.profiles.find(r => r.id === rafael.id)!.module_access, ['medio-prazo']);
+  assert.deepEqual(payload.profiles.find(r => r.id === rafael.id)!.module_access, ['presenca-aviso']);
 });
 
 test('Segurança, checklist e Quadro de Restrições (12/11/2026): liberados por pessoa, com tela, impressão e APIs', () => {

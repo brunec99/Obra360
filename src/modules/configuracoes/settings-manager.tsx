@@ -1,24 +1,34 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { Database, Inbox, Mail, RefreshCw, UserPlus, Users } from 'lucide-react';
+import { Database, Inbox, Layers, Mail, RefreshCw, UserPlus, Users } from 'lucide-react';
 import { useDeveloper, useModules, usePlanning } from '@/modules/planejamento/planning-provider';
 import { Callout, Empty, LoadState } from '@/modules/planejamento/ui';
 import { useToast } from '@/modules/layout/toast';
 import { formatTimestamp } from '@/shared/format';
 import { ACCESS_DOMAINS_LABEL, isExternalEmail } from '@/application/access-request';
 import { hasSectionAccess } from '@/application/module-access';
+import { classStatus } from '@/application/user-classes';
 import type { User } from '@/domain/entities';
 import { StandardActivitySettings } from './standard-activities';
 import { SupplySettings } from './supply-settings';
 import { UsersTable } from './users-table';
+import { UserClassesPanel } from './user-classes';
+import { useUserClasses, type UserClassesState } from './use-user-classes';
 import { VersionHistory } from './version-history';
 import { USER_TYPE_LABELS, USER_TYPE_ORDER, typeToProfile, type UserType } from './user-list';
 
 /** Quem entrou pelo Portal Inteligência e ainda não tem obra (caminho B, 01/12/2026): o primeiro acesso
  * cria um perfil de consulta sem obra e sem módulo, e a pessoa não vê nada até o admin liberar na grade
- * abaixo. Substitui os "Pedidos de acesso" da antiga tela de login. Some quando não há ninguém esperando. */
-function AwaitingAccess({ users, emails }: { users: User[]; emails: Record<string, string> }) {
-  const waiting = users.filter(u => u.role !== 'admin' && u.workIds.length === 0);
+ * abaixo. Substitui os "Pedidos de acesso" da antiga tela de login. Some quando não há ninguém esperando.
+ * Desde as classes de usuário (20/12/2026, regra 11) quem chega pelo Portal entra também sem classe e fica aqui
+ * até ter obra e classe. Sem as classes no ar (`classesReady` falso), vale só a obra, como antes. */
+function AwaitingAccess({ users, emails, classesReady }: { users: User[]; emails: Record<string, string>; classesReady: boolean }) {
+  const missing = (user: User) => {
+    const noWork = user.workIds.length === 0;
+    const noClass = classesReady && classStatus(user) === 'none';
+    return noWork && noClass ? 'sem obra e sem classe' : noWork ? 'sem obra' : noClass ? 'sem classe' : '';
+  };
+  const waiting = users.filter(u => u.role !== 'admin' && missing(u));
   if (!waiting.length) return null;
   return (
     <section data-tour="config-requests" aria-labelledby="awaiting-title" className="panel mb-4 border-primary-ring p-5">
@@ -28,14 +38,16 @@ function AwaitingAccess({ users, emails }: { users: User[]; emails: Record<strin
         <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-white">{waiting.length}</span>
       </h3>
       <p className="mt-1 text-sm text-slate-500">
-        Pessoas sem obra liberada: entraram pelo Portal Inteligência (ou foram cadastradas) e ainda não veem nada. Libere obras e módulos na
-        grade abaixo (o filtro &quot;Sem obra liberada&quot; mostra só elas). Quem não deve usar o Obra 360 se revoga no Portal.
+        {classesReady
+          ? 'Pessoas sem obra liberada ou sem classe: entraram pelo Portal Inteligência (ou foram cadastradas) e ainda não veem nada. Libere as obras (visão Obras) e dê ao menos uma classe (visão Classes) na grade abaixo; os filtros "Sem obra liberada" e "Sem classe" mostram só elas. Quem não deve usar o Obra 360 se revoga no Portal.'
+          : 'Pessoas sem obra liberada: entraram pelo Portal Inteligência (ou foram cadastradas) e ainda não veem nada. Libere as obras na grade abaixo (o filtro "Sem obra liberada" mostra só elas). Quem não deve usar o Obra 360 se revoga no Portal.'}
       </p>
       <ul className="mt-3 flex flex-wrap gap-2">
         {waiting.map(user => (
           <li key={user.id} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs">
             <span className="font-semibold text-slate-800">{user.name}</span>
             {emails[user.id] && <span className="text-slate-500"> · {emails[user.id]}</span>}
+            <span className="font-semibold text-warning"> · {missing(user)}</span>
           </li>
         ))}
       </ul>
@@ -43,11 +55,19 @@ function AwaitingAccess({ users, emails }: { users: User[]; emails: Record<strin
   );
 }
 
-function InviteForm({ onDone }: { onDone: () => void }) {
+const CHIP_CHECK = 'size-3.5 shrink-0 cursor-pointer accent-primary disabled:cursor-default';
+
+function InviteForm({ classes, onDone }: { classes: UserClassesState; onDone: () => void }) {
   const { toast } = useToast();
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [role, setRole] = useState<UserType>('viewer');
+  // Classes de usuário (20/12/2026, regra 11): o cadastro pede papel e classe juntos. Admin vê tudo e não precisa de
+  // classe; sem a 0083 ou sem classe cadastrada, o campo some e o cadastro segue como antes.
+  const [classIds, setClassIds] = useState<string[]>([]);
+  const askClasses = !classes.unavailable && classes.classes.length > 0;
+  const needsClass = askClasses && role !== 'admin';
+  const chosenClasses = classes.classes.filter(k => classIds.includes(k.id)).map(k => k.id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // Conta de fora da ATR e da Takt (13/11/2026): o cadastro pede uma confirmação a mais.
@@ -60,6 +80,10 @@ function InviteForm({ onDone }: { onDone: () => void }) {
       onSubmit={async e => {
         e.preventDefault();
         if (busy) return;
+        if (needsClass && !chosenClasses.length) {
+          setError('Escolha ao menos uma classe para a pessoa: é dela que vêm os módulos que ela abre.');
+          return;
+        }
         setBusy(true);
         setError('');
         try {
@@ -67,7 +91,13 @@ function InviteForm({ onDone }: { onDone: () => void }) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             // TST vai como papel consulta com a marca de técnico de segurança (`typeToProfile`).
-            body: JSON.stringify({ email, name, ...typeToProfile(role), ...(external ? { external: confirmedExternal } : {}) }),
+            body: JSON.stringify({
+              email,
+              name,
+              ...typeToProfile(role),
+              ...(needsClass ? { classIds: chosenClasses } : {}),
+              ...(external ? { external: confirmedExternal } : {}),
+            }),
           });
           const body = await res.json();
           if (!res.ok) throw new Error(body.error ?? 'Não foi possível cadastrar.');
@@ -85,6 +115,7 @@ function InviteForm({ onDone }: { onDone: () => void }) {
           );
           setEmail('');
           setName('');
+          setClassIds([]);
           setConfirmedExternal(false);
           onDone();
         } catch (cause) {
@@ -99,9 +130,11 @@ function InviteForm({ onDone }: { onDone: () => void }) {
         Cadastrar usuário
       </h3>
       <p className="mt-1 text-sm text-slate-500">
-        A entrada é pelo Portal Inteligência: quem o Portal libera entra sozinho, sem obra, e aparece em &quot;Aguardando liberação&quot;.
-        Cadastre aqui para a pessoa já chegar com papel e obras. Nenhum e-mail é enviado, e o Obra 360 precisa estar liberado para ela no
-        Portal. Conta de fora da ATR e da Takt (um Gmail, por exemplo) pede uma confirmação a mais.
+        A entrada é pelo Portal Inteligência: quem o Portal libera entra sozinho, sem obra{askClasses ? ' e sem classe' : ''}, e aparece em
+        &quot;Aguardando liberação&quot;. Cadastre aqui para a pessoa já chegar com o papel
+        {askClasses ? ' e ao menos uma classe (as classes dizem quais módulos ela abre; o Admin vê tudo e não precisa de classe)' : ''}; as
+        obras se liberam na grade abaixo. Nenhum e-mail é enviado, e o Obra 360 precisa estar liberado para ela no Portal. Conta de fora da
+        ATR e da Takt (um Gmail, por exemplo) pede uma confirmação a mais.
       </p>
       <div className="mt-4 flex flex-wrap items-end gap-3">
         <label className="block text-xs font-semibold text-slate-600">
@@ -134,6 +167,34 @@ function InviteForm({ onDone }: { onDone: () => void }) {
           {busy ? 'Cadastrando…' : 'Cadastrar'}
         </button>
       </div>
+      {needsClass && (
+        <fieldset data-tour="config-invite-classes" className="mt-3">
+          <legend className="mb-1.5 text-xs font-semibold text-slate-600">Classes (ao menos uma)</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {classes.classes.map(k => {
+              const on = chosenClasses.includes(k.id);
+              return (
+                <label
+                  key={k.id}
+                  title={k.description || undefined}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                    on ? 'border-primary bg-primary-soft text-primary-ink' : 'border-slate-200 bg-white text-slate-600 hover:border-primary'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    className={CHIP_CHECK}
+                    checked={on}
+                    disabled={busy}
+                    onChange={e => setClassIds(current => (e.target.checked ? [...current, k.id] : current.filter(id => id !== k.id)))}
+                  />
+                  {k.name}
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
       {external && (
         <label className="mt-3 flex max-w-2xl items-start gap-2 text-sm text-slate-700">
           <input
@@ -145,7 +206,7 @@ function InviteForm({ onDone }: { onDone: () => void }) {
           />
           <span>
             Este e-mail não é {ACCESS_DOMAINS_LABEL}. Confirmo o cadastro de uma <strong>conta externa</strong>: a pessoa entra pelo Portal
-            Inteligência com esse e-mail e vê só as obras e os módulos que eu liberar.
+            Inteligência com esse e-mail e vê só as obras e os módulos que eu liberar (pelas classes).
           </span>
         </label>
       )}
@@ -326,6 +387,9 @@ export function SettingsManager() {
   // a pedido do usuário; os comandos `set_takt` e `set_sequence_start` continuam no servidor, sem tela que os chame.
   const developer = useDeveloper();
   const modules = useModules();
+  // Classes de usuário (20/12/2026): só o admin lê; a rota recusa os demais.
+  const admin = c.state === 'ready' && c.planning.data.users.some(u => u.id === c.actorId && u.role === 'admin');
+  const classes = useUserClasses(admin);
   if (c.state !== 'ready') return <LoadState error={c.state === 'error'} />;
   const { data } = c.planning;
   const actor = data.users.find(u => u.id === c.actorId);
@@ -347,16 +411,32 @@ export function SettingsManager() {
     );
   }
 
+  // As pessoas com as classes e os módulos gravados pela rota das classes por cima do planejamento carregado: o do
+  // admin passa de 15 MB e não recarrega a cada clique.
+  const users = classes.mergeUsers(data.users);
+  const classesReady = !classes.loading && !classes.unavailable && classes.classes.length > 0;
+
   return (
     <div className="space-y-8">
+      {/* Classes de usuário (20/12/2026, regras 1, 8 e 9): o que cada classe abre, antes da grade que dá a classe a cada
+          pessoa. As pessoas vêm com as classes recém-gravadas por cima do planejamento (`mergeUsers`). */}
+      <section aria-labelledby="classes-title">
+        <h2 id="classes-title" className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-800">
+          <Layers size={16} className="text-primary" aria-hidden />
+          Classes de usuário
+        </h2>
+        <UserClassesPanel state={classes} users={users} />
+      </section>
+
       <section aria-labelledby="users-title">
         <h2 id="users-title" className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-800">
           <Users size={16} className="text-primary" aria-hidden />
           Usuários e acessos
         </h2>
-        <AwaitingAccess users={data.users} emails={emails} />
+        <AwaitingAccess users={users} emails={emails} classesReady={classesReady} />
         <div className="mb-4">
           <InviteForm
+            classes={classes}
             onDone={() => {
               c.refresh();
               loadEmails();
@@ -366,10 +446,11 @@ export function SettingsManager() {
         {/* As marcas do tour de cada linha (papel, excluir, células) se repetem em todas; o tour destaca a
             primeira que aparece — a de excluir, portanto, nunca na sua própria linha. */}
         <UsersTable
-          users={data.users}
+          users={users}
           works={data.works}
           emails={emails}
           actorId={c.actorId}
+          classes={classes}
           onDeleted={() => {
             c.refresh();
             loadEmails();

@@ -358,6 +358,9 @@ interface ProfileRow {
   /** Resumo semanal por e-mail (migração 0050); ausente em banco sem ela. Gravado só pela rota
    * /api/dashboard/resumo-semanal: o commit_planning não conhece a coluna e não a altera. */
   weekly_summary?: boolean | null;
+  /** Classes de usuário (migração 0083); ausente em banco sem ela. Gravado só pela rota /api/admin/classes: o
+   * commit_planning não conhece a coluna e não a altera. */
+  class_ids?: string[] | null;
 }
 
 export function rowsToPlanningData(rows: Rows): PlanningData {
@@ -625,6 +628,7 @@ export function rowsToPlanningData(rows: Rows): PlanningData {
       modules: r.module_access ?? [],
       ...(r.tst ? { tst: true } : {}),
       ...(r.weekly_summary ? { weeklySummary: true } : {}),
+      ...(r.class_ids?.length ? { classIds: r.class_ids } : {}),
     })),
     history: rows.history_events.map((r): HistoryEvent => ({
       id: r.id,

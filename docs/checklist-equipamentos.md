@@ -81,7 +81,7 @@ os TSTs criam os modelos na própria tela.
 
 ### Pendente
 
-- A responsável de SST (admin) marcar os engenheiros de cada obra com **Aviso de embargo** (Configurações → Usuários → Módulos); sem isso o e-mail vai só aos TSTs.
+- A responsável de SST (admin) marcar os engenheiros de cada obra com **Aviso de embargo** (Configurações → Usuários; desde 20/12/2026, na visão "Classes", nas colunas dos avisos, que continuam por pessoa: ver [classes de usuário](classes-usuario.md)); sem isso o e-mail vai só aos TSTs.
 - Conferir em produção um relatório real com fotos e assinatura, e o primeiro e-mail de embargo.
 - Ouvir a equipe de SST sobre as regras decididas aqui (liberação repetível, baixa do mensal por 30 dias, embargo só como aviso, sem travar o QR).
 
