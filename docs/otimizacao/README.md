@@ -2,7 +2,7 @@
 
 Índice da leva de otimização pedida pelo dono do produto em 22/12/2026 ("deixar tudo mais rápido para os operadores") e aprovada por ele, pacote a pacote. Cada pacote tem uma nota própria nesta pasta, com o que mudou por arquivo, o que foi pulado, os testes e o roteiro de conferência. Três frentes de fechamento vieram depois dos pacotes: I1 (manual da Claudia e tour), I2 (esta documentação: este índice, o `README.md` e os documentos de módulo em `docs/`, sem nota própria) e I3 (pendências de código e de teste que as notas tinham deixado). Este índice resume e aponta; em caso de dúvida vale a nota e, acima dela, o código.
 
-**Estado (23/12/2026): implementado, aguardando publicação como `V2.4.1`.** O código está na pasta de trabalho (`Obra360-otimizacao`, ramo `otimizacao-operadores`, sobre o `main` da V2.3.1), sem commit e sem publicação. A migração `0084_planning_indexes.sql` foi criada e **já está aplicada** no banco de produção (22/12/2026).
+**Estado (23/12/2026): implementado, no ar desde 23/12/2026 como `V2.4.1`.** Publicado no commit `0dd6c728c668` (seção "Publicação", abaixo). A migração `0084_planning_indexes.sql` foi criada e **já está aplicada** no banco de produção (22/12/2026).
 
 ## Objetivo
 
@@ -89,12 +89,16 @@ O que é só velocidade não aparece aqui. Muda para quem usa:
 - **D3 pela rota real (23/12/2026):** criar, editar e editar em lote apontamentos de Segurança com `&lean=1` contra o mesmo Supabase de mentira; a resposta enxuta traz só os itens mexidos e cada item é igual ao da leitura inteira; sem o parâmetro volta a obra inteira. Fotos, finalizar e reabrir não foram exercitados assim.
 - **O que essa conferência não cobre:** os formulários de campo com lançamento de verdade, Diário, Estoque (Sienge), lista de presença e checklist pelo QR, que ficaram com os testes e roteiros dos pacotes; e nada rodou contra o banco, o Storage ou o Sienge reais.
 
+## Publicação (23/12/2026)
+
+Publicado como **V2.4.1** no commit `0dd6c728c668`, pelo roteiro do `PUBLICAR.md`: CI e Imagem do GitHub com sucesso; `ver` antes mostrava `4100d46dd6bd` (V2.3.1), que o commit novo contém; sem variável de ambiente nova, sem dependência nova, `npm audit` sem alerta alto; a única migração do intervalo é a `0084_planning_indexes`, aplicada no `takt-hub` em 22/12/2026. `ver` depois: `NO_AR_COMMIT=0dd6c728c668`, anterior `4100d46dd6bd`. De fora, sem sessão: `/login` responde 303, `/campo-sw.js` traz `obra360-campo-v3`, o manifest traz os três atalhos e `/api/planning/base` responde 401. A leva foi publicada inteira, num commit só, depois que a conferência em navegador fechou também o D1 (o plano de publicar em etapas existia para o caso de ele não fechar). Para voltar: `ssh atr-publicar obra360 voltar` (a 0084 fica no banco; são só índices).
+
 ## Pendências
 
 - **Sequência completa da CI** (`ci.yml`): rodada em 23/12/2026 no estado final, ver "Validações feitas". Falta só a CI do GitHub no commit publicado.
 - **Tamanhos por rota do P7:** o build passou em 23/12/2026, mas a medição por rota (federado, longo prazo, médio prazo) não foi refeita; o roteiro está na nota.
 - **Conferência logada, com banco, Storage e Sienge reais:** não feita. A conferência de 23/12/2026 usou o build de produção com um Supabase de mentira (ver "Validações feitas"); nada foi aberto em celular de verdade, nem contra o Sienge. Cada nota traz o roteiro de teste manual.
-- **Publicação:** entrada `V2.4.1` em `src/domain/app-version.ts` no commit publicado, `ver` antes de publicar, conforme o `PUBLICAR.md`.
+- **Depois da publicação:** conferência logada em produção pelo dono do produto e pelos operadores (roteiros nas notas), em especial o celular de verdade no campo, o Diário, o Estoque contra o Sienge e o checklist pelo QR.
 - **Manual da Claudia e tour:** atualizados em 23/12/2026 ([I1](I1.md)), com os rótulos e avisos conferidos no código. O "Levar N" no menu do botão direito e a semana mantida ao ir ao Fechamento e voltar pela aba (I3) entraram no manual do curto prazo no mesmo dia. O D1 não pede mudança no manual. Dois avisos do I1: a seção `checklist-equipamentos` do manual está a 33 caracteres do teto de 9.000, e a tela de campo da Segurança e a do QR não têm tour.
 - **D1 (planejamento por obra):** as páginas de impressão por obra (`/imprimir/curto-prazo/[obraId]`, `/imprimir/dashboard/[obraId]`) seguem na carga completa; a sequência dentro do provedor (efeito de troca, cancelamento, comando no meio de uma troca) foi demonstrada por leitura e não tem teste automático, só as decisões puras; o tamanho real das respostas e o tempo da `planning_snapshot` de uma obra não foram medidos em produção.
 - **D2, endurecimento (pontos baixos da revisão de segurança):** o tamanho mínimo do segredo dedicado foi **feito** em 23/12/2026 (`OBRA360_TRUSTED_HEADER_SECRET` só vale com 32 caracteres ou mais; senão a assinatura usa a chave de serviço). **Fica pendente** dar validade à assinatura da identidade repassada pelo proxy (já era assim antes desta leva; só o perfil tem os 30 s). Detalhe em [login-portal](../login-portal.md#perfil-repassado-pelo-proxy-23122026).

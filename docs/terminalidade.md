@@ -69,11 +69,11 @@ A aba fica **fora do snapshot do planejamento e do `commit_planning`**, como `lo
 
 A leitura devolve URLs assinadas válidas por 1 hora.
 
-*Leva de 22–23/12/2026 (aguardando publicação como `V2.4.1`):* no diálogo da pendência, no computador, os arquivos passaram a subir até três de cada vez; o `add_photo` continua em série, na ordem em que as fotos foram escolhidas, e a lista é atualizada uma vez só, no fim. As janelas de resolver e de "Foto da pendência" continuam enviando uma foto de cada vez (ver ["Otimização para os operadores"](#otimização-para-os-operadores-2223122026)).
+*Leva de 22–23/12/2026 (no ar desde 23/12/2026 como `V2.4.1`):* no diálogo da pendência, no computador, os arquivos passaram a subir até três de cada vez; o `add_photo` continua em série, na ordem em que as fotos foram escolhidas, e a lista é atualizada uma vez só, no fim. As janelas de resolver e de "Foto da pendência" continuam enviando uma foto de cada vez (ver ["Otimização para os operadores"](#otimização-para-os-operadores-2223122026)).
 
 ### Comandos e regras
 
-Todos os comandos passam por `POST /api/terminalidade/commands`. Na leva de 22–23/12/2026 (aguardando publicação como `V2.4.1`), a tela do computador acrescenta `?lean=1` e recebe só as pendências em que o comando mexeu; sem o parâmetro (modo de campo, aba aberta de antes da publicação) a resposta é a obra inteira, como sempre (ver ["Otimização para os operadores"](#otimização-para-os-operadores-2223122026)). Antes de executar, o servidor confere três coisas: o perfil, o acesso à obra (alvo do comando ou dona do registro) e se o perfil não é de consulta.
+Todos os comandos passam por `POST /api/terminalidade/commands`. Na leva de 22–23/12/2026 (no ar desde 23/12/2026 como `V2.4.1`), a tela do computador acrescenta `?lean=1` e recebe só as pendências em que o comando mexeu; sem o parâmetro (modo de campo, aba aberta de antes da publicação) a resposta é a obra inteira, como sempre (ver ["Otimização para os operadores"](#otimização-para-os-operadores-2223122026)). Antes de executar, o servidor confere três coisas: o perfil, o acesso à obra (alvo do comando ou dona do registro) e se o perfil não é de consulta.
 
 - **Nomes:** recebem `trim`. Nomes repetidos são recusados ignorando acento e maiúsculas, inclusive contra itens inativos. Nesse caso, a mensagem sugere reativar o item.
 - **Exclusões:** um pavimento só sai sem unidades e sem pendências. Uma unidade só sai sem pendências.
@@ -310,7 +310,7 @@ O usuário pediu para atualizar à mão a terminalidade da **Mozine** a partir d
 
 **Pedido do usuário** (22/12/2026): "deixar tudo mais rápido para os operadores". A Terminalidade (3.1) entrou em cinco pacotes da leva, cada um com a sua nota: [P5](otimizacao/P5.md) (servidor), [P8](otimizacao/P8.md) (campo com rede fraca), [P9](otimizacao/P9.md) (a aba abre sem esperar o planejamento inteiro), [D3](otimizacao/D3.md) (comandos com resposta enxuta e fotos em paralelo) e [D8](otimizacao/D8.md) (atalhos de formulário e abertura com sinal fraco). O índice da leva está em [docs/otimizacao](otimizacao/README.md).
 
-**Situação: implementado, aguardando publicação como `V2.4.1`.** O código está na pasta de trabalho, sem commit. A migração `0084_planning_indexes.sql`, que traz o índice `terminality_photos (work_id)`, foi **criada e aplicada** no banco de produção em 22/12/2026; não há outra migração. **Nada foi exercitado num navegador logado, num celular, no Supabase nem no Storage de verdade.**
+**Situação: implementado, no ar desde 23/12/2026 como `V2.4.1`.** Publicado no commit `0dd6c728c668`; as validações e o que falta conferir logado estão no [índice da leva](otimizacao/README.md). A migração `0084_planning_indexes.sql`, que traz o índice `terminality_photos (work_id)`, foi **criada e aplicada** no banco de produção em 22/12/2026; não há outra migração. **Nada foi exercitado num navegador logado, num celular, no Supabase nem no Storage de verdade.**
 
 ### Comportamento entregue: computador (aba 3.1)
 

@@ -402,7 +402,7 @@ serve à ATR e à Dreamis. Hoje só o Tauá tem foto de custos, e duas coisas fo
 - [ ] Saldo do comprometido: conferir logado (tela, PDF, dashboards e o e-mail de segunda).
 - [ ] Obras da ATR: liberação da consulta em massa "Parcelas do Contas a Pagar" para `atrincorporadora-bruno` (pedido
       enviado ao TI do Sienge em 20/12/2026), primeira leitura das cinco obras e acesso ao módulo `custos`.
-- [ ] Leva de otimização de 22–23/12/2026 (aguardando publicação como `V2.4.1`, sem mudança de tela nem de número;
+- [ ] Leva de otimização de 22–23/12/2026 (no ar desde 23/12/2026 como `V2.4.1`, sem mudança de tela nem de número;
       notas [P6](otimizacao/P6.md) e [P9](otimizacao/P9.md)): `loadCostControl` e a leitura do Sienge passaram a usar
       `loadLobForCostControl` (serviços, blocos, medições, valores lançados, itens de custo e calendário; seis leituras no
       lugar de onze, sem nenhuma linha de base, que o `costControlReport` não consulta), e a aba 2.1 abre pela base do

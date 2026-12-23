@@ -171,7 +171,7 @@ o convite das duas contas, previsto na lista acima, não tinha sido feito.
 
 ## Perfil repassado pelo proxy (23/12/2026)
 
-**Implementado, aguardando publicação como `V2.4.1`** (leva de otimização de 22–23/12/2026, pacote D2; nota em
+**Implementado, no ar desde 23/12/2026 como `V2.4.1`** (leva de otimização de 22–23/12/2026, pacote D2; nota em
 [otimizacao/D2.md](otimizacao/D2.md)). Mexe no caminho de segurança. Sem mudança de tela, sem migração e sem variável
 de ambiente nova. Quem entra e quem é barrado não mudou; a entrada pelo Portal e o kit não foram tocados.
 

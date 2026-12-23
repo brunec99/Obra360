@@ -131,4 +131,4 @@ e o número foi para a observação.
 - Liberar o módulo para quem lança em cada obra.
 - Sem lista geral com filtros nem exportação em CSV; sem PDF. Desde 12/11/2026 entra na aba 0 e no Dashboard geral (publicado em 12/11/2026); ver `docs/dashboard.md`.
 - Meta de produtividade por serviço (para comparar com o realizado) não existe ainda.
-- Leva de otimização de 22–23/12/2026 (pacote [P9](otimizacao/P9.md), aguardando publicação como `V2.4.1`): a aba 3.3 abre pela base do planejamento (`usePlanningBase()`: obras, usuários e equipes), sem esperar a carga completa. Nenhuma mudança de tela nem de dado; validado só por teste de unidade (`production`, 16), sem conferência logada.
+- Leva de otimização de 22–23/12/2026 (pacote [P9](otimizacao/P9.md), no ar desde 23/12/2026 como `V2.4.1`): a aba 3.3 abre pela base do planejamento (`usePlanningBase()`: obras, usuários e equipes), sem esperar a carga completa. Nenhuma mudança de tela nem de dado; validado só por teste de unidade (`production`, 16), sem conferência logada.

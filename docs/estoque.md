@@ -74,7 +74,7 @@ visão aberta fica no endereço (`?ver=`).
 
 - **Linha da leitura** (ao lado do alternador): "Lido do Sienge às HH:MM · centro de custo N · nova leitura a
   partir das HH:MM" e o botão "Atualizar".
-  *Leva de 22–23/12/2026 (aguardando publicação como `V2.4.1`):* fora da janela, a linha passa a dizer
+  *Leva de 22–23/12/2026 (no ar desde 23/12/2026 como `V2.4.1`):* fora da janela, a linha passa a dizer
   "Posição das HH:MM, atualizando" ou "não atualizou", e mostra de quando são as movimentações quando são mais
   antigas que a posição ([Lote guardado no aparelho e posição pela última leitura
   (22–23/12/2026)](#lote-guardado-no-aparelho-e-posição-pela-última-leitura-2223122026)).
@@ -101,7 +101,7 @@ A resposta de `GET /api/estoque` traz a situação da ligação em `sienge`. For
 Movimentações e Análises dão lugar ao motivo e ao botão "Tentar de novo"; **a tela nunca mostra saldo
 próprio**. "Insumos e etiquetas" continua aberta.
 
-*Leva de 22–23/12/2026 (aguardando publicação como `V2.4.1`):* isso passa a valer só quando nunca houve
+*Leva de 22–23/12/2026 (no ar desde 23/12/2026 como `V2.4.1`):* isso passa a valer só quando nunca houve
 leitura nesta abertura da tela. Se a atualização falha com dados na tela, **a última leitura do Sienge
 continua visível**, com o aviso de que não atualizou, a hora dela e "Tentar de novo" (ou "Entrar de novo", na
 sessão vencida). Continua sem saldo próprio: o que aparece é sempre uma leitura do Sienge, com a hora ([Lote
@@ -127,7 +127,7 @@ No Dashboard geral, a obra fora do `ok` aparece com o cartão tracejado, "Sem le
 | Detalhe e marca | O Sienge guarda o estoque por insumo + detalhe + marca. As linhas do mesmo insumo somam; o custo médio é ponderado pela quantidade, de modo que saldo × custo médio do insumo é a soma do valor das linhas. |
 | Valor em estoque | Saldo × custo médio do Sienge. Custo médio nulo ou zero vira "sem preço" e fica fora do valor. Saldo negativo vale zero. |
 | Movimentos | `GET /inventory-movements?costCenterId=&startDate=&endDate=`, últimos 90 dias (`STOCK_MOVEMENT_WINDOW_DAYS`). O valor de cada um é o `movementValue` do Sienge; a quantidade é a da unidade básica. |
-| Memória da leitura | Posição: 15 minutos por centro de custo. Movimentos: 60 minutos. Pedidos simultâneos viram uma leitura só. Erro não fica guardado. Na leva de 22–23/12/2026 (aguardando publicação), a aba da obra pode receber a última leitura, mesmo vencida, enquanto a nova é feita por trás; a falha da releitura fica guardada com a hora e a tentativa seguinte por trás espera 1 minuto. |
+| Memória da leitura | Posição: 15 minutos por centro de custo. Movimentos: 60 minutos. Pedidos simultâneos viram uma leitura só. Erro não fica guardado. Na leva de 22–23/12/2026 (no ar desde 23/12/2026 como `V2.4.1`), a aba da obra pode receber a última leitura, mesmo vencida, enquanto a nova é feita por trás; a falha da releitura fica guardada com a hora e a tentativa seguinte por trás espera 1 minuto. |
 | Depois de um 403 | O Sienge não é chamado de novo por 1 minuto, em nenhuma obra (a recusa é do usuário de API, e cada tentativa é uma chamada paga). |
 | Dashboard geral | Lê só a posição de cada obra, sem os movimentos. |
 | Insumo zerado | O Sienge não devolve insumo zerado. Aparece como "Zerado" o insumo com mínimo na obra, ou com movimento nos 90 dias, e sem linha de saldo. |
@@ -393,7 +393,7 @@ Molde do Diário de Obra (`siengeRequest` com `POST`, uma tentativa só, contado
    corrigido e reenviado);
 5. depois de aceito ou incerto, `StockInventoryReader.invalidate(centro)` descarta a posição e os movimentos
    guardados, e a tela relê o Sienge;
-   *Leva de 22–23/12/2026 (aguardando publicação como `V2.4.1`):* na saída aceita passa a ser
+   *Leva de 22–23/12/2026 (no ar desde 23/12/2026 como `V2.4.1`):* na saída aceita passa a ser
    `invalidatePosition` (só a posição é relida; os movimentos seguem na janela de 60 minutos) e, na saída sem
    confirmação, `forget` (esquece tudo, para ninguém conferir a saída vendo movimentos de antes do envio)
    ([Lote guardado no aparelho e posição pela última leitura
@@ -1417,7 +1417,7 @@ O nome (`name_key`) é único na empresa e as duas bases têm materiais de mesmo
 
 ## Lote guardado no aparelho e posição pela última leitura (22–23/12/2026)
 
-**Situação: implementado, aguardando publicação como `V2.4.1`.** Sem migração. O código está na pasta de
+**Situação: implementado, no ar desde 23/12/2026 como `V2.4.1`.** Sem migração. O código está na pasta de
 trabalho, sem commit. Conferido por testes automáticos (regras puras, o leitor do Sienge com leituras
 simuladas e o lote guardado com um aparelho simulado). **Nenhuma tela foi aberta no navegador e nenhuma
 chamada real foi feita ao Sienge**: câmera, `localStorage` de verdade e a releitura por trás no servidor só
@@ -1580,7 +1580,7 @@ confirmado (ou de a pessoa limpar a lista) e em "não está no Sienge", depois d
     variáveis `SIENGE_DREAMIS_*` no servidor e
     fazer a primeira leitura real (lista completa na seção
     [Duas contas do Sienge](#duas-contas-do-sienge-tauá-no-sienge-da-dreamis-05122026)).
-13. **Lote guardado e última leitura (22–23/12/2026):** aguardando publicação como `V2.4.1`; nenhuma tela foi
+13. **Lote guardado e última leitura (22–23/12/2026):** no ar desde 23/12/2026 como `V2.4.1`; nenhuma tela foi
     aberta e nenhuma chamada real foi feita ao Sienge. Pendências na seção [Lote guardado no aparelho e
     posição pela última leitura
     (22–23/12/2026)](#lote-guardado-no-aparelho-e-posição-pela-última-leitura-2223122026).

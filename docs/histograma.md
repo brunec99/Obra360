@@ -12,8 +12,8 @@ aplicada no Supabase e o histórico da planilha ainda não foi importado.** Sem 
 
 ## Lista de presença: turno padrão, marcações guardadas e sessão vencida (22–23/12/2026)
 
-**Situação: implementado, aguardando publicação como `V2.4.1`.** Sem migração e sem mudança no contrato do servidor: o
-que a tela envia a `/api/histograma/presenca` é o mesmo de antes. O código está na pasta de trabalho, sem commit.
+**Situação: implementado, no ar desde 23/12/2026 como `V2.4.1`.** Sem migração e sem mudança no contrato do servidor: o
+que a tela envia a `/api/histograma/presenca` é o mesmo de antes. Publicado no commit `0dd6c728c668`; as validações e o que falta conferir logado estão no [índice da leva](otimizacao/README.md).
 **Nada foi conferido logado, com banco, nem num celular de verdade.**
 
 **Pedido do usuário** (22/12/2026): "deixar tudo mais rápido para os operadores". Na lista de presença, a auditoria
@@ -233,7 +233,7 @@ porque ainda ninguém tem "Aviso da lista de presença".
 
 - Na aba 3.2 (Histograma de mão de obra), a visão **Lista de presença** (`?visao=presenca`): dia (hoje ou anterior, nunca futuro) e
   turno **Manhã** ou **Tarde**.
-  *Leva de 22–23/12/2026 (aguardando publicação como `V2.4.1`):* a lista de hoje abre na Tarde a partir das 12h00 de
+  *Leva de 22–23/12/2026 (no ar desde 23/12/2026 como `V2.4.1`):* a lista de hoje abre na Tarde a partir das 12h00 de
   Brasília; lista de outro dia abre na Manhã; a escolha à mão vale dali em diante ([Lista de presença: turno padrão,
   marcações guardadas e sessão vencida
   (22–23/12/2026)](#lista-de-presença-turno-padrão-marcações-guardadas-e-sessão-vencida-2223122026)).
@@ -265,7 +265,7 @@ porque ainda ninguém tem "Aviso da lista de presença".
   recebem aviso e a tela recarrega a versão gravada); rascunho nunca copiado pode ser descartado; lista copiada fica
   no registro, com o histórico das cópias e das listas vistas no grupo. Lista alterada depois da cópia avisa que
   sairá como corrigida.
-  *Leva de 22–23/12/2026 (aguardando publicação como `V2.4.1`):* cada marcação passa a ser escrita no aparelho antes
+  *Leva de 22–23/12/2026 (no ar desde 23/12/2026 como `V2.4.1`):* cada marcação passa a ser escrita no aparelho antes
   da espera dos 600 ms e só sai quando a gravação volta com sucesso; se a página recarregar ou a gravação falhar, as
   marcações voltam com aviso ([Lista de presença: turno padrão, marcações guardadas e sessão vencida
   (22–23/12/2026)](#lista-de-presença-turno-padrão-marcações-guardadas-e-sessão-vencida-2223122026)).

@@ -17,7 +17,7 @@ ligado ao Sienge) e quem tem perfil de consulta.
 
 ## Fotos que sobem antes da descrição, local herdado e conflito (22–23/12/2026)
 
-**Situação: implementado, aguardando publicação como `V2.4.1`.** Sem migração. O código está na pasta de trabalho, sem
+**Situação: implementado, no ar desde 23/12/2026 como `V2.4.1`.** Sem migração. O código está na pasta de trabalho, sem
 commit. Conferido por testes automáticos (regras puras e a fila de ponta a ponta, com aparelho e servidor simulados).
 **Nenhuma tela foi aberta no navegador nem no celular.**
 
@@ -726,7 +726,7 @@ Obra 360 quando o sinal volta. Subir para o Obra 360 não é enviar ao Sienge.
 - **Ocorrências:** tipo (lista do Sienge) e descrição.
 - **Observações** e **fotos** com descrição e local. Foto que ganha local entra com **"Mostrar no
   Relatório Fotográfico"** marcada (14/12/2026); quem não quer a foto no relatório desmarca.
-  *Leva de 22–23/12/2026 (aguardando publicação como `V2.4.1`):* o arquivo da foto sobe antes da descrição, a foto
+  *Leva de 22–23/12/2026 (no ar desde 23/12/2026 como `V2.4.1`):* o arquivo da foto sobe antes da descrição, a foto
   nova herda o local da anterior e há o botão "Aplicar este local às fotos sem local"; a foto continua só entrando no
   diário depois de descrita ([Fotos que sobem antes da descrição, local herdado e conflito
   (22–23/12/2026)](#fotos-que-sobem-antes-da-descrição-local-herdado-e-conflito-2223122026)).
@@ -941,7 +941,7 @@ Em 24/11/2026, no branch `diario-de-obra`:
 
 ## Pendências
 
-- **Leva de 22–23/12/2026 (fotos, local herdado e conflito):** aguardando publicação como `V2.4.1`; nenhuma tela foi
+- **Leva de 22–23/12/2026 (fotos, local herdado e conflito):** no ar desde 23/12/2026 como `V2.4.1`; nenhuma tela foi
   aberta no navegador. As pendências dessa entrega estão na seção [Fotos que sobem antes da descrição, local herdado e
   conflito (22–23/12/2026)](#fotos-que-sobem-antes-da-descrição-local-herdado-e-conflito-2223122026).
 - **Primeiro diário de verdade pela tela**, no Atmos, com quem preenche hoje no Sienge.

@@ -268,7 +268,7 @@ O Orçamento 4D usa o mesmo banco (Supabase `takt-hub`), no schema `orcamento`. 
 - **O visualizador foi copiado do Orçamento 4D**, não reescrito: `Visualizador.ts`, `medicao.ts` e `orientacao.ts` vieram de `~/Orçamento-4D/app/src/viewer` (commit `ae6a175`), com os nomes em português para as duas cópias poderem ser comparadas. Saiu o que é só de lá: linha do tempo 5D, cores da Claudia, destaque do item da EAP, isolamento e a conversão de `.ifc` no navegador. As regras puras da medição foram para `medicao-regras.ts`, sem three.js.
 - **Dependências novas:** `@thatopen/components` 3.4.8 e `camera-controls` 3.1.2, fixadas nas versões do Orçamento 4D. O `@thatopen/fragments` continua em 3.4.7: o `^3.4.8` do npm puxaria o 3.6 e os `.frag` das duas bases foram gerados com o 3.4.
 - **A tela antiga ficou como segunda fonte**, intacta. Unificar os dois visualizadores fica para depois, se fizer sentido.
-- three.js e o That Open só são carregados no navegador, quando a cena abre (`import()` dentro do efeito). *Correção de 23/12/2026:* a frase só passa a ser verdade com o pacote P7 da leva de otimização (aguardando publicação como `V2.4.1`). Até ele, `scene.tsx` importava o valor `digitando` de `visualizador.ts` junto com os tipos, e esse único import estático levava `three` e o That Open para a entrada da página ([Otimização para os operadores](#otimização-para-os-operadores-2223122026)).
+- three.js e o That Open só são carregados no navegador, quando a cena abre (`import()` dentro do efeito). *Correção de 23/12/2026:* a frase só passa a ser verdade com o pacote P7 da leva de otimização (no ar desde 23/12/2026 como `V2.4.1`). Até ele, `scene.tsx` importava o valor `digitando` de `visualizador.ts` junto com os tipos, e esse único import estático levava `three` e o That Open para a entrada da página ([Otimização para os operadores](#otimização-para-os-operadores-2223122026)).
 
 ### Arquivos
 
@@ -407,7 +407,7 @@ Publicado em 05/12/2026 como **V1.20.1** (`a7af02c4153a`, imagem `sha256:f6c9a02
 
 ## Otimização para os operadores (22–23/12/2026)
 
-**Situação: implementado, aguardando publicação como `V2.4.1`.** Sem migração. O código está na pasta de trabalho, sem commit. Nenhuma tela mudou de desenho nem de comportamento. **Nada foi aberto no navegador, o `next build` não foi rodado e nenhuma rota foi exercitada contra o banco real.** Notas dos pacotes: [P7](otimizacao/P7.md) (JavaScript por rota) e [P5](otimizacao/P5.md) (rotas IFC); índice em [docs/otimizacao](otimizacao/README.md).
+**Situação: implementado, no ar desde 23/12/2026 como `V2.4.1`.** Sem migração. Publicado no commit `0dd6c728c668`; as validações e o que falta conferir logado estão no [índice da leva](otimizacao/README.md). Nenhuma tela mudou de desenho nem de comportamento. **Nada foi aberto no navegador, o `next build` não foi rodado e nenhuma rota foi exercitada contra o banco real.** Notas dos pacotes: [P7](otimizacao/P7.md) (JavaScript por rota) e [P5](otimizacao/P5.md) (rotas IFC); índice em [docs/otimizacao](otimizacao/README.md).
 
 ### Comportamento entregue
 
