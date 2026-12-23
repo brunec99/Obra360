@@ -204,6 +204,10 @@ O Dashboard da obra e o Dashboard geral registram "Gerar PDF do dashboard", o me
   - **Atalho no Mac:** "Mod+clique" aparecia "⌘clique" e agora sai "⌘+clique".
 - **Não testado:** uso real logado, impressora, a permissão do Colar num navegador de verdade e a tecla de menu no Windows.
 
+## Publicação
+
+Publicado como **V2.3.1** em 22/12/2026, commit `4100d46dd6bd`, pelo roteiro do `PUBLICAR.md`. CI e Imagem passaram, sem migração, variável nova nem pacote novo. Antes estava no ar a V2.2.1 (`55399578b06d`).
+
 ## Pendências
 
 - Uso real logado, com mouse, nas quatro telas e no menu geral.
