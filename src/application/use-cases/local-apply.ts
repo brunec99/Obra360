@@ -1,10 +1,19 @@
-import type { NonFulfillmentCause, PlanningData, Team, WeeklyCommitment } from '../../domain/entities';
+import type {
+  MediumTermPlan,
+  NonFulfillmentCause,
+  PlanDependency,
+  PlanningData,
+  PlanTask,
+  Team,
+  WeeklyCommitment,
+} from '../../domain/entities';
 import { addDays, startOfWeek } from '../../domain/validation';
 import { commitmentCompanyOf } from '../../domain/agent-briefing';
 import { insertionOrder, orderPositions } from '../../domain/commitment-order';
 import { accessBatchChange, normalizeModules } from '../module-access';
 import type { Command } from './commands';
 import type { Planning } from './get-planning';
+import { scopePlanning, slimForModules } from './scope-planning';
 
 /** O comando que limpa o apontamento está sendo criado em paralelo: tipado aqui pela forma, para
  * este módulo compilar com ou sem ele na união. */
@@ -137,7 +146,9 @@ export function applyCommandLocally(planning: Planning, command: Command, id: st
       return patch(command.commitmentId, c => recorded(c, command));
     case 'record_fulfillments': {
       // Todas as linhas precisam existir: o servidor recusa o lote inteiro se uma faltar, e aqui vale o mesmo.
-      if (!command.items.length || command.items.some(item => !data.commitments.some(c => c.id === item.commitmentId))) return null;
+      // Os ids num conjunto (22/12/2026): o lote da barra de seleção percorria a planilha inteira por item.
+      const known = new Set(data.commitments.map(c => c.id));
+      if (!command.items.length || command.items.some(item => !known.has(item.commitmentId))) return null;
       const byId = new Map(command.items.map(item => [item.commitmentId, item]));
       return commitments(
         data.commitments.map(c => {
@@ -206,4 +217,117 @@ export function applyCommandLocally(planning: Planning, command: Command, id: st
     default:
       return null;
   }
+}
+
+// ——— Salvamento do cronograma do médio prazo sem a recarga inteira (22/12/2026) ———
+// O cronograma salva sozinho a cada pausa de 1,2 s, e `save_plan_revision` não tem projeção local: a
+// tela esperava a recarga COMPLETA do planejamento (4 a 15 MB) a cada salvamento. Projetar no navegador
+// não serve: o próximo salvamento manda o `planSnapshot` do que está na tela e o servidor o compara,
+// caractere a caractere, com o do banco; só o que passou pelo banco e pelo mesmo mapeador sai igual, e
+// uma projeção montada aqui daria um falso "Outra pessoa alterou o cronograma". Então a rota de comandos
+// relê só o plano depois de gravar (o mesmo recorte que a gravação já lê) e devolve este retalho, que a
+// tela encaixa no planejamento em memória. `tests/plan-save-patch.test.ts` prende a igualdade com a
+// carga completa.
+
+/** O cronograma como ficou no banco depois de um `save_plan_revision`: o plano, as tarefas dele e os
+ * vínculos entre elas, como a carga completa os entregaria a esta pessoa. `version` é a versão do
+ * planejamento lida DEPOIS das linhas: a rota só manda o retalho quando ela é a versão gravada pelo
+ * próprio comando, ou seja, quando nada mais foi gravado entre a gravação e a releitura, e as linhas são
+ * exatamente as daquela versão. */
+export interface PlanSavePatch {
+  planId: string;
+  plan: MediumTermPlan;
+  tasks: PlanTask[];
+  links: PlanDependency[];
+  version: number;
+}
+
+/** Lado do servidor: monta o retalho a partir da releitura recortada do plano (`{ plan: { planId } }`,
+ * `fetchPlanScope`). Passa pelos mesmos recortes de `/api/planning` (`scopePlanning` e, fora do
+ * desenvolvimento, `slimForModules`), para a pessoa receber o que a carga completa lhe daria. Devolve
+ * `null`, e a tela recarrega tudo como antes, quando não dá para garantir isso:
+ * - a carga completa não mostraria o plano à pessoa (sem acesso à obra, sem módulo que leia planos);
+ * - há vínculo com uma ponta fora do plano: os comandos não criam vínculo entre planos, e o que a carga
+ *   completa mostraria dele depende de tarefas que a releitura recortada não traz. */
+export function buildPlanSavePatch(
+  raw: PlanningData,
+  access: { actorId: string; developer: boolean; modules: readonly string[] },
+  planId: string,
+  version: number,
+): PlanSavePatch | null {
+  const scoped = scopePlanning(raw, access.actorId);
+  const visible = access.developer ? scoped : slimForModules(scoped, access.modules);
+  const plan = visible.plans.find(p => p.id === planId);
+  if (!plan) return null;
+  const ids = new Set(raw.planTasks.filter(t => t.planId === planId).map(t => t.id));
+  if (raw.planDependencies.some(l => ids.has(l.successorId) !== ids.has(l.predecessorId))) return null;
+  return {
+    planId,
+    plan,
+    tasks: visible.planTasks.filter(t => t.planId === planId),
+    links: visible.planDependencies.filter(l => ids.has(l.successorId)),
+    version,
+  };
+}
+
+/** Lê o retalho da resposta de `/api/planning/commands`. Qualquer coisa fora da forma esperada (servidor
+ * de antes desta mudança, durante a troca de publicação; resposta sem retalho) é "sem retalho", e a tela
+ * recarrega tudo como antes. */
+export function readPlanSavePatch(value: unknown): PlanSavePatch | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { planId, plan, tasks, links, version } = value as Partial<PlanSavePatch>;
+  const row = (item: unknown): item is { id: string } =>
+    typeof item === 'object' && item !== null && typeof (item as { id?: unknown }).id === 'string';
+  if (typeof planId !== 'string' || !planId || !row(plan) || plan.id !== planId) return undefined;
+  if (!Array.isArray(tasks) || !tasks.every(row) || !Array.isArray(links) || !links.every(row)) return undefined;
+  if (typeof version !== 'number' || !Number.isFinite(version)) return undefined;
+  return { planId, plan, tasks, links, version };
+}
+
+/** As linhas novas no meio das que ficaram, pela ordem do id. A carga completa entrega cada coleção em
+ * ordem de id (`planning_snapshot`), e a coluna Predecessoras lista os vínculos na ordem em que chegam:
+ * com as linhas encaixadas assim, a lista sai na ordem que a carga completa daria (os ids são UUIDs em
+ * minúsculas, que o banco e esta comparação ordenam do mesmo jeito). As que ficaram nunca trocam de
+ * lugar entre si, estejam ou não em ordem. */
+function mergeById<T extends { id: string }>(kept: readonly T[], added: readonly T[]): T[] {
+  const sorted = [...added].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const merged: T[] = [];
+  let next = 0;
+  for (const row of kept) {
+    while (next < sorted.length && sorted[next].id < row.id) merged.push(sorted[next++]);
+    merged.push(row);
+  }
+  while (next < sorted.length) merged.push(sorted[next++]);
+  return merged;
+}
+
+/** Lado da tela: o planejamento em memória com o cronograma salvo trocado pelo que o banco tem. Troca a
+ * entrada do plano, as tarefas dele e os vínculos que chegam a elas; todo o resto (as outras obras, os
+ * outros planos, o curto prazo) segue com os mesmos objetos. Nunca altera o `planning` recebido: devolve
+ * outro, com `data` e as três coleções novos, porque as telas reagem à troca da referência. Espelha o
+ * que `save_plan_revision` grava: saem os vínculos cuja sucessora era do plano e entram os do retalho;
+ * tarefa excluída leva junto os vínculos que a tocavam. Devolve `null`, e o provedor recarrega tudo como
+ * antes, se o plano não está em memória ou se o retalho não fecha em si mesmo (tarefa de outro plano,
+ * vínculo com ponta fora das tarefas dele). */
+export function applyPlanSavePatch(planning: Planning, patch: PlanSavePatch): Planning | null {
+  const { data } = planning;
+  const at = data.plans.findIndex(p => p.id === patch.planId);
+  if (at < 0 || patch.plan.id !== patch.planId) return null;
+  const now = new Set(patch.tasks.map(t => t.id));
+  if (now.size !== patch.tasks.length || patch.tasks.some(t => t.planId !== patch.planId)) return null;
+  if (patch.links.some(l => !now.has(l.successorId) || !now.has(l.predecessorId))) return null;
+  const before = new Set<string>();
+  for (const task of data.planTasks) if (task.planId === patch.planId) before.add(task.id);
+  const plans = data.plans.slice();
+  plans[at] = patch.plan;
+  const planTasks = mergeById(
+    data.planTasks.filter(t => t.planId !== patch.planId && !now.has(t.id)),
+    patch.tasks,
+  );
+  const gone = (id: string) => before.has(id) && !now.has(id);
+  const planDependencies = mergeById(
+    data.planDependencies.filter(l => !before.has(l.successorId) && !now.has(l.successorId) && !gone(l.predecessorId)),
+    patch.links,
+  );
+  return { ...planning, data: { ...data, plans, planTasks, planDependencies } };
 }

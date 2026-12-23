@@ -1,5 +1,6 @@
 'use client';
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -1079,7 +1080,7 @@ interface DragView {
 }
 const DRAG_TOOLTIP_WIDTH = 248;
 
-export function GanttChart({
+function GanttChartView({
   rows,
   links,
   window: planWindow,
@@ -1967,3 +1968,9 @@ export function GanttChart({
     </div>
   );
 }
+
+/** O Gantt só se redesenha quando muda algo que ele recebe (22/12/2026). A grade ao lado se redesenha a cada
+ * célula selecionada, editor aberto, coluna redimensionada ou aviso; sem isto, cada uma dessas pinturas refazia
+ * todas as barras e vínculos. Quem o usa precisa entregar listas e callbacks estáveis (a grade faz isso com
+ * `useMemo` e com as ações do Gantt em `schedule-sheet.tsx`); callback criado no JSX anula o ganho. */
+export const GanttChart = memo(GanttChartView);

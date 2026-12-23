@@ -237,6 +237,20 @@ function itemFields(
   return { floorId: floor.id, unitId, description, typeId, observedOn, atrPersonId, contractor };
 }
 
+/** O pedido de resolver é o que já está gravado: mesma pessoa, mesma data da correção e mesmo "como foi corrigido"
+ * (o texto compara aparado, como é gravado). Só então a repetição deixa de ser recusa. */
+function sameResolution(item: TerminalityItem, command: Extract<TerminalityCommand, { type: 'resolve_item' }>, actorId: string) {
+  const note = command.resolutionNote;
+  if (note !== undefined && note !== null && typeof note !== 'string') return false;
+  return (
+    item.status === 'resolved' &&
+    item.resolvedBy === actorId &&
+    typeof command.correctedOn === 'string' &&
+    item.correctedOn === command.correctedOn &&
+    (item.resolutionNote ?? '') === text(note)
+  );
+}
+
 /** Planeja a gravação de um comando sobre os dados da obra a que ele se refere. */
 export function planTerminalityCommand(data: TerminalityData, command: TerminalityCommand, ctx: TerminalityContext): TerminalityMutation {
   const { now, actorId } = ctx;
@@ -455,7 +469,14 @@ export function planTerminalityCommand(data: TerminalityData, command: Terminali
     }
     case 'resolve_item': {
       const item = find(data.items, command.itemId, 'Pendência não encontrada.');
-      if (item.status !== 'open') fail('A pendência já está resolvida.');
+      if (item.status !== 'open') {
+        // Repetição do MESMO pedido (mesma pessoa, mesma data, mesmo texto): o campo reenvia quando a resposta da
+        // primeira tentativa se perdeu. O estado pedido já é o gravado, então nada é regravado (a data, a hora e
+        // quem resolveu ficam os da primeira vez) e a resposta é de sucesso, que a fila conta como enviada.
+        // Resolvida por outra pessoa, ou com outra data ou outro texto, continua recusada.
+        if (sameResolution(item, command, actorId)) return mutation(item.workId);
+        fail('A pendência já está resolvida.');
+      }
       const correctedOn = validDate(command.correctedOn, 'Data da correção');
       if (correctedOn < item.observedOn) fail('A data da correção não pode ser anterior à data da observação.');
       if (correctedOn > today) fail('A data da correção não pode estar no futuro.');
@@ -479,6 +500,9 @@ export function planTerminalityCommand(data: TerminalityData, command: Terminali
     }
     case 'reopen_item': {
       const item = find(data.items, command.itemId, 'Pendência não encontrada.');
+      // Aqui a repetição NÃO vira sucesso (23/12/2026): a pendência não guarda quem reabriu nem quando, então não
+      // há como separar o reenvio do mesmo pedido de outra pessoa reabrindo (ou de uma pendência que nunca foi
+      // resolvida). A recusa continua, e o campo mostra a alteração para descartar.
       if (item.status !== 'resolved') fail('A pendência já está aberta.');
       const reopened: TerminalityItem = { ...item, status: 'open', updatedAt: now };
       delete reopened.correctedOn;
@@ -501,4 +525,131 @@ export function planTerminalityCommand(data: TerminalityData, command: Terminali
     default:
       return fail('Comando desconhecido.');
   }
+}
+
+// ----- Resposta enxuta (23/12/2026) -----
+
+/** Resposta enxuta de um comando de pendência ou de foto: em vez da obra inteira, só o estado, depois da gravação,
+ * das pendências em que o comando mexeu, com TODAS as fotos delas. Quem recebe troca essas pendências (e as fotos
+ * delas) no que já tem (`mergeTerminalityLean`); o resto da obra fica como estava na tela. */
+export interface TerminalityLean {
+  /** Pendências em que o comando mexeu. A que não volta em `items` deixou de existir, com as fotos dela. */
+  itemIds: string[];
+  items: TerminalityItem[];
+  /** Todas as fotos das pendências de `items`. */
+  photos: TerminalityPhoto[];
+}
+
+/** Acima disto (edição em lote grande) a rota devolve a obra inteira: assinar as fotos de centenas de pendências
+ * custaria o mesmo que a resposta completa. */
+export const LEAN_MAX_ITEMS = 20;
+
+type LeanRows<I extends { id: string }, P extends { id: string; itemId: string }> = {
+  items: { insert: I[]; update: I[]; delete: string[] };
+  photos: { insert: P[]; delete: string[] };
+};
+
+/** O estado depois da gravação das pendências (ou apontamentos: a aba 6 usa a mesma conta) em que a mutação mexeu,
+ * a partir do que a rota leu antes de gravar e do que o planejador mandou gravar. `null` = não cabe em resposta
+ * enxuta (nada mudou, mudou gente demais, ou a mutação cita registro que a leitura não trouxe): a rota devolve a
+ * obra inteira. Apagar a pendência leva as fotos junto, como o cascade do banco. */
+export function leanSnapshot<I extends { id: string }, P extends { id: string; itemId: string }>(
+  before: { items: I[]; photos: P[] },
+  rows: LeanRows<I, P>,
+): { itemIds: string[]; items: I[]; photos: P[] } | null {
+  const deletedItems = new Set(rows.items.delete);
+  const deletedPhotos = new Set(rows.photos.delete);
+  const written = new Map([...rows.items.insert, ...rows.items.update].map(item => [item.id, item]));
+  const touched = new Set<string>([...written.keys(), ...deletedItems, ...rows.photos.insert.map(photo => photo.itemId)]);
+  const found = new Set<string>();
+  for (const photo of before.photos)
+    if (deletedPhotos.has(photo.id)) {
+      touched.add(photo.itemId);
+      found.add(photo.id);
+    }
+  if (found.size !== deletedPhotos.size) return null;
+  if (!touched.size || touched.size > LEAN_MAX_ITEMS) return null;
+  const items: I[] = [];
+  for (const id of touched) {
+    if (deletedItems.has(id)) continue;
+    const item = written.get(id) ?? before.items.find(row => row.id === id);
+    if (!item) return null;
+    items.push(item);
+  }
+  const alive = new Set(items.map(item => item.id));
+  const photos = [
+    ...before.photos.filter(photo => alive.has(photo.itemId) && !deletedPhotos.has(photo.id)),
+    ...rows.photos.insert.filter(photo => alive.has(photo.itemId)),
+  ];
+  return { itemIds: [...touched], items, photos };
+}
+
+/** Troca, numa lista que está na ordem da leitura do servidor, as linhas do recorte (`inScope`) pelas que chegaram:
+ * a que continua fica no mesmo lugar, a que não voltou sai, e a nova entra na posição que a leitura inteira daria
+ * (`compare` é a ordem dela). As linhas fora do recorte não mudam de lugar nem de objeto. */
+export function mergeLeanRows<T extends { id: string }>(
+  current: readonly T[],
+  inScope: (row: T) => boolean,
+  incoming: readonly T[],
+  compare: (a: T, b: T) => number,
+): T[] {
+  const fresh = new Map(incoming.map(row => [row.id, row]));
+  const kept = new Set<string>();
+  const out: T[] = [];
+  for (const row of current) {
+    if (!inScope(row)) out.push(row);
+    else if (fresh.has(row.id)) {
+      out.push(fresh.get(row.id)!);
+      kept.add(row.id);
+    }
+  }
+  for (const row of incoming) {
+    if (kept.has(row.id)) continue;
+    // A nova costuma ser a última: procura de trás para a frente a primeira linha que não vem depois dela.
+    let at = out.length;
+    while (at > 0 && compare(out[at - 1], row) > 0) at -= 1;
+    out.splice(at, 0, row);
+    kept.add(row.id);
+  }
+  return out;
+}
+
+/** Instante de um carimbo em microssegundos, que é a precisão do banco: o `now` do servidor vem em milissegundos
+ * ("...56.789Z") e o que o banco devolve pode ter até seis casas ("...56.789123+00:00"). `NaN` se não for data. */
+export function stampMicros(stamp: string): number {
+  const fraction = /\.(\d+)/.exec(stamp)?.[1] ?? '';
+  const wholeSecond = Date.parse(stamp.replace(/\.\d+/, ''));
+  return wholeSecond * 1000 + Number(`${fraction}000000`.slice(0, 6));
+}
+
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+/** A ordem em que a leitura da aba 5 traz pendências e fotos (`created_at`, depois `id`; ver `ORDER` no repositório). */
+export function byCreation(a: { id: string; createdAt: string }, b: { id: string; createdAt: string }): number {
+  const [x, y] = [stampMicros(a.createdAt), stampMicros(b.createdAt)];
+  return (Number.isNaN(x) || Number.isNaN(y) ? byText(a.createdAt, b.createdAt) : x - y) || byText(a.id, b.id);
+}
+
+/** A resposta enxuta do comando que a rota acabou de gravar, ou `null` quando ele mexe em cadastro (pavimentos,
+ * unidades, tipos, responsáveis), que não tem resposta enxuta. */
+export function terminalityLeanResult(before: TerminalityData, mutation: TerminalityMutation): TerminalityLean | null {
+  const cadastro = (['floors', 'units', 'types', 'people'] as const).some(
+    table => mutation.insert[table].length || mutation.update[table].length || mutation.delete[table].length,
+  );
+  if (cadastro) return null;
+  return leanSnapshot(before, {
+    items: { insert: mutation.insert.items, update: mutation.update.items, delete: mutation.delete.items },
+    photos: { insert: mutation.insert.photos, delete: mutation.delete.photos },
+  });
+}
+
+/** Aplica a resposta enxuta no que a tela já tem. Dá o mesmo que reler a obra, se ninguém mais mexeu nela: as
+ * pendências tocadas e as fotos delas passam a ser as da resposta, na ordem da leitura (`byCreation`), e o resto
+ * (pavimentos, unidades, tipos, responsáveis e as outras pendências) fica intocado. */
+export function mergeTerminalityLean<T extends Pick<TerminalityData, 'items' | 'photos'>>(data: T, lean: TerminalityLean): T {
+  const touched = new Set(lean.itemIds);
+  return {
+    ...data,
+    items: mergeLeanRows(data.items, item => touched.has(item.id), lean.items, byCreation),
+    photos: mergeLeanRows(data.photos, photo => touched.has(photo.itemId), lean.photos, byCreation),
+  };
 }

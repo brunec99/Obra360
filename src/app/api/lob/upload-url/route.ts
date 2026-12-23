@@ -46,11 +46,15 @@ export async function POST(request: Request) {
   const { profile, upload } = parsed;
   const { workId, itemId, photoId } = upload;
   try {
+    // As leituras saem juntas (22/12/2026) e são conferidas na ordem de sempre: o lançamento, o limite de fotos e só
+    // então se a foto já existe. A falha da segunda só conta se a rota chegar a ela (o `catch` vazio a guarda até lá).
+    const registeredRead = findWorkIdForEntity('photos', photoId);
+    registeredRead.catch(() => undefined);
     const item = await findItemForUpload(itemId);
     if (!item || item.workId !== workId) return responseError('Lançamento não encontrado. Salve o valor antes de anexar a foto.', 404);
     if (item.photoCount >= LOB_LIMITS.maxPhotosPerItem)
       return responseError(`Este bloco já tem ${LOB_LIMITS.maxPhotosPerItem} fotos nesta medição, o máximo.`, 400);
-    if (await findWorkIdForEntity('photos', photoId)) return responseError('Esta foto já foi registrada.', 400);
+    if (await registeredRead) return responseError('Esta foto já foi registrada.', 400);
     const tickets = await createPhotoUploadUrls(lobPhotoPaths(workId, itemId, photoId));
     if (!tickets) return responseError('Não foi possível liberar o envio da foto. Tente novamente.', 502);
     return NextResponse.json(tickets, { headers });

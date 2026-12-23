@@ -3,6 +3,7 @@ import {
   Fragment,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -373,14 +374,20 @@ interface DragState {
   rect: { left: number; top: number; width: number; height: number };
   node: HTMLElement;
   active: boolean;
+  /** Último deslocamento vertical do ponteiro: o fantasma o segue direto no estilo, sem passar pelo estado. */
+  dy: number;
+  /** O destino e o início que o estado `drag` já mostra: só uma mudança neles redesenha o planejador. */
+  shown?: { target: string | null; start: string };
 }
+/** O que a tela mostra do arrasto. A altura do fantasma fica de fora (`DragState.dy`): ela muda a
+ * cada movimento do ponteiro, e passar por aqui redesenharia todos os blocos dezenas de vezes por
+ * segundo. */
 interface DragView {
   id: string;
   task: ResourceTask;
   rect: DragState['rect'];
   /** Deslocamento já encaixado em dias inteiros, em pixels. */
   shiftPx: number;
-  dy: number;
   target: string | null;
   start: string;
 }
@@ -452,6 +459,7 @@ export function TeamPlanner({
   const topRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
+  const ghostRef = useRef<HTMLDivElement>(null);
   const splitRef = useRef<{ y: number; height: number } | null>(null);
   const suppressClick = useRef(false);
   const [drag, setDrag] = useState<DragView | null>(null);
@@ -472,6 +480,13 @@ export function TeamPlanner({
     if (bottomRef.current) bottomRef.current.scrollLeft = node.scrollLeft;
     // Só a escala reposiciona: arrastar um bloco não pode puxar a vista de quem está trabalhando.
   }, [zoom]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A altura do fantasma não passa pelo estado (ver `onBlockPointerMove`): ao nascer, e a cada
+  // redesenho do arrasto, ele é posto na última altura do ponteiro antes de a tela pintar.
+  useLayoutEffect(() => {
+    const state = dragRef.current;
+    if (drag && state && ghostRef.current) ghostRef.current.style.top = `${state.rect.top + state.dy}px`;
+  }, [drag]);
 
   // Esc cancela o arrasto, e o bloco volta para onde estava.
   const dragging = drag !== null;
@@ -541,6 +556,7 @@ export function TeamPlanner({
       rect: { left: box.left, top: box.top, width: box.width, height: box.height },
       node: event.currentTarget,
       active: false,
+      dy: 0,
     };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
@@ -551,14 +567,21 @@ export function TeamPlanner({
       dy = event.clientY - state.y0;
     if (!state.active && Math.hypot(dx, dy) < DRAG_START_PX) return;
     state.active = true;
+    state.dy = dy;
     const start = startFor(state, event.clientX);
+    const target = rowAt(event.clientX, event.clientY, state.node);
+    // O ponteiro dispara dezenas de vezes por segundo, e cada `setDrag` redesenha todos os blocos.
+    // O fantasma segue o ponteiro na vertical direto no estilo; o estado só muda quando muda o que
+    // o resto da tela mostra: a linha de destino ou o início (que anda em dias inteiros).
+    if (ghostRef.current) ghostRef.current.style.top = `${state.rect.top + dy}px`;
+    if (state.shown && state.shown.target === target && state.shown.start === start) return;
+    state.shown = { target, start };
     setDrag({
       id: state.task.id,
       task: state.task,
       rect: state.rect,
       shiftPx: (dayNumber(start) - dayNumber(state.task.start)) * px,
-      dy,
-      target: rowAt(event.clientX, event.clientY, state.node),
+      target,
       start,
     });
   };
@@ -1086,9 +1109,11 @@ export function TeamPlanner({
        * fixo na tela para passar de uma faixa para a outra sem ser cortado pela rolagem. */}
       {drag && (
         <div
+          ref={ghostRef}
           aria-hidden="true"
           className="pointer-events-none fixed z-50"
-          style={{ left: drag.rect.left + drag.shiftPx, top: drag.rect.top + drag.dy, width: drag.rect.width, height: drag.rect.height }}
+          // O `top` não entra aqui de propósito: quem o escreve é o arrasto, direto no elemento.
+          style={{ left: drag.rect.left + drag.shiftPx, width: drag.rect.width, height: drag.rect.height }}
         >
           <div
             className={`h-full w-full border-2 border-dashed shadow-lg ${drag.task.milestone ? 'rotate-45 rounded-[1px]' : 'rounded-[3px]'}`}

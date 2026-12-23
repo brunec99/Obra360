@@ -1,11 +1,12 @@
 'use client';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { ReceiptText, RefreshCw, ScanLine, Tags } from 'lucide-react';
 import {
   STOCK_ENTRY_NOTE,
   STOCK_EXIT_VIA_SIENGE,
   STOCK_MOVEMENT_WINDOW_DAYS,
+  stockDay,
   stockSiengeMessage,
   type StockSiengeState,
 } from '@/domain/stock';
@@ -13,15 +14,15 @@ import { usePlanning } from '@/modules/planejamento/planning-provider';
 import { Callout, LoadState, Missing } from '@/modules/planejamento/ui';
 import { TabHeader } from '@/modules/layout/tab-header';
 import { workPath } from '@/shared/format';
-import { useStock } from './api';
+import { useStock, type StockReloadProblem, type StockView } from './api';
 import { AnalysisView } from './analysis-view';
 import { EntriesView } from './entries-view';
 import { EntryView } from './entry-view';
 import { ItemsView } from './items-view';
 import { MovementsView } from './movements-view';
 import { PositionView } from './position-view';
-import { ScanView } from './scan-view';
-import { Segmented, stockReadWhen, stockTime, type StockViewProps } from './stock-ui';
+import { ScanView, StockLoginLink } from './scan-view';
+import { formatStockWhen, Segmented, stockReadWhen, stockTime, type StockViewProps } from './stock-ui';
 
 /** Casca da aba 3.5, Estoque (30/11/2026, modelo aprovado): cabeçalho, alternador das visões e o botão do
  * cadastro. A visão ativa fica na URL (`?ver=`) sem recarregar a página. As contas são do domínio
@@ -33,6 +34,13 @@ import { Segmented, stockReadWhen, stockTime, type StockViewProps } from './stoc
  * cadastro, os códigos de barras e o mínimo são do Obra 360. O botão "Bipar saída" aparece para quem pode
  * movimentar, com a leitura do Sienge feita e `STOCK_EXIT_VIA_SIENGE` ligado: a saída bipada é lançada no
  * Sienge (a tela de bipar diz o motivo quando a obra ainda não pode, por exemplo sem nenhuma saída lá).
+ *
+ * Última leitura (22/12/2026): vencida a memória do servidor, ou depois de uma saída, a rota devolve na hora
+ * a última leitura do Sienge e relê por trás (`data.refresh`). A linha vira "Posição das HH:MM, atualizando"
+ * e a tela troca os dados quando a leitura nova chega (`useStock` pergunta de novo sozinho). Se a
+ * releitura falhar, ou a própria atualização da tela falhar (sem sinal, sessão vencida), os dados
+ * anteriores CONTINUAM na tela, com o aviso de que não atualizou e a hora da última leitura boa. A tela de
+ * erro inteira só aparece quando nunca houve leitura nesta abertura.
  *
  * Desde 07/12/2026, "Entrada de nota" (mesma liberação da saída, obra ligada ao Sienge) abre a conferência da
  * NF-e com o pedido de compra e o lançamento da nota de compra no Sienge, e a visão "Entradas" lista as notas que
@@ -87,9 +95,131 @@ function SiengeNotice({
   );
 }
 
+/** "das 14:05" quando foi hoje; "de ontem 14:05" ou "de 27/11 14:05" quando não. Para "Posição …". */
+const readingOf = (iso: string, today: string) => (stockDay(iso) === today ? `das ${stockTime(iso)}` : `de ${formatStockWhen(iso, today)}`);
+
+/** A linha da leitura: de quando é a posição do Sienge que a tela mostra, e se ela está sendo relida.
+ * `scan`: a versão curta da tela de bipar, onde o que importa é de quando são os saldos. */
+function ReadingLine({
+  data,
+  today,
+  retrying,
+  onRetry,
+  scan = false,
+}: {
+  data: StockView;
+  today: string;
+  retrying: boolean;
+  onRetry: () => void;
+  scan?: boolean;
+}) {
+  const { sienge, refresh } = data;
+  if (sienge.status !== 'ok') return null;
+  const position = refresh?.position.status ?? 'fresh';
+  const movements = refresh?.movements.status ?? 'fresh';
+  // Depois de uma saída só a posição é relida: os movimentos podem ser de uma leitura mais antiga, e a linha diz.
+  const older = sienge.movementsReadAt !== null && Date.parse(sienge.readAt) - Date.parse(sienge.movementsReadAt) > 60_000;
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500" data-tour={scan ? undefined : 'stock-source'} role="status">
+      <span>
+        {position === 'fresh' ? (
+          `${scan ? 'Saldos lidos' : 'Lido'} do Sienge ${stockReadWhen(sienge.readAt, today)}`
+        ) : (
+          <strong className="font-semibold text-slate-700">
+            {scan ? 'Saldos do Sienge' : 'Posição'} {readingOf(sienge.readAt, today)},{' '}
+            {position === 'refreshing' ? 'atualizando' : 'não atualizou'}
+          </strong>
+        )}
+        {!scan && ` · centro de custo ${sienge.costCenterId}`}
+        {!scan && position === 'fresh' && ` · nova leitura a partir das ${stockTime(sienge.nextReadAt)}`}
+        {!scan &&
+          sienge.movementsReadAt !== null &&
+          (movements !== 'fresh' || older) &&
+          ` · movimentações ${readingOf(sienge.movementsReadAt, today)}${
+            movements === 'refreshing' ? ', atualizando' : movements === 'failed' ? ', não atualizaram' : ''
+          }`}
+      </span>
+      <button type="button" className="text-link inline-flex items-center gap-1" disabled={retrying} onClick={onRetry}>
+        <RefreshCw size={12} className={position === 'refreshing' ? 'animate-spin' : undefined} aria-hidden />
+        {retrying ? 'Atualizando…' : 'Atualizar'}
+      </button>
+    </p>
+  );
+}
+
+/** Os avisos de que a tela não atualizou: os dados anteriores continuam nela, com a hora da última leitura
+ * boa do Sienge. Três origens: a atualização da tela falhou (sem sinal, sessão vencida, Sienge fora na
+ * resposta nova), a releitura da posição por trás falhou, ou só a dos movimentos. Nulo sem nada a avisar. */
+function ReadingAlerts({
+  data,
+  problem,
+  today,
+  retrying,
+  onRetry,
+  loginHref,
+  className,
+}: {
+  data: StockView;
+  problem: StockReloadProblem | null;
+  today: string;
+  retrying: boolean;
+  onRetry: () => void;
+  loginHref: string;
+  className?: string;
+}) {
+  const { sienge, refresh } = data;
+  const read = sienge.status === 'ok' ? sienge : null;
+  const position = read ? refresh?.position : undefined;
+  const movements = read ? refresh?.movements : undefined;
+  const again = (
+    <button type="button" className="text-link inline-flex items-center gap-1" disabled={retrying} onClick={onRetry}>
+      <RefreshCw size={12} aria-hidden />
+      {retrying ? 'Tentando…' : 'Tentar de novo'}
+    </button>
+  );
+  const shown = read ? ` A tela mostra a última leitura boa do Sienge, ${readingOf(read.readAt, today)}.` : '';
+  let alert: ReactNode = null;
+  if (problem?.sessionExpired)
+    alert = (
+      <>
+        Sua sessão expirou, e a tela não atualizou.{shown} <StockLoginLink href={loginHref} /> (abre em outra aba) e depois use “Atualizar”
+        aqui.
+      </>
+    );
+  else if (problem)
+    alert = (
+      <>
+        Não atualizou: {problem.message}
+        {shown} {again}
+      </>
+    );
+  else if (position?.status === 'failed')
+    alert = (
+      <>
+        A posição não foi atualizada: {position.message}
+        {shown} Nova tentativa a partir das {stockTime(position.retryAt)}. {again}
+      </>
+    );
+  else if (movements?.status === 'failed' && read?.movementsReadAt)
+    alert = (
+      <>
+        As movimentações não foram atualizadas: {movements.message} A tela mostra as lidas do Sienge{' '}
+        {stockReadWhen(read.movementsReadAt, today)}. Nova tentativa a partir das {stockTime(movements.retryAt)}. {again}
+      </>
+    );
+  if (!alert) return null;
+  return (
+    <div className={className}>
+      <Callout tone="warning" role="alert">
+        {alert}
+      </Callout>
+    </div>
+  );
+}
+
 export function StockOverview({ workId, initialView }: { workId: string; initialView?: string }) {
   const context = usePlanning();
-  const { state, reload, execute } = useStock(workId);
+  const { state, reload, execute, problem } = useStock(workId);
   const [picked, setPicked] = useState<ViewId>(isView(initialView) ? initialView : 'posicao');
   const [retrying, setRetrying] = useState(false);
 
@@ -130,7 +260,9 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
           <p>
             A posição do estoque vem sempre do Sienge: o saldo e o custo médio de cada insumo são os do centro de custo da obra (o mesmo
             código do empreendimento ligado em Configurações da obra). O Obra 360 não guarda saldo próprio. A linha “Lido do Sienge às…” diz
-            de quando é a leitura; ela vale 15 minutos, e “Atualizar” dentro desse tempo devolve a mesma.
+            de quando é a leitura; ela vale 15 minutos, e “Atualizar” dentro desse tempo devolve a mesma. Passado esse tempo, ou depois de
+            uma saída, a tela abre na hora com a última leitura (“Posição das 14:05, atualizando”) e troca sozinha quando a nova chega. Se o
+            Sienge não responder, a última leitura continua na tela, com o aviso de que não atualizou.
           </p>
           <p>
             A entrada nasce da nota fiscal de compra. Em “Entrada de nota”, o almoxarife bipa a chave de acesso da DANFE: o Obra 360 traz a
@@ -203,6 +335,8 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
     </TabHeader>
   );
 
+  // Sessão vencida: o login abre em outra aba, e esta fica como está (com o lote bipado, se houver).
+  const loginHref = `/login?redirect=${encodeURIComponent(workPath(workId, 'estoque'))}`;
   if (state.status === 'loading') return <LoadState rows={8} />;
   if (state.status === 'error')
     return (
@@ -212,10 +346,13 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
           <Callout tone="danger" role="alert">
             Não foi possível carregar o estoque. {state.message}
           </Callout>
-          <button type="button" className="button-ghost" disabled={retrying} onClick={retry}>
-            <RefreshCw size={15} aria-hidden />
-            {retrying ? 'Tentando…' : 'Tentar de novo'}
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            {state.sessionExpired && <StockLoginLink href={loginHref} className="button min-h-11" />}
+            <button type="button" className="button-ghost" disabled={retrying} onClick={retry}>
+              <RefreshCw size={15} aria-hidden />
+              {retrying ? 'Tentando…' : 'Tentar de novo'}
+            </button>
+          </div>
         </div>
       </>
     );
@@ -239,12 +376,28 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
     today: planning.today,
     userName: id => names.get(id) ?? 'Pessoa fora do cadastro',
   };
+  const alerts = { data, problem, today: planning.today, retrying, onRetry: retry, loginHref };
 
   return (
     <>
       {header}
       {view === 'bipar' ? (
-        <ScanView workId={workId} data={data} execute={execute} onClose={() => open('posicao')} onRegistered={() => void reload()} />
+        <ScanView
+          workId={workId}
+          userId={actor.id}
+          data={data}
+          execute={execute}
+          onClose={() => open('posicao')}
+          // Depois de uma saída, só o que vem do Sienge é pedido de novo: a tela já tem os empreiteiros e os locais.
+          onRegistered={() => void reload({ positionOnly: true })}
+          loginHref={loginHref}
+          reading={
+            <>
+              <ReadingLine data={data} today={planning.today} retrying={retrying} onRetry={retry} scan />
+              <ReadingAlerts {...alerts} />
+            </>
+          }
+        />
       ) : view === 'entrada' ? (
         <EntryView
           workId={workId}
@@ -263,19 +416,9 @@ export function StockOverview({ workId, initialView }: { workId: string; initial
               options={TABS}
               onChange={open}
             />
-            {sienge.status === 'ok' && (
-              <p className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500" data-tour="stock-source" role="status">
-                <span>
-                  Lido do Sienge {stockReadWhen(sienge.readAt, planning.today)} · centro de custo {sienge.costCenterId} · nova leitura a
-                  partir das {stockTime(sienge.nextReadAt)}
-                </span>
-                <button type="button" className="text-link inline-flex items-center gap-1" disabled={retrying} onClick={retry}>
-                  <RefreshCw size={12} aria-hidden />
-                  {retrying ? 'Atualizando…' : 'Atualizar'}
-                </button>
-              </p>
-            )}
+            <ReadingLine data={data} today={planning.today} retrying={retrying} onRetry={retry} />
           </div>
+          <ReadingAlerts {...alerts} className="mb-5" />
           {sienge.status === 'ok' && view !== 'insumos' && view !== 'entradas' && (
             <p className="mb-5 text-xs text-slate-500">
               {canEnter

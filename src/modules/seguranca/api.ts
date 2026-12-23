@@ -8,8 +8,9 @@ import {
   type SafetyPhotoKind,
   type SafetyResponse,
 } from '@/domain/safety';
+import { mergeSafetyLean, type SafetyLean } from '@/application/use-cases/safety-commands';
 import { createRetryOnce, isPhotoUrlStale } from '@/modules/terminalidade/photo-refresh';
-import { subscribeExpiredPhoto } from '@/modules/terminalidade/api';
+import { isLeanResponse, sendPendingPhotos, subscribeExpiredPhoto } from '@/modules/terminalidade/api';
 import type { PendingPhoto } from '@/modules/terminalidade/photo-input';
 
 /** Cliente da aba 6, Segurança do trabalho (05/11/2026). Mesmo desenho da aba 5: leitura e gravação
@@ -52,12 +53,21 @@ export async function fetchSafety(workId: string): Promise<SafetyResponse> {
   return readJson(await fetch(`/api/seguranca?workId=${encodeURIComponent(workId)}`, { cache: 'no-store' }));
 }
 
+/** O que a rota de comandos devolve: a obra inteira ou, quando a tela pede (`lean`) e o comando é de apontamento
+ * ou de foto, só os apontamentos em que ele mexeu, com as fotos deles (`SafetyLean`, 23/12/2026). */
+export type SafetyCommandResponse = SafetyResponse | ({ available: true; lean: true } & SafetyLean);
+
 /** Executa um comando e devolve os dados da obra já atualizados (com URLs de foto novas). Os comandos de
  * tipo (`create_type`, `update_type`, `reorder_types`) não têm obra própria: a tela manda `workId` junto,
- * só para receber de volta a obra aberta. */
-export async function sendSafetyCommand(command: SafetyCommand, workId: string): Promise<SafetyResponse> {
+ * só para receber de volta a obra aberta. Com `lean`, pede a resposta enxuta; o servidor de antes da publicação
+ * ignora o pedido e devolve a obra inteira, e quem chama trata as duas formas. */
+export async function sendSafetyCommand(
+  command: SafetyCommand,
+  workId: string,
+  options: { lean?: boolean } = {},
+): Promise<SafetyCommandResponse> {
   return readJson(
-    await fetch(`/api/seguranca/commands?workId=${encodeURIComponent(workId)}`, {
+    await fetch(`/api/seguranca/commands?workId=${encodeURIComponent(workId)}${options.lean ? '&lean=1' : ''}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(command),
@@ -129,9 +139,39 @@ export async function uploadSafetyPhoto(input: {
   };
 }
 
-/** Envia as fotos pendentes (do `PhotoInput` da aba 5) uma a uma: Storage e depois `add_photo`. Na primeira
- * falha para e lança um erro dizendo qual foto falhou; as que já subiram ficam no apontamento. */
-export async function uploadPendingSafetyPhotos({
+/** Atualizações da tela seguradas enquanto várias fotos são registradas em série: cada `add_photo` responde com o
+ * apontamento e as fotos dele, e aplicar uma a uma redesenharia a lista inteira a cada foto. O estado é do módulo
+ * porque o `execute` chega aos diálogos embrulhado pela tela (`guardedExecute`). */
+let holding = 0;
+const heldUpdates: (() => void)[] = [];
+const deliver = (update: () => void) => {
+  if (holding) heldUpdates.push(update);
+  else update();
+};
+/** Segura as atualizações vindas de comandos até a função devolvida ser chamada; aí aplica todas, na ordem. */
+export function holdSafetyUpdates(): () => void {
+  holding += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    holding -= 1;
+    if (!holding) for (const update of heldUpdates.splice(0)) update();
+  };
+}
+
+const refreshListeners = new Set<() => void>();
+/** Pede a quem tem `useSafety` aberto uma releitura silenciosa da obra. */
+export function requestSafetyRefresh() {
+  for (const listener of refreshListeners) listener();
+}
+
+/** Envia as fotos pendentes (do `PhotoInput` da aba 5). Desde 23/12/2026 os arquivos sobem até três de cada vez e
+ * o registro (`add_photo`) segue em série, na ordem das fotos, com a tela atualizada uma vez só, no fim
+ * (`sendPendingPhotos`, na aba 5). Em falha parcial lança um erro dizendo quantas faltaram: as que foram registradas
+ * ficam no apontamento e saem da fila (`onUploaded`), e as que só subiram são registradas na nova tentativa, sem
+ * subir de novo. */
+export function uploadPendingSafetyPhotos({
   workId,
   itemId,
   kind,
@@ -148,26 +188,17 @@ export async function uploadPendingSafetyPhotos({
   onProgress: (current: number, total: number) => void;
   onUploaded: (pendingId: string) => void;
 }) {
-  for (const [index, photo] of photos.entries()) {
-    onProgress(index + 1, photos.length);
-    try {
-      const command = await uploadSafetyPhoto({
-        workId,
-        itemId,
-        kind,
-        image: photo.image,
-        thumb: photo.thumb,
-        width: photo.width,
-        height: photo.height,
-      });
-      await execute(command);
-    } catch (cause) {
-      const detail = cause instanceof Error && cause.message ? cause.message : 'Falha na comunicação com o servidor.';
-      const which = photos.length > 1 ? `A foto ${index + 1} de ${photos.length}` : 'A foto';
-      throw new Error(`${which} não foi enviada. ${detail}`);
-    }
-    onUploaded(photo.id);
-  }
+  return sendPendingPhotos<Extract<SafetyCommand, { type: 'add_photo' }>>({
+    photos,
+    upload: photo =>
+      uploadSafetyPhoto({ workId, itemId, kind, image: photo.image, thumb: photo.thumb, width: photo.width, height: photo.height }),
+    register: execute,
+    discard: command => discardSafetyUpload({ workId, itemId, photoId: command.photoId }),
+    hold: holdSafetyUpdates,
+    refresh: requestSafetyRefresh,
+    onProgress,
+    onUploaded,
+  });
 }
 
 /** Estado da aba para uma obra: carrega, executa comandos e recarrega com o retorno do servidor. As URLs
@@ -225,6 +256,8 @@ export function useSafety(workId: string) {
     const unsubscribe = subscribeExpiredPhoto(url => {
       if (retry(url)) void refresh();
     });
+    const onRequested = () => void refresh();
+    refreshListeners.add(onRequested);
     const onVisible = () => {
       if (document.visibilityState === 'visible' && isPhotoUrlStale(fetchedAt.current, Date.now())) void refresh();
     };
@@ -233,16 +266,26 @@ export function useSafety(workId: string) {
     return () => {
       active = false;
       unsubscribe();
+      refreshListeners.delete(onRequested);
       window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [apply, workId]);
-  /** Lança o erro do servidor (mensagem pronta para o usuário); em caso de sucesso, a tela já atualiza. */
+  /** Resposta enxuta (23/12/2026): troca só os apontamentos que o comando tocou. A idade das URLs (`fetchedAt`)
+   * não muda, porque as fotos dos outros apontamentos continuam com as URLs da última leitura inteira; a contagem
+   * de versões sobe, para uma releitura silenciosa que estava no ar não desfazer o comando. */
+  const applyLean = useCallback((lean: SafetyLean) => {
+    version.current += 1;
+    setState(current => (current.status === 'ready' ? { status: 'ready', data: mergeSafetyLean(current.data, lean) } : current));
+  }, []);
+  /** Lança o erro do servidor (mensagem pronta para o usuário); em caso de sucesso, a tela já atualiza (ou, durante
+   * o envio de várias fotos, atualiza quando ele termina: `holdSafetyUpdates`). */
   const execute = useCallback(
     async (command: SafetyCommand) => {
-      apply(await sendSafetyCommand(command, workId));
+      const response = await sendSafetyCommand(command, workId, { lean: true });
+      deliver(() => (isLeanResponse<SafetyLean>(response) ? applyLean(response) : apply(response)));
     },
-    [apply, workId],
+    [apply, applyLean, workId],
   );
   return { state, reload, execute };
 }

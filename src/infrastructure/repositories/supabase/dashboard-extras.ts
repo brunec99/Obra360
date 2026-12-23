@@ -39,7 +39,7 @@ import { listLatestCostSnapshots } from './cost-portfolio';
 import { DailyReportUnavailableError, loadDailyRange, loadSiengeLink } from './daily-report-repository';
 import { DailyResponsiblesUnavailableError, loadAllDailyResponsibles, loadPeopleByIds } from './daily-responsible-repository';
 import { HeadcountUnavailableError, loadHeadcountRange } from './headcount-repository';
-import { loadLobWithCosts, LobUnavailableError } from './lob-repository';
+import { loadLobIndicators, LobUnavailableError } from './lob-repository';
 import { listPeople, loadPendingCards, PendingUnavailableError } from './pending-repository';
 import { mapLimited } from './portfolio-sources';
 import { loadPresenceRange, PresenceDashboardUnavailableError } from './presence-dashboard-repository';
@@ -69,7 +69,11 @@ import { listStockEntriesForWorks, StockEntryUnavailableError } from './stock-en
  *
  * 20/12/2026: os responsáveis pelo Diário de Obra (migração 0082) entram no bloco do diário. As marcações de todas as
  * obras vêm numa leitura e os perfis delas em outra, uma vez por pedido; a ligação da obra com o Sienge (só a obra
- * ligada tem lembrete) é a mesma leitura que o custo já fazia, agora feita uma vez por obra para as duas células. */
+ * ligada tem lembrete) é a mesma leitura que o custo já fazia, agora feita uma vez por obra para as duas células.
+ *
+ * 22/12/2026: a leitura da Linha de Balanço é a enxuta (`loadLobIndicators`): só as tabelas que os quadros consultam,
+ * e das linhas de base só as manuais e a referência (as outras automáticas não entram no IDP). Os números dos
+ * quadros não mudam. */
 
 const ROUTE = 'GET /api/dashboard/extras';
 /** Quantas obras são lidas ao mesmo tempo (cada uma faz até sete leituras em paralelo). Em 01/12/2026, com o
@@ -257,11 +261,12 @@ export async function readDashboardExtras(request: DashboardExtrasRequest): Prom
   };
 
   // Uma leitura da Linha de Balanço (com os custos) por obra serve o IDP, o custo e o controle de custos; só acontece
-  // se uma dessas células for pedida.
-  const lobReads = new Map<string, ReturnType<typeof loadLobWithCosts>>();
+  // se uma dessas células for pedida. É a leitura enxuta dos indicadores: sem dependências, lançamentos de fluxo,
+  // fotos e linhas de base automáticas (fora a que for a referência).
+  const lobReads = new Map<string, ReturnType<typeof loadLobIndicators>>();
   const lobOf = (workId: string) => {
     let read = lobReads.get(workId);
-    if (!read) lobReads.set(workId, (read = loadLobWithCosts(workId)));
+    if (!read) lobReads.set(workId, (read = loadLobIndicators(workId)));
     return read;
   };
   // A ligação da obra com o Sienge, uma leitura por obra para o custo e o diário (20/12/2026).

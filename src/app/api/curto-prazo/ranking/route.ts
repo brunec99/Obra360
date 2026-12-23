@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { getRouteProfile, requireModuleAccess } from '@/infrastructure/auth/supabase-server';
+import { requireModuleAccess } from '@/infrastructure/auth/supabase-server';
 import { getServiceClient } from '@/infrastructure/repositories/supabase/client';
 import { logRouteError } from '@/infrastructure/log';
 import { startOfWeek, validateDate } from '@/domain/validation';
@@ -95,7 +95,8 @@ export async function GET(request: NextRequest) {
   // Liberada por pessoa desde 08/11/2026: o proxy já barra quem não tem o módulo; a rota confere de novo.
   const gate = await requireModuleAccess('curto-prazo');
   if (gate.error) return gate.error;
-  const profile = await getRouteProfile();
+  // O perfil é o que a conferência do módulo acabou de ler (22/12/2026): `getRouteProfile()` aqui lia `profiles` de novo.
+  const { profile } = gate.access;
   if (!profile) return responseError('Perfil não provisionado. Contate o gestor.', 403);
   if (!profile.workIds.length) return responseError('Nenhuma obra liberada para você.', 403);
   const own = request.nextUrl.searchParams.get('obra') ?? '';

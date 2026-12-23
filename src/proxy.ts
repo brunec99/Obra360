@@ -2,7 +2,13 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { devBypassProfileId } from '@/infrastructure/auth/dev-bypass';
 import { redirectToPortal } from '@/infrastructure/auth/portal-entry';
-import { stripTrustedHeaders, trustedHeaderSecret, trustedUserHeaders } from '@/infrastructure/auth/trusted-user';
+import {
+  profileFromRow,
+  stripTrustedHeaders,
+  trustedHeaderSecret,
+  trustedProfileHeaders,
+  trustedUserHeaders,
+} from '@/infrastructure/auth/trusted-user';
 import {
   hasApiAccess,
   hasDeveloperAccess,
@@ -14,18 +20,24 @@ import {
   RESTRICTED_MODULE_MESSAGE,
 } from '@/application/module-access';
 import { getServiceClient } from '@/infrastructure/repositories/supabase/client';
+import type { User } from '@/domain/entities';
 
 /** Papel e permissão de teste do perfil, lidos pelo servidor (a chave anônima não lê `profiles`).
  * Falha conta como "sem papel": na dúvida, o endereço restrito continua fechado. O proxy roda em
- * Node.js no Next 16. */
-async function profileAccessOf(userId: string): Promise<{ role: string | null; modules: string[] }> {
+ * Node.js no Next 16. `profile` é a mesma linha, no formato das rotas, para seguir adiante assinada
+ * (`forwardedHeaders`); `null` sem linha ou com falha, e aí a rota lê o banco por conta própria. */
+async function profileAccessOf(userId: string): Promise<{ role: string | null; modules: string[]; profile: User | null }> {
   try {
     // `*` e não as colunas pelo nome: antes da migração 0031 a coluna `module_access` não existe, e pedi-la
     // derrubaria a consulta inteira (e com ela o papel de admin).
-    const { data } = await getServiceClient().from('profiles').select('*').eq('id', userId).maybeSingle();
-    return { role: (data?.role as string | undefined) ?? null, modules: Array.isArray(data?.module_access) ? data.module_access : [] };
+    const { data, error } = await getServiceClient().from('profiles').select('*').eq('id', userId).maybeSingle();
+    return {
+      role: (data?.role as string | undefined) ?? null,
+      modules: Array.isArray(data?.module_access) ? data.module_access : [],
+      profile: error ? null : profileFromRow(data),
+    };
   } catch {
-    return { role: null, modules: [] };
+    return { role: null, modules: [], profile: null };
   }
 }
 
@@ -34,11 +46,20 @@ async function profileAccessOf(userId: string): Promise<{ role: string | null; m
  * válida): só o proxy escreve esses cabeçalhos, e só depois de `getUser()` confirmar a sessão — é o que
  * permite à rota reaproveitar a identidade sem ir ao Supabase Auth de novo. Os cabeçalhos vão assinados
  * (`trustedUserHeaders`) porque alguns endereços não passam por aqui (ver o `matcher`). Clona
- * `request.headers` na hora, para levar o cookie de sessão renovado quando `setAll` o reescreve. */
-function forwardedHeaders(request: NextRequest, user?: { id: string; email?: string }): Headers {
+ * `request.headers` na hora, para levar o cookie de sessão renovado quando `setAll` o reescreve.
+ *
+ * `profile` (23/12/2026) é o perfil que o proxy acabou de ler para decidir o módulo: segue assinado junto
+ * com a identidade, com a hora da leitura, e `loadProfile` o usa no lugar de ler `profiles` de novo. Só
+ * segue se a identidade também seguiu; fora disso (sem segredo, perfil grande demais ou fora do formato) a
+ * rota lê o banco, como antes. */
+function forwardedHeaders(request: NextRequest, user?: { id: string; email?: string }, profile?: User | null): Headers {
   const headers = stripTrustedHeaders(new Headers(request.headers));
-  const trusted = user && trustedUserHeaders(user, trustedHeaderSecret());
-  if (trusted) for (const [name, value] of Object.entries(trusted)) headers.set(name, value);
+  const secret = trustedHeaderSecret();
+  const trusted = user && trustedUserHeaders(user, secret);
+  if (!trusted) return headers;
+  for (const [name, value] of Object.entries(trusted)) headers.set(name, value);
+  const trustedProfile = profile && trustedProfileHeaders(profile, user.id, secret, Date.now());
+  if (trustedProfile) for (const [name, value] of Object.entries(trustedProfile)) headers.set(name, value);
   return headers;
 }
 
@@ -78,9 +99,12 @@ export async function proxy(request: NextRequest) {
   }
   // Sessão confirmada: a identidade segue à rota nos cabeçalhos assinados, e `getAuthUser` dispensa a
   // segunda ida ao Supabase Auth. Os cookies renovados em `setAll` passam para a resposta nova.
-  const forwarded = NextResponse.next({ request: { headers: forwardedHeaders(request, user) } });
-  response.cookies.getAll().forEach(cookie => forwarded.cookies.set(cookie));
-  response = forwarded;
+  const forward = (profile?: User | null) => {
+    const forwarded = NextResponse.next({ request: { headers: forwardedHeaders(request, user, profile) } });
+    response.cookies.getAll().forEach(cookie => forwarded.cookies.set(cookie));
+    response = forwarded;
+  };
+  forward();
   // 12/11/2026: o Kanban saiu de `vagoes?visao=pendencias` para `/restricoes` (aba 1.4, módulo próprio). O
   // endereço antigo, que está nos e-mails já enviados, é desviado aqui, antes da conferência do módulo
   // `vagoes`: quem tem só o quadro não pode cair no dashboard por causa do endereço velho.
@@ -101,23 +125,33 @@ export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const restrictedApi = isRestrictedApi(pathname);
   const target = restrictedPageRedirect(pathname);
-  const allowed = async () => {
-    if (isDeveloperEmail(user.email, process.env.DEVELOPER_EMAILS)) return true;
-    const { role, modules } = await profileAccessOf(user.id);
+  // `profile` é o perfil lido aqui, quando foi preciso ler (quem desenvolve passa pelo e-mail, sem leitura).
+  const allowed = async (): Promise<{ ok: boolean; profile: User | null }> => {
+    if (isDeveloperEmail(user.email, process.env.DEVELOPER_EMAILS)) return { ok: true, profile: null };
+    const { role, modules, profile } = await profileAccessOf(user.id);
     const access = { developer: hasDeveloperAccess({ email: user.email, role }, process.env.DEVELOPER_EMAILS), modules };
-    if (access.developer) return true;
-    return restrictedApi ? hasApiAccess(pathname, access) : hasSectionAccess(restrictedSectionOf(pathname) ?? '', access);
+    if (access.developer) return { ok: true, profile };
+    const ok = restrictedApi ? hasApiAccess(pathname, access) : hasSectionAccess(restrictedSectionOf(pathname) ?? '', access);
+    return { ok, profile };
   };
-  if ((restrictedApi || target) && !(await allowed())) {
-    if (restrictedApi) return NextResponse.json({ error: RESTRICTED_MODULE_MESSAGE }, { status: 403 });
-    if (target) {
-      const url = request.nextUrl.clone();
-      url.pathname = target;
-      url.search = '';
-      const redirect = NextResponse.redirect(url);
-      // A sessão renovada nesta requisição segue junto com o desvio.
-      response.cookies.getAll().forEach(cookie => redirect.cookies.set(cookie));
-      return redirect;
+  if (restrictedApi || target) {
+    const { ok, profile } = await allowed();
+    if (!ok) {
+      if (restrictedApi) return NextResponse.json({ error: RESTRICTED_MODULE_MESSAGE }, { status: 403 });
+      if (target) {
+        const url = request.nextUrl.clone();
+        url.pathname = target;
+        url.search = '';
+        const redirect = NextResponse.redirect(url);
+        // A sessão renovada nesta requisição segue junto com o desvio.
+        response.cookies.getAll().forEach(cookie => redirect.cookies.set(cookie));
+        return redirect;
+      }
+    } else if (profile) {
+      // 23/12/2026: o perfil que liberou o endereço segue à rota, assinado, e ela não lê `profiles` de novo
+      // (era a segunda leitura da mesma linha em quase toda requisição de módulo). É o perfil desta
+      // requisição, lido agora: nada fica guardado de uma requisição para outra.
+      forward(profile);
     }
   }
   return response;

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getRouteProfile, requireModuleAccess } from '@/infrastructure/auth/supabase-server';
+import { requireModuleAccess } from '@/infrastructure/auth/supabase-server';
 import {
   loadTerminality,
   TerminalityUnavailableError,
@@ -19,7 +19,8 @@ export async function GET(request: NextRequest) {
   // Liberada por pessoa desde 08/11/2026: o proxy já barra quem não tem o módulo; a rota confere de novo.
   const gate = await requireModuleAccess('terminalidade');
   if (gate.error) return gate.error;
-  const profile = await getRouteProfile().catch(() => null);
+  // O perfil é o que a conferência do módulo acabou de ler (22/12/2026): `getRouteProfile()` aqui lia `profiles` de novo.
+  const { profile } = gate.access;
   if (!profile) return responseError('Perfil não provisionado. Contate o gestor.', 403);
   if (!profile.workIds.includes(workId)) return responseError('Você não tem acesso a esta obra.', 403);
   try {

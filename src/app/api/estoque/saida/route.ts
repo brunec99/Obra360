@@ -137,8 +137,11 @@ export async function GET(request: NextRequest) {
  * 4. POST ao Sienge, UMA tentativa. Aceito → `sent`. Sem resposta ou erro interno → `uncertain` (502, com
  *    `uncertain: true`), e o lote não é reenviado. Recusa (4xx) → `refused`, com o texto do Sienge: nada foi
  *    lançado e o mesmo lote pode ser corrigido e reenviado;
- * 5. depois de aceito ou incerto, a posição e os movimentos guardados do centro de custo são descartados,
- *    para a tela reler o Sienge.
+ * 5. depois de aceito, a posição guardada do centro de custo é descartada (`invalidatePosition`): a tela
+ *    mostra a última leitura, com a hora dela, enquanto a nova chega por trás, e o próximo registro espera a
+ *    nova. Os movimentos seguem na janela de 60 minutos deles. Depois de incerto, a posição e os movimentos
+ *    guardados são esquecidos de vez (`forget`): quem for conferir pela aba só vê leitura feita depois do
+ *    envio.
  *
  * A saída vai ao Sienge da conta da obra (05/12/2026: o Tauá lança no Sienge da Dreamis), com a posição lida
  * dessa conta. Insumo do cadastro ligado a outra conta é recusado antes de tudo (400). */
@@ -257,11 +260,13 @@ export async function POST(request: NextRequest) {
       return fail(stockExitRefusalMessage(cause.message), cause.status);
     }
     if (!(cause instanceof SiengeError)) logRouteError('POST /api/estoque/saida: envio', cause, context);
-    stockInventoryReader().invalidate(costCenterId, account);
+    // Sem confirmação: nenhuma leitura de antes do envio volta a ser mostrada, nem como "última leitura".
+    stockInventoryReader().forget(costCenterId, account);
     await finish('uncertain', cause instanceof SiengeError ? cause.upstream : null, cause instanceof Error ? cause.message : '');
     return fail(STOCK_EXIT_UNCERTAIN, 502, { uncertain: true });
   }
-  stockInventoryReader().invalidate(costCenterId, account);
+  // Aceito: só a posição é relida; os movimentos (dezenas de páginas pagas) seguem na janela deles.
+  stockInventoryReader().invalidatePosition(costCenterId, account);
   await finish('sent', 201, '');
   return NextResponse.json({ status: 'sent', duplicate: false } satisfies StockExitResponse, { headers });
 }

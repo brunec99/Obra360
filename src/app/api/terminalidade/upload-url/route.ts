@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getRouteProfile, requireModuleAccess } from '@/infrastructure/auth/supabase-server';
+import { requireModuleAccess } from '@/infrastructure/auth/supabase-server';
 import { TERMINALITY_LIMITS, terminalityPhotoPaths } from '@/domain/terminality';
 import {
   createPhotoUploadUrls,
@@ -23,7 +23,8 @@ async function parseUpload(request: Request): Promise<{ profile: { id: string };
   // Liberada por pessoa desde 08/11/2026: o proxy já barra quem não tem o módulo; a rota confere de novo.
   const gate = await requireModuleAccess('terminalidade');
   if (gate.error) return gate.error;
-  const profile = await getRouteProfile().catch(() => null);
+  // O perfil é o que a conferência do módulo acabou de ler (22/12/2026): `getRouteProfile()` aqui lia `profiles` de novo.
+  const { profile } = gate.access;
   if (!profile) return responseError('Perfil não provisionado. Contate o gestor.', 403);
   if (profile.role === 'viewer') return responseError('Seu perfil permite apenas consulta.', 403);
 

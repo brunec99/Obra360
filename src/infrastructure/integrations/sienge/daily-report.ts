@@ -1,8 +1,8 @@
 import type { SiengeOption } from '@/domain/daily-report';
 import { DEFAULT_SIENGE_ACCOUNT, siengeScopedKey, type SiengeAccount } from '@/domain/sienge-account';
 import { normalizeSiengeUserCode, normalizeSiengeUsers, type SiengeDailyReportBody, type SiengeUser } from '@/domain/sienge-daily-report';
-import { SiengeError, siengeRequest } from './client';
-import { enviarConsumo, novoContador, type ContadorSienge } from './consumo';
+import { dispararConsumo, SiengeError, siengeRequest } from './client';
+import { novoContador, type ContadorSienge } from './consumo';
 
 /** Diário de Obra no Sienge (24/11/2026): as chamadas da API `construction-daily-report`. Importado apenas
  * por Route Handlers. As leituras de apoio (tipos e locais) ficam 10 minutos na memória do processo, para
@@ -59,7 +59,7 @@ async function counted<T>(account: SiengeAccount, run: (contador: ContadorSienge
   try {
     return await run(contador);
   } finally {
-    await enviarConsumo(contador);
+    dispararConsumo(contador);
   }
 }
 

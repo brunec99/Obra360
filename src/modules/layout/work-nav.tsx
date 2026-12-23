@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { BarChart3, Boxes, ExternalLink, Layers, Wallet, RefreshCw, Settings2 } from 'lucide-react';
-import { useDeveloper, useModules, usePlanning } from '@/modules/planejamento/planning-provider';
+import { useDeveloper, useModules, usePlanningBase } from '@/modules/planejamento/planning-provider';
 import { hasSectionAccess } from '@/application/module-access';
 import { workPath } from '@/shared/format';
 import { FVS_URL } from '@/domain/fvs';
@@ -174,7 +174,8 @@ export const canComparePortfolio = (workCount: number, role: string | undefined,
 
 export function PortfolioLink() {
   const pathname = usePathname();
-  const context = usePlanning();
+  // Só obras e o perfil de quem abriu: sai pela base, sem esperar a carga completa (22/12/2026).
+  const context = usePlanningBase();
   const developer = useDeveloper();
   if (context.state !== 'ready') return null;
   const { data } = context.planning;
@@ -257,7 +258,9 @@ function UnlinkedBadge({ count, spaced = true }: { count: number; spaced?: boole
 
 function useWork() {
   const pathname = usePathname();
-  const context = usePlanning();
+  // O menu só lê o nome da obra e o papel de quem abriu: a base basta (22/12/2026). Antes o nome da obra e
+  // o número do item 3.4 esperavam o planejamento inteiro.
+  const context = usePlanningBase();
   const developer = useDeveloper();
   const modules = useModules();
   // Fora do desenvolvimento, só as seções abertas a todos e os módulos liberados para a pessoa;

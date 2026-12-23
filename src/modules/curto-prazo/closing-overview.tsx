@@ -1,12 +1,12 @@
 'use client';
-import { useState } from 'react';
+import { useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { causePareto, ppcSeries, type CauseTally, type WeekPpc } from '@/domain/rules';
 import { addDays, startOfWeek } from '@/domain/validation';
 import { weekNumberFrom } from '@/domain/week-numbering';
 import { fvsNcPending, fvsNcPpc, fvsNcTally, type FvsNcTally } from '@/domain/fvs-ncs-week';
 import { PPC_EXCLUDED_COMPANY, ppcLines } from '@/domain/ppc-scope';
 import { usePlanning } from '@/modules/planejamento/planning-provider';
-import { selectWorkPlanning } from '@/application/use-cases/get-planning';
+import { selectWorkPlanning, type Planning } from '@/application/use-cases/get-planning';
 import { Callout, Empty, LoadState, Missing, StatCard } from '@/modules/planejamento/ui';
 import { TabHeader } from '@/modules/layout/tab-header';
 import { HelpNote } from '@/modules/layout/help-note';
@@ -42,34 +42,88 @@ export function ClosingOverview({ workId }: { workId: string }) {
   const selected = selectWorkPlanning(planning, workId);
   const actor = planning.data.users.find(u => u.id === context.actorId);
   if (!selected || !actor?.workIds.includes(workId)) return <Missing label="Obra não encontrada" />;
-  const teams = planning.data.teams.filter(t => t.workId === workId);
-  const lines = planning.data.commitments.filter(c => c.workId === workId);
+  // As contas ficam num componente próprio (22/12/2026): depois das saídas antecipadas acima não cabem
+  // `useMemo`, e sem eles cada redesenho (a recarga periódica, abrir um seletor) refazia a série, o Pareto e
+  // os temas das justificativas de todas as linhas da obra. O estado continua aqui, como antes.
+  return (
+    <ClosingBody
+      workId={workId}
+      planning={planning}
+      weekOneStart={weekOneStart}
+      chosen={chosen}
+      setChosen={setChosen}
+      scope={scope}
+      setScope={setScope}
+      filter={filter}
+      setFilter={setFilter}
+    />
+  );
+}
+
+function ClosingBody({
+  workId,
+  planning,
+  weekOneStart,
+  chosen,
+  setChosen,
+  scope,
+  setScope,
+  filter,
+  setFilter,
+}: {
+  workId: string;
+  planning: Planning;
+  weekOneStart: string | null;
+  chosen: string;
+  setChosen: Dispatch<SetStateAction<string>>;
+  scope: 'obra' | 'semana';
+  setScope: Dispatch<SetStateAction<'obra' | 'semana'>>;
+  filter: ClosingFilter;
+  setFilter: Dispatch<SetStateAction<ClosingFilter>>;
+}) {
+  // Cada conta só é refeita quando muda aquilo de que ela depende: as listas do planejamento (que só trocam
+  // de identidade quando os dados mudam), a semana, o período ou o recorte.
+  const allTeams = planning.data.teams;
+  const allCommitments = planning.data.commitments;
+  const today = planning.today;
+  const teams = useMemo(() => allTeams.filter(t => t.workId === workId), [allTeams, workId]);
+  const lines = useMemo(() => allCommitments.filter(c => c.workId === workId), [allCommitments, workId]);
   // A ATR ENG (equipes de escritório) fica fora do PPC (12/12/2026, `ppcLines`): da série, do Pareto, das justificativas
   // e do seletor de empreiteiros. A semana 1 e a lista de semanas continuam saindo de todas as linhas.
-  const all = ppcLines(lines, teams);
+  const all = useMemo(() => ppcLines(lines, teams), [lines, teams]);
   const officeLines = lines.length - all.length;
   // O recorte por empreiteiro/equipe (11/10/2026, pedido da obra) vale para a série, o Pareto e as
   // justificativas; as opções e contagens dos seletores saem da obra inteira, sem o recorte.
-  const commitments = applyClosingFilter(all, filter, teams);
-  const companies = distinctValues(all, row => commitmentCompany(row, teams));
-  const teamNames = distinctValues(all, row => commitmentTeam(row, teams));
+  const commitments = useMemo(() => applyClosingFilter(all, filter, teams), [all, filter, teams]);
+  const companies = useMemo(() => distinctValues(all, row => commitmentCompany(row, teams)), [all, teams]);
+  const teamNames = useMemo(() => distinctValues(all, row => commitmentTeam(row, teams)), [all, teams]);
   const filtering = !!filter.companies || !!filter.teams;
-  const currentWeek = startOfWeek(planning.today);
-  const firstWeek =
-    weekOneStart ?? startOfWeek(lines.reduce((earliest, c) => (c.weekStart < earliest ? c.weekStart : earliest), planning.today));
-  const weeks = [...new Set([...weekOptions(firstWeek, currentWeek), ...lines.map(c => c.weekStart)])].sort();
+  const currentWeek = startOfWeek(today);
+  const firstWeek = useMemo(
+    () => weekOneStart ?? startOfWeek(lines.reduce((earliest, c) => (c.weekStart < earliest ? c.weekStart : earliest), today)),
+    [weekOneStart, lines, today],
+  );
+  const weeks = useMemo(
+    () => [...new Set([...weekOptions(firstWeek, currentWeek), ...lines.map(c => c.weekStart)])].sort(),
+    [firstWeek, currentWeek, lines],
+  );
   const week = weeks.includes(chosen) ? chosen : currentWeek;
   const weekNumber = (start: string) => weekNumberFrom(firstWeek, start);
-  const weekRows = commitments.filter(c => c.weekStart === week);
-  const series = ppcSeries(commitments);
+  const weekRows = useMemo(() => commitments.filter(c => c.weekStart === week), [commitments, week]);
+  const series = useMemo(() => ppcSeries(commitments), [commitments]);
   // As linhas da semana que vieram de uma NC da FVS (10/12/2026), no mesmo recorte: o PPC delas fica ao lado, sem
   // mudar a série nem a média.
-  const ncs = fvsNcTally(weekRows);
-  const pareto = causePareto(scope === 'semana' ? weekRows : commitments);
+  const ncs = useMemo(() => fvsNcTally(weekRows), [weekRows]);
+  const scoped = scope === 'semana' ? weekRows : commitments;
+  const pareto = useMemo(() => causePareto(scoped), [scoped]);
   const period = scope === 'semana' ? `na semana ${weekNumber(week)}` : 'na obra';
-  const groups = groupByCause(
-    failureRows(scope === 'semana' ? weekRows : commitments, teams, firstWeek),
-    pareto.map(item => item.cause),
+  const groups = useMemo(
+    () =>
+      groupByCause(
+        failureRows(scoped, teams, firstWeek),
+        pareto.map(item => item.cause),
+      ),
+    [scoped, teams, firstWeek, pareto],
   );
 
   return (

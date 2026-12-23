@@ -50,21 +50,76 @@ export const isRefusal = (cause: unknown): cause is DiaryApiError => cause insta
 export const isConflict = (cause: unknown) => cause instanceof DiaryApiError && cause.status === 409;
 export const errorMessage = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(url, { cache: 'no-store', ...init });
-  } catch {
-    throw new NetworkError();
-  }
-  // Sessão vencida: a API responde 401, ou o proxy desvia para o login (a resposta deixa de ser JSON da API).
-  if (res.status === 401 || (res.redirected && new URL(res.url).pathname.startsWith('/login'))) throw new SessionExpiredError();
-  const body = (await res.json().catch(() => ({}))) as { error?: string };
-  if (!res.ok) throw new DiaryApiError(body.error ?? 'Falha na comunicação com o servidor.', res.status, body as Record<string, unknown>);
-  return body as T;
+/* Prazos das requisições da fila (22/12/2026). Sem prazo, um envio pendurado numa rede com uma barra de sinal nunca
+ * voltava: a fila inteira ficava presa atrás dele e "Enviar ao Sienge" continuava desabilitado. O estouro é falha
+ * passageira (`NetworkError`), igual a uma queda de sinal: a operação continua na fila e a próxima rodada tenta de
+ * novo. O reenvio é seguro porque o servidor reconhece a repetição: o rascunho tem versão (o 409 é conferido contra o
+ * que já está gravado), a foto tem id do aparelho ("já foi anexada") e os demais comandos gravam o mesmo valor.
+ * Ficam sem prazo, de propósito: a leitura do dia e `set_sienge_user` (o servidor consulta o Sienge antes de responder,
+ * e ele pode levar mais de 30 s) e o envio ao Sienge e a reabertura (não são da fila, e repetir não é inofensivo). */
+/** Até a resposta começar a chegar (comandos e pedidos de URL), mais a folga pelo tamanho do que sobe (ver `post`). */
+const COMMAND_TIMEOUT_MS = 20_000;
+/** Depois que a resposta começou, o prazo do corpo recomeça daqui. */
+const BODY_TIMEOUT_MS = 60_000;
+/** Envio de arquivo: um minuto mais o tempo de subir o arquivo a 4 KB/s. Proporcional, para a foto grande em sinal
+ * fraco (que sobe devagar, mas sobe) não ser cortada no meio e recomeçar do zero para sempre. */
+const UPLOAD_TIMEOUT_BASE_MS = 60_000;
+const UPLOAD_TIMEOUT_MS_PER_KB = 250;
+const uploadTimeoutMs = (bytes: number) => UPLOAD_TIMEOUT_BASE_MS + Math.ceil(bytes / 1024) * UPLOAD_TIMEOUT_MS_PER_KB;
+
+/** Um prazo que cancela a requisição. `AbortController` com `setTimeout`, e não `AbortSignal.timeout`: este só existe
+ * do iOS 16 em diante, e num aparelho antigo a chamada lançaria a cada envio e a fila nunca mais subiria. */
+function startDeadline(ms: number) {
+  const controller = new AbortController();
+  let expired = false;
+  const arm = (limit: number) =>
+    setTimeout(() => {
+      expired = true;
+      controller.abort();
+    }, limit);
+  let timer = arm(ms);
+  return {
+    signal: controller.signal,
+    /** O prazo venceu (e a requisição foi cancelada por isso). */
+    expired: () => expired,
+    /** Recomeça a contagem com outro prazo. */
+    restart(limit: number) {
+      clearTimeout(timer);
+      timer = arm(limit);
+    },
+    stop: () => clearTimeout(timer),
+  };
 }
-const post = <T>(url: string, body: unknown, method: 'POST' | 'DELETE' = 'POST') =>
-  request<T>(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+async function request<T>(url: string, init?: RequestInit, timeoutMs?: number): Promise<T> {
+  const deadline = timeoutMs ? startDeadline(timeoutMs) : null;
+  try {
+    let res: Response;
+    try {
+      res = await fetch(url, { cache: 'no-store', ...init, ...(deadline && { signal: deadline.signal }) });
+    } catch {
+      throw new NetworkError();
+    }
+    deadline?.restart(BODY_TIMEOUT_MS);
+    // Sessão vencida: a API responde 401, ou o proxy desvia para o login (a resposta deixa de ser JSON da API).
+    if (res.status === 401 || (res.redirected && new URL(res.url).pathname.startsWith('/login'))) throw new SessionExpiredError();
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    // O prazo venceu no meio do corpo: não dá para saber o que o servidor respondeu. Passageira, para a próxima
+    // rodada conferir, em vez de um resultado vazio (ou uma recusa sem mensagem) que a fila tomaria por definitivo.
+    if (deadline?.expired()) throw new NetworkError();
+    if (!res.ok) throw new DiaryApiError(body.error ?? 'Falha na comunicação com o servidor.', res.status, body as Record<string, unknown>);
+    return body as T;
+  } finally {
+    deadline?.stop();
+  }
+}
+const post = <T>(url: string, body: unknown, method: 'POST' | 'DELETE' = 'POST', timeoutMs?: number) => {
+  const payload = JSON.stringify(body);
+  // O prazo cresce com o que sobe: o rascunho de um dia cheio passa de dezenas de KB, e num sinal fraco só a subida
+  // dele já gastaria o prazo fixo (a gravação nunca passaria, onde antes passava devagar).
+  const limit = timeoutMs && timeoutMs + Math.ceil(payload.length / 1024) * UPLOAD_TIMEOUT_MS_PER_KB;
+  return request<T>(url, { method, headers: { 'Content-Type': 'application/json' }, body: payload }, limit);
+};
 
 /** A resposta de GET /api/diario com o campo opcional de 20/12/2026: quem recebe o lembrete do diário. Servidor antigo
  * não manda; o aparelho (`offline-store.ts`) não guarda, porque o dia guardado só leva o que `dayFromResponse` copia. */
@@ -109,9 +164,15 @@ export async function fetchDiary(workId: string, date: string): Promise<DiaryRes
   return body;
 }
 
-/** POST /api/diario/commands?workId= */
+/** POST /api/diario/commands?workId=. Com prazo (ver `COMMAND_TIMEOUT_MS`), menos `set_sienge_user`: nele o servidor
+ * confere o login no Sienge antes de gravar. */
 export const sendDiaryCommand = (workId: string, command: DailyReportCommand) =>
-  post<DailyCommandResult>(`/api/diario/commands?workId=${encodeURIComponent(workId)}`, command);
+  post<DailyCommandResult>(
+    `/api/diario/commands?workId=${encodeURIComponent(workId)}`,
+    command,
+    'POST',
+    command.type === 'set_sienge_user' ? undefined : COMMAND_TIMEOUT_MS,
+  );
 
 /** POST /api/diario/usuario-sienge: confere o login do Sienge digitado, sem gravar. `live` = "Verificar de novo".
  * `workId` escolhe o Sienge da conta da obra (o Tauá confere na Dreamis). */
@@ -125,24 +186,30 @@ export interface DiaryUploadKey {
   photoId: string;
 }
 async function putBlob(ticket: UploadTicket, blob: Blob) {
+  const deadline = startDeadline(uploadTimeoutMs(blob.size));
   try {
-    return (await fetch(ticket.signedUrl, { method: 'PUT', body: blob, headers: { 'content-type': 'image/jpeg' } })).ok;
+    return (
+      await fetch(ticket.signedUrl, { method: 'PUT', body: blob, headers: { 'content-type': 'image/jpeg' }, signal: deadline.signal })
+    ).ok;
   } catch {
     return false;
+  } finally {
+    deadline.stop();
   }
 }
 
 /** Sobe a imagem e a miniatura (JPEG, já comprimidas) direto ao Storage pelas URLs assinadas de
  * `/api/diario/upload-url`. Cada PUT tem uma segunda tentativa com o mesmo ticket. O registro (`add_photo`)
- * fica com quem chama. Se o arquivo não sobe, o que subiu é descartado e o erro é passageiro. */
+ * fica com quem chama. Se o arquivo não sobe, o que subiu é descartado e o erro é passageiro. Todas as chamadas
+ * têm prazo (22/12/2026): o pedido das URLs e o descarte, o dos comandos; cada PUT, o proporcional ao arquivo. */
 export async function uploadDiaryPhoto(key: DiaryUploadKey, files: { image: Blob; thumb: Blob }): Promise<void> {
-  const tickets = await post<{ image: UploadTicket; thumb: UploadTicket }>('/api/diario/upload-url', key);
+  const tickets = await post<{ image: UploadTicket; thumb: UploadTicket }>('/api/diario/upload-url', key, 'POST', COMMAND_TIMEOUT_MS);
   for (const [ticket, blob] of [
     [tickets.image, files.image],
     [tickets.thumb, files.thumb],
   ] as const) {
     if ((await putBlob(ticket, blob)) || (await putBlob(ticket, blob))) continue;
-    await post('/api/diario/upload-url', key, 'DELETE').catch(() => undefined);
+    await post('/api/diario/upload-url', key, 'DELETE', COMMAND_TIMEOUT_MS).catch(() => undefined);
     throw new NetworkError();
   }
 }

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
-import { getRouteAccess, requireModuleAccess } from '@/infrastructure/auth/supabase-server';
+import { requireModuleAccess } from '@/infrastructure/auth/supabase-server';
 import { SupabasePlanningRepository } from '@/infrastructure/repositories/supabase/planning-repository';
 import { getServiceClient } from '@/infrastructure/repositories/supabase/client';
 import { scopePlanning } from '@/application/use-cases/scope-planning';
@@ -80,7 +80,8 @@ export async function POST(request: NextRequest) {
   // Liberada por pessoa desde 08/11/2026: o proxy já barra quem não tem o módulo; a rota confere de novo.
   const gate = await requireModuleAccess('curto-prazo');
   if (gate.error) return gate.error;
-  const { profile } = await getRouteAccess();
+  // O perfil é o que a conferência do módulo acabou de ler (22/12/2026): `getRouteAccess()` aqui lia `profiles` de novo.
+  const { profile } = gate.access;
   // Leitura apenas: quem consulta a obra também pode pedir a análise.
   if (!profile?.workIds.includes(workId)) return fail('Você não tem acesso a esta obra.', 403);
   // A mesma chave do agente de IA (27/10/2026): `ANTHROPIC_API_KEY` ou o apelido `API_ANTHROPIC` que o usuário gravou.
@@ -90,7 +91,9 @@ export async function POST(request: NextRequest) {
   let rows: FailureRow[];
   try {
     const repository = new SupabasePlanningRepository();
-    const data = scopePlanning(await repository.getSnapshot({ workIds: profile.workIds }), profile.id);
+    // Só a obra pedida, cujo acesso foi conferido acima (22/12/2026): antes vinha o planejamento de todas as obras da
+    // pessoa para usar as equipes e os compromissos de uma. O `scopePlanning` continua conferindo o recorte.
+    const data = scopePlanning(await repository.getSnapshot({ workIds: [workId] }), profile.id);
     const workTeams = data.teams.filter(t => t.workId === workId);
     const commitments = data.commitments.filter(c => c.workId === workId);
     const today = todayInSaoPaulo();

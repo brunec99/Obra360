@@ -29,7 +29,7 @@ export const steps: TourStep[] = [
   {
     target: 'stock-source',
     title: 'De quando é a leitura',
-    body: 'Mostra a hora em que o Sienge foi lido e a partir de quando pode ser lido de novo: a leitura vale 15 minutos, e "Atualizar" antes disso devolve a mesma. Se o Sienge não puder ser lido, o motivo aparece aqui no lugar do saldo, com "Tentar de novo".',
+    body: 'Mostra a hora em que o Sienge foi lido. A leitura vale 15 minutos, e "Atualizar" antes disso devolve a mesma; depois, a tela abre com a última leitura ("Posição das HH:MM, atualizando") e troca sozinha quando a nova chega. Se o Sienge não responder, a última leitura continua na tela, com o aviso e "Tentar de novo"; sem leitura nenhuma, o motivo aparece no lugar do saldo.',
   },
   {
     target: 'stock-cards',
@@ -54,7 +54,7 @@ export const steps: TourStep[] = [
   {
     target: 'stock-scan',
     title: 'Bipar saída',
-    body: 'Bipe os insumos que saem (leitor, câmera ou nome), escolha o tipo de saída e a apropriação de cada um e registre: o movimento é lançado no Sienge e não pode ser desfeito pelo Obra 360. A entrada é pelo botão "Entrada de nota".',
+    body: 'Bipe os insumos que saem (leitor, câmera ou nome), escolha o tipo de saída e a apropriação de cada um e registre: o movimento é lançado no Sienge e não pode ser desfeito pelo Obra 360. A lista bipada fica guardada no aparelho até registrar. A entrada é pelo botão "Entrada de nota".',
   },
   {
     target: 'stock-entries',

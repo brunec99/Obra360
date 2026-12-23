@@ -1,6 +1,6 @@
 'use client';
 import { encodeGrid, decodeGrid, pasteTargets, type GridRange } from './clipboard';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { PRINT_LOGOS, PrintSchedule, type PrintRow } from './print-schedule';
@@ -145,7 +145,7 @@ import {
   type OutlineRow,
 } from './plan-view';
 import { TaskInfoDialog, type TaskInfoChange, type TaskInfoTab, type TaskInfoValues } from './task-info-dialog';
-import { useWorkLocals } from '@/modules/curto-prazo/use-work-locals';
+import { useWorkLocals, type CommitmentLocal } from '@/modules/curto-prazo/use-work-locals';
 import { taskMenuLines, taskMenuTitle, type TaskMenuAction } from './task-menu';
 import { LOCALS_HINT, NO_LOCAL_FILTER, localFilterLabel, localFromText, matchesLocalFilter, taskLocals } from '@/domain/plan-local';
 
@@ -724,11 +724,58 @@ function taskPath(from: string, links: PlanDependency[], info: Map<string, TaskS
     driven: reachable(from, id => (outgoing.get(id) ?? []).filter(s => info.get(s)?.driverIds.includes(id))),
   };
 }
-const stored = (data: PlanningData, plan: MediumTermPlan): Draft => ({
-  tasks: data.planTasks.filter(t => t.planId === plan.id).sort((a, b) => a.order - b.order),
-  links: data.planDependencies.filter(l => data.planTasks.some(t => t.planId === plan.id && t.id === l.successorId)),
-  calendar: structuredClone(plan.calendar ?? DEFAULT_CALENDAR),
-});
+/** O plano como está gravado: as tarefas dele na ordem da grade, os vínculos que chegam a elas e uma cópia do
+ * calendário. `data` traz as tarefas e os vínculos de todas as obras carregadas; até 22/12/2026 cada vínculo
+ * procurava a sucessora nessa lista inteira, a cada recarga do planejamento. Agora consulta o conjunto de ids
+ * das tarefas do plano: o mesmo resultado, na mesma ordem (tests/plan-snapshot-stable.test.ts, que por isso a
+ * importa). */
+export const stored = (data: PlanningData, plan: MediumTermPlan): Draft => {
+  const tasks = data.planTasks.filter(t => t.planId === plan.id);
+  const ids = new Set(tasks.map(t => t.id));
+  return {
+    tasks: tasks.sort((a, b) => a.order - b.order),
+    links: data.planDependencies.filter(l => ids.has(l.successorId)),
+    calendar: structuredClone(plan.calendar ?? DEFAULT_CALENDAR),
+  };
+};
+/** Índice por chave em que vale o primeiro item de cada chave, como o `find` que ele substitui. */
+function firstBy<T, K>(items: readonly T[], key: (item: T) => K | undefined): Map<K, T> {
+  const map = new Map<K, T>();
+  for (const item of items) {
+    const k = key(item);
+    if (k !== undefined && !map.has(k)) map.set(k, item);
+  }
+  return map;
+}
+/** Os vínculos de cada sucessora, na ordem da lista: o mesmo que filtrar a lista por sucessora, de uma vez só. */
+function linksBySuccessor(links: readonly PlanDependency[]): Map<string, PlanDependency[]> {
+  const map = new Map<string, PlanDependency[]>();
+  for (const l of links) {
+    const list = map.get(l.successorId);
+    if (list) list.push(l);
+    else map.set(l.successorId, [l]);
+  }
+  return map;
+}
+/** Lista de locais vazia, sempre a mesma: enquanto os locais carregam (e no Gantt de legalização, que não os
+ * busca) `useWorkLocals` devolve um `[]` novo a cada render, o que refazia o local de todas as tarefas. */
+const NO_LOCALS: CommitmentLocal[] = [];
+/** A tabela e o Gantt rolam juntos na vertical. */
+function sync(from: HTMLDivElement, to: HTMLDivElement | null) {
+  if (to && Math.abs(to.scrollTop - from.scrollTop) > 1) to.scrollTop = from.scrollTop;
+}
+/** A célula em edição. `text` é o texto com que o editor abriu (ou o que a grade pôs nele: a data escolhida no
+ * calendário, a opção da lista); o que a pessoa digita no campo fica em `TYPED` até a célula ser gravada.
+ * `calendar`: o calendário das células de data está aberto; `list`: a lista suspensa da coluna Predecessoras. */
+type CellEditor = { id: string; key: Col; text: string; seeded?: boolean; calendar?: boolean; list?: boolean };
+/** O texto digitado no campo de cada editor aberto (22/12/2026). Antes ele morava no estado do cronograma, e
+ * cada tecla redesenhava a grade inteira e o Gantt; agora mora no campo (`CellInput`) e aqui, por objeto de
+ * editor, para a grade ler na hora de gravar (Enter, Tab, clique fora). A chave é o objeto: o `blur` atrasado
+ * de um campo que já saiu da tela lê o texto do editor dele, nunca o do editor seguinte. */
+const TYPED = new WeakMap<CellEditor, string>();
+const typedText = (editor: CellEditor) => TYPED.get(editor) ?? editor.text;
+/** O editor com o texto que está no campo agora: é o que se grava. */
+const typed = (editor: CellEditor): CellEditor => ({ ...editor, text: typedText(editor) });
 /** O plano como a regra atual o calcula. Plano gravado antes das datas reais tem % sem início real, e
  * datas que o "Não iniciar antes de" agora segura; os dois são acertados aqui e a tela avisa quantas
  * linhas mudaram, que vão ao banco no próximo salvamento automático. O `anchorStart` antigo vira
@@ -941,15 +988,8 @@ export function Sheet({
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
   const [selected, setSelected] = useState<{ row: number; col: number }>({ row: 0, col: 3 }),
     [anchor, setAnchor] = useState<{ row: number; col: number }>({ row: 0, col: 3 });
-  // `calendar`: o calendário das células de data está aberto; `list`: a lista suspensa da coluna Predecessoras.
-  const [editor, setEditor] = useState<{
-    id: string;
-    key: Col;
-    text: string;
-    seeded?: boolean;
-    calendar?: boolean;
-    list?: boolean;
-  } | null>(null);
+  // O objeto só muda quando a grade abre, troca ou fecha o editor; o texto digitado não passa por aqui (`TYPED`).
+  const [editor, setEditor] = useState<CellEditor | null>(null);
   const baselines = data.plans.filter(p => p.baselineOf === plan.id).sort((a, b) => (b.frozenAt ?? '').localeCompare(a.frozenAt ?? ''));
   // Como no Project, a linha de base aparece sempre; a mais recente é a padrão.
   const [baseId, setBaseId] = useState(() => baselines[0]?.id ?? ''),
@@ -977,6 +1017,10 @@ export function Sheet({
   // pessoa não dispara gravação. `failedDraft` é o que o servidor recusou: só volta a tentar com outra
   // alteração ou pelo botão. `sentDraft` é o que acabou de ser gravado, até a tela se acertar com o banco.
   const serverDraft = useRef<Draft | null>(opening.recovery.kind === 'restore' ? null : opening.current);
+  // De onde `serverDraft` foi calculado: as listas e o plano lidos na abertura e, depois, a cada vez que o plano
+  // é refeito a partir do sistema.
+  const [openingSource] = useState(() => ({ tasks: data.planTasks, links: data.planDependencies, plan }));
+  const serverSource = useRef(openingSource);
   const failedDraft = useRef<Draft | null>(null);
   const sentDraft = useRef<Draft | null>(null);
   const latestDraft = useRef<Draft>(opening.current);
@@ -987,11 +1031,14 @@ export function Sheet({
   const tableScroll = useRef<HTMLDivElement>(null),
     chartScroll = useRef<HTMLDivElement>(null);
   const prefKey = `cronograma:${actorId}:${plan.id}`;
-  const dirty = JSON.stringify(draft) !== JSON.stringify(original);
+  // Só refaz a comparação quando o rascunho ou o gravado mudam (os dois são trocados inteiros, nunca alterados no
+  // lugar): antes, as duas listas viravam texto a cada render, inclusive ao andar com as setas pela grade.
+  const dirty = useMemo(() => draft !== original && JSON.stringify(draft) !== JSON.stringify(original), [draft, original]);
   // Rascunho que voltou a ser igual ao gravado (desfazer, descartar, salvar) encerra o aviso de recuperado.
   if (recovered && !dirty) setRecovered(null);
   const canEdit = !readOnly && !locked && !plan.frozenAt;
-  const teams = data.teams.filter(t => t.workId === plan.workId);
+  // A mesma lista enquanto as equipes carregadas não mudam: é dependência das linhas da grade e do Gantt.
+  const teams = useMemo(() => data.teams.filter(t => t.workId === plan.workId), [data.teams, plan.workId]);
   /** As equipes na ordem em que as listas de escolha as mostram: alfabética pelo texto "empresa · equipe",
    * sem diferenciar acento nem maiúscula e com número em ordem de número ("GGP · 2" antes de "GGP · 10"). */
   const teamOptions = [...teams].sort((a, b) =>
@@ -1023,14 +1070,34 @@ export function Sheet({
   // legalização não tem a coluna e não busca a lista). `locals` é o local valendo em cada tarefa, o próprio ou o
   // herdado do resumo acima dela.
   const workLocals = useWorkLocals(variant ? '' : plan.workId);
-  const knownLocals = useMemo(() => new Set(workLocals.locals.map(l => l.id)), [workLocals.locals]);
+  // Sem locais, a lista vazia é sempre a mesma (`NO_LOCALS`), para os dois cálculos abaixo não se refazerem a cada render.
+  const localList = workLocals.locals.length ? workLocals.locals : NO_LOCALS;
+  const knownLocals = useMemo(() => new Set(localList.map(l => l.id)), [localList]);
   const locals = useMemo(() => taskLocals(draft.tasks, knownLocals), [draft.tasks, knownLocals]);
-  const localName = (id?: string) => workLocals.nameOf(id);
+  const nameOfLocal = workLocals.nameOf;
+  const localName = (id?: string) => nameOfLocal(id);
   const hasLocals = workLocals.locals.length > 0;
+  // Índices do rascunho, refeitos só quando as tarefas ou os vínculos mudam. Cada célula da grade procurava a
+  // tarefa, a posição dela e os vínculos dela varrendo as listas inteiras, a cada render: `byId` e `position`
+  // respondem como o `find` e o `findIndex` por id (vale a primeira), `at` como o `indexOf` da própria tarefa e
+  // `linksTo` como o filtro dos vínculos pela sucessora, na mesma ordem.
+  const taskIndex = useMemo(() => {
+    const byId = firstBy(draft.tasks, t => t.id);
+    const position = new Map<string, number>();
+    const at = new Map<PlanTask, number>();
+    draft.tasks.forEach((t, i) => {
+      if (!position.has(t.id)) position.set(t.id, i);
+      if (!at.has(t)) at.set(t, i);
+    });
+    return { byId, position, at };
+  }, [draft.tasks]);
+  const linksTo = useMemo(() => linksBySuccessor(draft.links), [draft.links]);
+  /** A posição da tarefa no rascunho desta pintura (`-1` fora dele), como `draft.tasks.indexOf(t)`. */
+  const indexOfTask = (t: PlanTask) => taskIndex.at.get(t) ?? -1;
   /** O resumo de onde a tarefa herda o local, para a dica da célula. */
   const inheritedFrom = (t: PlanTask) => {
     const local = locals.get(t.id);
-    return local?.inherited ? draft.tasks.find(x => x.id === local.from) : undefined;
+    return local?.inherited && local.from !== undefined ? taskIndex.byId.get(local.from) : undefined;
   };
   /** O local que a tarefa passaria a herdar sem o próprio: o do resumo logo acima dela (o próprio ou herdado). É o
    * texto da primeira opção da lista ("Do resumo (4º pavimento)" no lugar de "Sem local"). */
@@ -1062,17 +1129,45 @@ export function Sheet({
     () => draft.tasks.map(t => ({ id: t.id, number: roll.get(t.id)?.number ?? '1', summary: !!roll.get(t.id)?.summary })),
     [draft.tasks, roll],
   );
-  const depth = maxOutlineDepth(outline);
-  const levelShown = shownLevel(outline, folded);
-  const criticalCount = draft.tasks.filter(t => !roll.get(t.id)?.summary && info(t.id)?.critical).length;
-  const anyCritical = criticalCount > 0;
-  const changed = draft.tasks.filter(
-    t =>
-      JSON.stringify(t) !== JSON.stringify(original.tasks.find(o => o.id === t.id)) ||
-      JSON.stringify(draft.links.filter(l => l.successorId === t.id)) !==
-        JSON.stringify(original.links.filter(l => l.successorId === t.id)),
+  const depth = useMemo(() => maxOutlineDepth(outline), [outline]);
+  const levelShown = useMemo(() => shownLevel(outline, folded), [outline, folded]);
+  const criticalCount = useMemo(
+    () => draft.tasks.filter(t => !roll.get(t.id)?.summary && analysis.info.get(t.id)?.critical).length,
+    [draft.tasks, roll, analysis],
   );
-  const removed = original.tasks.filter(t => !draft.tasks.some(n => n.id === t.id));
+  const anyCritical = criticalCount > 0;
+  // O gravado, indexado uma vez por versão: a tarefa de cada id (a primeira, como o `find`), o texto dela e o
+  // texto dos vínculos que chegam a ela. A lista de alterações e o destaque das células comparam contra isto.
+  const saved = useMemo(() => {
+    const byId = firstBy(original.tasks, t => t.id);
+    const json = new Map<string, string>();
+    for (const [id, t] of byId) json.set(id, JSON.stringify(t));
+    const linksJson = new Map<string, string>();
+    for (const [id, list] of linksBySuccessor(original.links)) linksJson.set(id, JSON.stringify(list));
+    return { byId, json, linksJson };
+  }, [original]);
+  /** O texto dos vínculos que chegam a cada tarefa do rascunho; sem vínculo, a tarefa não tem entrada (`[]`). */
+  const draftLinksJson = useMemo(() => {
+    const json = new Map<string, string>();
+    for (const [id, list] of linksTo) json.set(id, JSON.stringify(list));
+    return json;
+  }, [linksTo]);
+  // As tarefas alteradas e as excluídas do rascunho, em relação ao gravado. A conta é a mesma de antes (o texto
+  // da tarefa e o dos vínculos que chegam a ela), mas só quando um dos dois lados muda e sem varrer as listas
+  // inteiras para cada tarefa: num cronograma de 500 linhas eram 250 mil comparações a cada render.
+  const { changed, changedIds, removed } = useMemo(() => {
+    const changed = draft.tasks.filter(
+      t =>
+        (t !== saved.byId.get(t.id) && JSON.stringify(t) !== saved.json.get(t.id)) ||
+        (draftLinksJson.get(t.id) ?? '[]') !== (saved.linksJson.get(t.id) ?? '[]'),
+    );
+    const present = new Set(draft.tasks.map(t => t.id));
+    return {
+      changed,
+      changedIds: new Set(changed.map(t => t.id)),
+      removed: original.tasks.filter(t => !present.has(t.id)),
+    };
+  }, [draft.tasks, original.tasks, saved, draftLinksJson]);
   /** Por que a tarefa não pode virar pendência agora; vazio quando pode. O card guarda o id da tarefa e a
    * entrega dele sai do início gravado no banco: por isso a linha nova ou alterada pede o salvamento antes. */
   const pendingBlock = (t?: PlanTask): string => {
@@ -1080,7 +1175,7 @@ export function Sheet({
     if (plan.frozenAt || plan.baselineOf)
       return `Linha de base não recebe pendência: use o ${variant ? 'cronograma vigente' : 'cronograma do mês'}`;
     if (roll.get(t.id)?.summary) return 'Tarefa-resumo não recebe pendência: escolha uma tarefa do grupo';
-    if (!original.tasks.some(o => o.id === t.id) || changed.includes(t)) return 'Espere o cronograma salvar antes de criar a pendência';
+    if (!saved.byId.has(t.id) || changed.includes(t)) return 'Espere o cronograma salvar antes de criar a pendência';
     return '';
   };
   const pendingSource = (t: PlanTask): PendingSource => ({
@@ -1109,7 +1204,7 @@ export function Sheet({
       (key === 'ongoing' && v.progress > 0 && v.progress < 100) ||
       (key === 'done' && v.progress === 100) ||
       (key === 'late' && v.progress < 100 && v.plannedEnd < reference) ||
-      (key === 'changed' && changed.some(c => c.id === t.id)) ||
+      (key === 'changed' && changedIds.has(t.id)) ||
       (key === 'notes' && !!t.notes) ||
       (key === 'window' && outOfWindow(t.id)) ||
       (key === 'critical' && !!info(t.id)?.critical) ||
@@ -1120,33 +1215,63 @@ export function Sheet({
   // O realce pinta só tarefas, não resumos: "Críticas" realça as mesmas linhas que a barra de status conta.
   const highlighted = (t: PlanTask) => !!highlight && !roll.get(t.id)?.summary && inSituation(t, highlight);
   const highlightCount = highlight ? draft.tasks.filter(highlighted).length : 0;
-  const included = new Set<string>();
-  const parents: PlanTask[] = [];
-  draft.tasks.forEach(t => {
-    while (parents.length && parents.at(-1)!.level >= t.level) parents.pop();
-    const v = roll.get(t.id)!;
-    const hay = normalize([t.name, t.notes, teamsLabel(t), localName(locals.get(t.id)?.localId)].join(' '));
-    const match =
-      normalize(query)
-        .split(/\s+/)
-        .every(token => hay.includes(token)) &&
-      // "Sem recurso" olha a tarefa, não o resumo (resumo não recebe equipe): o grupo aparece pelas tarefas dele.
-      (!team || (team === NO_TEAM ? !v.summary && !taskTeamIds(t).length : taskTeamIds(t).includes(team))) &&
-      // O local também olha a tarefa, com o herdado do resumo valendo (11/12/2026).
-      matchesLocalFilter(localFilter, locals.get(t.id), v.summary) &&
-      // O período olha a tarefa, não o resumo: o grupo aparece por causa das tarefas dele que caem no intervalo.
-      (!ranging || (!v.summary && (!range.from || v.plannedEnd >= range.from) && (!range.to || v.plannedStart <= range.to))) &&
-      inSituation(t, status);
-    if (filtering ? match : !parents.some(p => folded.includes(p.id))) {
-      included.add(t.id);
-      if (filtering) parents.forEach(p => included.add(p.id));
-    }
-    parents.push(t);
-  });
-  const rows = draft.tasks.filter(t => included.has(t.id));
+  // As linhas que a tabela e o Gantt mostram (filtros e resumos recolhidos). Memorizadas (22/12/2026): a lista
+  // era refeita a cada render, com o texto de busca de todas as tarefas normalizado de novo, e por ser sempre
+  // uma lista nova obrigava o Gantt a se redesenhar inteiro até quando só a coluna selecionada mudava. As
+  // dependências são tudo o que o bloco lê, direto ou pelas funções `inSituation`, `teamsLabel` e
+  // `nameOfLocal`: ao acrescentar um filtro aqui, acrescente o estado dele à lista.
+  const { rows, included } = useMemo(() => {
+    const included = new Set<string>();
+    const parents: PlanTask[] = [];
+    const tokens = normalize(query).split(/\s+/);
+    // Sem texto na busca, todo token é vazio e casa com qualquer tarefa: o texto dela nem precisa ser montado.
+    const searching = tokens.some(Boolean);
+    const closed = new Set(folded);
+    draft.tasks.forEach(t => {
+      while (parents.length && parents.at(-1)!.level >= t.level) parents.pop();
+      const v = roll.get(t.id)!;
+      const hay = searching ? normalize([t.name, t.notes, teamsLabel(t), nameOfLocal(locals.get(t.id)?.localId)].join(' ')) : '';
+      const match =
+        tokens.every(token => hay.includes(token)) &&
+        // "Sem recurso" olha a tarefa, não o resumo (resumo não recebe equipe): o grupo aparece pelas tarefas dele.
+        (!team || (team === NO_TEAM ? !v.summary && !taskTeamIds(t).length : taskTeamIds(t).includes(team))) &&
+        // O local também olha a tarefa, com o herdado do resumo valendo (11/12/2026).
+        matchesLocalFilter(localFilter, locals.get(t.id), v.summary) &&
+        // O período olha a tarefa, não o resumo: o grupo aparece por causa das tarefas dele que caem no intervalo.
+        (!ranging || (!v.summary && (!range.from || v.plannedEnd >= range.from) && (!range.to || v.plannedStart <= range.to))) &&
+        inSituation(t, status);
+      if (filtering ? match : !parents.some(p => closed.has(p.id))) {
+        included.add(t.id);
+        if (filtering) parents.forEach(p => included.add(p.id));
+      }
+      parents.push(t);
+    });
+    return { rows: draft.tasks.filter(t => included.has(t.id)), included };
+    // `inSituation` lê roll, reference, changedIds, win e analysis; `teamsLabel`, as equipes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    draft.tasks,
+    roll,
+    locals,
+    analysis,
+    win,
+    reference,
+    changedIds,
+    teams,
+    nameOfLocal,
+    query,
+    status,
+    team,
+    localFilter,
+    ranging,
+    range.from,
+    range.to,
+    filtering,
+    folded,
+  ]);
   const active = rows[selected.row];
-  const activeIndex = active ? draft.tasks.indexOf(active) : -1;
-  const infoTask = infoOpen ? draft.tasks.find(t => t.id === infoOpen.id) : undefined;
+  const activeIndex = active ? indexOfTask(active) : -1;
+  const infoTask = infoOpen ? taskIndex.byId.get(infoOpen.id) : undefined;
   const bounds = {
     r0: Math.min(anchor.row, selected.row),
     r1: Math.max(anchor.row, selected.row),
@@ -1156,8 +1281,11 @@ export function Sheet({
   // Linhas se movem (arrasto pelo Id, Alt+Shift+↑/↓) com a grade liberada, sem filtro e fora da edição de célula.
   const rowsMovable = canEdit && !filtering && !editor;
   const dragEnd = rowDrag ? blockEnd(draft.tasks, rowDrag.from, rowDrag.to) : -1;
+  // A tarefa da linha de base de cada tarefa, por id de origem (a primeira, como o `find` que havia aqui e que
+  // varria a linha de base inteira duas vezes por linha, nas colunas de início e término da base).
+  const baselineBySource = useMemo(() => firstBy(baselineTasks, b => b.sourceTaskId), [baselineTasks]);
   const baseFor = (id: string) => {
-    const pair = baselineTasks.find(b => b.sourceTaskId === id);
+    const pair = baselineBySource.get(id);
     return pair ? baselineRoll.get(pair.id) : undefined;
   };
 
@@ -1349,10 +1477,18 @@ export function Sheet({
     return () => document.removeEventListener('click', guard, true);
   }, [dirty, editor, confirm, router, persist]);
   // Atualizações externas não substituem um rascunho aberto.
+  // `initial` e `planSnapshot` só leem as tarefas, os vínculos e o plano. Se os três são os mesmos da última
+  // vez e o rascunho na tela ainda é o que ela produziu, refazer daria um rascunho igual: fica como está
+  // (22/12/2026). Antes, a abertura agendava o cronograma duas vezes seguidas, e qualquer mudança no
+  // planejamento carregado, mesmo de outra parte do sistema, refazia e redesenhava tudo para chegar ao mesmo.
   useEffect(() => {
     if (!dirty && !editor) {
+      const seen = serverSource.current;
+      if (draft === serverDraft.current && seen.tasks === data.planTasks && seen.links === data.planDependencies && seen.plan === plan)
+        return;
       const next = initial(data, plan);
       serverDraft.current = next;
+      serverSource.current = { tasks: data.planTasks, links: data.planDependencies, plan };
       setDraft(next);
       setOriginal(next);
       setBase(planSnapshot(plan, data.planTasks, data.planDependencies));
@@ -1414,9 +1550,28 @@ export function Sheet({
     // A tabela só existe no Gantt de controle: voltar de outra visão monta uma tabela nova a medir.
   }, [presentation, view, rows.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function sync(from: HTMLDivElement, to: HTMLDivElement | null) {
-    if (to && Math.abs(to.scrollTop - from.scrollTop) > 1) to.scrollTop = from.scrollTop;
+  // Arrastar a largura de uma coluna ou a divisória entre a tabela e o Gantt (22/12/2026): o ponteiro pode
+  // avisar mais de uma vez por quadro, e cada aviso redesenhava a tabela inteira. Só a última largura pedida
+  // entra, uma vez por quadro; a que estiver pendente quando o ponteiro solta entra no quadro seguinte.
+  const frameJob = useRef<{ frame: number; apply: (() => void) | null }>({ frame: 0, apply: null });
+  function oncePerFrame(apply: () => void) {
+    const job = frameJob.current;
+    job.apply = apply;
+    if (job.frame) return;
+    job.frame = requestAnimationFrame(() => {
+      job.frame = 0;
+      const run = job.apply;
+      job.apply = null;
+      run?.();
+    });
   }
+  useEffect(() => {
+    const job = frameJob.current;
+    return () => {
+      cancelAnimationFrame(job.frame);
+      job.frame = 0;
+    };
+  }, []);
   function stage(next: Draft) {
     // Segunda edição no mesmo evento (o arrasto na diagonal do Planejador de Equipe troca a equipe e
     // o início de uma vez): entra sobre a primeira e as duas viram um passo só do desfazer.
@@ -1474,7 +1629,7 @@ export function Sheet({
       : 0;
     switch (key) {
       case 'id':
-        return String(draft.tasks.indexOf(t) + 1);
+        return String(indexOfTask(t) + 1);
       case 'ind':
         return '';
       case 'name':
@@ -1492,7 +1647,9 @@ export function Sheet({
       case 'actualEnd':
         return projectDate(v.actualEnd);
       case 'links':
-        return linkText(draft.tasks, draft.links, t.id);
+        // O mesmo texto de `linkText`, pelos índices do rascunho: sem eles, cada linha da tabela varria todos os
+        // vínculos e, para cada um, todas as tarefas.
+        return (linksTo.get(t.id) ?? []).map(l => formatLink((taskIndex.position.get(l.predecessorId) ?? -1) + 1, l)).join(';');
       case 'team':
         return teamsLabel(t);
       case 'local':
@@ -1571,7 +1728,7 @@ export function Sheet({
   function editable(t: PlanTask, key: Col) {
     return (
       canEdit &&
-      !!columns.find(c => c.key === key)?.editable &&
+      !!COLUMN[key]?.editable &&
       !(roll.get(t.id)?.summary && LEAF_ONLY.includes(key)) &&
       // Sem locais cadastrados (ou com a lista ainda carregando), a coluna Local fica travada com a dica.
       !(key === 'local' && !hasLocals)
@@ -1854,7 +2011,8 @@ export function Sheet({
   function commit() {
     if (!editor || committedEditor.current === editor) return true;
     try {
-      applyCells([editor]);
+      // O texto digitado está no campo, não no estado: `typed` o junta ao editor na hora de gravar.
+      applyCells([typed(editor)]);
       committedEditor.current = editor;
       setEditor(null);
       return true;
@@ -2287,14 +2445,15 @@ export function Sheet({
   function editorKey(e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>, r: number, c: number) {
     e.stopPropagation();
     // Alt+↓ abre e fecha o calendário da célula de data e a lista de predecessoras, como a lista suspensa do Project.
+    // O editor novo leva o texto que está no campo (`typed`): abrir ou fechar a lista não desfaz o que foi digitado.
     if (e.altKey && e.key === 'ArrowDown' && editor && CALENDAR_COLS.includes(editor.key)) {
       e.preventDefault();
-      setEditor({ ...editor, calendar: !editor.calendar });
+      setEditor({ ...typed(editor), calendar: !editor.calendar });
       return;
     }
     if (e.altKey && e.key === 'ArrowDown' && editor?.key === 'links') {
       e.preventDefault();
-      setEditor({ ...editor, list: !editor.list });
+      setEditor({ ...typed(editor), list: !editor.list });
       return;
     }
     // Setas e o Enter sobre uma tarefa marcada pelas setas ficam com a lista de predecessoras.
@@ -2314,7 +2473,7 @@ export function Sheet({
       // outra; nas demais, desce uma linha como numa planilha.
       if (r === rows.length - 1 && canEdit && !filtering) {
         try {
-          const committed = committedEditor.current === editor ? draft : applyCellsTo(draft, [editor]);
+          const committed = committedEditor.current === editor ? draft : applyCellsTo(draft, [typed(editor)]);
           const at = committed.tasks.findIndex(t => t.id === editor.id);
           stageInserted(insertBelow(committed, at), r + 1);
         } catch (err) {
@@ -2368,9 +2527,12 @@ export function Sheet({
                       ? `${v}%`
                       : String(v);
 
-  // Sem memo de propósito: `rows` já muda a cada render, e a busca é barata.
+  // Memorizado desde 22/12/2026: as linhas do Gantt dependem dele, e um caminho novo a cada render as refazia.
   const activeId = active?.id;
-  const path = showPath && activeId ? taskPath(activeId, draft.links, analysis.info) : undefined;
+  const path = useMemo(
+    () => (showPath && activeId ? taskPath(activeId, draft.links, analysis.info) : undefined),
+    [showPath, activeId, draft.links, analysis],
+  );
   const pathRole = (id: string): GanttRow['pathRole'] =>
     !path
       ? undefined
@@ -2445,12 +2607,15 @@ export function Sheet({
         };
       }),
     ],
+    // Até 22/12/2026 esta lista nunca ficava guardada, porque `rows`, `path` e `teams` eram novos a cada render.
+    // Agora fica, e por isso as dependências têm de cobrir tudo o que o bloco lê pelas funções: `baseFor`
+    // (linha de base), `outOfWindow` (janela), `pathRole` (caminho e linha ativa) e `resourceNames` (equipes).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rows, roll, planRow, baseId, baselineTasks, baselineRoll, analysis, path, teams],
+    [rows, roll, planRow, plan.name, baseId, anyCritical, baselineBySource, baselineRoll, analysis, path, activeId, teams, win],
   );
   // A mesma escala que o Gantt desenha: converte a rolagem dele em dias para a Linha do Tempo e o
   // "Rolar até a tarefa".
-  const chartRange = ganttRange(ganttRows, win, zoom, { showSlack });
+  const chartRange = useMemo(() => ganttRange(ganttRows, win, zoom, { showSlack }), [ganttRows, win, zoom, showSlack]);
   // "Semana a semana": a escala do Gantt vai até a segunda-feira da semana escolhida, com dois dias de margem.
   const weekShown = isWeekRange(range);
   function showWeek(week: DateRange) {
@@ -2466,24 +2631,28 @@ export function Sheet({
     weekScroll.current = null;
     if (chart) chart.scrollLeft = Math.max(0, dateX(monday, chartRange.start, zoom) - 2 * GANTT_DAY_PX[zoom]);
   });
-  const timelineItems: TimelineItem[] = draft.tasks
-    .filter(t => t.timeline)
-    .map(t => {
-      const v = roll.get(t.id)!;
-      const ai = info(t.id);
-      return {
-        id: t.id,
-        name: t.name,
-        start: v.plannedStart,
-        end: v.plannedEnd,
-        startEdge: ai?.edges.earlyStart,
-        endEdge: ai?.edges.earlyFinish,
-        milestone: v.milestone,
-        summary: v.summary,
-        progress: v.progress,
-        critical: ai?.critical,
-      };
-    });
+  const timelineItems: TimelineItem[] = useMemo(
+    () =>
+      draft.tasks
+        .filter(t => t.timeline)
+        .map(t => {
+          const v = roll.get(t.id)!;
+          const ai = analysis.info.get(t.id);
+          return {
+            id: t.id,
+            name: t.name,
+            start: v.plannedStart,
+            end: v.plannedEnd,
+            startEdge: ai?.edges.earlyStart,
+            endEdge: ai?.edges.earlyFinish,
+            milestone: v.milestone,
+            summary: v.summary,
+            progress: v.progress,
+            critical: ai?.critical,
+          };
+        }),
+    [draft.tasks, roll, analysis],
+  );
   const ganttLinks: GanttLink[] = useMemo(
     () =>
       draft.links.map(l => ({
@@ -2495,10 +2664,18 @@ export function Sheet({
       })),
     [draft.links, analysis],
   );
-  const outside = draft.tasks.filter(t => outOfWindow(t.id)).length;
+  const outside = useMemo(
+    () =>
+      draft.tasks.filter(t => {
+        const v = roll.get(t.id)!;
+        return !v.summary && (v.plannedEnd < win.start || v.plannedStart > win.end);
+      }).length,
+    [draft.tasks, roll, win],
+  );
   const normalized = useMemo(() => {
-    const raw = stored(data, plan).tasks;
-    return original.tasks.filter(t => JSON.stringify(t) !== JSON.stringify(raw.find(r => r.id === t.id))).length;
+    // A tarefa gravada de cada id, numa passada só: a busca por tarefa varria o plano inteiro a cada uma.
+    const raw = firstBy(stored(data, plan).tasks, r => r.id);
+    return original.tasks.filter(t => JSON.stringify(t) !== JSON.stringify(raw.get(t.id))).length;
   }, [data, plan, original]);
   const tableTotal = visibleCols.reduce((n, c) => n + (widths[c.key] ?? c.width), 0);
   // As linhas fixas da área de trabalho mudam com a visão, a Linha do Tempo e os avisos.
@@ -2747,6 +2924,21 @@ export function Sheet({
     selectTask(id);
     setInfoOpen({ id, tab });
   }
+  // O que o Gantt chama de volta. As funções acima são refeitas a cada render (leem o rascunho, a seleção, o
+  // editor aberto), e entregues direto ao Gantt o obrigavam a se redesenhar inteiro a cada render da grade,
+  // mesmo sem nada dele ter mudado (22/12/2026). O Gantt recebe estas, que nunca mudam e chamam a versão mais
+  // recente, guardada depois de cada pintura: a mesma que ele receberia como propriedade.
+  const ganttActions = useRef({ selectTask, openInfo, moveTask, resizeTask, progressTask, linkTasks });
+  useLayoutEffect(() => {
+    ganttActions.current = { selectTask, openInfo, moveTask, resizeTask, progressTask, linkTasks };
+  });
+  const onGanttSelect = useCallback((id: string) => ganttActions.current.selectTask(id), []);
+  const onGanttOpen = useCallback((id: string) => ganttActions.current.openInfo(id), []);
+  const onGanttMove = useCallback((id: string, start: string) => ganttActions.current.moveTask(id, start), []);
+  const onGanttResize = useCallback((id: string, end: string) => ganttActions.current.resizeTask(id, end), []);
+  const onGanttProgress = useCallback((id: string, progress: number) => ganttActions.current.progressTask(id, progress), []);
+  const onGanttLink = useCallback((fromId: string, toId: string) => ganttActions.current.linkTasks(fromId, toId), []);
+  const onGanttScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => sync(e.currentTarget, tableScroll.current), []);
   function closeInfo() {
     setInfoOpen(null);
     const opener = infoOpener.current;
@@ -3086,6 +3278,17 @@ export function Sheet({
     const r = rows.findIndex(t => t.id === id);
     return r < 0 ? null : taskMenu(r, selected.col);
   };
+  // O botão direito na barra, entregue ao Gantt como as demais ações dele (`ganttActions`): uma função que nunca
+  // muda e usa o menu da pintura mais recente. Criada no JSX, era outra a cada render e o Gantt se redesenhava
+  // inteiro junto com a grade. O menu é o da pintura em que o clique aconteceu, como antes.
+  const ganttMenu = useRef({ contextMenu, ganttTaskMenu });
+  useLayoutEffect(() => {
+    ganttMenu.current = { contextMenu, ganttTaskMenu };
+  });
+  const onGanttTaskMenu = useCallback((e: React.MouseEvent<HTMLElement>, id: string) => {
+    const { contextMenu: menu, ganttTaskMenu: taskMenuOf } = ganttMenu.current;
+    menu.open(e, () => taskMenuOf(id));
+  }, []);
   // ——— Impressão (16/11/2026, modelo aprovado em A3) ———
   // As folhas saem do que está na tela: as linhas do Gantt (com a linha 0, filtro e grupos recolhidos),
   // os textos das células, a linha de base escolhida, "Caminho crítico" e "Nomes dos recursos".
@@ -3278,7 +3481,7 @@ export function Sheet({
   const group = 'flex flex-wrap items-center gap-0.5 border-r border-slate-200 pr-2 last:border-r-0';
   const kbd = 'rounded border border-slate-200 bg-slate-50 px-1 font-mono text-xs text-slate-700';
   const cellClass = (col: Col, summary: boolean) =>
-    `${col.startsWith('base') ? 'text-slate-500' : ''} ${columns.find(c => c.key === col)?.right ? 'text-right' : ''} ${summary ? 'font-semibold text-slate-900' : ''}`;
+    `${col.startsWith('base') ? 'text-slate-500' : ''} ${COLUMN[col]?.right ? 'text-right' : ''} ${summary ? 'font-semibold text-slate-900' : ''}`;
   // Cópia de outro cronograma do mesmo mês (16/11/2026) leva o nome da origem, para distinguir das cópias do mês anterior.
   const copiedFrom = plan.copiedFromPlanId ? data.plans.find(p => p.id === plan.copiedFromPlanId) : undefined;
 
@@ -4241,7 +4444,7 @@ export function Sheet({
                                       36,
                                       Math.min(600, Number(handle.dataset.width) + e.clientX - Number(handle.dataset.x)),
                                     );
-                                    setWidths(w => (w[c.key] === width ? w : { ...w, [c.key]: width }));
+                                    oncePerFrame(() => setWidths(w => (w[c.key] === width ? w : { ...w, [c.key]: width })));
                                   }}
                                 />
                               </th>
@@ -4274,7 +4477,11 @@ export function Sheet({
                         {rows.map((t, r) => {
                           const v = roll.get(t.id)!;
                           const isSelected = r === selected.row;
-                          const index = draft.tasks.indexOf(t);
+                          const index = indexOfTask(t);
+                          // A tarefa gravada e os vínculos dos dois lados saem dos índices, uma vez por linha: cada
+                          // célula procurava a tarefa na lista gravada inteira e filtrava todos os vínculos.
+                          const old = saved.byId.get(t.id);
+                          const linksModified = (saved.linksJson.get(t.id) ?? '[]') !== (draftLinksJson.get(t.id) ?? '[]');
                           const dragged = !!rowDrag && index >= rowDrag.from && index < dragEnd;
                           const dropClass =
                             rowDrop?.id === t.id && !dragged
@@ -4305,17 +4512,19 @@ export function Sheet({
                               {visibleCols.map((col, c) => {
                                 const editing = editor?.id === t.id && editor.key === col.key;
                                 const selectedCell = r >= bounds.r0 && r <= bounds.r1 && c >= bounds.c0 && c <= bounds.c1;
-                                const old = original.tasks.find(o => o.id === t.id);
                                 const field =
                                   (
                                     { start: 'plannedStart', end: 'plannedEnd', team: 'teamId', local: 'localId' } as Record<string, string>
                                   )[col.key] ?? col.key;
+                                const before = old?.[field as keyof PlanTask],
+                                  now = t[field as keyof PlanTask];
+                                // Valor idêntico não precisa virar texto para se saber igual (a maioria das células).
                                 const modified =
-                                  col.key === 'links'
-                                    ? JSON.stringify(original.links.filter(l => l.successorId === t.id)) !==
-                                      JSON.stringify(draft.links.filter(l => l.successorId === t.id))
-                                    : JSON.stringify(old?.[field as keyof PlanTask]) !== JSON.stringify(t[field as keyof PlanTask]);
+                                  col.key === 'links' ? linksModified : before !== now && JSON.stringify(before) !== JSON.stringify(now);
                                 const text = raw(t, col.key);
+                                // As opções da lista de predecessoras, montadas uma vez por pintura da grade (e não a cada
+                                // tecla no campo): só para a célula em edição com a lista aberta.
+                                const linkChoices = editing && editor.list && col.key === 'links' ? linkOptions(t.id) : undefined;
                                 // Local herdado do resumo (11/12/2026): aparece mais claro, com a origem na dica.
                                 const heir = col.key === 'local' ? inheritedFrom(t) : undefined;
                                 const localTip =
@@ -4438,43 +4647,47 @@ export function Sheet({
                                           ))}
                                         </select>
                                       ) : (
-                                        <>
-                                          <input
-                                            ref={editRef}
-                                            aria-label={`${col.label} de ${t.name}`}
-                                            aria-invalid={!!error}
-                                            aria-describedby={error ? 'schedule-error' : undefined}
-                                            value={editor.text}
-                                            placeholder={DATE_COLS.includes(col.key) ? 'dd/mm/aa ou vazio' : undefined}
-                                            onChange={e => setEditor({ ...editor, text: e.target.value })}
-                                            onBlur={commit}
-                                            onKeyDown={e => editorKey(e, r, c)}
-                                          />
-                                          {editor.calendar && (
-                                            <DatePopover
-                                              anchor={editRef}
-                                              value={typedDate(editor.text)}
-                                              today={today}
-                                              calendar={draft.calendar}
-                                              clearable={DATE_COLS.includes(col.key)}
-                                              label={`Calendário de ${col.label} de ${t.name}`}
-                                              onPick={date => pickDate(date, r, c)}
-                                            />
+                                        // O texto digitado mora no campo (`CellInput`): cada tecla redesenha só ele, o
+                                        // calendário e a lista de predecessoras, não a grade e o Gantt (22/12/2026).
+                                        <CellInput
+                                          editor={editor}
+                                          inputRef={editRef}
+                                          label={`${col.label} de ${t.name}`}
+                                          invalid={!!error}
+                                          describedBy={error ? 'schedule-error' : undefined}
+                                          placeholder={DATE_COLS.includes(col.key) ? 'dd/mm/aa ou vazio' : undefined}
+                                          onBlur={commit}
+                                          onKeyDown={e => editorKey(e, r, c)}
+                                        >
+                                          {(text, setText) => (
+                                            <>
+                                              {editor.calendar && (
+                                                <DatePopover
+                                                  anchor={editRef}
+                                                  value={typedDate(text)}
+                                                  today={today}
+                                                  calendar={draft.calendar}
+                                                  clearable={DATE_COLS.includes(col.key)}
+                                                  label={`Calendário de ${col.label} de ${t.name}`}
+                                                  onPick={date => pickDate(date, r, c)}
+                                                />
+                                              )}
+                                              {editor.list && col.key === 'links' && (
+                                                <PredecessorPopover
+                                                  ref={linkListRef}
+                                                  anchor={editRef}
+                                                  text={text}
+                                                  seeded={editor.seeded}
+                                                  options={linkChoices ?? []}
+                                                  self={(taskIndex.position.get(t.id) ?? -1) + 1}
+                                                  summary={summaryOf(t.id)}
+                                                  label={`Predecessoras de ${t.name}`}
+                                                  onChange={setText}
+                                                />
+                                              )}
+                                            </>
                                           )}
-                                          {editor.list && col.key === 'links' && (
-                                            <PredecessorPopover
-                                              ref={linkListRef}
-                                              anchor={editRef}
-                                              text={editor.text}
-                                              seeded={editor.seeded}
-                                              options={linkOptions(t.id)}
-                                              self={draft.tasks.findIndex(task => task.id === t.id) + 1}
-                                              summary={summaryOf(t.id)}
-                                              label={`Predecessoras de ${t.name}`}
-                                              onChange={text => setEditor(current => (current ? { ...current, text } : current))}
-                                            />
-                                          )}
-                                        </>
+                                        </CellInput>
                                       )
                                     ) : col.key === 'name' ? (
                                       <div className="flex items-center gap-1 truncate" style={{ paddingLeft: t.level * 16 }}>
@@ -4607,13 +4820,13 @@ export function Sheet({
                       e.currentTarget.dataset.width = String(Math.min(tableWidth, tableTotal + 2));
                     }}
                     onPointerMove={e => {
-                      if (e.currentTarget.hasPointerCapture(e.pointerId))
-                        setTableWidth(
-                          Math.max(
-                            240,
-                            Math.min(2400, Number(e.currentTarget.dataset.width) + e.clientX - Number(e.currentTarget.dataset.x)),
-                          ),
-                        );
+                      if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                      // Calculada aqui, não no quadro seguinte: até lá o React já zerou `currentTarget`.
+                      const width = Math.max(
+                        240,
+                        Math.min(2400, Number(e.currentTarget.dataset.width) + e.clientX - Number(e.currentTarget.dataset.x)),
+                      );
+                      oncePerFrame(() => setTableWidth(width));
                     }}
                   />
                 )}
@@ -4632,17 +4845,17 @@ export function Sheet({
                     showSlack={showSlack}
                     showPath={showPath}
                     selectedId={active?.id}
-                    onSelect={id => selectTask(id)}
+                    onSelect={onGanttSelect}
                     scrollRef={chartScroll}
-                    onScroll={e => sync(e.currentTarget, tableScroll.current)}
+                    onScroll={onGanttScroll}
                     showResourceNames={showResourceNames}
                     canEdit={canEdit}
-                    onMoveTask={moveTask}
-                    onResizeTask={resizeTask}
-                    onProgressTask={progressTask}
-                    onLinkTasks={linkTasks}
-                    onOpenTask={id => openInfo(id)}
-                    onTaskMenu={(e, id) => contextMenu.open(e, () => ganttTaskMenu(id))}
+                    onMoveTask={onGanttMove}
+                    onResizeTask={onGanttResize}
+                    onProgressTask={onGanttProgress}
+                    onLinkTasks={onGanttLink}
+                    onOpenTask={onGanttOpen}
+                    onTaskMenu={onGanttTaskMenu}
                     className="min-w-0 flex-1"
                   />
                 )}
@@ -5105,6 +5318,65 @@ export function Sheet({
       )}
       {printSheets}
     </div>
+  );
+}
+
+/** O campo de texto da célula em edição (22/12/2026). O texto digitado é estado deste componente, não do
+ * cronograma: cada tecla redesenha só o campo e o que acompanha o texto (`children`: o calendário e a lista de
+ * predecessoras), e não a grade inteira com o Gantt, como acontecia com o texto no estado do `Sheet`. A grade
+ * lê o texto de `TYPED` quando grava (Enter, Tab, clique fora, botões), pelos mesmos caminhos de antes: `onBlur`
+ * e `onKeyDown` são os dela, e `inputRef` é o `editRef` que ela foca e usa de âncora. */
+function CellInput({
+  editor,
+  inputRef,
+  label,
+  invalid,
+  describedBy,
+  placeholder,
+  onBlur,
+  onKeyDown,
+  children,
+}: {
+  /** O editor aberto pela grade. Objeto novo é editor novo (ou o mesmo com outro texto posto pela grade). */
+  editor: CellEditor;
+  inputRef: RefObject<(HTMLInputElement & HTMLSelectElement) | null>;
+  label: string;
+  invalid: boolean;
+  describedBy?: string;
+  placeholder?: string;
+  onBlur: () => void;
+  onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+  /** O que fica junto do campo e depende do texto: recebe o texto de agora e como trocá-lo. */
+  children: (text: string, setText: (text: string) => void) => ReactNode;
+}) {
+  // Abre com o que já foi digitado neste editor (a célula pode sair da tela e voltar) ou com o texto dele.
+  const [text, setText] = useState(() => typedText(editor));
+  // A grade trocou o editor sem fechar a célula (data do calendário recusada, Alt+↓): o campo mostra o texto
+  // que veio nele (ajuste durante o render, sem efeito).
+  const [seen, setSeen] = useState(editor);
+  if (seen !== editor) {
+    setSeen(editor);
+    setText(typedText(editor));
+  }
+  const change = (next: string) => {
+    TYPED.set(editor, next);
+    setText(next);
+  };
+  return (
+    <>
+      <input
+        ref={inputRef}
+        aria-label={label}
+        aria-invalid={invalid}
+        aria-describedby={describedBy}
+        value={text}
+        placeholder={placeholder}
+        onChange={e => change(e.target.value)}
+        onBlur={onBlur}
+        onKeyDown={onKeyDown}
+      />
+      {children(text, change)}
+    </>
   );
 }
 

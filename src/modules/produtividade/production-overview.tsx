@@ -16,7 +16,7 @@ import {
   type ProductionEntry,
   type ProductivityRow,
 } from '@/domain/production';
-import { usePlanning } from '@/modules/planejamento/planning-provider';
+import { usePlanningBase } from '@/modules/planejamento/planning-provider';
 import { Callout, Empty, LoadState, Missing, StatCard } from '@/modules/planejamento/ui';
 import { TabHeader } from '@/modules/layout/tab-header';
 import { useToast } from '@/modules/layout/toast';
@@ -101,7 +101,9 @@ function ContractorRows({ rows }: { rows: ProductivityRow[] }) {
 }
 
 export function ProductionOverview({ workId }: { workId: string }) {
-  const context = usePlanning();
+  // Do planejamento a tela só lê a obra, o perfil, as equipes (cadastro de empreiteiros) e o "hoje": abre pela
+  // base, sem esperar a carga completa (22/12/2026). Os lançamentos têm leitura própria (`useProduction`).
+  const context = usePlanningBase();
   const { state, reload, execute } = useProduction(workId);
   const { toast } = useToast();
   const confirm = useConfirm();

@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from 'react';
 import {
   ArrowLeft,
   Camera,
@@ -9,6 +9,7 @@ import {
   CloudDownload,
   CloudUpload,
   ImageOff,
+  Images,
   LogIn,
   Plus,
   RefreshCw,
@@ -30,6 +31,7 @@ import {
   type SafetyPhoto,
   type SafetyPhotoKind,
   type SafetyProbability,
+  type SafetyType,
 } from '@/domain/safety';
 import { compressImage } from '@/modules/terminalidade/compress-image';
 import { isPhotoUrlStale } from '@/modules/terminalidade/photo-refresh';
@@ -46,6 +48,7 @@ import {
   NONE,
   photosOf,
   typeName,
+  type LocationOption,
   type SafetyFilters,
   type SafetyIndex,
   type SafetySituation,
@@ -100,9 +103,67 @@ const loginUrl = (workId: string) =>
 /** Apontamentos por página da lista: obras com mais de mil (quase tudo histórico finalizado) não podem
  * montar tudo de uma vez no celular. */
 const PAGE_SIZE = 25;
+/** De quanto em quanto tempo tentar de novo o que ficou na fila, com sinal (o mesmo intervalo do Diário de Obra). */
+const RETRY_EVERY = 30_000;
 
 type Toast = { text: string; tone: 'ok' | 'error' } | null;
 type Act = (run: (pkg: FieldPackage) => Promise<void>, success: string) => Promise<boolean>;
+
+/** O que o formulário de campo lembra do último apontamento lançado, por obra (23/12/2026): o TST percorre a obra
+ * e lança vários no mesmo local e do mesmo tipo. Fica só neste aparelho. O risco não é lembrado, como no
+ * computador: cada apontamento tem a própria avaliação. A chave é só do campo, para não se misturar com a
+ * memória da janela do computador (`item-dialog.tsx`). */
+export interface FieldMemory {
+  typeId: string;
+  location: string;
+}
+const NOTHING_REMEMBERED: FieldMemory = { typeId: '', location: '' };
+const memoryKey = (workId: string) => `obra360-seguranca-campo-ultimo:${workId}`;
+
+/** Lê o texto guardado; qualquer coisa fora do formato vira "nada lembrado". */
+export function parseFieldMemory(raw: string | null | undefined): FieldMemory {
+  if (!raw) return NOTHING_REMEMBERED;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return NOTHING_REMEMBERED;
+    const text = (key: keyof FieldMemory) => {
+      const value = (parsed as Record<string, unknown>)[key];
+      return typeof value === 'string' ? value : '';
+    };
+    return { typeId: text('typeId'), location: text('location') };
+  } catch {
+    return NOTHING_REMEMBERED;
+  }
+}
+
+/** O que propor no formulário novo: só o que ainda existe na obra. Tipo desativado ou excluído não volta. O
+ * local é texto livre, então só volta se algum apontamento da obra ainda o usa (sem isso, uma grafia corrigida
+ * no computador renasceria aqui), e na grafia da lista. */
+export function proposeFromMemory(
+  memory: FieldMemory,
+  types: Pick<SafetyType, 'id' | 'active'>[],
+  locations: Pick<LocationOption, 'key' | 'label'>[],
+): FieldMemory {
+  const key = locationKey(memory.location);
+  return {
+    typeId: types.some(t => t.active && t.id === memory.typeId) ? memory.typeId : '',
+    location: (key && locations.find(o => o.key === key)?.label) || '',
+  };
+}
+
+function readFieldMemory(workId: string): FieldMemory {
+  try {
+    return parseFieldMemory(localStorage.getItem(memoryKey(workId)));
+  } catch {
+    return NOTHING_REMEMBERED;
+  }
+}
+/** Lembrar é só um atalho: sem espaço ou em navegação privada o lançamento segue igual. */
+function writeFieldMemory(workId: string, memory: FieldMemory) {
+  try {
+    localStorage.setItem(memoryKey(workId), JSON.stringify(memory));
+  } catch {}
+}
 
 export function FieldSafety() {
   const online = useOnline();
@@ -141,7 +202,10 @@ export function FieldSafety() {
       if (!silent) setBusy('sync');
       try {
         const result = await synchronize();
-        await reloadLocal();
+        // Nada subiu: os pacotes guardados não mudaram, basta reler a fila (a recusa fica marcada nela). Poupa
+        // reler obras inteiras do aparelho a cada nova tentativa.
+        if (result.sent) await reloadLocal();
+        else setQueue(await readQueue());
         if (result.sessionExpired) setNeedsLogin(true);
         if (result.error && !silent) show(result.error, 'error');
         else if (result.sent) show(result.sent === 1 ? '1 alteração enviada.' : `${result.sent} alterações enviadas.`);
@@ -177,6 +241,25 @@ export function FieldSafety() {
     window.addEventListener('online', back);
     return () => window.removeEventListener('online', back);
   }, [syncNow]);
+
+  // Com sinal e algo na fila, tenta de novo de tempos em tempos (servidor fora, sinal fraco), como o Diário de
+  // Obra (22/12/2026): antes, o que falhava só subia de novo num lançamento, na volta do sinal ou no botão. Só
+  // com a tela à vista, e sem insistir na alteração que o servidor recusou (o envio para nela até o descarte).
+  // O envio é um de cada vez (`synchronize`): a tentativa que cai no meio de outro só pede mais uma rodada.
+  const waiting = queue.length > 0 && !queue[0].error;
+  useEffect(() => {
+    if (!waiting || !online) return;
+    const retry = () => {
+      if (document.visibilityState === 'visible') void syncNow(true);
+    };
+    const interval = setInterval(retry, RETRY_EVERY);
+    // A tela voltou a ser vista (celular tirado do bolso): tenta já, sem esperar o intervalo.
+    document.addEventListener('visibilitychange', retry);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', retry);
+    };
+  }, [waiting, online, syncNow]);
 
   async function prepare(id: string) {
     setBusy('prepare');
@@ -562,7 +645,9 @@ function WorkScreen({
   const [filters, setFilters] = useState<SafetyFilters>(DEFAULT_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
   const [shown, setShown] = useState({ key: '', count: PAGE_SIZE });
-  const [creating, setCreating] = useState(false);
+  // Formulário "Novo apontamento" aberto. `round` conta os "Lançar e abrir outro" (23/12/2026): cada rodada monta
+  // um formulário novo, com outro id, sem descrição nem fotos.
+  const [creating, setCreating] = useState<{ round: number } | null>(null);
   const [resolving, setResolving] = useState<SafetyItem | null>(null);
   const [adding, setAdding] = useState<SafetyItem | null>(null);
   const [reopening, setReopening] = useState<SafetyItem | null>(null);
@@ -747,13 +832,25 @@ function WorkScreen({
       {canEdit && (
         <button
           type="button"
-          onClick={() => setCreating(true)}
+          onClick={() => setCreating({ round: 0 })}
           className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-30 inline-flex h-14 items-center gap-2 rounded-full bg-primary px-5 text-base font-semibold text-white shadow-xl active:scale-95"
         >
           <Plus size={20} aria-hidden /> Novo apontamento
         </button>
       )}
-      {creating && <NewItemSheet view={view} initialLocation={initialLocation} onClose={() => setCreating(false)} act={act} />}
+      {creating && (
+        <NewItemSheet
+          key={creating.round}
+          workId={pkg.work.id}
+          view={view}
+          // No "abrir outro" vale o local do apontamento que acabou de ser lançado, e não o filtro da lista.
+          initialLocation={creating.round > 0 ? '' : initialLocation}
+          onClose={() => setCreating(null)}
+          // Só abre outro se o formulário continua aberto: fechado no X durante a gravação, fica fechado.
+          onAnother={() => setCreating(current => (current ? { round: current.round + 1 } : current))}
+          act={act}
+        />
+      )}
       {resolving && <ResolveSheet item={resolving} view={view} onClose={() => setResolving(null)} act={act} />}
       {adding && <AddPhotoSheet item={adding} view={view} onClose={() => setAdding(null)} act={act} />}
       {reopening && <ReopenSheet item={reopening} onClose={() => setReopening(null)} act={act} />}
@@ -953,8 +1050,8 @@ const labelClass = 'block text-sm font-semibold text-slate-700';
 
 type Prepared = { image: Blob; thumb: Blob; width: number; height: number; preview: string };
 
-/** Fotos tiradas pela câmera do celular, já comprimidas (≈1600 px, ≈300 KB) e com miniatura, pela mesma
- * compressão da terminalidade. `max` = quantas ainda cabem no apontamento. `reservesCorrection`: as fotos
+/** Fotos tiradas pela câmera do celular ou escolhidas na galeria, já comprimidas (≈1600 px, ≈300 KB) e com
+ * miniatura, pela mesma compressão da terminalidade. `max` = quantas ainda cabem no apontamento. `reservesCorrection`: as fotos
  * do apontamento aberto, que guardam uma vaga para a foto da correção (`issuePhotoRoom`); o aviso de limite
  * diz isso, em vez de citar dez fotos quando só cabem nove. */
 function PhotoPicker({
@@ -970,10 +1067,32 @@ function PhotoPicker({
   max: number;
   reservesCorrection?: boolean;
 }) {
-  const input = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const gallery = useRef<HTMLInputElement>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   const room = Math.max(0, max - photos.length);
+  // Câmera e galeria (23/12/2026) passam pelo mesmo caminho: a mesma compressão e o mesmo limite de vagas.
+  const pick = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = [...(e.target.files ?? [])];
+    e.target.value = '';
+    if (!files.length) return;
+    setWorking(true);
+    setError('');
+    const ready: Prepared[] = [];
+    for (const file of files.slice(0, room))
+      try {
+        const done = await compressImage(file);
+        ready.push({ ...done, preview: URL.createObjectURL(done.thumb) });
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : 'Não foi possível usar a foto.');
+      }
+    if (files.length > room) setError(`Cabem só mais ${room} ${room === 1 ? 'foto' : 'fotos'} neste apontamento.`);
+    onChange([...photos, ...ready]);
+    setWorking(false);
+  };
+  const tileClass =
+    'flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-slate-300 text-xs font-semibold text-slate-600 disabled:opacity-50';
   return (
     <div className="mt-3">
       <p className="text-sm font-semibold text-slate-700">{label}</p>
@@ -996,15 +1115,16 @@ function PhotoPicker({
           </span>
         ))}
         {room > 0 && (
-          <button
-            type="button"
-            onClick={() => input.current?.click()}
-            disabled={working}
-            className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-slate-300 text-xs font-semibold text-slate-600 disabled:opacity-50"
-          >
-            <Camera size={20} aria-hidden />
-            {working ? '…' : 'Câmera'}
-          </button>
+          <>
+            <button type="button" onClick={() => camera.current?.click()} disabled={working} className={tileClass}>
+              <Camera size={20} aria-hidden />
+              {working ? '…' : 'Câmera'}
+            </button>
+            <button type="button" onClick={() => gallery.current?.click()} disabled={working} className={tileClass}>
+              <Images size={20} aria-hidden />
+              {working ? '…' : 'Galeria'}
+            </button>
+          </>
         )}
       </div>
       {room === 0 && (
@@ -1014,32 +1134,9 @@ function PhotoPicker({
             : `Limite de ${SAFETY_LIMITS.maxPhotosPerItem} fotos por apontamento.`}
         </p>
       )}
-      <input
-        ref={input}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        multiple
-        className="hidden"
-        onChange={async e => {
-          const files = [...(e.target.files ?? [])];
-          e.target.value = '';
-          if (!files.length) return;
-          setWorking(true);
-          setError('');
-          const ready: Prepared[] = [];
-          for (const file of files.slice(0, room))
-            try {
-              const done = await compressImage(file);
-              ready.push({ ...done, preview: URL.createObjectURL(done.thumb) });
-            } catch (cause) {
-              setError(cause instanceof Error ? cause.message : 'Não foi possível usar a foto.');
-            }
-          if (files.length > room) setError(`Cabem só mais ${room} ${room === 1 ? 'foto' : 'fotos'} neste apontamento.`);
-          onChange([...photos, ...ready]);
-          setWorking(false);
-        }}
-      />
+      <input ref={camera} type="file" accept="image/*" capture="environment" multiple className="hidden" onChange={pick} />
+      {/* Sem `capture`: o celular abre as fotos já tiradas (no iPhone, o menu com a Fototeca). */}
+      <input ref={gallery} type="file" accept="image/*" multiple className="hidden" onChange={pick} />
       {error && (
         <p role="alert" className="mt-1 text-xs text-danger">
           {error}
@@ -1097,27 +1194,41 @@ const issuePhotoRoom = (view: LocalView, itemId?: string) => {
 };
 
 function NewItemSheet({
+  workId,
   view,
   initialLocation,
   onClose,
+  onAnother,
   act,
 }: {
+  workId: string;
   view: LocalView;
+  /** O local do filtro da lista; vazio quando não há filtro ou no "Lançar e abrir outro". */
   initialLocation: string;
   onClose: () => void;
+  /** Troca este formulário por um novo ("Lançar e abrir outro"). */
+  onAnother: () => void;
   act: Act;
 }) {
   const { data } = view;
-  // O id nasce com o formulário: se a gravação parar no meio, tentar de novo não cria outro apontamento.
+  // O id nasce com o formulário: se a gravação parar no meio, tentar de novo não cria outro apontamento. O
+  // "Lançar e abrir outro" monta outro formulário (outra `key`), que por isso nasce com outro id.
   const [itemId] = useState(() => crypto.randomUUID());
-  const [typeId, setTypeId] = useState('');
+  // Tipo e local do último lançamento nesta obra, só se ainda existem nela (23/12/2026). Lido uma vez, ao abrir.
+  const [remembered] = useState(() => proposeFromMemory(readFieldMemory(workId), data.types, locationOptions(data.items)));
+  const [typeId, setTypeId] = useState(remembered.typeId);
   const [consequence, setConsequence] = useState<SafetyConsequence | ''>('');
   const [probability, setProbability] = useState<SafetyProbability | ''>('');
   const [description, setDescription] = useState('');
-  const [location, setLocation] = useState(initialLocation);
+  const [location, setLocation] = useState(initialLocation || remembered.location);
   const [observedOn, setObservedOn] = useState(todayInSaoPaulo());
   const [photos, setPhotos, photoQueued] = usePreparedPhotos();
   const [saving, setSaving] = useState(false);
+  // Trava na hora, sem esperar a tela redesenhar: com dois botões de lançar, dois toques seguidos chegam antes
+  // de `saving` valer (o mesmo cuidado da terminalidade em campo).
+  const submitting = useRef(false);
+  // Qual dos dois botões foi tocado. O toque chega antes do envio do formulário; `submitter` não existe no iOS 15.
+  const another = useRef(false);
   const types = data.types.filter(t => t.active).sort((a, b) => a.orderIndex - b.orderIndex);
   const options = useMemo(() => locationOptions(data.items), [data.items]);
   const typed = locationKey(location);
@@ -1128,11 +1239,14 @@ function NewItemSheet({
       <form
         onSubmit={async e => {
           e.preventDefault();
-          if (saving || !consequence || !probability) return;
+          if (saving || submitting.current || !consequence || !probability) return;
+          submitting.current = true;
+          const next = another.current;
+          another.current = false;
           setSaving(true);
           const ok = await act(async current => {
             // Já criado numa tentativa anterior (na fila ou já enviado): falta só guardar as fotos.
-            if (!created)
+            if (!created) {
               await enqueue(current, {
                 kind: 'command',
                 command: {
@@ -1147,10 +1261,15 @@ function NewItemSheet({
                   observedOn,
                 },
               });
+              // O apontamento já está na fila: é ele que o próximo formulário desta obra propõe.
+              writeFieldMemory(current.work.id, { typeId, location });
+            }
             await enqueuePhotos(current, itemId, 'issue', photos, photoQueued);
           }, 'Apontamento lançado.');
+          submitting.current = false;
           setSaving(false);
-          if (ok) onClose();
+          // Só depois de tudo guardado na fila: com recusa no meio, o formulário fica aberto para tentar de novo.
+          if (ok) (next ? onAnother : onClose)();
         }}
       >
         <label className={labelClass}>
@@ -1269,10 +1388,20 @@ function NewItemSheet({
         />
         <button
           type="submit"
+          onClick={() => (another.current = false)}
           disabled={saving || photos.length === 0}
           className="mt-5 w-full rounded-xl bg-primary py-3.5 text-base font-semibold text-white disabled:opacity-60"
         >
           {saving ? 'Guardando…' : 'Lançar apontamento'}
+        </button>
+        {/* Guarda este e abre um formulário novo com o mesmo tipo e local, sem descrição, risco nem fotos. */}
+        <button
+          type="submit"
+          onClick={() => (another.current = true)}
+          disabled={saving || photos.length === 0}
+          className="mt-2 w-full rounded-xl border border-slate-300 bg-white py-3.5 text-base font-semibold text-slate-700 disabled:opacity-60"
+        >
+          Lançar e abrir outro
         </button>
       </form>
     </Sheet>

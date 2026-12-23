@@ -35,7 +35,7 @@ import type { PortfolioInput, PortfolioRow, PortfolioSourcesResponse, PortfolioS
 
 /** Os dados do Dashboard geral (04/11/2026, modelo aprovado "Dashboard geral e escalas de tempo"), os mesmos na
  * tela e no PDF. Regra 15: curto prazo, vagões e médio prazo saem do planejamento já carregado (`usePlanning`,
- * que traz todas as obras da pessoa); longo prazo, terminalidade e, desde 06/11/2026, segurança do trabalho, de uma
+ * na carga completa, que traz todas as obras da pessoa); longo prazo, terminalidade e, desde 06/11/2026, segurança do trabalho, de uma
  * leitura só de `GET /api/dashboard/obras` para todas as obras de uma vez. Para cada obra escolhida, os construtores da aba 0 rodam com a data de
  * referência do período (sem recorte de empreiteiro nem de pavimento, que ficam só na aba 0), e `extract.ts` e
  * `aggregate.ts` fazem o resto.
@@ -135,7 +135,12 @@ export function usePortfolio(input: PortfolioInput): PortfolioState {
       >,
     [developer, modules],
   );
-  const ready = context.state === 'ready';
+  // Planejamento por obra (23/12/2026): dentro de uma obra o planejamento em memória traz só as coleções
+  // pesadas dela. O Dashboard geral compara obras, então só calcula com a carga completa (`scope === 'all'`);
+  // com qualquer outra coisa em memória (quem acabou de sair de uma obra) fica no carregamento de sempre, sem
+  // ler as rotas, e nunca mostra a conta de uma obra só como se fosse a da carteira. Quem pede a completa é o
+  // provedor, pelo endereço desta tela (`planningNeedOf`: `/dashboard` e `/imprimir/dashboard-geral`).
+  const ready = context.state === 'ready' && context.scope === 'all';
   const planning = ready ? context.planning : undefined;
   const data = planning?.data;
   const actor = data?.users.find(u => u.id === (ready ? context.actorId : ''));

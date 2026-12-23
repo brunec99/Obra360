@@ -31,7 +31,7 @@ import {
   type SafetyPhotoKind,
   type SafetyProbability,
 } from '@/domain/safety';
-import { usePlanning } from '@/modules/planejamento/planning-provider';
+import { usePlanningBase } from '@/modules/planejamento/planning-provider';
 import { Callout, Empty, LoadState, Missing, StatCard } from '@/modules/planejamento/ui';
 import { TabHeader } from '@/modules/layout/tab-header';
 import { HelpNote } from '@/modules/layout/help-note';
@@ -160,7 +160,9 @@ export function SafetyOverview({ workId }: { workId: string }) {
 }
 
 function SafetyPage({ workId }: { workId: string }) {
-  const context = usePlanning();
+  // Do planejamento a tela só lê a obra, o perfil e o "hoje": abre pela base, sem esperar a carga completa
+  // (22/12/2026). Os apontamentos têm leitura própria (`useSafety`).
+  const context = usePlanningBase();
   const { state, reload, execute } = useSafety(workId);
   const { toast } = useToast();
   const confirm = useConfirm();

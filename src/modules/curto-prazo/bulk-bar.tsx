@@ -1,7 +1,7 @@
 'use client';
 import { useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import { flushSync } from 'react-dom';
-import { CheckCheck, Trash2, X } from 'lucide-react';
+import { ArrowRight, CheckCheck, Trash2, X } from 'lucide-react';
 import type { WeeklyCommitment } from '@/domain/entities';
 
 /** Apontamento em lote da aba Curto prazo (26/10/2026): a obra confere a semana com o Google
@@ -13,7 +13,11 @@ import type { WeeklyCommitment } from '@/domain/entities';
  * avisa antes de aplicar, em vez de inventar uma causa e poluir o Pareto.
  *
  * "Excluir N" (23/11/2026): a mesma barra exclui as linhas marcadas de uma vez, com uma confirmação só.
- * Só aparece para quem pode excluir (a trava da semana é a de cada linha). */
+ * Só aparece para quem pode excluir (a trava da semana é a de cada linha).
+ *
+ * "Levar N" (23/12/2026): leva de uma vez, para a semana seguinte de cada uma, as marcadas que o "Levar ›" da
+ * linha levaria. Era linha a linha, e a semana com muitos Não pedia um clique por linha. Sem confirmação: o
+ * aviso traz um Desfazer só para o lote. */
 
 export type BulkStatus = '' | 'Sim' | 'Não'; // '' = manter como está
 export interface BulkChoice {
@@ -99,6 +103,63 @@ export function deleteHint(count: number, deletable: number): string {
   return `Excluir ${deletable} das ${count} marcadas, depois de confirmar; ${out} ${out === 1 ? 'fica' : 'ficam'} de fora: semana só para apontamento.`;
 }
 
+/** Por que uma linha marcada fica de fora do "Levar N": a semana seguinte está encerrada para a pessoa (`trava`),
+ * a linha não tem o Não gravado e a visão não é a das Semanas vizinhas (`estado`), ou a mesma linha já existe na
+ * semana seguinte (`levada`). As duas primeiras são as condições do botão "Levar ›" da linha; a terceira é só do
+ * lote: de uma em uma o botão vira "Levar de novo" e avisa, em lote a cópia repetida passaria sem a pessoa ver. */
+export type CarryBlock = 'trava' | 'estado' | 'levada';
+export interface CarryPlan<Row> {
+  /** As que vão, na ordem em que vieram (a da tela). */
+  targets: Row[];
+  /** Quantas ficam, por motivo. */
+  out: Record<CarryBlock, number>;
+}
+
+/** Separa as marcadas entre as que vão para a semana seguinte e as que ficam. Puro: quem chama diz o motivo de
+ * cada linha (`undefined` = vai), pelas mesmas regras do botão da linha. */
+export function carryPlan<Row>(rows: readonly Row[], blockOf: (row: Row) => CarryBlock | undefined): CarryPlan<Row> {
+  const targets: Row[] = [];
+  const out: Record<CarryBlock, number> = { trava: 0, estado: 0, levada: 0 };
+  for (const row of rows) {
+    const block = blockOf(row);
+    if (block) out[block] += 1;
+    else targets.push(row);
+  }
+  return { targets, out };
+}
+
+export const carryOutCount = (out: Record<CarryBlock, number>) => out.trava + out.estado + out.levada;
+
+/** Os motivos das que ficam, em palavras: "1 já levada, 2 sem Não gravado e 1 com a semana seguinte encerrada". */
+export function carryOutReason(out: Record<CarryBlock, number>): string {
+  const parts = [
+    out.levada ? `${out.levada} já ${out.levada === 1 ? 'levada' : 'levadas'}` : '',
+    out.estado ? `${out.estado} sem Não gravado` : '',
+    out.trava ? `${out.trava} com a semana seguinte encerrada` : '',
+  ].filter(Boolean);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} e ${parts[parts.length - 1]}` : (parts[0] ?? '');
+}
+
+/** Para onde as linhas vão: "a semana 52" quando todas vão para a mesma; com as Semanas vizinhas a seleção pode
+ * atravessar semanas, e aí cada linha vai para a semana seguinte à dela. */
+export const carryDestination = (week?: number) => (week === undefined ? 'a semana seguinte de cada uma' : `a semana ${week}`);
+
+/** O texto do botão: "Levar 3", ou "Levar 3 de 5" quando alguma marcada fica de fora. */
+export function carryLabel(count: number, go: number): string {
+  return go < count ? `Levar ${go} de ${count}` : `Levar ${go}`;
+}
+
+/** A dica do botão "Levar N": quantas vão, para onde e, se for o caso, quantas ficam e por quê. */
+export function carryHint(go: number, out: Record<CarryBlock, number>, week?: number): string {
+  const to = carryDestination(week);
+  const left = carryOutCount(out);
+  if (left <= 0)
+    return go === 1
+      ? `Levar a linha marcada para ${to}: cria a mesma linha lá, sem apontamento.`
+      : `Levar as ${go} linhas marcadas para ${to}: cria as mesmas linhas lá, sem apontamento.`;
+  return `Levar ${go} das ${go + left} marcadas para ${to}, sem apontamento; ${left} ${left === 1 ? 'fica' : 'ficam'} de fora: ${carryOutReason(out)}.`;
+}
+
 const INITIAL = { status: '' as BulkStatus, cause: '', justMode: 'keep' as 'keep' | 'set', justText: '' };
 
 /** O que a planilha pede à barra pelo menu do botão direito (22/12/2026, modelo "Menu do botão direito"):
@@ -118,6 +179,9 @@ export function BulkBar({
   onApply,
   deletable = 0,
   onDelete,
+  carriable = 0,
+  carryTitle,
+  onCarry,
   onSelectAll,
   onClear,
   ref,
@@ -132,6 +196,12 @@ export function BulkBar({
    * `onDelete`, o botão de excluir não aparece. Quem chama confirma, exclui e oferece o Desfazer. */
   deletable?: number;
   onDelete?: () => void;
+  /** Quantas das marcadas vão para a semana seguinte no "Levar N" (`carryPlan`). Com 0, ou sem `onCarry`, o botão
+   * não aparece. Quem chama grava e oferece o Desfazer do lote. */
+  carriable?: number;
+  /** A dica do botão (`carryHint`): para onde vão e quantas ficam de fora, com o motivo. */
+  carryTitle?: string;
+  onCarry?: () => void;
   onSelectAll: () => void;
   onClear: () => void;
   ref?: Ref<BulkBarHandle>;
@@ -295,7 +365,8 @@ export function BulkBar({
           </span>
         </div>
 
-        <div className="flex w-full items-center gap-2 lg:ml-auto lg:w-auto lg:pt-5">
+        {/* `flex-wrap`: com "Levar N" são até quatro botões, e no celular eles não cabem numa linha só. */}
+        <div className="flex w-full flex-wrap items-center gap-2 lg:ml-auto lg:w-auto lg:pt-5">
           <button
             type="button"
             className="button flex-1 lg:flex-none"
@@ -306,6 +377,19 @@ export function BulkBar({
             <CheckCheck size={15} aria-hidden />
             {busy ? 'Salvando…' : `Aplicar a ${count}`}
           </button>
+          {onCarry && carriable > 0 && (
+            <button
+              type="button"
+              className="button-ghost"
+              onClick={onCarry}
+              disabled={busy}
+              title={carryTitle}
+              aria-label={`Levar ${carriable} ${carriable === 1 ? 'linha marcada' : 'linhas marcadas'} para a próxima semana`}
+            >
+              <ArrowRight size={15} aria-hidden />
+              {carryLabel(count, carriable)}
+            </button>
+          )}
           <button type="button" className="button-ghost" onClick={onClear} disabled={busy} aria-label="Desmarcar todas as linhas">
             <X size={15} aria-hidden />
             Desmarcar

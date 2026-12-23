@@ -7,6 +7,7 @@ import {
   parseSafetyCommand,
   planSafetyCommand,
   safetyCommandTarget,
+  safetyLeanResult,
   type SafetyMutation,
   type SafetyTarget,
 } from '@/application/use-cases/safety-commands';
@@ -18,6 +19,8 @@ import {
   loadSafety,
   photoFilesExist,
   SafetyConflictError,
+  safetyFromRow,
+  safetyToRow,
   SafetyUnavailableError,
   withSignedUrls,
 } from '@/infrastructure/repositories/supabase/safety-repository';
@@ -35,7 +38,13 @@ const responseError = (error: string, status: number) => NextResponse.json({ err
  * e, nos comandos de tipo (lista única, sem obra), a que serve de conferência de acesso. Só quem é TST
  * ou admin grava (`canWriteSafety`); quem tem a liberação "Concluir apontamentos" (`canResolveSafety`) só
  * envia a foto da correção e finaliza apontamento em aberto (`assertResolveOnlyCommand`). Aplica as regras (`planSafetyCommand`) sobre os dados atuais,
- * grava e devolve a obra já atualizada, no mesmo formato do GET. */
+ * grava e devolve a obra já atualizada, no mesmo formato do GET.
+ *
+ * Resposta enxuta (23/12/2026): com `&lean=1`, que a tela do computador manda, o comando de apontamento ou de foto
+ * devolve só os apontamentos em que mexeu, com as fotos deles assinadas (`{ available, lean: true, itemIds, items,
+ * photos }`), sem reler a obra nem reassinar todas as fotos; a tela troca isso no que já tem (`mergeSafetyLean`).
+ * Sem o parâmetro (modo de campo, aba aberta de antes da publicação) a resposta é a de sempre, e continua sendo a
+ * de sempre nos comandos de tipo, na edição em lote grande e na repetição que não grava nada. */
 export async function POST(request: NextRequest) {
   const profile = await getRouteProfile().catch(() => null);
   if (!profile) return responseError('Perfil não provisionado. Contate o gestor.', 403);
@@ -43,6 +52,7 @@ export async function POST(request: NextRequest) {
   const resolveOnly = !canWriteSafety(profile);
 
   const workId = request.nextUrl.searchParams.get('workId') ?? '';
+  const wantsLean = request.nextUrl.searchParams.get('lean') === '1';
   let command: SafetyCommand;
   let target: SafetyTarget;
   try {
@@ -87,25 +97,46 @@ export async function POST(request: NextRequest) {
     }
     await applyMutation(mutation);
     // Reabertura (09/12/2026, pedido da equipe de SST): a justificativa já está gravada; avisa por e-mail os TSTs da
-    // obra, menos quem reabriu. O aviso nunca derruba o comando (falha vira log).
-    if (command.type === 'reopen_item') {
-      const reopened = mutation.update.items[0];
-      const before = current.items.find(item => item.id === reopened?.id);
-      if (reopened && before) {
-        const work = await findWorkLabel(workId).catch(() => null);
-        await notifySafetyReopen({
-          item: reopened,
-          previous: before,
-          workName: work?.name ?? '',
-          typeName: current.types.find(type => type.id === reopened.typeId)?.name ?? '',
-          actorId: profile.id,
-          actorName: profile.name,
-          origin: publicOrigin(request.headers, request.nextUrl.origin, process.env.PUBLIC_SITE_URL),
-          route: 'POST /api/seguranca/commands',
-        });
-      }
+    // obra, menos quem reabriu. O aviso nunca derruba o comando (falha vira log) e, desde 23/12/2026, sai junto com
+    // a montagem da resposta, em vez de segurá-la: a rota só espera os dois terminarem. A repetição do mesmo pedido
+    // não grava nada (`mutation.update.items` vazio) e por isso não avisa de novo.
+    const reopened = command.type === 'reopen_item' ? mutation.update.items[0] : undefined;
+    const before = reopened ? current.items.find(item => item.id === reopened.id) : undefined;
+    const notice =
+      reopened && before
+        ? (async () => {
+            const work = await findWorkLabel(workId).catch(() => null);
+            await notifySafetyReopen({
+              item: reopened,
+              previous: before,
+              workName: work?.name ?? '',
+              typeName: current.types.find(type => type.id === reopened.typeId)?.name ?? '',
+              actorId: profile.id,
+              actorName: profile.name,
+              origin: publicOrigin(request.headers, request.nextUrl.origin, process.env.PUBLIC_SITE_URL),
+              route: 'POST /api/seguranca/commands',
+            });
+          })().catch(error => logRouteError('POST /api/seguranca/commands (e-mail)', error, { workId, itemId: reopened.id }))
+        : Promise.resolve();
+
+    // Resposta enxuta: o que foi gravado passa pelo mesmo mapeador da leitura (ida e volta pela linha do banco),
+    // junto com as fotos que os apontamentos tocados já tinham, e só essas fotos são assinadas.
+    const lean = wantsLean ? safetyLeanResult(current, mutation) : null;
+    if (lean) {
+      const [signed] = await Promise.all([
+        withSignedUrls({
+          types: [],
+          items: lean.items.map(item => safetyFromRow.items(safetyToRow.items(item))),
+          photos: lean.photos.map(photo => safetyFromRow.photos(safetyToRow.photos(photo))),
+        }),
+        notice,
+      ]);
+      return NextResponse.json(
+        { available: true, lean: true, itemIds: lean.itemIds, items: signed.items, photos: signed.photos },
+        { headers },
+      );
     }
-    const [fresh, inspectors] = await Promise.all([loadSafety(workId).then(withSignedUrls), listInspectors(workId)]);
+    const [fresh, inspectors] = await Promise.all([loadSafety(workId).then(withSignedUrls), listInspectors(workId), notice]);
     return NextResponse.json(
       { available: true, canEdit: canWriteSafety(profile), canResolve: canResolveSafety(profile), inspectors, ...fresh },
       { headers },

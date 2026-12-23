@@ -101,8 +101,24 @@ export function formatDuration(d: TaskDuration): string {
 }
 /** Marco: tarefa de duração zero, como no Project — início e término no mesmo dia. */
 export const isMilestone = (t: Pick<PlanTask, 'duration'>) => t.duration?.value === 0;
+/** Feriados de cada lista como conjunto, montado na primeira consulta. O motor pergunta "é dia útil?" milhares
+ * de vezes por reagendamento (uma por dia andado em `shift` e `countedDays`), e cada pergunta varria a lista
+ * inteira: num calendário importado do Project, até 1000 dias. A chave é a própria lista (some com ela) e o
+ * tamanho guardado refaz o conjunto se alguém acrescentar ou tirar um dia da mesma lista. */
+const HOLIDAY_SETS = new WeakMap<readonly string[], { size: number; days: Set<string> }>();
+/** Abaixo disto, varrer a lista custa menos que consultar o conjunto. */
+const HOLIDAY_SET_FROM = 8;
+function isHoliday(date: string, holidays: readonly string[]): boolean {
+  if (holidays.length < HOLIDAY_SET_FROM) return holidays.includes(date);
+  let known = HOLIDAY_SETS.get(holidays);
+  if (!known || known.size !== holidays.length) {
+    known = { size: holidays.length, days: new Set(holidays) };
+    HOLIDAY_SETS.set(holidays, known);
+  }
+  return known.days.has(date);
+}
 export const isWorking = (date: string, c: WorkCalendar) =>
-  c.weekdays.includes(new Date(date + 'T00:00:00Z').getUTCDay()) && !c.holidays.includes(date);
+  c.weekdays.includes(new Date(date + 'T00:00:00Z').getUTCDay()) && !isHoliday(date, c.holidays);
 export function shift(date: string, amount: number, business: boolean, c: WorkCalendar): string {
   let next = date,
     left = Math.abs(amount),
@@ -896,10 +912,17 @@ export function temporalTarget(task: PlanTask, date: string, c: WorkCalendar) {
     (100 * countedDays(task.plannedStart, date, business, c)) / Math.max(1, countedDays(task.plannedStart, task.plannedEnd, business, c))
   );
 }
+/** O retrato do cronograma que a tela manda junto com a gravação e o servidor compara, caractere a caractere,
+ * com o que está no banco (`save_plan_revision`): diferente, é "Outra pessoa alterou o cronograma". A SAÍDA NÃO
+ * PODE MUDAR nem na ordem dos campos (tests/plan-snapshot-stable.test.ts a prende). Só o filtro dos vínculos
+ * mudou em 22/12/2026: procurava a sucessora em todas as tarefas carregadas (de todas as obras) a cada vínculo;
+ * agora consulta o conjunto de ids das tarefas do plano, que dá os mesmos vínculos na mesma ordem. */
 export function planSnapshot(plan: MediumTermPlan, tasks: PlanTask[], links: PlanDependency[]) {
+  const own = tasks.filter(t => t.planId === plan.id);
+  const ids = new Set(own.map(t => t.id));
   return JSON.stringify({
     plan,
-    tasks: tasks.filter(t => t.planId === plan.id).sort((a, b) => a.id.localeCompare(b.id)),
-    links: links.filter(l => tasks.some(t => t.planId === plan.id && t.id === l.successorId)).sort((a, b) => a.id.localeCompare(b.id)),
+    tasks: own.sort((a, b) => a.id.localeCompare(b.id)),
+    links: links.filter(l => ids.has(l.successorId)).sort((a, b) => a.id.localeCompare(b.id)),
   });
 }

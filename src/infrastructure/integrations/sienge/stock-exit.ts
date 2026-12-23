@@ -7,8 +7,8 @@ import {
 } from '../../../domain/stock-exit';
 import { siengeScopedKey, type SiengeAccount } from '../../../domain/sienge-account';
 import { sharedBudgetCache } from './budget-shared';
-import { siengeRequest } from './client';
-import { enviarConsumo, novoContador } from './consumo';
+import { dispararConsumo, siengeRequest } from './client';
+import { novoContador } from './consumo';
 
 /** A saída bipada do Estoque no Sienge (30/11/2026). Importado apenas por Route Handlers.
  *
@@ -51,7 +51,7 @@ export async function postStockExit(body: SiengeStockExitBody, account: SiengeAc
   try {
     await siengeRequest(contador, '/stock-movements', { method: 'POST', json: body });
   } finally {
-    await enviarConsumo(contador);
+    dispararConsumo(contador);
   }
 }
 
@@ -74,7 +74,7 @@ export async function readStockAppropriations(
     memory().appropriations.set(key, { until: Date.now() + APPROPRIATION_MS, value });
     return value;
   } finally {
-    await enviarConsumo(contador);
+    dispararConsumo(contador);
   }
 }
 

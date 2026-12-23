@@ -2,8 +2,8 @@ import type { CostAppropriation, CostBudgetLine, CostReading, CostSiengeAccount 
 import type { LocalDate } from '@/domain/lob';
 import { addDays } from '@/domain/validation';
 import { sharedBudgetCache } from './budget-shared';
-import { siengeBulkRequest } from './client';
-import { enviarConsumo, novoContador } from './consumo';
+import { dispararConsumo, siengeBulkRequest } from './client';
+import { novoContador } from './consumo';
 
 /** Leitura do Sienge do Controle de custos (aba 2.1, 19/12/2026, regra 2 de `cost-control-types.ts`): o orçamento ATUAL
  * da obra (as folhas, pelas rotas REST de sempre e pela memória de 15 minutos dividida com a visão Custos e o Estoque)
@@ -240,7 +240,7 @@ export async function readCostReading(account: CostSiengeAccount, buildingId: nu
       data.push(...rowsOf(body && typeof body === 'object' && !Array.isArray(body) ? (body as Row).data : body));
     }
   } finally {
-    await enviarConsumo(contador);
+    dispararConsumo(contador);
   }
   const { appropriations, skipped } = readOutcome(data, buildingId);
   console.log(

@@ -4,6 +4,7 @@ import * as FRAGS from '@thatopen/fragments';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { digitando } from './digitando';
 import { materialSemCorte, Medicoes } from './medicao';
 import {
   escolherEncaixe,
@@ -37,17 +38,9 @@ export interface PavimentoParaNivel {
   prioridade: number;
 }
 
-/** Campo de texto com o foco: as teclas são de quem digita, não atalhos do 3D. */
-const SEM_TEXTO = /^(checkbox|radio|range|color|button|submit|reset|file|image)$/i;
-
-/** Foco num campo onde a tecla é texto (ou escolhe a opção da lista): aí os atalhos não valem. Caixa de seleção,
- * controle deslizante e cor não contam, senão os atalhos parariam depois de ligar uma disciplina no painel. */
-export function digitando(alvo: EventTarget | null) {
-  const el = alvo as HTMLElement | null;
-  if (!el) return false;
-  if (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
-  return el.tagName === 'INPUT' && !SEM_TEXTO.test((el as HTMLInputElement).type);
-}
+// `digitando` mora em arquivo próprio (sem three nem That Open) para a cena poder usá-lo sem trazer este módulo para o
+// JavaScript de entrada da página; fica reexportado daqui para quem já importava do visualizador.
+export { digitando };
 
 export interface EstiloModelo {
   cor: string | null;

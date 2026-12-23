@@ -13,6 +13,7 @@ import {
   type SafetyProbability,
   type SafetyType,
 } from '../../domain/safety';
+import { leanSnapshot, mergeLeanRows } from './terminality-commands';
 
 /** Regras da aba 6 (Segurança do trabalho), sem banco: recebe os tipos (todos, a lista é única) e os
  * apontamentos de UMA obra e devolve o que gravar. O processo é o da terminalidade
@@ -227,6 +228,29 @@ function itemFields(
   return { typeId, consequence, probability, description, location, observedOn };
 }
 
+/** O pedido de finalizar é o que já está gravado: mesma pessoa, mesma data da correção e mesmo "como foi
+ * corrigido" (o texto compara aparado, como é gravado). Só então a repetição deixa de ser recusa. */
+function sameResolution(item: SafetyItem, command: Extract<SafetyCommand, { type: 'resolve_item' }>, actorId: string) {
+  const note = command.resolutionNote;
+  if (note !== undefined && note !== null && typeof note !== 'string') return false;
+  return (
+    item.status === 'resolved' &&
+    item.resolvedBy === actorId &&
+    typeof command.correctedOn === 'string' &&
+    item.correctedOn === command.correctedOn &&
+    (item.resolutionNote ?? '') === text(note)
+  );
+}
+
+/** O pedido de reabrir é a última reabertura gravada: mesma pessoa e mesma justificativa (comparada como é
+ * gravada), com o apontamento ainda aberto. Sem a migração 0073 o apontamento não guarda quem reabriu, e a
+ * repetição continua recusada. */
+function sameReopen(item: SafetyItem, command: Extract<SafetyCommand, { type: 'reopen_item' }>, actorId: string) {
+  if (typeof command.reason !== 'string') return false;
+  const reason = text(command.reason).replace(/\r\n?/g, '\n');
+  return item.status === 'open' && !!reason && item.reopenedBy === actorId && item.reopenReason === reason;
+}
+
 /** Planeja a gravação de um comando sobre os tipos e os apontamentos da obra a que ele se refere. */
 export function planSafetyCommand(data: SafetyData, command: SafetyCommand, ctx: SafetyContext): SafetyMutation {
   const { now, actorId } = ctx;
@@ -351,7 +375,14 @@ export function planSafetyCommand(data: SafetyData, command: SafetyCommand, ctx:
     }
     case 'resolve_item': {
       const item = find(data.items, command.itemId, 'Apontamento não encontrado.');
-      if (item.status !== 'open') fail('O apontamento já está finalizado.');
+      if (item.status !== 'open') {
+        // Repetição do MESMO pedido (mesma pessoa, mesma data, mesmo texto): o campo reenvia quando a resposta da
+        // primeira tentativa se perdeu. O estado pedido já é o gravado, então nada é regravado (a data, a hora e
+        // quem finalizou ficam os da primeira vez) e a resposta é de sucesso, que a fila conta como enviada.
+        // Finalizado por outra pessoa, ou com outra data ou outro texto, continua recusado.
+        if (sameResolution(item, command, actorId)) return mutation(item.workId);
+        fail('O apontamento já está finalizado.');
+      }
       const correctedOn = validDate(command.correctedOn, 'Data da correção');
       if (correctedOn < item.observedOn) fail('A data da correção não pode ser anterior à data do apontamento.');
       if (correctedOn > today) fail('A data da correção não pode estar no futuro.');
@@ -376,7 +407,14 @@ export function planSafetyCommand(data: SafetyData, command: SafetyCommand, ctx:
     }
     case 'reopen_item': {
       const item = find(data.items, command.itemId, 'Apontamento não encontrado.');
-      if (item.status !== 'resolved') fail('O apontamento já está aberto.');
+      if (item.status !== 'resolved') {
+        // Repetição do MESMO pedido: o apontamento está aberto porque esta pessoa o reabriu por último, com esta
+        // justificativa. Nada é regravado, então o contador não sobe e a rota não manda o e-mail de novo (ela só
+        // avisa quando há apontamento atualizado). Aberto por outro motivo, ou reaberto por outra pessoa ou com
+        // outra justificativa, continua recusado.
+        if (sameReopen(item, command, actorId)) return mutation(item.workId);
+        fail('O apontamento já está aberto.');
+      }
       // Justificativa obrigatória (09/12/2026, pedido da equipe de SST): fica no apontamento e vai no e-mail aos
       // TSTs da obra (a rota envia depois de gravar).
       if (command.reason !== undefined && command.reason !== null && typeof command.reason !== 'string')
@@ -415,4 +453,43 @@ export function planSafetyCommand(data: SafetyData, command: SafetyCommand, ctx:
     default:
       return fail('Comando desconhecido.');
   }
+}
+
+// ----- Resposta enxuta (23/12/2026) -----
+
+/** Resposta enxuta de um comando de apontamento ou de foto: em vez da obra inteira, só o estado, depois da
+ * gravação, dos apontamentos em que o comando mexeu, com TODAS as fotos deles. Quem recebe troca esses apontamentos
+ * (e as fotos deles) no que já tem (`mergeSafetyLean`); o resto da obra fica como estava na tela. */
+export interface SafetyLean {
+  /** Apontamentos em que o comando mexeu. O que não volta em `items` deixou de existir, com as fotos dele. */
+  itemIds: string[];
+  items: SafetyItem[];
+  /** Todas as fotos dos apontamentos de `items`. */
+  photos: SafetyPhoto[];
+}
+
+/** A resposta enxuta do comando que a rota acabou de gravar, a partir do que ela leu antes e do que o planejador
+ * mandou gravar. `null` = devolver a obra inteira: comando de tipo (a lista é única), repetição que não gravou
+ * nada, ou edição em lote grande (ver `leanSnapshot`). */
+export function safetyLeanResult(before: SafetyData, mutation: SafetyMutation): SafetyLean | null {
+  if (mutation.insert.types.length || mutation.update.types.length || mutation.delete.types.length) return null;
+  return leanSnapshot(before, {
+    items: { insert: mutation.insert.items, update: mutation.update.items, delete: mutation.delete.items },
+    photos: { insert: mutation.insert.photos, delete: mutation.delete.photos },
+  });
+}
+
+/** A ordem em que a leitura da aba 6 traz apontamentos e fotos (por `id`; ver `ORDER` no repositório). */
+const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** Aplica a resposta enxuta no que a tela já tem. Dá o mesmo que reler a obra, se ninguém mais mexeu nela: os
+ * apontamentos tocados e as fotos deles passam a ser os da resposta, na ordem da leitura, e o resto (tipos e os
+ * outros apontamentos) fica intocado. */
+export function mergeSafetyLean<T extends Pick<SafetyData, 'items' | 'photos'>>(data: T, lean: SafetyLean): T {
+  const touched = new Set(lean.itemIds);
+  return {
+    ...data,
+    items: mergeLeanRows(data.items, item => touched.has(item.id), lean.items, byId),
+    photos: mergeLeanRows(data.photos, photo => touched.has(photo.itemId), lean.photos, byId),
+  };
 }

@@ -3,18 +3,8 @@ import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { redirect } from 'next/navigation';
 import { getRouteAccess } from '@/infrastructure/auth/supabase-server';
-import { BaselinesOverview } from '@/modules/longo-prazo/baselines-overview';
-import { LineOfBalance } from '@/modules/longo-prazo/line-of-balance';
-import { SCurve } from '@/modules/longo-prazo/s-curve';
-import { LongTermPlanner } from '@/modules/longo-prazo/planner/long-term-planner';
-import { LobView } from '@/modules/longo-prazo/lob/lob-view';
-import { FlowsView } from '@/modules/longo-prazo/lob/flows-view';
-import { MeasurementsView } from '@/modules/longo-prazo/lob/measurements-view';
-import { CostsView } from '@/modules/longo-prazo/lob/costs-view';
-import { LobCurveView } from '@/modules/longo-prazo/lob/lob-curve-view';
-import { LegalizationView } from '@/modules/longo-prazo/legalizacao/legalization-view';
+import { LongTermViews, type LongTermViewId } from '@/modules/longo-prazo/views-switch';
 import { TabHeader } from '@/modules/layout/tab-header';
-import { Callout } from '@/modules/planejamento/ui';
 import { workPath } from '@/shared/format';
 export const metadata = { title: 'Cronograma de longo prazo' };
 
@@ -36,7 +26,7 @@ const VIEWS = [
   { id: 'legalizacao', label: 'Gantt de legalização' },
   { id: 'prevision', label: 'Vagões' },
   { id: 'planejador', label: 'Planejador' },
-] as const;
+] as const satisfies readonly { id: LongTermViewId; label: string }[];
 type View = (typeof VIEWS)[number]['id'];
 const DESCRIPTIONS: Record<View, string> = {
   lob: 'Linha de Balanço da obra: cada bloco é um serviço num local, com o que já foi medido. Arraste para reprogramar o pacote inteiro (ou só o bloco, no modo Bloco); as sucessoras acompanham.',
@@ -150,27 +140,9 @@ export default async function Page({
           </Link>
         )}
       </TabHeader>
-      {view === 'lob' && <LobView workId={obraId} />}
-      {view === 'fluxos' && <FlowsView workId={obraId} />}
-      {view === 'medicoes' && <MeasurementsView workId={obraId} />}
-      {view === 'curva-s' && <LobCurveView workId={obraId} />}
-      {view === 'custos' && <CostsView workId={obraId} />}
-      {view === 'legalizacao' && <LegalizationView workId={obraId} />}
-      {view === 'planejador' && <LongTermPlanner workId={obraId} />}
-      {view === 'prevision' && (
-        <>
-          <Callout tone="info">
-            Atividades dos vagões, só leitura: para mudar datas, serviços ou pavimentos, edite o{' '}
-            <Link className="text-link" href={href('planejador')}>
-              Planejador
-            </Link>{' '}
-            e use "Gerar vagões".
-          </Callout>
-          <LineOfBalance workId={obraId} />
-          <SCurve workId={obraId} />
-          <BaselinesOverview workId={obraId} />
-        </>
-      )}
+      {/* As visões são componentes cliente carregados sob demanda: só a Linha de Balanço vem no pacote de entrada
+       * (ver views-switch.tsx). Importá-las aqui, num Server Component, faria o navegador baixar as oito. */}
+      <LongTermViews workId={obraId} view={view} plannerHref={href('planejador')} />
     </>
   );
 }

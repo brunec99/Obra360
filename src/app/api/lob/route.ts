@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { requireModuleAccess } from '@/infrastructure/auth/supabase-server';
-import { loadLobWithCosts, LobUnavailableError, withSignedUrls } from '@/infrastructure/repositories/supabase/lob-repository';
+import { loadLobWithCosts, LobUnavailableError } from '@/infrastructure/repositories/supabase/lob-repository';
 import { logRouteError } from '@/infrastructure/log';
 import type { LobCostAccess, LobResponse } from '@/domain/lob';
 import { maskCosts } from '@/domain/lob-performance';
@@ -18,7 +18,11 @@ const responseError = (error: string, status: number) => NextResponse.json({ err
  * reais não sai do servidor; sem a 0044, `costs: []` e `costAccess: 'unavailable'`.
  *
  * `scenarioId` (16/12/2026): a obra vista pelo cenário (`scenarioData`): os blocos, as ligações e o calendário do
- * cenário sobre os locais, as medições, as fotos e os custos do oficial. O cenário adotado também abre (só leitura). */
+ * cenário sobre os locais, as medições, as fotos e os custos do oficial. O cenário adotado também abre (só leitura).
+ *
+ * 22/12/2026: o cenário é lido junto com a obra, e as fotos são assinadas enquanto as outras tabelas chegam
+ * (`signPhotos`), em vez de uma coisa depois da outra. A ordem em que os erros são conferidos é a de sempre: primeiro
+ * a obra, depois o cenário. */
 export async function GET(request: NextRequest) {
   const workId = request.nextUrl.searchParams.get('workId') ?? '';
   if (!workId) return responseError('Obra não informada.', 400);
@@ -29,14 +33,17 @@ export async function GET(request: NextRequest) {
   if (!profile.workIds.includes(workId)) return responseError('Você não tem acesso a esta obra.', 403);
   const scenarioId = request.nextUrl.searchParams.get('scenarioId') ?? '';
   try {
-    const { data: official, costsAvailable } = await loadLobWithCosts(workId);
-    let data = official;
-    if (scenarioId) {
-      const scenario = await getLobScenario(scenarioId);
+    const scenarioRead = scenarioId ? getLobScenario(scenarioId) : undefined;
+    // A falha do cenário só conta quando a obra já veio; até lá fica guardada, sem virar rejeição solta no processo.
+    scenarioRead?.catch(() => undefined);
+    const { data: official, costsAvailable } = await loadLobWithCosts(workId, { signPhotos: true });
+    // As fotos são as do oficial, com cenário ou sem: `scenarioData` as repassa já assinadas.
+    let signed = official;
+    if (scenarioRead) {
+      const scenario = await scenarioRead;
       if (!scenario || scenario.workId !== workId) return responseError('Cenário não encontrado. Recarregue a página.', 404);
-      data = scenarioData(official, scenario);
+      signed = scenarioData(official, scenario);
     }
-    const signed = await withSignedUrls(data);
     const masked = profile.role === 'viewer';
     const costAccess: LobCostAccess = !costsAvailable ? 'unavailable' : masked ? 'masked' : 'full';
     const body: LobResponse = { available: true, ...signed, costs: masked ? maskCosts(signed.costs) : signed.costs, costAccess };

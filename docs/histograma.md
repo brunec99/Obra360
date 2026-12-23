@@ -10,6 +10,100 @@ aplicada no Supabase e o histórico da planilha ainda não foi importado.** Sem 
 
 **Atualização de 11/11/2026 (noite):** a migração foi aplicada no `takt-hub` pela CLI do Supabase, a pedido do usuário, e conferida no catálogo (tabela, RLS ligada, grant para `service_role`, sem acesso de `anon`). O histórico da planilha foi importado: 28.789 linhas (BLT 10.432, ESZ 6.954, MZN 6.724, ATM 2.948, BRZ 924, TAU 807), 50.010 homens-dia. Ficaram de fora LMM (465), MYS (2.977) e AMA (190), que não existem como obra no sistema. Desde então o Histograma do SGI (App-ATR) lê `works` e `headcount_entries` deste banco, pela API REST, no lugar da planilha. A tela ainda não foi aberta logada em produção.
 
+## Lista de presença: turno padrão, marcações guardadas e sessão vencida (22–23/12/2026)
+
+**Situação: implementado, aguardando publicação como `V2.4.1`.** Sem migração e sem mudança no contrato do servidor: o
+que a tela envia a `/api/histograma/presenca` é o mesmo de antes. O código está na pasta de trabalho, sem commit.
+**Nada foi conferido logado, com banco, nem num celular de verdade.**
+
+**Pedido do usuário** (22/12/2026): "deixar tudo mais rápido para os operadores". Na lista de presença, a auditoria
+apontou o turno que abria sempre na Manhã e as marcações que se perdiam quando a página recarregava ou a sessão
+vencia. **A mudança de fluxo foi aprovada pelo usuário.** Notas dos pacotes: [D6](otimizacao/D6.md) (lista de
+presença), [P5](otimizacao/P5.md) (leituras da rota em paralelo) e [P9](otimizacao/P9.md) (a aba abre pela base);
+índice em [docs/otimizacao](otimizacao/README.md).
+
+### O que muda para a pessoa
+
+1. **Turno "Tarde" por padrão depois do meio-dia.** A lista de hoje abre na Tarde a partir das 12h00 de Brasília e na
+   Manhã antes disso. Lista de outro dia abre na Manhã, como antes. Quando a pessoa clica num turno, vale a escolha
+   dela dali em diante, também ao trocar de dia. O padrão é calculado ao abrir a tela e a cada troca de dia, nunca no
+   meio da marcação (lista aberta às 11h50 não vira Tarde sozinha ao meio-dia).
+2. **O que foi marcado fica guardado no aparelho até gravar.** Cada marcação vai na hora para o armazenamento do
+   navegador e sai quando a gravação volta com sucesso. Se a página recarregar, o celular descartar a aba ou a
+   gravação falhar, ao reabrir a lista as marcações voltam com o aviso "Há marcações não gravadas nesta lista,
+   recuperadas deste aparelho (de dd/mm às hh:mm). Confira e grave.", com **Gravar agora** e **Descartar**. Ao lado do
+   total aparece "marcações não gravadas".
+3. **Sessão vencida não perde nada.** Quando a gravação, a cópia ou o descarte volta 401, aparece "Sua sessão expirou.
+   O que foi marcado continua guardado neste aparelho. …", com **Entrar de novo** (abre a entrada em outra aba) e
+   **Gravar agora**. Ao voltar para a aba antiga depois de entrar, a lista grava sozinha. Se a lista nem chegou a
+   abrir, a tela mostra "Sua sessão expirou. Entre de novo para abrir a lista de presença" e relê sozinha quando a
+   pessoa volta para a aba.
+
+### Regras que protegem a lista gravada
+
+- A chave do que fica guardado é por **obra + dia + turno**. Rascunho de ontem nunca aparece na lista de hoje.
+- As marcações só voltam sozinhas para a tela quando a lista gravada no servidor é a mesma de quando a pessoa marcava
+  (mesmo `updatedAt`) e quem está abrindo é a mesma pessoa que marcou. Mesmo assim, não são gravadas sozinhas.
+- Se a lista foi gravada depois (por outra pessoa, outro aparelho ou outra aba), ou as marcações são de outra pessoa
+  no mesmo aparelho, a tela mostra a lista gravada e **só oferece**: "Este aparelho guarda marcações desta lista que
+  não foram gravadas: N pessoas, de dd/mm às hh:mm. …", com **Usar as marcações do aparelho** e **Descartar**.
+- Guardado igual ao que o servidor já tem (a gravação chegou e a resposta se perdeu) sai sem perguntar. Guardado há
+  mais de 7 dias, ou ilegível, sai do aparelho ao abrir a tela.
+- Marcações guardadas em outro dia ou turno da mesma obra aparecem como atalho no alto: "Este aparelho guarda
+  marcações não gravadas de outra lista: 22/12 · Manhã. Abra para conferir e gravar."
+- Quem só consulta não recebe nada de volta.
+
+### Como funciona
+
+- `src/modules/histograma/presence-api.ts`: `defaultPresenceShift` (hora de Brasília), `presenceDraftKey`,
+  `recoverPresenceDraft` (devolve `none`, `discard`, `restore` ou `ask`), `PresenceSessionExpiredError` (401 ou
+  resposta desviada para `/login`, como no Diário). Em `usePresenceDraft`, cada alteração escreve a chave no
+  `localStorage` antes de esperar os 600 ms; a gravação confirmada apaga a chave. Gravação que falhou tenta de novo
+  sozinha quando a pessoa volta para a aba ou o sinal volta. Todo acesso ao `localStorage` está em `try/catch`: com o
+  armazenamento bloqueado ou cheio, tudo funciona como antes, e os textos não prometem que ficou guardado.
+- `src/modules/histograma/presence-view.tsx`: turno inicial, atalho das outras listas, os três avisos acima das
+  colunas e a pergunta ao trocar de dia ou turno com gravação falhando, que passou a dizer que a mudança "continua
+  guardada neste aparelho e volta quando você abrir esta lista de novo".
+- **Rota** (P5, `/api/histograma/presenca`): no `GET`, a lista do dia, a anterior, as funções e os dias recentes saem
+  junto com a leitura da obra; no `POST`, a obra e a lista do dia saem juntas. A obra continua conferida primeiro.
+- **A aba 3.2 abre pela base** (P9): `HeadcountOverview` lê só obras, usuários e equipes do planejamento, sem esperar
+  a carga completa.
+
+### Decisões
+
+- **"Entrar de novo" em outra aba** (`target="_blank"`), como pedido; o Diário abre na mesma aba porque o rascunho
+  dele mora no IndexedDB. Se a preferência for a mesma aba, basta tirar o `target`: as marcações voltam do aparelho do
+  mesmo jeito.
+- **Marcações recuperadas nunca são gravadas sozinhas**, e as de outra pessoa ou de uma lista que mudou depois só são
+  oferecidas.
+- **"Usar as marcações do aparelho" troca a lista inteira**, sem mescla: é escolha explícita, com o aviso na tela.
+
+### Validação
+
+- `tests/presence-draft.test.ts` (23, novo): turno padrão pela hora de Brasília (inclusive com o fuso do processo em
+  Tóquio), chave, formato guardado, as decisões de `recoverPresenceDraft`, 401 como sessão vencida, 409 como conflito
+  e o corpo da gravação igual ao de antes. Demais testes da presença verdes (`presence-view` 10, `presence` 10,
+  `presence-server` 8, `dashboard-presence` 9). `tsc --noEmit`, ESLint e Prettier limpos.
+- **Tela exercitada fora do repositório:** a `PresenceView` real empacotada com esbuild numa página de teste (sem
+  `next dev` nem build do projeto), no Chromium do Playwright, com a rota simulada e relógio fixo. 15 roteiros, todos
+  passaram, sem erro de console.
+- **Não validado:** a aparência com o CSS do sistema (a página de teste não carrega o Tailwind); tela logada com
+  banco; celular real; a ida e volta de verdade pelo Portal; a sequência completa da CI, o build e os e2e.
+
+### Pendências
+
+- **Conferir logado e no celular** pelo roteiro de nove passos da nota D6: turno antes e depois do meio-dia,
+  recarregar com marcação por gravar, sessão vencida com ida e volta pelo Portal, o celular que recarrega a aba, dois
+  aparelhos na mesma lista e a cópia da mensagem depois de recuperar marcações.
+- **Nomes de funcionários no aparelho:** enquanto a gravação não volta, a lista (nome, empresa, função, marca; sem
+  CPF) fica no `localStorage` daquele navegador, por até 7 dias se nunca gravar. Em aparelho dividido, quem abre a
+  mesma lista vê a oferta com o nome de quem marcou. O botão de sair do sistema não limpa essas chaves.
+- **A oferta só vive em memória depois de a pessoa mexer na lista:** se ela ignora a oferta e marca, a chave passa a
+  guardar as marcações novas, e a oferta antiga não sobrevive a recarregar a página.
+- **Relógio do aparelho muito errado** pode abrir no turno errado; a escolha à mão resolve.
+- **Manual da Claudia e tour** (`src/modules/agente/manual/histograma.ts`, `src/modules/tour/pages/histograma.ts`):
+  atualizados em 23/12/2026 ([nota I1](otimizacao/I1.md)).
+
 ## Empresa e Função em lista suspensa (12/12/2026, V1.33.4)
 
 Pedido do usuário: "faça o mesmo no histograma", logo depois de o Serviço e o Empreiteiro da produtividade
@@ -139,6 +233,10 @@ porque ainda ninguém tem "Aviso da lista de presença".
 
 - Na aba 3.2 (Histograma de mão de obra), a visão **Lista de presença** (`?visao=presenca`): dia (hoje ou anterior, nunca futuro) e
   turno **Manhã** ou **Tarde**.
+  *Leva de 22–23/12/2026 (aguardando publicação como `V2.4.1`):* a lista de hoje abre na Tarde a partir das 12h00 de
+  Brasília; lista de outro dia abre na Manhã; a escolha à mão vale dali em diante ([Lista de presença: turno padrão,
+  marcações guardadas e sessão vencida
+  (22–23/12/2026)](#lista-de-presença-turno-padrão-marcações-guardadas-e-sessão-vencida-2223122026)).
 - O seletor **Efetivo | Lista de presença** fica no topo do Histograma; a visão Efetivo segue igual, com a etiqueta
   "da lista de presença" nas linhas que a lista preencheu.
 - Marca quem está na obra entre os funcionários alocados na obra no portal (coluna da esquerda, com busca sem acento
@@ -167,6 +265,10 @@ porque ainda ninguém tem "Aviso da lista de presença".
   recebem aviso e a tela recarrega a versão gravada); rascunho nunca copiado pode ser descartado; lista copiada fica
   no registro, com o histórico das cópias e das listas vistas no grupo. Lista alterada depois da cópia avisa que
   sairá como corrigida.
+  *Leva de 22–23/12/2026 (aguardando publicação como `V2.4.1`):* cada marcação passa a ser escrita no aparelho antes
+  da espera dos 600 ms e só sai quando a gravação volta com sucesso; se a página recarregar ou a gravação falhar, as
+  marcações voltam com aviso ([Lista de presença: turno padrão, marcações guardadas e sessão vencida
+  (22–23/12/2026)](#lista-de-presença-turno-padrão-marcações-guardadas-e-sessão-vencida-2223122026)).
 - Quem só consulta vê a lista e a última mensagem ("Ver a mensagem"), sem a coluna do portal e sem copiar.
 
 ### Decisões (03/12/2026)
@@ -459,4 +561,8 @@ somadas. Entram 28.789 linhas: BLT 10.432, ESZ 6.954, MZN 6.724, ATM 2.948, BRZ 
 - Aplicar a 0045 e importar o histórico.
 - Liberar o módulo para quem lança em cada obra (Configurações → Usuários).
 - Desde 12/11/2026 o histograma entra na aba 0 e no Dashboard geral (publicado em 12/11/2026); ver `docs/dashboard.md`.
+- **Lista de presença (22–23/12/2026):** turno padrão, marcações guardadas no aparelho e sessão vencida aguardando
+  publicação como `V2.4.1`; falta a conferência logada e no celular (seção [Lista de presença: turno padrão, marcações
+  guardadas e sessão vencida
+  (22–23/12/2026)](#lista-de-presença-turno-padrão-marcações-guardadas-e-sessão-vencida-2223122026)).
 - Sem PDF e sem modo de campo offline.

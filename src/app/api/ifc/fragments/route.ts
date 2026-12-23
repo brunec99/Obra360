@@ -1,10 +1,27 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { requireModuleAccess } from '@/infrastructure/auth/supabase-server';
 import { getServiceClient } from '@/infrastructure/repositories/supabase/client';
-import { SupabasePlanningRepository } from '@/infrastructure/repositories/supabase/planning-repository';
 import { IFC_PATH_INVALIDO, isIfcStoragePathOf } from '@/domain/ifc-storage';
 
 export const runtime = 'nodejs';
+
+/** A versão e o modelo dela, lidos pelas chaves (22/12/2026). Antes cada chamada lia o snapshot do planejamento de
+ * todas as obras da pessoa (megabytes) só para achar uma versão; o visualizador faz uma chamada por modelo aberto.
+ * A regra de acesso é a mesma do snapshot, que já vinha recortado pelas obras da pessoa (`planning_snapshot`): a
+ * versão só existe para quem tem a obra do modelo dela. Versão de outra obra volta `null`, como "não encontrada". */
+async function findVersion(versionId: string, workIds: readonly string[]) {
+  const client = getServiceClient();
+  const version = await client.from('ifc_model_versions').select('id, model_id').eq('id', versionId).maybeSingle();
+  if (version.error) throw new Error(version.error.message);
+  if (!version.data) return null;
+  const model = await client.from('ifc_models').select('id, work_id').eq('id', version.data.model_id).maybeSingle();
+  if (model.error) throw new Error(model.error.message);
+  if (!model.data || !workIds.includes(model.data.work_id)) return null;
+  return {
+    version: { id: version.data.id as string, modelId: version.data.model_id as string },
+    model: { id: model.data.id as string, workId: model.data.work_id as string },
+  };
+}
 
 /** A geometria convertida (Fragments) de cada versão: o ponteiro para o objeto no Storage. Fica
  * fora do snapshot do planejamento porque quem a escreve é a ingestão, não o comando — e o
@@ -14,13 +31,9 @@ async function versionAccess(versionId: string) {
   if (gate.error) return { error: gate.error };
   const { profile } = gate.access;
   if (!profile) return { error: NextResponse.json({ error: 'Perfil não provisionado. Contate o gestor.' }, { status: 403 }) };
-  const snapshot = await new SupabasePlanningRepository().getSnapshot({ workIds: profile.workIds });
-  const version = snapshot.ifcVersions.find(v => v.id === versionId);
-  const model = version && snapshot.ifcModels.find(m => m.id === version.modelId);
-  if (!version || !model) return { error: NextResponse.json({ error: 'Versão não encontrada.' }, { status: 400 }) };
-  if (!profile.workIds.includes(model.workId))
-    return { error: NextResponse.json({ error: 'Você não tem acesso a esta obra.' }, { status: 403 }) };
-  return { profile, version, model };
+  const found = await findVersion(versionId, profile.workIds);
+  if (!found) return { error: NextResponse.json({ error: 'Versão não encontrada.' }, { status: 400 }) };
+  return { profile, ...found };
 }
 
 export async function POST(request: NextRequest) {

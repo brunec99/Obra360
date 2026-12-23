@@ -113,14 +113,33 @@ export interface PhotoDraft {
   url?: string;
 }
 
-const PHOTO_STEPS = [
-  { side: 1280, quality: 0.72 },
-  { side: 1280, quality: 0.6 },
-  { side: 1024, quality: 0.55 },
-  { side: 800, quality: 0.5 },
-];
-/** Teto do JPEG de cada foto (~600 KB): quatro delas, mais a assinatura, cabem folgadas num envio só. */
-const PHOTO_BYTES = 600 * 1024;
+/** Como a foto é reduzida no aparelho: as tentativas, da melhor para a mais enxuta, e o teto do JPEG. */
+interface PhotoProfile {
+  steps: readonly { side: number; quality: number }[];
+  bytes: number;
+}
+/** A tela logada: até 1280 px e ~600 KB. Quatro delas, mais a assinatura, cabem folgadas num envio só. */
+const PHOTO_FULL: PhotoProfile = {
+  steps: [
+    { side: 1280, quality: 0.72 },
+    { side: 1280, quality: 0.6 },
+    { side: 1024, quality: 0.55 },
+    { side: 800, quality: 0.5 },
+  ],
+  bytes: 600 * 1024,
+};
+/** O QR do operador (22/12/2026): até 1024 px e ~300 KB, em geral 100 a 200 KB. A foto vai em base64 dentro do
+ * envio, pelo sinal de celular da obra: quatro fotos de 600 KB davam mais de 3 MB num envio só. Com 1024 px a
+ * foto segue nítida na tela e no relatório em PDF, onde sai com 42 mm de largura. */
+const PHOTO_LIGHT: PhotoProfile = {
+  steps: [
+    { side: 1024, quality: 0.7 },
+    { side: 1024, quality: 0.58 },
+    { side: 800, quality: 0.5 },
+    { side: 640, quality: 0.45 },
+  ],
+  bytes: 300 * 1024,
+};
 
 async function loadImage(file: File): Promise<{ source: CanvasImageSource; width: number; height: number; release: () => void }> {
   if (typeof createImageBitmap === 'function') {
@@ -144,11 +163,13 @@ async function loadImage(file: File): Promise<{ source: CanvasImageSource; width
   return { source: image, width: image.naturalWidth, height: image.naturalHeight, release: () => URL.revokeObjectURL(url) };
 }
 
-/** Reduz a foto do celular (vários MB) a um JPEG de até 1280 px e ~600 KB, em base64. */
-export async function compressChecklistPhoto(file: File): Promise<string> {
+/** Reduz a foto do celular (vários MB) a um JPEG em base64: até 1280 px e ~600 KB, ou, com `light`, até 1024 px
+ * e ~300 KB (o envio pelo QR). */
+export async function compressChecklistPhoto(file: File, light = false): Promise<string> {
+  const profile = light ? PHOTO_LIGHT : PHOTO_FULL;
   const image = await loadImage(file);
   try {
-    for (const step of PHOTO_STEPS) {
+    for (const step of profile.steps) {
       const scale = Math.min(1, step.side / Math.max(image.width, image.height));
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(image.width * scale));
@@ -160,7 +181,7 @@ export async function compressChecklistPhoto(file: File): Promise<string> {
       context.drawImage(image.source, 0, 0, canvas.width, canvas.height);
       const data = canvas.toDataURL('image/jpeg', step.quality).split(',')[1] ?? '';
       canvas.width = canvas.height = 0;
-      if (data && data.length * 0.75 <= PHOTO_BYTES) return data;
+      if (data && data.length * 0.75 <= profile.bytes) return data;
     }
     throw new Error('size');
   } finally {
@@ -179,10 +200,13 @@ export function PhotoPicker({
   photos,
   onChange,
   disabled,
+  light,
 }: {
   photos: PhotoDraft[];
   onChange: (update: (current: PhotoDraft[]) => PhotoDraft[]) => void;
   disabled?: boolean;
+  /** Foto mais leve (1024 px): a tela do operador pelo QR, que envia pelo sinal de celular. */
+  light?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -195,7 +219,7 @@ export function PhotoPicker({
     try {
       for (const file of [...files].slice(0, room)) {
         try {
-          const data = await compressChecklistPhoto(file);
+          const data = await compressChecklistPhoto(file, light);
           onChange(current => (current.length >= CHECKLIST_LIMITS.photos ? current : [...current, { id: crypto.randomUUID(), data }]));
         } catch {
           setError('Não foi possível usar uma das fotos. Tire de novo pela câmera ou envie JPG/PNG.');

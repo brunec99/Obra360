@@ -16,6 +16,60 @@ os TSTs criam os modelos na própria tela.
 
 **Atualização de 11/11/2026 (noite):** a migração foi aplicada no `takt-hub` pela CLI do Supabase, a pedido do usuário, e conferida no catálogo (tabela, RLS ligada, grant para `service_role`, sem acesso de `anon`). A tela ainda não foi aberta logada em produção.
 
+## Rascunho no aparelho, reenvio sem duplicar e foto mais leve no QR (22–23/12/2026)
+
+**Pedido do usuário** (22/12/2026): "deixar tudo mais rápido para os operadores". A auditoria do mesmo dia apontou quatro problemas no checklist pelo QR: (1) não havia rascunho, e o operador perdia as respostas quando o celular recarregava a página (a câmera tira o navegador da memória, o sinal cai, a aba fecha); (2) o reenvio dentro de 60 s aparecia como erro com a primeira inspeção já gravada e, passado um minuto, gravava uma segunda inspeção igual, com outro aviso ao TST; (3) a foto subia com até 600 KB; (4) abrir o QR lia o checklist inteiro da obra para mostrar um equipamento. **A mudança de fluxo do operador foi aprovada pelo usuário.** Notas dos pacotes: [D9](otimizacao/D9.md) (QR), [D3](otimizacao/D3.md) (avisos por e-mail), [P5](otimizacao/P5.md) (leitura em paralelo) e [P9](otimizacao/P9.md) (a aba abre pela base); índice em [docs/otimizacao](otimizacao/README.md).
+
+**Situação: implementado, aguardando publicação como `V2.4.1`.** Sem migração. O código está na pasta de trabalho, sem commit. **Nada foi aberto num navegador nem num celular**, e nenhuma gravação foi feita num banco real.
+
+### O que muda para quem preenche pelo QR
+
+- **Rascunho no aparelho** (`localStorage`), por equipamento, checklist e dia. Guarda as respostas, as observações, o local, o nome, a empresa e se o formulário estava aberto. Grava 0,4 s depois de cada alteração e na hora em que a página é escondida (que é quando o celular abre a câmera). As fotos ficam numa chave própria, só as que cabem; se não couberem, ou se o aparelho recusar, ficam de fora e a tela avisa.
+- **Ao recarregar, a tela volta direto ao formulário que estava aberto**, com o aviso "Suas respostas voltaram como estavam. Confira, assine e envie." (mais "As fotos não ficaram guardadas: tire de novo." quando for o caso) e o botão **Começar do zero**.
+- **Voltar não perde mais o que foi preenchido:** o cartão do checklist mostra "Preenchimento começado neste aparelho." e o botão vira **Continuar**.
+- Embaixo do botão de enviar: "Suas respostas ficam guardadas neste aparelho até o envio." ou, sem armazenamento (aba anônima), "Este aparelho não guarda as respostas: não feche a página antes de enviar.".
+- O rascunho sai quando o envio confirma; os de outros dias, de qualquer equipamento, são apagados ao abrir a tela. **A assinatura nunca fica guardada.**
+- **Enviar de novo grava uma inspeção só**, com um aviso só ao TST. Se o sinal cair na hora de enviar, o operador pode recarregar, assinar e enviar de novo: a resposta é "Checklist enviado", com a hora da primeira gravação.
+- **Foto mais leve pelo QR:** 1024 px, qualidade 0,7, teto de 300 KB (com degraus até 640 px). A tela logada continua com 1280 px e ~600 KB.
+
+### Como funciona
+
+- **Id do preenchimento** (`submissionId`, 16 a 64 caracteres, gerado no aparelho e guardado no rascunho): o mesmo em todo reenvio. Fora do formato, o servidor recusa o envio inteiro ("Envio inválido.").
+- **O id da inspeção vinda do QR passa a ser derivado** (`operatorRunId`: SHA-256 do equipamento, do id do preenchimento e do conteúdo, em forma de UUID), em vez de sorteado. O equipamento que entra na conta vem do servidor, pelo segredo do link. O conteúdo é checklist, local, respostas com observação, observação geral, nome, empresa e ids das fotos; a assinatura fica de fora.
+- **Reenvio** (`findOperatorResend`, antes de planejar): se este mesmo preenchimento já está gravado, a rota responde o sucesso dele, sem gravar. Vale a qualquer hora, e não só em 60 s. Tela aberta antes da publicação (sem id): conteúdo igual ao de uma inspeção do mesmo checklist vinda do QR há menos de 60 s. Mudou uma resposta, uma observação, a empresa ou as fotos: é outro preenchimento, e valem as regras de sempre (barrado em 60 s para o mesmo nome; depois, grava outra). O freio de 60 s do planejador não mudou.
+- **Dois envios ao mesmo tempo:** se a gravação falha e a inspeção com o id deste envio existe (a chave primária barrou o segundo), a rota responde o sucesso dela.
+- **No reenvio os avisos são chamados de novo de propósito:** a chave de cada e-mail leva a inspeção e a pessoa, então nada sai repetido; se o primeiro envio gravou e caiu antes de enfileirar, o aviso entra agora.
+- **Leitura só do equipamento do QR** (`loadEquipmentChecklist`, em `checklist-repository.ts`): os modelos, as inspeções deste equipamento na janela de 120 dias e as liberações dele anteriores à janela, as três leituras juntas. O `GET` devolve a mesma resposta de antes. O `POST` monta a tela atualizada do que já foi lido mais a inspeção gravada, **sem ler o banco de novo**; antes, uma falha nessa segunda leitura devolvia 502 com a inspeção já gravada.
+- **Rascunho com leitura desconfiada** (`parseChecklistDraft`, em `src/domain/equipment-checklist.ts`): só volta o que é de hoje e deste checklist, com respostas só dos itens que o checklist ainda tem e textos cortados nos limites. Fotos: só JPEG, dentro do limite do envio, até 4, com teto total de 1,5 milhão de caracteres. A chave do rascunho usa só o começo do segredo do link. Todo acesso ao `localStorage` está em `try/catch`.
+
+### Tela logada e servidor (sem mudança no uso)
+
+- **A aba 4.2 abre pela base** (P9): `ChecklistOverview` lê só obras e usuários do planejamento (`usePlanningBase()`), sem esperar a carga completa.
+- **`loadChecklist` em paralelo** (P5): modelos, equipamentos, inspeções da janela e liberações antigas saem juntas; as conferências de erro seguem na ordem de sempre e a lista final tem a mesma ordem.
+- **Avisos junto com a releitura** (D3): em `/api/checklist/commands`, depois de gravar uma inspeção nova com não conformidade, os e-mails de não conformidade e de embargo são enfileirados ao mesmo tempo que a releitura que monta a resposta, e a rota espera os dois; antes vinham um depois do outro. O formato da resposta é o mesmo. A primeira leitura do checklist continua inteira.
+
+### Decisões tomadas na implementação
+
+- **A assinatura não fica no rascunho.** É o ato de quem envia, leva segundos para refazer e, guardada num celular dividido, poderia ser enviada por outra pessoa. Assinar de novo depois de recarregar não faz outro preenchimento (a assinatura não entra na comparação); tirar a foto de novo faz (id novo).
+- **"O mesmo preenchimento" é só o demonstrável:** mesmo equipamento, mesmo id e mesmo conteúdo.
+- **Reenvio reconhecido também depois de 60 s**, sem coluna nova: a garantia é a chave primária de `checklist_runs`. É onde estava a duplicata de verdade (o envio pendurado no sinal fraco passa de um minuto).
+- **Os modelos continuam sendo lidos todos** no QR: saber quais valem para o equipamento depende do tipo comparado sem acento nem maiúsculas, que o banco não faz.
+- **A foto leve vale só para o QR**, e os limites do servidor foram mantidos (6 MB de corpo, 1,2 milhão de caracteres por foto): uma tela do QR aberta antes da publicação ainda manda fotos de até 600 KB.
+
+### Validação de 22–23/12/2026
+
+- `tests/checklist-qr-resend.test.ts` (7, novo) e `tests/checklist-qr-draft.test.ts` (8, novo); os 28 arquivos de teste que citam o checklist, um a um, todos verdes (entre eles `checklist` 28, `checklist-embargo` 9, `checklist-nc-email` 6 e `checklist-report` 7). `tsc --noEmit`, ESLint e Prettier limpos nos arquivos do pacote.
+- **Não validado:** a tela num navegador; o `localStorage` e a câmera num celular de verdade; a rota contra o banco real; a sequência completa da CI, o build e os e2e.
+
+### Pendente
+
+- **QA da tela do QR, que é o primeiro ponto a conferir:** o rascunho mexe em estado inicial lido do `localStorage`, em efeitos e na volta automática ao formulário, e nada disso foi visto rodando. A nota D9 traz o roteiro de doze passos no celular (rascunho, câmera, Voltar, Começar do zero, reenvio no modo avião, foto nítida na tela logada e no PDF, aba anônima, dia seguinte).
+- **Celular dividido:** o rascunho (respostas, nome, empresa, fotos) fica no aparelho até o envio, até "Começar do zero" ou até alguém abrir um QR no dia seguinte. Quem abrir o mesmo QR no mesmo dia e aparelho vê o preenchimento começado.
+- **Espaço do aparelho:** em geral as quatro fotos cabem; no pior caso só três, e a tela avisa. Vários rascunhos com fotos no mesmo dia podem encher o armazenamento do site; as fotos saem primeiro.
+- **Sucesso com a primeira gravação:** se o TST corrigiu a inspeção entre o envio e o reenvio, o reenvio continua reconhecido e nada é regravado.
+- **Próximas etapas, não implementadas:** tempo limite no envio; baixar o limite do corpo para 4 MB quando não houver mais tela antiga aberta; leitura do checklist sem as inspeções para os comandos de cadastro.
+- **Manual da Claudia** (`src/modules/agente/manual/checklist.ts`): atualizado em 23/12/2026, com a subseção "Pelo QR: respostas guardadas no aparelho e envio repetido" ([nota I1](otimizacao/I1.md)). A seção `checklist-equipamentos` ficou a 33 caracteres do teto de 9.000 do teste. A tela do QR não tem tour.
+
 ## Assinatura do responsável pelo preenchimento (16/12/2026)
 
 **Pedido:** e-mail da responsável de SST de 16/12/2026, na conversa "Obra360: liberar o QR do checklist de equipamentos no Cloudflare Access": (1) "Operador do equipamento (opcional)" passa a "Responsável pelo preenchimento"; (2) "Empresa do operador (opcional)" passa a "Empresa do responsável pelo preenchimento"; (3) "Assinatura do operador (opcional)" passa a "Assinatura do Responsável pelo preenchimento". O usuário mandou "veja o email da renata sobre mudanças solicitadas, corrija e mande para ela". Versão **V1.37.3** (a V1.37.2 foi o e-mail pela caixa aplicativo@, de outra sessão, publicada no mesmo dia). **Publicada em produção em 16/12/2026** (`cb94c7c62c8b`, CI e Imagem verdes, sem migração) e resposta enviada à responsável de SST na mesma conversa.
@@ -273,15 +327,15 @@ A equipe da obra relatou: "quando pessoal que não tem login acessa com QR code,
 1. **Um link secreto por equipamento, sem login.** `checklist_equipment.public_token`; o endereço é `/checklist/<token>`. Quem abre vê só aquele equipamento (obra, nome, tipo e os checklists dele). Nada mais do sistema sai por esse caminho.
 2. **Pelo link só se registra o dia de hoje, e só o que está pendente no período** (diário uma vez por dia, semanal uma por semana, mensal uma por mês). O operador não edita nem apaga; corrigir é com TST e admin, logados. A tela logada segue podendo repetir um semanal ou mensal em outro dia.
 3. **Nome completo (nome e sobrenome) e assinatura são obrigatórios pelo link.** Na tela logada os dois campos existem e são opcionais; quem assina precisa ter o nome escrito.
-4. **Fotos opcionais, até 4 por inspeção**, da inspeção como um todo, comprimidas no celular (JPEG de até 1280 px e ~600 KB).
+4. **Fotos opcionais, até 4 por inspeção**, da inspeção como um todo, comprimidas no celular (JPEG de até 1280 px e ~600 KB). *Leva de 22–23/12/2026 (aguardando publicação como `V2.4.1`):* pelo QR a foto passa a ser mais leve (1024 px, teto de 300 KB); a tela logada continua com 1280 px (["Rascunho no aparelho, reenvio sem duplicar e foto mais leve no QR"](#rascunho-no-aparelho-reenvio-sem-duplicar-e-foto-mais-leve-no-qr-2223122026)).
 5. **Cadastro só com admin** (`canManageChecklist`): modelos, equipamentos e a troca do link. O TST (`canWriteChecklist`) registra, corrige e exclui inspeções e vê o QR.
 6. **"Gerar novo link" invalida a etiqueta antiga** (`rotate_equipment_token`). Desativar o equipamento também fecha o link. Renomear não troca o link.
 7. **No histórico aparecem o nome do operador, a assinatura (com data e hora) e as fotos**; a inspeção vinda do link leva a marca "pelo QR" (`source = 'link'`, `created_by = 'qr'`).
 
 ### Como funciona
 
-- **Tela do operador** (`src/app/checklist/[token]/page.tsx`, `src/modules/checklist/operator-app.tsx`): lista dos checklists do equipamento com a situação, formulário (itens, fotos, observação, nome, assinatura) e confirmação; com item não conforme, a confirmação manda avisar o técnico de segurança. O nome fica guardado no aparelho (`localStorage`) para o dia seguinte. Precisa de internet.
-- **API pública** (`src/app/api/publico/checklist/[token]/route.ts`): `GET` devolve a visão do operador; `POST` registra uma inspeção. Obra, equipamento, data e autoria são do servidor; o corpo só traz modelo, respostas, nome, assinatura e fotos. Freio de 20 envios por link a cada 10 minutos (em memória, por processo) e corpo de até 6 MB. Respostas com `X-Robots-Tag: noindex`.
+- **Tela do operador** (`src/app/checklist/[token]/page.tsx`, `src/modules/checklist/operator-app.tsx`): lista dos checklists do equipamento com a situação, formulário (itens, fotos, observação, nome, assinatura) e confirmação; com item não conforme, a confirmação manda avisar o técnico de segurança. O nome fica guardado no aparelho (`localStorage`) para o dia seguinte. Precisa de internet. *Leva de 22–23/12/2026 (aguardando publicação como `V2.4.1`):* as respostas também passam a ficar guardadas no aparelho até o envio (rascunho por equipamento, checklist e dia). O envio continua precisando de internet (["Rascunho no aparelho, reenvio sem duplicar e foto mais leve no QR"](#rascunho-no-aparelho-reenvio-sem-duplicar-e-foto-mais-leve-no-qr-2223122026)).
+- **API pública** (`src/app/api/publico/checklist/[token]/route.ts`): `GET` devolve a visão do operador; `POST` registra uma inspeção. Obra, equipamento, data e autoria são do servidor; o corpo só traz modelo, respostas, nome, assinatura e fotos. Freio de 20 envios por link a cada 10 minutos (em memória, por processo) e corpo de até 6 MB. Respostas com `X-Robots-Tag: noindex`. *Leva de 22–23/12/2026 (aguardando publicação como `V2.4.1`):* o `GET` lê só o equipamento do QR (`loadEquipmentChecklist`), e o `POST` aceita o id do preenchimento (`submissionId`) e reconhece o reenvio sem gravar de novo (["Rascunho no aparelho, reenvio sem duplicar e foto mais leve no QR"](#rascunho-no-aparelho-reenvio-sem-duplicar-e-foto-mais-leve-no-qr-2223122026)).
 - **Proxy** (`src/proxy.ts`): `checklist/` e `api/publico/` saíram do `matcher`, porque o operador não tem sessão. Nada mais mora em `api/publico/`.
 - **Arquivos:** bucket privado `checklist` (`<obra>/<inspeção>/<foto>.jpg` e `<obra>/<inspeção>/assinatura-<id>.png`). Assinatura e fotos viajam em base64 dentro do comando e sobem pelo servidor, antes das linhas; se a gravação falha, os arquivos enviados saem. O planejador confere tamanho e a assinatura do formato (JPEG/PNG). A tela pede as URLs assinadas de uma inspeção só quando ela é aberta (`GET /api/checklist/arquivos`). Excluir a inspeção e excluir a obra levam os arquivos.
 - **QR e etiquetas:** `qrcode-generator` (dependência nova, sem serviço externo) desenha o QR em SVG no navegador (`src/modules/checklist/qr.tsx`). "QR do operador" na linha do equipamento mostra QR, endereço, copiar, imprimir e, para o admin, "Gerar novo link". `/imprimir/checklist/{obraId}` é a folha de etiquetas (todas as ativas, ou uma com `?equipamento=`). O segredo só chega a TST e admin: `GET /api/checklist` zera `publicToken` para os demais.
@@ -333,6 +387,8 @@ A equipe da obra relatou: "quando pessoal que não tem login acessa com QR code,
 - Modelo e equipamento não são excluídos, são desativados. Só a inspeção é excluída.
 - A API carrega as inspeções dos últimos 120 dias (`CHECKLIST_WINDOW_DAYS`); edição ou exclusão de uma
   mais antiga busca a linha à parte.
+  *Leva de 22–23/12/2026:* a rota pública do QR lê só as inspeções do equipamento do link, na mesma
+  janela; a tela logada, os comandos e o dashboard seguem com `loadChecklist`, agora com as leituras em paralelo.
 
 ## Arquivos
 

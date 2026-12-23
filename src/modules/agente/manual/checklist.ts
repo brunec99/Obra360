@@ -101,11 +101,10 @@ O modelo pode pedir o nº do equipamento ou o pavimento a quem preenche, a perio
 - Cada equipamento tem um **link secreto**. Na linha do equipamento, **QR do operador** mostra o QR, o endereço, **Copiar link** e **Imprimir etiqueta**; **Imprimir etiquetas com QR**, no alto do quadro, gera a folha com todos os equipamentos ativos da obra, para recortar e colar nas máquinas.
 - O operador aponta a câmera do celular para a etiqueta. Abre uma tela só daquele equipamento, com os checklists dele: **pendente** tem o botão **Preencher**; **feito** mostra o dia, quem fez e a empresa, e tem o botão **Preencher de novo**.
 - No formulário ele responde C / NC / N/A, pode tirar **até 4 fotos** e escrever uma observação, e precisa escrever o **nome completo** e a **empresa em que trabalha** (desde 20/11/2026) e **assinar com o dedo**. O nome e a empresa ficam guardados no celular para a próxima vez. Depois toca em **Enviar checklist**. Se houver item não conforme, o técnico de segurança da obra recebe um e-mail e a confirmação manda falar com ele antes de operar.
-- Pelo link só se registra **o dia de hoje**. Desde 20/11/2026 o checklist já feito pode ser **preenchido de novo**, quantas vezes for preciso: o mesmo equipamento é usado por mais de uma pessoa no dia, e cada uma faz a sua inspeção (o cartão mostra quantas já foram feitas). Só a **liberação** segue única. O reenvio da mesma pessoa em menos de um minuto é recusado, para o toque dobrado não gravar duas vezes. O operador não edita nem apaga: corrigir é com TST ou admin, na tela logada.
-- O link continua sem login e não depende de módulo: a liberação por pessoa de 12/11/2026 vale só para a tela logada.
+- Pelo link só se registra **o dia de hoje**. Desde 20/11/2026 o checklist já feito pode ser **preenchido de novo**, quantas vezes for preciso: o mesmo equipamento é usado por mais de uma pessoa no dia, e cada uma faz a sua inspeção (o cartão mostra quantas já foram feitas). Só a **liberação** segue única. Reenviar o mesmo preenchimento não grava outra inspeção; outro da mesma pessoa em menos de um minuto é recusado. O operador não edita nem apaga: corrigir é com TST ou admin, na tela logada.
 - Quem tem o link vê apenas aquele equipamento, nada mais do sistema. Se o link vazar, o admin clica em **Gerar novo link**: a etiqueta antiga para de funcionar e é preciso imprimir a nova. Equipamento desativado também fecha o link.
 - No histórico, a inspeção mostra o nome do operador com a empresa entre parênteses e a marca **pelo QR**; "Ver respostas" mostra a assinatura (com data e hora) e as fotos.
-- O link precisa de internet no celular; não funciona sem sinal.
+- O link precisa de internet no celular para abrir e enviar; o que já foi respondido fica guardado no aparelho (seção da tratativa, "Respostas guardadas no aparelho").
 
 ### Regras
 
@@ -156,9 +155,9 @@ Preenchimento sem internet, foto presa a um item específico e a abertura autom�
   },
   {
     id: 'checklist-tratativa-nao-se-aplica',
-    title: 'Checklist de equipamentos: tratativa do TST, não se aplica e fotos',
+    title: 'Checklist de equipamentos: tratativa do TST, não se aplica, fotos e respostas guardadas no QR',
     summary:
-      'Aba 4.2: tratativa do TST nos itens não conformes, "Não se aplica hoje" para equipamento sem uso, seções recolhidas e câmera.',
+      'Aba 4.2: tratativa do TST nos itens não conformes, "Não se aplica hoje", seções recolhidas, câmera e, no QR, respostas guardadas e reenvio.',
     keywords: [
       'tratativa',
       'tratar não conformidade',
@@ -173,6 +172,10 @@ Preenchimento sem internet, foto presa a um item específico e a abertura autom�
       'galeria',
       'recolhido',
       'checklist',
+      'respostas guardadas',
+      'perdi as respostas do checklist',
+      'começar do zero',
+      'enviar de novo o checklist',
     ],
     screen: 'checklist',
     body: `## Checklist de equipamentos (aba 4.2): tratativa do TST, "não se aplica" e fotos (23/11/2026)
@@ -180,6 +183,15 @@ Preenchimento sem internet, foto presa a um item específico e a abertura autom�
 - **Tratativa:** numa inspeção com item não conforme, o TST (ou o administrador) abre **Últimas inspeções → Ver respostas e tratar**, ou clica no checklist vermelho do quadro, e escreve em **Tratativa do TST** o que foi feito ou combinado para cada item (por exemplo, "cobrada da empresa a entrega do manual, prazo dia 30"). **Salvar tratativa** grava com o nome de quem tratou e a hora. Com todos os itens tratados, o checklist sai do vermelho e fica azul, "tratada pelo TST": o equipamento segue liberado com a justificativa. O cartão do topo conta só as não conformidades **sem tratativa**. Apagar o texto e salvar tira a tratativa.
 - **Não se aplica (baixa):** no dia em que o equipamento não é usado (sem serviço em balancim, por exemplo), o TST clica em **Não se aplica hoje** (ou "nesta semana", "por 30 dias" no mensal) no pendente, ou marca vários e usa **Dar baixa: não se aplica** (desde 01/12/2026), e escreve o motivo, que é opcional. O checklist sai da conta de pendentes e vai para **Baixa: não se aplica**. Vale só para aquele período; **Desfazer a baixa** devolve a pendente. Se alguém preencher mesmo assim (pelo QR ou pela tela), a inspeção vale mais que a marca. A liberação não tem essa opção.
 - **Fotos no celular:** o formulário tem **Câmera** (abre a câmera na hora) e **Galeria**. No computador é um botão só, "Adicionar".
+
+### Pelo QR: respostas guardadas no aparelho e envio repetido
+
+- Quem preenche pelo QR **não perde o que já respondeu** se o celular recarregar a página, fechar a aba ou voltar da câmera: as respostas, as observações, o local, o nome, a empresa e, quando cabem, as fotos ficam guardados no próprio aparelho até o envio ser confirmado. Embaixo do botão de enviar a tela diz "Suas respostas ficam guardadas neste aparelho até o envio."
+- Ao abrir o QR de novo **no mesmo dia e no mesmo aparelho**, a tela volta direto ao formulário, com o aviso **"Suas respostas voltaram como estavam. Confira, assine e envie."** A **assinatura nunca fica guardada**: é preciso assinar de novo. Se as fotos não couberam, o aviso acrescenta "As fotos não ficaram guardadas: tire de novo."
+- **Voltar** não apaga: o cartão do checklist mostra "Preenchimento começado neste aparelho." e o botão vira **Continuar**. **Começar do zero** apaga o que estava guardado e abre o formulário em branco.
+- O que fica guardado vale **só para o dia e só naquele aparelho**; no dia seguinte não volta. Em navegador que não deixa guardar (aba anônima, por exemplo), a tela avisa "Este aparelho não guarda as respostas: não feche a página antes de enviar."
+- **Se o sinal cair na hora de enviar, pode enviar de novo sem medo**: o sistema reconhece que é o mesmo preenchimento e grava **uma inspeção só**, com **um aviso só** ao técnico de segurança, mesmo que o segundo envio saia minutos depois. Mudou alguma resposta, a observação, a empresa ou as fotos? Aí é outro preenchimento, e vale a regra de sempre: da mesma pessoa, em menos de um minuto, é recusado ("… acabou de ser enviado por …. Atualize a página.").
+- As fotos tiradas pelo QR são reduzidas a um tamanho mais leve que o da tela logada e sobem mais rápido.
 
 ### Situações
 

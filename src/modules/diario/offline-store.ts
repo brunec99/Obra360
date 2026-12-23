@@ -1,6 +1,6 @@
 'use client';
 import { useSyncExternalStore } from 'react';
-import type { DailyCommandResult, DailyContent, DailyPhotoView } from '@/domain/daily-report';
+import { dailyContentOf, emptyDailyContent, type DailyCommandResult, type DailyContent, type DailyPhotoView } from '@/domain/daily-report';
 import {
   errorMessage,
   fetchDiary,
@@ -10,33 +10,44 @@ import {
   sendDiaryCommand,
   SessionExpiredError,
   uploadDiaryPhoto,
+  type DiaryUploadKey,
   type DiaryWork,
 } from './api';
 import {
   alreadyApplied,
   applyResult,
+  conflictBaseOf,
   dayFromPackage,
   dayFromResponse,
   discardOperation,
+  draftBaseVersion,
   editPhoto,
+  isOwnEarlierSave,
   isStaleDraftRefusal,
   markError,
+  markUnconfirmed,
+  markUploaded,
+  mergeConflict,
   operationCommand,
   packageFromDay,
   putCommand,
   putPhoto,
   putSave,
+  rebaseSave,
   removePhoto,
   resolveConflict,
   retryOperation,
   sameAsServer,
   sendable,
   settle,
+  uploadable,
+  type ConflictItem,
   type DiaryDay,
   type DiaryPackage,
   type DiarySideCommand,
   type PhotoFields,
   type QueuedOperation,
+  type RecoveredDraft,
 } from './diary-model';
 
 /** Armazenamento do Diário de Obra no aparelho, no desenho do modo de campo da terminalidade
@@ -56,6 +67,9 @@ const dayKey = (workId: string, date: string) => `dia:${workId}:${date}`;
 const packageKey = (workId: string) => `apoio:${workId}`;
 const photoKey = (photoId: string) => `foto:${photoId}`;
 const thumbKey = (photoId: string) => `miniatura:${photoId}`;
+/** A versão da pessoa guardada depois de um conflito (22/12/2026). Chave nova: quem abre com a versão anterior da
+ * tela não a conhece e não a lê. */
+const recoveredKey = (workId: string, date: string) => `recuperado:${workId}:${date}`;
 
 export interface StoredWorks {
   works: DiaryWork[];
@@ -110,8 +124,18 @@ export interface DiaryStoreState {
   sessionExpired: boolean;
   /** O aparelho não conseguiu gravar (armazenamento cheio ou bloqueado): o que está na tela só vale enquanto ela estiver aberta. */
   storageFailed: boolean;
+  /** O que a pessoa tinha escrito num conflito e ainda espera a decisão dela, por `dia:obra:data` (22/12/2026). */
+  recovered: Record<string, RecoveredDraft[]>;
 }
-let state: DiaryStoreState = { ready: false, queue: [], days: {}, syncing: false, sessionExpired: false, storageFailed: false };
+let state: DiaryStoreState = {
+  ready: false,
+  queue: [],
+  days: {},
+  syncing: false,
+  sessionExpired: false,
+  storageFailed: false,
+  recovered: {},
+};
 const listeners = new Set<() => void>();
 function set(patch: Partial<DiaryStoreState>) {
   state = { ...state, ...patch };
@@ -131,6 +155,8 @@ export const useDiaryStore = () =>
     () => SERVER_STATE,
   );
 export const diaryDayOf = (store: DiaryStoreState, workId: string, date: string): DiaryDay | undefined => store.days[dayKey(workId, date)];
+/** O estado de agora, para quem lê fora do React (os testes de tests/diary-offline-store.test.ts). */
+export const peekDiaryStore = (): DiaryStoreState => state;
 
 /** Gravações em fila única, sempre com o valor mais novo: duas alterações seguidas nunca gravam fora de ordem. */
 let writes: Promise<void> = Promise.resolve();
@@ -247,7 +273,8 @@ export async function patchDay(workId: string, date: string, result: DailyComman
 
 /** Grava o rascunho do dia no aparelho. A mão de obra não entra (04/12/2026): vem da lista de presença do Histograma. */
 export function saveDraft(workId: string, date: string, reportId: string, content: DailyContent) {
-  const baseVersion = state.days[dayKey(workId, date)]?.report?.version ?? null;
+  // Com rascunho na fila, a base é a dele, e não a do dia que uma leitura do servidor acabou de trazer (23/12/2026).
+  const baseVersion = draftBaseVersion(state.queue, workId, reportId, state.days[dayKey(workId, date)]?.report);
   mutateQueue(queue => putSave(queue, workId, { kind: 'save', reportId, date, baseVersion, content }, newIds()));
 }
 
@@ -278,9 +305,11 @@ export function changePhoto(workId: string, date: string, photoId: string, field
   mutateQueue(queue => editPhoto(queue, workId, date, photoId, fields, newIds()));
 }
 export function deletePhoto(workId: string, date: string, photoId: string) {
-  const local = state.queue.some(queued => queued.operation.kind === 'photo' && queued.operation.photoId === photoId);
+  const local = state.queue.find(queued => queued.operation.kind === 'photo' && queued.operation.photoId === photoId);
   mutateQueue(queue => removePhoto(queue, workId, date, photoId, newIds()));
-  if (local) void remove(photoKey(photoId));
+  if (!local) return;
+  void remove(photoKey(photoId));
+  discardUploadOf(local);
 }
 export function queueCommand(workId: string, date: string, command: DiarySideCommand) {
   mutateQueue(queue => putCommand(queue, workId, date, command, newIds()));
@@ -294,13 +323,124 @@ export function discardQueued(id: string) {
   mutateQueue(queue => discardOperation(queue, id));
   const kept = new Set(state.queue.map(queued => queued.id));
   for (const queued of before)
-    if (!kept.has(queued.id) && queued.operation.kind === 'photo') void remove(photoKey(queued.operation.photoId));
+    if (!kept.has(queued.id) && queued.operation.kind === 'photo') {
+      void remove(photoKey(queued.operation.photoId));
+      discardUploadOf(queued);
+    }
+}
+
+/** Foto que sai da fila sem nunca ter sido registrada: se o arquivo já tinha subido (22/12/2026), pede ao servidor
+ * para apagá-lo. A rota só apaga arquivo de foto sem registro. É o melhor esforço: sem sinal o arquivo fica no
+ * servidor, sem aparecer em diário nenhum (a foto continua fora do diário, que é o que a pessoa pediu). */
+function discardUploadOf(queued: QueuedOperation) {
+  const { operation } = queued;
+  if (operation.kind !== 'photo' || !operation.uploaded) return;
+  const key: DiaryUploadKey = { workId: queued.workId, reportId: operation.reportId, photoId: operation.photoId };
+  void fetch('/api/diario/upload-url', {
+    method: 'DELETE',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(key),
+  }).catch(() => undefined);
 }
 /** Conflito: fica o que está no servidor. O rascunho local sai; as fotos que esperavam por ele seguem. */
 export async function reloadAfterConflict(workId: string, date: string, reportId: string): Promise<void> {
   await refreshDay(workId, date);
   const server = state.days[dayKey(workId, date)]?.report?.id ?? null;
   mutateQueue(queue => resolveConflict(queue, reportId, server));
+}
+
+/* ---------- conflito: trazer de volta o que a pessoa escreveu (22/12/2026) ---------- */
+
+function storeRecovered(workId: string, date: string, drafts: RecoveredDraft[]): Promise<void> {
+  const key = dayKey(workId, date);
+  const { [key]: _old, ...others } = state.recovered;
+  void _old;
+  set({ recovered: drafts.length ? { ...others, [key]: drafts } : others });
+  const stored = drafts.length ? write(recoveredKey(workId, date), drafts) : remove(recoveredKey(workId, date));
+  return stored.catch(() => set({ storageFailed: true }));
+}
+
+const recoveredRead = new Set<string>();
+/** Lê do aparelho o que ficou esperando a decisão da pessoa neste dia (uma vez por sessão e por dia). */
+export async function readRecovered(workId: string, date: string): Promise<void> {
+  const key = dayKey(workId, date);
+  if (recoveredRead.has(key)) return;
+  recoveredRead.add(key);
+  const stored = await read<RecoveredDraft[]>(recoveredKey(workId, date));
+  // Um conflito resolvido nesta sessão, enquanto a leitura estava no ar, vale mais que o guardado.
+  if (Array.isArray(stored) && stored.length && !state.recovered[key]) set({ recovered: { ...state.recovered, [key]: stored } });
+}
+/** Sempre a mesma lista vazia: quem lê num `useMemo` não recalcula a cada renderização. */
+const NO_RECOVERED: RecoveredDraft[] = [];
+export const recoveredOf = (store: DiaryStoreState, workId: string, date: string): RecoveredDraft[] =>
+  store.recovered[dayKey(workId, date)] ?? NO_RECOVERED;
+
+export interface RecoverResult {
+  /** O que voltou sozinho para o diário (só a pessoa tinha mexido). */
+  applied: ConflictItem[];
+  /** Quantos pontos ficaram para ela decidir (as duas pessoas mexeram, ou ela tinha excluído). */
+  pending: number;
+}
+
+/** Conflito, "Trazer de volta o que escrevi": lê a versão gravada, reaplica por cima só o que apenas a pessoa mudou
+ * (vira o rascunho novo, apoiado na versão que acabou de chegar) e guarda a versão dela para os pontos em que as duas
+ * mexeram: nesses fica o que está gravado, e a tela mostra o dela para ela decidir. Nada do que a outra pessoa gravou é
+ * trocado aqui. Se a leitura falha (sem sinal), lança e nada muda: o conflito continua como estava. */
+export async function recoverAfterConflict(workId: string, date: string, reportId: string): Promise<RecoverResult> {
+  await refreshDay(workId, date);
+  const day = state.days[dayKey(workId, date)];
+  const server = day?.report?.id ?? null;
+  const queued = state.queue.find(item => item.workId === workId && item.operation.kind === 'save' && item.operation.reportId === reportId);
+  if (!day || !queued || queued.operation.kind !== 'save') {
+    mutateQueue(queue => resolveConflict(queue, reportId, server));
+    return { applied: [], pending: 0 };
+  }
+  const theirs = day.report ? dailyContentOf(day.report) : emptyDailyContent(day.previous?.shiftTimes);
+  const locked = !day.canEdit || day.report?.status === 'sent';
+  const plan = mergeConflict(queued.conflictBase ?? null, queued.operation.content, theirs, day.support.locals, locked);
+  // A versão dela é gravada no aparelho ANTES de o rascunho sair da fila: em nenhum momento o texto fica só na memória.
+  if (plan.pending.length) {
+    const draft: RecoveredDraft = {
+      id: crypto.randomUUID(),
+      workId,
+      date,
+      mine: queued.operation.content,
+      base: queued.conflictBase ?? null,
+      pending: plan.pending.map(item => item.key),
+      savedAt: new Date().toISOString(),
+    };
+    await storeRecovered(workId, date, [...recoveredOf(state, workId, date), draft]);
+  }
+  mutateQueue(queue => {
+    const rest = resolveConflict(queue, reportId, server);
+    if (!plan.applied.length) return rest;
+    const save = {
+      kind: 'save' as const,
+      reportId: server ?? reportId,
+      date,
+      baseVersion: day.report?.version ?? null,
+      content: plan.content,
+    };
+    return putSave(rest, workId, save, newIds());
+  });
+  return { applied: plan.applied, pending: plan.pending.length };
+}
+
+/** A pessoa decidiu um ponto (trouxe o dela ou deixou como está): ele sai da lista. Sem ponto nenhum, a versão guardada sai. */
+export function settleRecovered(workId: string, date: string, draftId: string, itemKey: string) {
+  const drafts = recoveredOf(state, workId, date)
+    .map(draft => (draft.id === draftId ? { ...draft, pending: draft.pending.filter(key => key !== itemKey) } : draft))
+    .filter(draft => draft.pending.length > 0);
+  void storeRecovered(workId, date, drafts);
+}
+/** "Dispensar": a versão guardada sai do aparelho. */
+export function dismissRecovered(workId: string, date: string, draftId: string) {
+  void storeRecovered(
+    workId,
+    date,
+    recoveredOf(state, workId, date).filter(draft => draft.id !== draftId),
+  );
 }
 
 /* ---------- fotos guardadas ---------- */
@@ -323,13 +463,24 @@ export interface SyncResult {
   sessionExpired: boolean;
 }
 
-async function sendPhoto(queued: QueuedOperation & { operation: { kind: 'photo' } }): Promise<DailyCommandResult> {
+/** Sobe os dois arquivos de uma foto e marca na fila que subiram (22/12/2026). A marca evita subir de novo (o
+ * Storage recusa arquivo repetido no mesmo caminho) quando o registro vem depois: a foto que esperava a descrição, ou
+ * o registro que falhou por sinal. Os arquivos continuam no aparelho até o registro ser aceito. */
+async function uploadFiles(queued: QueuedOperation & { operation: { kind: 'photo' } }): Promise<void> {
   const { reportId, photoId } = queued.operation;
   const files = await read<StoredPhoto>(photoKey(photoId));
   if (!files) throw new LostPhotoError();
   await uploadDiaryPhoto({ workId: queued.workId, reportId, photoId }, files);
+  mutateQueue(queue => markUploaded(queue, queued.id, reportId, true));
+}
+
+async function sendPhoto(queued: QueuedOperation & { operation: { kind: 'photo' } }): Promise<DailyCommandResult> {
+  const { photoId } = queued.operation;
+  // O arquivo pode já ter subido antes da descrição: aí falta só o registro.
+  if (!queued.operation.uploaded) await uploadFiles(queued);
   // A miniatura fica guardada: a foto continua aparecendo sem sinal depois de enviada.
-  await write(thumbKey(photoId), files.thumb).catch(() => undefined);
+  const files = await read<StoredPhoto>(photoKey(photoId));
+  if (files) await write(thumbKey(photoId), files.thumb).catch(() => undefined);
   const result = await sendDiaryCommand(queued.workId, operationCommand(queued.workId, queued.operation));
   await remove(photoKey(photoId));
   return result;
@@ -359,6 +510,20 @@ async function attempt(queued: QueuedOperation): Promise<DailyCommandResult | 'r
       const fresh = await refreshDay(queued.workId, operation.date).catch(() => false);
       const day = state.days[dayKey(queued.workId, operation.date)];
       if (fresh && day && sameAsServer(operation, day.report)) return { report: day.report, crews: day.crews };
+      // O servidor tem exatamente o que este aparelho mandou antes e não viu a resposta (o sinal caiu no meio), e a
+      // pessoa seguiu escrevendo: a versão nova é a gravação dela mesma. O rascunho passa a se apoiar nela e vai de
+      // novo, sem acusar "outra pessoa gravou antes" (23/12/2026). Qualquer diferença no servidor segue como conflito.
+      const report = fresh ? day?.report : null;
+      if (
+        report &&
+        isOwnEarlierSave(
+          state.queue.find(item => item.id === queued.id),
+          report,
+        )
+      ) {
+        mutateQueue(queue => rebaseSave(queue, queued, report.version));
+        return await sendDiaryCommand(queued.workId, operationCommand(queued.workId, { ...operation, baseVersion: report.version }));
+      }
     }
     throw error;
   }
@@ -372,7 +537,18 @@ async function pass(): Promise<SyncResult> {
     const queued = sendable(state.queue).find(item => item.id === planned.id);
     if (!queued) continue;
     const { operation } = queued;
+    // O diário como o aparelho o tem agora, lido antes da tentativa (o conflito relê o dia): é a base de "Trazer de
+    // volta o que escrevi" (22/12/2026).
+    const base =
+      operation.kind === 'save'
+        ? conflictBaseOf(
+            state.days[dayKey(queued.workId, operation.date)] ?? (await read<DiaryDay>(dayKey(queued.workId, operation.date))),
+            operation,
+          )
+        : null;
     try {
+      // O que vai ser mandado fica anotado antes: se a resposta não chegar, a fila sabe o que pode estar no servidor.
+      if (operation.kind === 'save') mutateQueue(queue => markUnconfirmed(queue, queued));
       const answer = await attempt(queued);
       if (answer === 'reread') await refreshDay(queued.workId, operation.date).catch(() => undefined);
       else await patchDay(queued.workId, operation.date, answer);
@@ -386,16 +562,48 @@ async function pass(): Promise<SyncResult> {
       const message = errorMessage(error, 'Falha no envio.');
       // Recusa de regra fica marcada na operação e a fila segue; falha passageira para a rodada e tenta depois.
       if (isRefusal(error) || error instanceof LostPhotoError) {
-        // Só o rascunho tem conflito de versão; na foto, 409 quer dizer que os arquivos não chegaram ao Storage.
-        mutateQueue(queue => markError(queue, queued, message, operation.kind === 'save' && isStaleDraft(error)));
+        // Só o rascunho tem conflito de versão; na foto, 409 quer dizer que os arquivos não chegaram ao Storage: a
+        // marca de arquivo enviado sai, para o "Tentar de novo" subir o arquivo outra vez.
+        if (operation.kind === 'photo' && isConflict(error))
+          mutateQueue(queue => markUploaded(queue, queued.id, operation.reportId, false));
+        mutateQueue(queue => markError(queue, queued, message, operation.kind === 'save' && isStaleDraft(error), base));
         result.refused++;
         continue;
       }
       return { ...result, error: message };
     }
   }
+  return uploadEarly(result);
+}
+
+/** Depois da fila, o ARQUIVO das fotos que ainda esperam a descrição (22/12/2026): a foto sobe assim que é tirada, e
+ * só o registro no diário espera a pessoa descrever. É adiantamento, então nada aqui vira recusa na tela nem segura o
+ * resto: se não deu, a foto continua no aparelho como antes e a próxima rodada tenta de novo. Falha passageira (sem
+ * sinal, servidor fora) encerra a rodada das fotos, para não insistir em cada uma. */
+async function uploadEarly(result: SyncResult): Promise<SyncResult> {
+  for (const planned of uploadable(state.queue)) {
+    const queued = uploadable(state.queue).find(item => item.id === planned.id);
+    if (!queued || queued.operation.kind !== 'photo' || earlyRefused.has(queued.operation.photoId)) continue;
+    try {
+      await uploadFiles(queued as Parameters<typeof uploadFiles>[0]);
+      // A foto foi excluída enquanto subia: o arquivo que acabou de chegar não tem mais dono.
+      if (!state.queue.some(item => item.id === queued.id))
+        discardUploadOf({ ...queued, operation: { ...queued.operation, uploaded: true } });
+    } catch (error) {
+      if (error instanceof SessionExpiredError) {
+        set({ sessionExpired: true });
+        return { ...result, error: error.message, sessionExpired: true };
+      }
+      if (!isRefusal(error) && !(error instanceof LostPhotoError)) break;
+      // Recusa (ou arquivo que sumiu do aparelho): não adianta repetir a cada rodada. Com a descrição, a foto segue pelo
+      // caminho de sempre, e aí a recusa aparece nela com o "Tentar de novo".
+      earlyRefused.add(queued.operation.photoId);
+    }
+  }
   return result;
 }
+/** Fotos cujo adiantamento do arquivo o servidor recusou nesta sessão. */
+const earlyRefused = new Set<string>();
 
 let running: Promise<SyncResult> | null = null;
 let again = false;

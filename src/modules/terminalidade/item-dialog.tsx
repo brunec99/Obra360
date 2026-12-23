@@ -13,7 +13,8 @@ import { Callout } from '@/modules/planejamento/ui';
 import { useConfirm } from '@/modules/layout/confirm';
 import { useToast } from '@/modules/layout/toast';
 import { formatDate } from '@/shared/format';
-import { PhotoGrid, PhotoInput, uploadPendingPhotos, type PendingPhoto } from './photo-input';
+import { uploadPendingTerminalityPhotos } from './api';
+import { PhotoGrid, PhotoInput, type PendingPhoto } from './photo-input';
 import { PhotoViewer } from './photo-viewer';
 import { refreshPhotos } from './photo-refresh';
 
@@ -106,9 +107,11 @@ function changed(item: TerminalityItem, fields: ReturnType<typeof commandFields>
 
 /** Cadastro e edição de uma pendência da Terminalidade, com as fotos do problema.
  *
- * Criar: a pendência nasce primeiro (`create_item`, com id gerado aqui) e só então as fotos sobem,
- * uma a uma (Storage + `add_photo`). Se uma foto falha, a pendência já existe: o diálogo continua
- * aberto, agora editando a pendência criada, com as fotos que faltam na fila para tentar de novo.
+ * Criar: a pendência nasce primeiro (`create_item`, com id gerado aqui) e só então as fotos sobem: os
+ * arquivos até três de cada vez e o registro (`add_photo`) em série, com a lista atualizada uma vez só,
+ * no fim (23/12/2026, `uploadPendingTerminalityPhotos`). Se uma foto falha, a pendência já existe: o
+ * diálogo continua aberto, agora editando a pendência criada, com as fotos que faltam na fila para
+ * tentar de novo (as que foram registradas saem da fila).
  * Editar: `update_item` só se algum campo mudou, mais as fotos novas; as já enviadas abrem grandes
  * e podem ser excluídas. `readOnly` (perfil de consulta) mostra tudo e não deixa mudar nada. */
 export function ItemDialog(props: {
@@ -242,7 +245,7 @@ export function ItemDialog(props: {
 
     const queue = pending;
     try {
-      await uploadPendingPhotos({
+      await uploadPendingTerminalityPhotos({
         workId,
         itemId: id,
         kind: 'issue',
@@ -254,7 +257,8 @@ export function ItemDialog(props: {
     } catch (cause) {
       // A pendência existe; só a foto falhou. O diálogo fica aberto editando a pendência, com as
       // fotos que não subiram ainda na fila, e o botão de salvar tenta de novo só o que falta.
-      const saved = createdNow ? 'A pendência foi salva, mas uma foto não subiu. ' : updated ? 'As alterações foram salvas. ' : '';
+      const missing = queue.length === 1 ? 'a foto não subiu' : 'nem todas as fotos subiram';
+      const saved = createdNow ? `A pendência foi salva, mas ${missing}. ` : updated ? 'As alterações foram salvas. ' : '';
       setError(`${saved}${errorText(cause, 'Falha ao enviar a foto.')} Toque em “Tentar de novo” para reenviar o que falta.`);
       setUploadFailed(true);
       setProgress('');

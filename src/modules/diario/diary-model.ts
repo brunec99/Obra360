@@ -1,4 +1,5 @@
 import {
+  DAILY_EQUIPMENT_STATUS_LABEL,
   DAILY_LIMITS,
   DAILY_SHIFT_KEYS,
   DAILY_SHIFT_LABEL,
@@ -11,13 +12,19 @@ import {
   type DailyContent,
   type DailyCrew,
   type DailyDaySummary,
+  type DailyEquipment,
+  type DailyEvent,
+  type DailyLocal,
+  type DailyPhoto,
   type DailyPhotoView,
   type DailyPresenceSummary,
   type DailyPrevious,
   type DailyReport,
   type DailyReportCommand,
   type DailyReportResponse,
+  type DailyShift,
   type DailySupport,
+  type DailyTask,
 } from '@/domain/daily-report';
 import { addDays, cleanHeadcountName, formatDay, HEADCOUNT_LIMITS, headcountKey, weekdayName } from '@/domain/headcount';
 import { brasiliaTime, PRESENCE_SHIFTS, SHIFT_LABEL } from '@/domain/presence';
@@ -267,8 +274,19 @@ export type DiaryOperation =
       /* Até 04/12/2026 a operação levava também `crews` (a mão de obra). Uma fila antiga guardada no aparelho ainda
        * pode ter o campo: ele fica de fora do comando (`operationCommand`), e o servidor ignoraria de todo modo. */
     }
-  /** Uma foto: os arquivos ficam à parte no aparelho (por `photoId`) e o registro vira `add_photo` ao subir. */
-  | { kind: 'photo'; reportId: string; date: string; photoId: string; description: string; localId: string | null; showInReports: boolean }
+  /** Uma foto: os arquivos ficam à parte no aparelho (por `photoId`) e o registro vira `add_photo` ao subir.
+   * `uploaded` (22/12/2026): os dois arquivos já estão no servidor, no caminho deste `reportId`; falta só o
+   * registro, que espera a descrição. Operação guardada antes disso não tem o campo e sobe o arquivo como sempre. */
+  | {
+      kind: 'photo';
+      reportId: string;
+      date: string;
+      photoId: string;
+      description: string;
+      localId: string | null;
+      showInReports: boolean;
+      uploaded?: boolean;
+    }
   | { kind: 'command'; date: string; command: DiarySideCommand };
 
 export interface QueuedOperation {
@@ -282,6 +300,14 @@ export interface QueuedOperation {
   error?: string;
   /** A recusa foi um 409: outra pessoa gravou o diário antes. */
   conflict?: boolean;
+  /** No conflito (22/12/2026): o diário como este aparelho o tinha lido antes de a pessoa mexer, para "Trazer de
+   * volta o que escrevi" saber o que só ela mudou. Falta quando não se sabe (conflito marcado antes desta versão,
+   * ou o dia guardado já não era o da versão de base): aí nada volta sozinho, tudo é mostrado para ela decidir. */
+  conflictBase?: DailyContent;
+  /** No rascunho (23/12/2026): o que este aparelho já mandou desta operação sem ter visto a resposta. Se o sinal cai
+   * no meio, a gravação pode ter chegado ao servidor; com isto dá para reconhecer a própria gravação quando o
+   * servidor aparece numa versão mais nova, em vez de acusar "outra pessoa gravou antes" (ver `isOwnEarlierSave`). */
+  unconfirmed?: DailyContent[];
 }
 
 interface NewIds {
@@ -322,11 +348,15 @@ export function putSave(
   ids: NewIds,
 ): QueuedOperation[] {
   if (queue.some(queued => isSaveOf(queued, operation.reportId)))
-    return queue.map(queued =>
-      isSaveOf(queued, operation.reportId)
-        ? { id: queued.id, workId: queued.workId, createdAt: queued.createdAt, rev: queued.rev + 1, operation }
-        : queued,
-    );
+    return queue.map(queued => {
+      if (!isSaveOf(queued, operation.reportId)) return queued;
+      // O que foi mandado sem resposta só vale enquanto o rascunho se apoia na mesma versão (23/12/2026).
+      const unconfirmed =
+        queued.unconfirmed && queued.operation.kind === 'save' && queued.operation.baseVersion === operation.baseVersion
+          ? { unconfirmed: queued.unconfirmed }
+          : {};
+      return { id: queued.id, workId: queued.workId, createdAt: queued.createdAt, rev: queued.rev + 1, operation, ...unconfirmed };
+    });
   return [...queue, { id: ids.id, workId, createdAt: ids.now, rev: 0, operation }];
 }
 
@@ -420,7 +450,32 @@ export function removePhoto(
   return putCommand(withoutEdits, workId, date, { type: 'delete_photo', id: photoId }, ids);
 }
 
-/** Foto sem descrição espera no aparelho: o Sienge exige a descrição, e o servidor recusaria. */
+/** O local com que a foto nova nasce (22/12/2026): o da foto anterior, que é a última da lista. No canteiro as fotos
+ * saem em sequência do mesmo lugar, e escolher o local uma a uma era o que mais tomava tempo. A pessoa troca se
+ * quiser. Local que saiu do cadastro da obra não se herda (o servidor recusaria a foto). */
+export function inheritedPhotoLocal(
+  photos: readonly Pick<DailyPhoto, 'localId'>[],
+  locals: readonly Pick<DailyLocal, 'id'>[],
+): string | null {
+  const last = photos[photos.length - 1]?.localId ?? null;
+  return last !== null && locals.some(local => local.id === last) ? last : null;
+}
+
+/** As fotos sem local que ainda aceitam um: a que já foi ao Sienge não muda mais. */
+export const photosWithoutLocal = <T extends Pick<DailyPhoto, 'localId' | 'siengeStatus'>>(photos: readonly T[]): T[] =>
+  photos.filter(photo => photo.localId === null && photo.siengeStatus !== 'sent');
+
+/** "Aplicar este local às fotos sem local" (22/12/2026): o que mudar em cada foto. Só as sem local; a que já tem
+ * fica como a pessoa escolheu. Foto que ganha local entra marcada no Relatório Fotográfico, a regra de 14/12/2026. */
+export function applyLocalToPhotos<T extends Pick<DailyPhoto, 'description' | 'localId' | 'siengeStatus'>>(
+  photos: readonly T[],
+  localId: string,
+): { photo: T; fields: PhotoFields }[] {
+  return photosWithoutLocal(photos).map(photo => ({ photo, fields: { description: photo.description, localId, showInReports: true } }));
+}
+
+/** Foto sem descrição: o REGISTRO espera no aparelho (o Sienge exige a descrição, e o servidor recusaria). Desde
+ * 22/12/2026 o ARQUIVO não espera: sobe assim que há sinal (`uploadable`). */
 export const isHeldPhoto = (operation: DiaryOperation) => operation.kind === 'photo' && !operation.description.trim();
 /** Rascunho com turno incompleto também espera (ver `draftProblems`). */
 export const isHeldSave = (operation: DiaryOperation) => operation.kind === 'save' && draftProblems(operation.content).length > 0;
@@ -445,6 +500,43 @@ export function sendable(queue: readonly QueuedOperation[]): QueuedOperation[] {
   return out;
 }
 
+/** As fotos cujo ARQUIVO pode subir já, antes da descrição (22/12/2026): a foto tirada no canteiro fica segura no
+ * servidor sem esperar a pessoa digitar. Só as que `sendable` deixa de fora por falta de descrição: as outras sobem
+ * arquivo e registro juntos, como sempre. Ficam de fora a que tem recusa marcada, a que já subiu e a de um diário que
+ * ainda não existe no servidor (rascunho novo na fila: a rota do arquivo exige o diário gravado). */
+export function uploadable(queue: readonly QueuedOperation[]): QueuedOperation[] {
+  const missingReports = new Set<string>();
+  const out: QueuedOperation[] = [];
+  for (const queued of queue) {
+    const { operation } = queued;
+    if (operation.kind === 'save') {
+      if (operation.baseVersion === null) missingReports.add(operation.reportId);
+    } else if (
+      operation.kind === 'photo' &&
+      !queued.error &&
+      !operation.uploaded &&
+      isHeldPhoto(operation) &&
+      !missingReports.has(operation.reportId)
+    )
+      out.push(queued);
+  }
+  return out;
+}
+
+/** Marca (ou desmarca) que o arquivo da foto está no servidor. Não sobe `rev`: a pessoa não mudou nada, e uma
+ * resposta que estava no ar continua valendo. Só vale se a foto ainda é do mesmo diário (o caminho do arquivo leva o
+ * id do diário). Desmarcar é para quando o servidor diz que o arquivo não chegou: a próxima tentativa sobe de novo. */
+export function markUploaded(queue: readonly QueuedOperation[], id: string, reportId: string, uploaded: boolean): QueuedOperation[] {
+  return queue.map(queued => {
+    const { operation } = queued;
+    if (queued.id !== id || operation.kind !== 'photo' || operation.reportId !== reportId) return queued;
+    if ((operation.uploaded === true) === uploaded) return queued;
+    const { uploaded: _previous, ...rest } = operation;
+    void _previous;
+    return { ...queued, operation: uploaded ? { ...rest, uploaded: true } : rest };
+  });
+}
+
 /** Depois de um envio aceito. Se a operação não mudou no meio do caminho, sai da fila. Se mudou: o rascunho
  * fica, com a versão nova como base; a foto vira um `update_photo` com o que a pessoa digitou depois; o
  * comando fica para ir de novo. Foto tirada da fila enquanto subia ganha um `delete_photo`. */
@@ -463,8 +555,11 @@ export function settle(
   return queue.map(queued => {
     if (queued.id !== sent.id) return queued;
     const { operation } = queued;
-    if (operation.kind === 'save')
-      return { ...queued, operation: { ...operation, baseVersion: result.report?.version ?? operation.baseVersion } };
+    if (operation.kind === 'save') {
+      // O servidor respondeu: o que estava sem resposta deixa de importar.
+      const { unconfirmed: _answered, ...kept } = queued;
+      return { ...kept, operation: { ...operation, baseVersion: result.report?.version ?? operation.baseVersion } };
+    }
     if (operation.kind === 'photo') {
       const { photoId, description, localId, showInReports, date } = operation;
       return {
@@ -476,10 +571,19 @@ export function settle(
   });
 }
 
-/** Marca a recusa do servidor. Se a pessoa já reescreveu a operação, a recusa era da versão antiga e não fica. */
-export function markError(queue: readonly QueuedOperation[], sent: QueuedOperation, error: string, conflict = false): QueuedOperation[] {
+/** Marca a recusa do servidor. Se a pessoa já reescreveu a operação, a recusa era da versão antiga e não fica.
+ * No conflito, `conflictBase` guarda o diário como o aparelho o tinha lido (ver `conflictBaseOf`). */
+export function markError(
+  queue: readonly QueuedOperation[],
+  sent: QueuedOperation,
+  error: string,
+  conflict = false,
+  conflictBase: DailyContent | null = null,
+): QueuedOperation[] {
   return queue.map(queued =>
-    queued.id === sent.id && queued.rev === sent.rev ? { ...queued, error, ...(conflict ? { conflict } : {}) } : queued,
+    queued.id === sent.id && queued.rev === sent.rev
+      ? { ...queued, error, ...(conflict ? { conflict, ...(conflictBase ? { conflictBase } : {}) } : {}) }
+      : queued,
   );
 }
 
@@ -508,11 +612,14 @@ export function discardOperation(queue: readonly QueuedOperation[], id: string):
 export function resolveConflict(queue: readonly QueuedOperation[], reportId: string, serverReportId: string | null): QueuedOperation[] {
   return queue
     .filter(queued => !isSaveOf(queued, reportId))
-    .map(queued =>
-      serverReportId && queued.operation.kind === 'photo' && queued.operation.reportId === reportId
-        ? { ...queued, rev: queued.rev + 1, operation: { ...queued.operation, reportId: serverReportId } }
-        : queued,
-    );
+    .map(queued => {
+      const { operation } = queued;
+      if (!serverReportId || operation.kind !== 'photo' || operation.reportId !== reportId) return queued;
+      // Diário de outro id: o caminho do arquivo muda junto, então o que já tinha subido não vale para o novo.
+      const { uploaded, ...rest } = operation;
+      const kept = serverReportId === reportId && uploaded ? { uploaded } : {};
+      return { ...queued, rev: queued.rev + 1, operation: { ...rest, ...kept, reportId: serverReportId } };
+    });
 }
 
 /** Recusa do rascunho que significa "outra pessoa gravou antes". A gravação responde 409 quando perde a corrida
@@ -538,6 +645,342 @@ export function sameAsServer(operation: Extract<DiaryOperation, { kind: 'save' }
   return stable(cleanContent(operation.content)) === stable(dailyContentOf(report));
 }
 
+/** Quantos envios sem resposta o rascunho lembra. Cada um é o diário inteiro, e o que importa é o mais recente. */
+const UNCONFIRMED_KEPT = 3;
+
+/** Antes de mandar o rascunho: guarda o que vai ser mandado (23/12/2026). Se a resposta não chegar (o sinal caiu, o
+ * prazo estourou, a aba fechou), fica registrado que este conteúdo pode estar no servidor. Não sobe o `rev`: a
+ * operação é a mesma. */
+export function markUnconfirmed(queue: readonly QueuedOperation[], sent: QueuedOperation): QueuedOperation[] {
+  if (sent.operation.kind !== 'save') return [...queue];
+  const content = cleanContent(sent.operation.content);
+  const text = stable(content);
+  return queue.map(queued => {
+    if (queued.id !== sent.id || queued.operation.kind !== 'save') return queued;
+    const others = (queued.unconfirmed ?? []).filter(item => stable(item) !== text);
+    return { ...queued, unconfirmed: [...others, content].slice(-UNCONFIRMED_KEPT) };
+  });
+}
+
+/** O que está no servidor é, sem tirar nem pôr, algo que este aparelho mandou deste rascunho e não viu a resposta?
+ * Então a versão nova do servidor é a gravação da própria pessoa, e o que ela escreveu depois pode ir por cima: no
+ * servidor não há nada que ela não tivesse na tela. Qualquer diferença (outra pessoa mexeu) e a resposta é não. */
+export function isOwnEarlierSave(queued: QueuedOperation | undefined, report: DailyReport | null | undefined): boolean {
+  if (!queued?.unconfirmed || !report || queued.operation.kind !== 'save' || queued.operation.reportId !== report.id) return false;
+  const server = stable(dailyContentOf(report));
+  return queued.unconfirmed.some(item => stable(item) === server);
+}
+
+/** O rascunho passa a se apoiar na versão que o servidor tem, e o que vai ser mandado de novo (`sent`) fica como o
+ * único envio sem resposta. Não sobe o `rev`. Só para depois de `isOwnEarlierSave`. */
+export function rebaseSave(queue: readonly QueuedOperation[], sent: QueuedOperation, version: number): QueuedOperation[] {
+  if (sent.operation.kind !== 'save') return [...queue];
+  const content = cleanContent(sent.operation.content);
+  return queue.map(queued =>
+    queued.id === sent.id && queued.operation.kind === 'save'
+      ? { ...queued, operation: { ...queued.operation, baseVersion: version }, unconfirmed: [content] }
+      : queued,
+  );
+}
+
+/** A versão em que o rascunho se apoia quando a pessoa altera o dia (23/12/2026). Sem rascunho na fila, é a do dia
+ * guardado, como sempre. Com rascunho na fila apoiado em OUTRA versão, a do rascunho fica: o dia guardado andou por uma
+ * leitura do servidor, e o que a pessoa tem na tela ainda é o de antes. Até aqui a alteração seguinte passava a se
+ * apoiar na versão nova e gravava por cima do que a outra pessoa tinha feito, sem conflito; agora o servidor recusa e a
+ * tela oferece "Trazer de volta o que escrevi".
+ * A exceção evita o conflito falso: se o que está no servidor já é o que o rascunho da fila ia gravar, ou o que este
+ * aparelho já tinha mandado dele (a gravação chegou e a resposta se perdeu, ou a resposta acabou de chegar e a fila
+ * ainda não foi acertada), nada de ninguém se perde, e o rascunho passa para a versão nova. No caso comum (uma pessoa digitando com o envio no ar) as duas versões
+ * são iguais, ou `settle` acerta a base logo em seguida com a versão que o servidor devolveu. */
+export function draftBaseVersion(
+  queue: readonly QueuedOperation[],
+  workId: string,
+  reportId: string,
+  report: DailyReport | null | undefined,
+): number | null {
+  const dayVersion = report?.version ?? null;
+  const pending = queue.find(queued => queued.workId === workId && isSaveOf(queued, reportId));
+  if (!pending || pending.operation.kind !== 'save' || pending.operation.baseVersion === dayVersion) return dayVersion;
+  const own = sameAsServer(pending.operation, report ?? null) || isOwnEarlierSave(pending, report);
+  return own ? dayVersion : pending.operation.baseVersion;
+}
+
+/* ---------- conflito: trazer de volta o que a pessoa escreveu (22/12/2026) ---------- */
+
+/* Até 22/12/2026 o conflito (outra pessoa, ou outra aba, gravou o diário antes) só oferecia "Recarregar e descartar
+ * as minhas alterações": quem tinha digitado as observações do dia perdia tudo. Agora há "Trazer de volta o que
+ * escrevi". A regra, pura e testada em tests/diary-photo-conflict.test.ts:
+ * - compara ponto a ponto (cada turno, o pluviométrico, as observações, cada atividade, equipamento e ocorrência) o
+ *   que a pessoa tinha (`mine`), o que está gravado agora (`current`) e o diário como o aparelho o tinha lido antes de
+ *   ela mexer (`base`);
+ * - volta sozinho só o ponto que SÓ ela mudou (o gravado ainda é o da base): reaplicar não apaga nada de ninguém;
+ * - onde as duas pessoas mexeram, fica o que está gravado e o dela é mostrado ao lado, para ela decidir;
+ * - exclusão nunca volta sozinha, e sem a base nada volta sozinho: tudo é mostrado. */
+
+export interface ConflictItem {
+  /** `rainfall`, `notes`, `shift:<turno>`, `task:<id>`, `equipment:<id>` ou `event:<id>`. */
+  key: string;
+  /** "Observações", "Turno Manhã", "Atividade"... */
+  label: string;
+  /** O que a pessoa tinha, em texto para ler e copiar. Vazio quando ela tinha tirado (`kind` = `remove`). */
+  mine: string;
+  /** O que está no diário agora; vazio quando não há. */
+  current: string;
+  /** `remove`: a pessoa tinha excluído a linha, desligado o turno ou apagado o texto. */
+  kind: 'set' | 'remove';
+  /** Só a pessoa mexeu neste ponto: pode voltar sozinho. */
+  safe: boolean;
+  /** Não dá para trazer (a lista do diário já está no limite): o motivo. */
+  blocked?: string;
+  /** O diário com este ponto como a pessoa tinha. */
+  apply: (content: DailyContent) => DailyContent;
+  /** Só nas observações em que os dois escreveram: o texto gravado com o dela embaixo. */
+  join?: (content: DailyContent) => DailyContent;
+}
+
+const sameValue = (a: unknown, b: unknown) => (a === undefined || b === undefined ? a === b : stable(a) === stable(b));
+
+/** O que fazer com um ponto do diário, ou nulo quando não há o que mostrar. `blank` = a pessoa deixou o ponto vazio. */
+function conflictSlot(
+  mine: unknown,
+  current: unknown,
+  base: unknown,
+  baseKnown: boolean,
+  blank: boolean,
+): Pick<ConflictItem, 'kind' | 'safe'> | null {
+  if (sameValue(mine, current)) return null;
+  // Sem a base não dá para saber se o vazio é exclusão dela ou novidade da outra pessoa: não se propõe apagar no chute.
+  if (!baseKnown) return blank ? null : { kind: 'set', safe: false };
+  // Ela não mexeu neste ponto: a diferença é da outra pessoa, e fica.
+  if (sameValue(mine, base)) return null;
+  if (blank) return { kind: 'remove', safe: false };
+  return { kind: 'set', safe: sameValue(current, base) };
+}
+
+const decimalText = (value: number) => String(value).replace('.', ',');
+const shiftText = (shift: DailyShift | undefined) =>
+  shift ? `${shift.startTime || '--:--'} às ${shift.finishTime || '--:--'}, ${DAILY_WEATHER_LABEL[shift.weather]}` : '';
+const rainfallText = (value: number | null) => (value === null ? '' : `${decimalText(value)} mm`);
+const taskText = (task: DailyTask | undefined, locals: readonly DailyLocal[]) =>
+  task
+    ? [
+        task.description,
+        task.quantity === null ? '' : `${decimalText(task.quantity)}${task.unit ? ` ${task.unit}` : ''}`,
+        locals.find(local => local.id === task.localId)?.name ?? '',
+        task.notes,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
+const eventText = (event: DailyEvent | undefined) => (event ? [event.typeLabel, event.description].filter(Boolean).join(': ') : '');
+const equipmentText = (equipment: DailyEquipment | undefined) =>
+  equipment ? `${equipment.typeLabel} × ${equipment.quantity} (${DAILY_EQUIPMENT_STATUS_LABEL[equipment.status]})` : '';
+
+type ListKey = 'tasks' | 'equipments' | 'events';
+const LIST_OF: Record<ListKey, { prefix: string; label: string; many: string; limit: number }> = {
+  tasks: { prefix: 'task', label: 'Atividade', many: 'atividades', limit: DAILY_LIMITS.tasks },
+  equipments: { prefix: 'equipment', label: 'Equipamento', many: 'equipamentos', limit: DAILY_LIMITS.equipments },
+  events: { prefix: 'event', label: 'Ocorrência', many: 'ocorrências', limit: DAILY_LIMITS.events },
+};
+
+function listConflicts<K extends ListKey>(
+  list: K,
+  mine: DailyContent,
+  current: DailyContent,
+  base: DailyContent | null,
+  text: (item: DailyContent[K][number] | undefined) => string,
+): ConflictItem[] {
+  type Item = DailyContent[K][number];
+  const { prefix, label, many, limit } = LIST_OF[list];
+  const byId = (content: DailyContent | null) =>
+    new Map<string, Item>((content?.[list] ?? []).map(item => [item.id, item] as [string, Item]));
+  const [mineById, currentById, baseById] = [byId(mine), byId(current), byId(base)];
+  // Na ordem em que a pessoa tinha; depois, as que ela tinha excluído.
+  const ids = [...new Set([...mineById.keys(), ...currentById.keys()])];
+  const out: ConflictItem[] = [];
+  for (const id of ids) {
+    const [own, now] = [mineById.get(id), currentById.get(id)];
+    const slot = conflictSlot(own, now, baseById.get(id), base !== null, own === undefined);
+    if (!slot) continue;
+    const rows = (content: DailyContent) => content[list] as Item[];
+    const full = (content: DailyContent) =>
+      own !== undefined && !rows(content).some(item => item.id === id) && rows(content).length >= limit;
+    // A mesma atividade do curto prazo trazida pelas duas pessoas (ids diferentes): não entra sozinha, para não dobrar.
+    const twin =
+      list === 'tasks' &&
+      own !== undefined &&
+      now === undefined &&
+      (own as DailyTask).commitmentId !== null &&
+      current.tasks.some(task => task.commitmentId === (own as DailyTask).commitmentId);
+    out.push({
+      key: `${prefix}:${id}`,
+      label,
+      mine: text(own),
+      current: text(now),
+      ...slot,
+      safe: slot.safe && !twin,
+      ...(full(current) && { blocked: `O diário já tem ${limit} ${many}, que é o limite.` }),
+      apply: content => {
+        if (own === undefined) return { ...content, [list]: rows(content).filter(item => item.id !== id) };
+        // Lista no limite: nada muda (o comando cortaria a linha em silêncio), e o ponto continua mostrado.
+        if (full(content)) return content;
+        const exists = rows(content).some(item => item.id === id);
+        return { ...content, [list]: exists ? rows(content).map(item => (item.id === id ? own : item)) : [...rows(content), own] };
+      },
+    });
+  }
+  return out;
+}
+
+/** As diferenças entre o que a pessoa tinha (`mine`) e o diário de agora (`current`) que são dela, na ordem da tela.
+ * `base` nulo = não se sabe o que ela tinha lido. Linha em branco (ainda sem descrição) não conta. */
+export function conflictDiff(
+  mineRaw: DailyContent,
+  currentRaw: DailyContent,
+  baseRaw: DailyContent | null,
+  locals: readonly DailyLocal[] = [],
+): ConflictItem[] {
+  const mine = cleanContent(mineRaw);
+  const current = cleanContent(currentRaw);
+  const base = baseRaw ? cleanContent(baseRaw) : null;
+  const known = base !== null;
+  const out: ConflictItem[] = [];
+
+  for (const key of DAILY_SHIFT_KEYS) {
+    const of = (content: DailyContent | null) => content?.shifts.find(shift => shift.key === key);
+    const own = of(mine);
+    const slot = conflictSlot(own, of(current), of(base), known, own === undefined);
+    if (slot)
+      out.push({
+        key: `shift:${key}`,
+        label: `Turno ${DAILY_SHIFT_LABEL[key]}`,
+        mine: shiftText(own),
+        current: shiftText(of(current)),
+        ...slot,
+        apply: content => ({ ...content, shifts: [...content.shifts.filter(shift => shift.key !== key), ...(own ? [own] : [])] }),
+      });
+  }
+
+  const rainfall = conflictSlot(mine.rainfall, current.rainfall, base?.rainfall, known, mine.rainfall === null);
+  if (rainfall)
+    out.push({
+      key: 'rainfall',
+      label: 'Índice pluviométrico',
+      mine: rainfallText(mine.rainfall),
+      current: rainfallText(current.rainfall),
+      ...rainfall,
+      apply: content => ({ ...content, rainfall: mine.rainfall }),
+    });
+
+  out.push(
+    ...listConflicts('tasks', mine, current, base, item => taskText(item, locals)),
+    ...listConflicts('equipments', mine, current, base, equipmentText),
+    ...listConflicts('events', mine, current, base, eventText),
+  );
+
+  const notes = conflictSlot(mine.notes, current.notes, base?.notes, known, mine.notes === '');
+  if (notes) {
+    const joined = `${current.notes}\n${mine.notes}`;
+    const canJoin = notes.kind === 'set' && !notes.safe && current.notes !== '' && joined.length <= DAILY_LIMITS.notes;
+    out.push({
+      key: 'notes',
+      label: 'Observações',
+      mine: mine.notes,
+      current: current.notes,
+      ...notes,
+      apply: content => ({ ...content, notes: mine.notes }),
+      ...(canJoin && { join: (content: DailyContent) => ({ ...content, notes: joined }) }),
+    });
+  }
+  return out;
+}
+
+export interface ConflictMerge {
+  /** O diário gravado com o que voltou sozinho por cima. */
+  content: DailyContent;
+  applied: ConflictItem[];
+  /** O que fica para a pessoa decidir. */
+  pending: ConflictItem[];
+}
+
+/** "Trazer de volta o que escrevi": sobre o diário gravado (`theirs`), reaplica só o que apenas a pessoa mudou. O resto
+ * fica em `pending`, sem tocar no que a outra pessoa gravou. `locked` (diário já enviado ao Sienge, ou perfil que não
+ * grava): nada é reaplicado, e tudo fica para consulta. */
+export function mergeConflict(
+  base: DailyContent | null,
+  mine: DailyContent,
+  theirs: DailyContent,
+  locals: readonly DailyLocal[] = [],
+  locked = false,
+): ConflictMerge {
+  let content = theirs;
+  const applied: ConflictItem[] = [];
+  const pending: ConflictItem[] = [];
+  for (const item of conflictDiff(mine, theirs, base, locals)) {
+    const next = !locked && item.safe ? item.apply(content) : content;
+    // `apply` devolve o mesmo objeto quando a lista está no limite: o ponto não entrou e fica mostrado.
+    if (next === content) pending.push(item);
+    else {
+      content = next;
+      applied.push(item);
+    }
+  }
+  return { content, applied, pending };
+}
+
+/** "Turno Manhã, 2 atividades e Observações": o resumo do que voltou, para o aviso. */
+export function conflictSummary(items: readonly Pick<ConflictItem, 'key' | 'label'>[]): string {
+  const parts: string[] = [];
+  const lists = new Map<string, number>();
+  for (const item of items) {
+    const prefix = item.key.split(':')[0];
+    const list = Object.values(LIST_OF).find(entry => entry.prefix === prefix);
+    if (!list) parts.push(item.label);
+    else {
+      if (!lists.has(prefix)) parts.push(prefix);
+      lists.set(prefix, (lists.get(prefix) ?? 0) + 1);
+    }
+  }
+  return joinNames(
+    parts.map(part => {
+      const list = Object.values(LIST_OF).find(entry => entry.prefix === part);
+      const count = lists.get(part) ?? 0;
+      return list ? `${count} ${count === 1 ? list.label.toLowerCase() : list.many}` : part;
+    }),
+  );
+}
+
+/** O diário como o aparelho o tinha lido quando a pessoa mexeu: a base da comparação do conflito. Lido ANTES de
+ * recarregar o dia. Nulo quando o dia guardado não é o da versão em que o rascunho se apoia (aí não se sabe). Para o
+ * diário que ainda não existia (`baseVersion` nulo), a base é o formulário em branco que a tela mostrou. */
+export function conflictBaseOf(
+  day: Pick<DiaryDay, 'report' | 'previous'> | null | undefined,
+  operation: Extract<DiaryOperation, { kind: 'save' }>,
+): DailyContent | null {
+  if (!day) return null;
+  if (operation.baseVersion === null) return day.report === null ? emptyDailyContent(day.previous?.shiftTimes) : null;
+  const { report } = day;
+  return report && report.id === operation.reportId && report.version === operation.baseVersion ? dailyContentOf(report) : null;
+}
+
+/** A versão da pessoa guardada depois de "Trazer de volta o que escrevi", enquanto houver ponto esperando a decisão
+ * dela. Fica no aparelho (IndexedDB), fora da fila: nada daqui sobe sozinho. */
+export interface RecoveredDraft {
+  id: string;
+  workId: string;
+  date: string;
+  mine: DailyContent;
+  base: DailyContent | null;
+  /** `ConflictItem.key` dos pontos que ainda esperam a decisão. */
+  pending: string[];
+  savedAt: string;
+}
+
+/** Os pontos de uma versão guardada que ainda diferem do formulário e esperam a decisão. O que a pessoa já resolveu
+ * (ou redigitou igual) sai sozinho. */
+export const recoveredItems = (draft: RecoveredDraft, current: DailyContent, locals: readonly DailyLocal[] = []): ConflictItem[] =>
+  conflictDiff(draft.mine, current, draft.base, locals).filter(item => draft.pending.includes(item.key));
+
 /* ---------- o servidor com a fila por cima ---------- */
 
 export interface DiaryPhoto extends DailyPhotoView {
@@ -545,6 +988,8 @@ export interface DiaryPhoto extends DailyPhotoView {
   local: boolean;
   /** No aparelho, esperando a descrição. */
   held: boolean;
+  /** Ainda sem registro, mas o arquivo já está no servidor (22/12/2026). */
+  uploaded?: boolean;
   /** Recusa do servidor ao subir ou alterar esta foto, e a operação que a carrega. */
   queueError?: string;
   queueId?: string;
@@ -683,6 +1128,7 @@ export function localDay(day: DiaryDay, queue: readonly QueuedOperation[], fresh
           thumbUrl: null,
           local: true,
           held: isHeldPhoto(operation),
+          uploaded: operation.uploaded === true,
           queueError: queued.error,
           queueId: queued.id,
         },

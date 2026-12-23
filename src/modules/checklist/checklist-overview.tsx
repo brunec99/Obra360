@@ -44,7 +44,7 @@ import {
   type ChecklistModel,
   type ChecklistRun,
 } from '@/domain/equipment-checklist';
-import { usePlanning } from '@/modules/planejamento/planning-provider';
+import { usePlanningBase } from '@/modules/planejamento/planning-provider';
 import { Callout, Empty, LoadState, Missing, StatCard } from '@/modules/planejamento/ui';
 import { TabHeader } from '@/modules/layout/tab-header';
 import { useToast } from '@/modules/layout/toast';
@@ -875,7 +875,9 @@ function ChecklistPage({ workId }: { workId: string }) {
   const searchParams = useSearchParams();
   const linkedEquipment = searchParams.get('preencher');
   const linkedModel = searchParams.get('checklist');
-  const context = usePlanning();
+  // Do planejamento a tela só lê a obra e os usuários (perfil e nome de quem inspecionou): abre pela base, sem
+  // esperar a carga completa (22/12/2026). Os checklists têm leitura própria (`useChecklist`).
+  const context = usePlanningBase();
   const { state, reload, execute: send } = useChecklist(workId);
   const { toast } = useToast();
   const confirm = useConfirm();

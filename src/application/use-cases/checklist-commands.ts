@@ -3,6 +3,7 @@ import {
   CHECKLIST_FREQUENCIES,
   CHECKLIST_LIMITS,
   CHECKLIST_RESEND_MS,
+  CHECKLIST_SUBMISSION_ID,
   checklistKey,
   checklistPhotoPath,
   checklistSignaturePath,
@@ -60,6 +61,9 @@ export interface ChecklistContext {
   /** O comando veio do link do operador (sem login): só inspeção nova, de hoje, do que está pendente no
    * período, com nome e assinatura. */
   viaLink?: boolean;
+  /** O id da inspeção NOVA, quando quem chama já o decidiu: o envio pelo QR com id de preenchimento
+   * (`operatorRunId`), para o reenvio do mesmo preenchimento cair na mesma linha. Sem ele, sai de `newId`. */
+  runId?: string;
 }
 
 /** Onde o comando atua: na lista única de modelos, direto numa obra, ou num registro cuja obra a rota descobre. */
@@ -221,6 +225,10 @@ export function parseOperatorRun(body: unknown): OperatorRunInput {
   if (!isRecord(body)) return fail('Envio inválido.');
   const parsed = parseChecklistCommand({ ...body, type: 'save_run', id: undefined, workId: '', equipmentId: '', doneOn: '' });
   if (parsed.type !== 'save_run') return fail('Envio inválido.');
+  // O id do preenchimento (22/12/2026) é opcional: a tela aberta antes desta versão não manda. Fora do formato, o
+  // envio é recusado inteiro, em vez de seguir sem a proteção contra o envio dobrado.
+  const submissionId = optionalText(body.submissionId, 'submissionId');
+  if (submissionId !== undefined && !CHECKLIST_SUBMISSION_ID.test(submissionId)) return fail('Envio inválido.');
   return {
     modelId: parsed.modelId,
     ...(parsed.location !== undefined ? { location: parsed.location } : {}),
@@ -230,6 +238,7 @@ export function parseOperatorRun(body: unknown): OperatorRunInput {
     operatorCompany: text(body.operatorCompany, 'operatorCompany'),
     signature: text(body.signature, 'signature'),
     ...(parsed.photos ? { photos: parsed.photos } : {}),
+    ...(submissionId ? { submissionId } : {}),
   };
 }
 
@@ -571,7 +580,7 @@ export function planChecklistCommand(
       const note = cleanChecklistText(command.note ?? '');
       if (note.length > CHECKLIST_LIMITS.note) fail(`Observação: até ${CHECKLIST_LIMITS.note} caracteres.`);
 
-      const runId = current?.id ?? ctx.newId();
+      const runId = current?.id ?? ctx.runId ?? ctx.newId();
       const operatorName = command.operatorName === undefined ? (current?.operatorName ?? '') : cleanChecklistText(command.operatorName);
       if (operatorName.length > CHECKLIST_LIMITS.operator)
         fail(`Responsável pelo preenchimento: até ${CHECKLIST_LIMITS.operator} caracteres.`);
@@ -679,10 +688,93 @@ export function planOperatorRun(
   equipment: Pick<ChecklistEquipment, 'id' | 'workId'>,
 ): ChecklistMutation {
   const today = ctx.today ?? ctx.now.slice(0, 10);
+  // O id do preenchimento não faz parte da inspeção: só serve para reconhecer o reenvio (`findOperatorResend`).
+  const { submissionId, ...run } = input;
+  void submissionId;
   return planChecklistCommand(
     data,
-    { type: 'save_run', workId: equipment.workId, equipmentId: equipment.id, doneOn: today, ...input },
+    { type: 'save_run', workId: equipment.workId, equipmentId: equipment.id, doneOn: today, ...run },
     { ...ctx, viaLink: true },
     equipment.workId,
+  );
+}
+
+// ─── Reenvio do mesmo preenchimento pelo QR (22/12/2026) ────────────────────────────────────────────────
+// O operador toca em "Enviar", a inspeção é gravada e a resposta não chega (o sinal caiu no meio). Ele envia de
+// novo. Até aqui o segundo envio batia no freio de 60 s e aparecia como ERRO, com a inspeção já gravada; passado
+// um minuto, gravava outra inspeção igual e outro aviso ao TST. Agora o mesmo preenchimento é reconhecido e a
+// resposta é a de sucesso, sem gravar de novo. "O mesmo" é só o que dá para demonstrar:
+//   1. com id de preenchimento: o id da inspeção sai do equipamento, do id e do CONTEÚDO (`operatorRunId`), então
+//      o reenvio idêntico cai na mesma linha, a qualquer hora; mudou uma resposta, é outro preenchimento;
+//   2. sem id (tela aberta antes desta versão): conteúdo igual ao de uma inspeção do mesmo checklist gravada pelo
+//      QR há menos de `CHECKLIST_RESEND_MS`.
+// O que não for o mesmo segue as regras de sempre, inclusive o freio de 60 s para o mesmo nome.
+
+/** O que foi preenchido, em forma única, para comparar dois envios: checklist, local, cada resposta com a
+ * observação, a observação geral, nome, empresa e os ids das fotos. Textos limpos como o planejador os grava. A
+ * assinatura fica de fora: assinar de novo depois de recarregar a página não faz outro preenchimento. */
+export function operatorRunContent(input: OperatorRunInput): string {
+  return JSON.stringify([
+    input.modelId,
+    cleanChecklistText(input.location ?? ''),
+    input.answers
+      .map(answer => [answer.itemId, answer.answer, cleanChecklistText(answer.note ?? '')])
+      .sort((a, b) => a[0].localeCompare(b[0])),
+    cleanChecklistText(input.note ?? ''),
+    cleanChecklistText(input.operatorName),
+    cleanChecklistText(input.operatorCompany),
+    (input.photos ?? []).map(photo => photo.id),
+  ]);
+}
+
+/** O id da inspeção de um envio pelo QR que traz id de preenchimento: o resumo (`digest`, hexadecimal de 32
+ * caracteres ou mais; a rota usa SHA-256) do equipamento, do id do preenchimento e do conteúdo, no desenho dos
+ * outros ids. O equipamento vem do servidor (o segredo do QR), então quem envia não escolhe a linha: só repete a
+ * que é dele. Sem id de preenchimento devolve `undefined`, e a inspeção nasce com id sorteado, como antes. */
+export function operatorRunId(equipmentId: string, input: OperatorRunInput, digest: (text: string) => string): string | undefined {
+  if (!input.submissionId) return undefined;
+  const hex = digest(JSON.stringify([equipmentId, input.submissionId, operatorRunContent(input)]));
+  if (!/^[0-9a-f]{32,}$/.test(hex)) throw new Error('Resumo inválido para o id da inspeção.');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** A inspeção já gravada que é ESTE mesmo preenchimento, ou `undefined`. `ctx.runId` é o de `operatorRunId`
+ * quando o envio traz id de preenchimento; aí só vale a linha com esse id. Só olha inspeções deste equipamento
+ * vindas do QR. */
+export function findOperatorResend(
+  data: Pick<ChecklistData, 'models' | 'runs'>,
+  input: OperatorRunInput,
+  ctx: Pick<ChecklistContext, 'now' | 'runId'>,
+  equipment: Pick<ChecklistEquipment, 'id'>,
+): ChecklistRun | undefined {
+  const mine = data.runs.filter(
+    run => run.source === 'link' && run.equipmentId === equipment.id && run.modelId === input.modelId && !isSkippedRun(run),
+  );
+  if (input.submissionId) return ctx.runId ? mine.find(run => run.id === ctx.runId) : undefined;
+  const model = data.models.find(m => m.id === input.modelId);
+  if (!model) return undefined;
+  // O que o planejador gravaria deste envio, campo a campo.
+  const location = model.asksLocation ? cleanChecklistText(input.location ?? '') : '';
+  const note = cleanChecklistText(input.note ?? '');
+  const operatorName = cleanChecklistText(input.operatorName);
+  const operatorCompany = cleanChecklistText(input.operatorCompany);
+  const photoIds = (input.photos ?? []).map(photo => photo.id);
+  const given = new Map(input.answers.map(answer => [answer.itemId, answer]));
+  const now = Date.parse(ctx.now);
+  return mine.find(
+    run =>
+      Math.abs(now - Date.parse(run.createdAt)) < CHECKLIST_RESEND_MS &&
+      run.location === location &&
+      run.note === note &&
+      run.operatorName === operatorName &&
+      run.operatorCompany === operatorCompany &&
+      run.photos.length === photoIds.length &&
+      run.photos.every((photo, at) => photo.id === photoIds[at]) &&
+      given.size === input.answers.length &&
+      run.answers.length === given.size &&
+      run.answers.every(answer => {
+        const sent = given.get(answer.itemId);
+        return !!sent && sent.answer === answer.answer && cleanChecklistText(sent.note ?? '') === answer.note;
+      }),
   );
 }

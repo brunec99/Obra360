@@ -141,18 +141,52 @@ test('Regra 7: linha não marcada vale só para ela; marcada, com outras marcada
 const selection = (over: Partial<SelectionMenuState> = {}): SelectionMenuState => ({
   count: 3,
   deletable: 3,
+  carriable: 3,
+  carryWeek: 13,
   busy: false,
   allYes: false,
   allNo: false,
   yesWrites: true,
   ...over,
 });
-const SELECTION_ACTIONS = { markYes: noop, markNo: noop, clearSelection: noop, remove: noop };
+const SELECTION_ACTIONS = { markYes: noop, markNo: noop, carry: noop, clearSelection: noop, remove: noop };
 
 test('Marcadas: o caminho da barra, sem "Limpar" (a barra não limpa em lote)', () => {
   const spec = selectionMenu(selection(), SELECTION_ACTIONS);
   assert.equal(spec.title, '3 linhas marcadas');
-  assert.deepEqual(labels(spec), ['Apontar Sim nas 3', 'Apontar Não nas 3 e escolher a causa', '—', 'Desmarcar', '—', 'Excluir 3 linhas']);
+  assert.deepEqual(labels(spec), [
+    'Apontar Sim nas 3',
+    'Apontar Não nas 3 e escolher a causa',
+    '—',
+    'Levar 3 para a semana 13',
+    '—',
+    'Desmarcar',
+    '—',
+    'Excluir 3 linhas',
+  ]);
+});
+
+test('Marcadas: "Levar N" como o botão da barra, com o destino; chama o lote e some sem nada a levar', () => {
+  // Alguma marcada fica de fora (já levada, sem o Não gravado, semana seguinte encerrada): "N de M", como na barra.
+  assert.ok(labels(selectionMenu(selection({ carriable: 2 }), SELECTION_ACTIONS)).includes('Levar 2 de 3 para a semana 13'));
+  // Com as Semanas vizinhas a seleção atravessa semanas: cada linha vai para a seguinte à dela.
+  assert.ok(
+    labels(selectionMenu(selection({ carryWeek: undefined }), SELECTION_ACTIONS)).includes('Levar 3 para a semana seguinte de cada uma'),
+  );
+  // Sem nada a levar entre as marcadas, o item não aparece (como o botão), e não sobra separador dobrado.
+  assert.deepEqual(labels(selectionMenu(selection({ carriable: 0 }), SELECTION_ACTIONS)), [
+    'Apontar Sim nas 3',
+    'Apontar Não nas 3 e escolher a causa',
+    '—',
+    'Desmarcar',
+    '—',
+    'Excluir 3 linhas',
+  ]);
+  let carried = 0;
+  const spec = selectionMenu(selection(), { ...SELECTION_ACTIONS, carry: () => void carried++ });
+  item(spec, 'Levar 3 para a semana 13')?.onSelect?.();
+  assert.equal(carried, 1);
+  assert.equal(item(selectionMenu(selection({ busy: true }), SELECTION_ACTIONS), 'Levar 3 para a semana 13')?.disabled, true);
 });
 
 test('Marcadas: excluir conta só as editáveis e some sem nenhuma; gravando, tudo travado', () => {

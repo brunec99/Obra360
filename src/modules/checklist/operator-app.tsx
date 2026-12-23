@@ -1,14 +1,24 @@
 'use client';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, CheckCheck, CircleCheck, RefreshCw, TriangleAlert } from 'lucide-react';
 import {
   CHECKLIST_LIMITS,
   FREQUENCY_DONE,
   FREQUENCY_LABEL,
   SKIP_PERIOD,
+  CHECKLIST_DRAFT_PREFIX,
   awaitsRun,
+  checklistDraftHasContent,
+  checklistDraftKey,
+  checklistDraftPhotosKey,
+  checklistDraftPhotosToKeep,
+  isStaleChecklistDraft,
+  parseChecklistDraft,
+  parseChecklistDraftPhotos,
   pendingText,
   formatChecklistDay,
+  serializeChecklistDraftPhotos,
+  type OperatorChecklistDraft,
   type OperatorChecklistDue,
   type OperatorChecklistView,
 } from '@/domain/equipment-checklist';
@@ -20,7 +30,13 @@ import { PhotoPicker, SignaturePad, type PhotoDraft } from './run-fields';
  * fotos, observação, nome, empresa e assinatura); e a confirmação. O operador registra a inspeção de hoje, e o
  * checklist já feito aceita outra ("Preencher de novo": o equipamento usado por mais de uma pessoa no dia,
  * 20/11/2026); corrigir e apagar ficam com TST e admin, na tela logada. O nome e a empresa ficam guardados no
- * aparelho para o dia seguinte. */
+ * aparelho para o dia seguinte.
+ *
+ * Desde 22/12/2026 o que está sendo preenchido também fica no aparelho (`localStorage`) até o envio confirmar: o
+ * celular recarrega a página com facilidade (a câmera tira o navegador da memória, o sinal cai) e as respostas iam
+ * embora. Ao recarregar, a tela volta ao formulário com tudo no lugar, menos a assinatura, que é o ato de quem
+ * envia e é feita de novo. Cada preenchimento leva um id gerado aqui, guardado com o rascunho: o reenvio do mesmo
+ * preenchimento é reconhecido pelo servidor e não grava duas inspeções. */
 
 type Ready = Extract<OperatorChecklistView, { available: true }>;
 type State =
@@ -53,6 +69,64 @@ const remembered = (key: string) => () => {
 const savedName = remembered(NAME_KEY);
 const savedCompany = remembered(COMPANY_KEY);
 
+// O `localStorage` pode não existir (aba anônima em celular antigo) ou estar cheio: nada aqui lança. Sem ele a tela
+// funciona como antes, só não guarda o rascunho.
+function readStored(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function writeStored(key: string, value: string): boolean {
+  try {
+    window.localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function removeStored(key: string) {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // sem armazenamento: não há o que apagar
+  }
+}
+const readDraft = (token: string, due: OperatorChecklistDue, today: string) =>
+  parseChecklistDraft(readStored(checklistDraftKey(token, due.modelId)), { day: today, modelId: due.modelId, items: due.items });
+function clearDraft(token: string, modelId: string) {
+  removeStored(checklistDraftKey(token, modelId));
+  removeStored(checklistDraftPhotosKey(token, modelId));
+}
+/** Apaga os rascunhos de outros dias (de qualquer equipamento), para o aparelho não acumular respostas e fotos. */
+function sweepDrafts(today: string) {
+  try {
+    const keys: string[] = [];
+    for (let at = 0; at < window.localStorage.length; at += 1) {
+      const key = window.localStorage.key(at);
+      if (key?.startsWith(CHECKLIST_DRAFT_PREFIX)) keys.push(key);
+    }
+    for (const key of keys) if (isStaleChecklistDraft(window.localStorage.getItem(key), today)) window.localStorage.removeItem(key);
+  } catch {
+    // sem armazenamento
+  }
+}
+/** Os checklists deste equipamento com preenchimento começado hoje neste aparelho. */
+const draftedModels = (token: string, view: Ready): string[] =>
+  view.dues
+    .filter(due => {
+      const draft = readDraft(token, due, view.today);
+      return !!draft && checklistDraftHasContent(draft);
+    })
+    .map(due => due.modelId);
+/** O id do preenchimento. `randomUUID` só existe em página segura (https), que é o caso do sistema; o resto é para
+ * o navegador antigo. */
+function newSubmissionId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 const CLOSED = {
   not_found: { title: 'Link inválido', body: 'Este QR não vale mais. Peça ao técnico de segurança a etiqueta nova do equipamento.' },
   inactive: { title: 'Equipamento desativado', body: 'Este equipamento foi retirado do checklist. Procure o técnico de segurança.' },
@@ -76,7 +150,7 @@ function Shell({ eyebrow, title, children }: { eyebrow: string; title: string; c
   );
 }
 
-function DueCard({ due, onFill }: { due: OperatorChecklistDue; onFill: () => void }) {
+function DueCard({ due, drafted, onFill }: { due: OperatorChecklistDue; drafted: boolean; onFill: () => void }) {
   // "Não se aplica" (marcado pelo TST) também espera a inspeção: quem for usar o equipamento preenche.
   const pending = awaitsRun(due.status);
   const tone =
@@ -116,10 +190,11 @@ function DueCard({ due, onFill }: { due: OperatorChecklistDue; onFill: () => voi
               : 'Informe o nº do equipamento ou o pavimento ao preencher.'}
           </p>
         )}
+        {drafted && (pending || due.canRepeat) && <p className="text-xs font-semibold">Preenchimento começado neste aparelho.</p>}
       </div>
       {(pending || due.canRepeat) && (
-        <button type="button" className={pending ? 'button shrink-0' : 'button-ghost shrink-0 bg-white'} onClick={onFill}>
-          {pending ? 'Preencher' : 'Preencher de novo'}
+        <button type="button" className={pending || drafted ? 'button shrink-0' : 'button-ghost shrink-0 bg-white'} onClick={onFill}>
+          {drafted ? 'Continuar' : pending ? 'Preencher' : 'Preencher de novo'}
         </button>
       )}
     </li>
@@ -128,24 +203,103 @@ function DueCard({ due, onFill }: { due: OperatorChecklistDue; onFill: () => voi
 
 function FillForm({
   token,
+  today,
   due,
   onBack,
   onSaved,
+  onDiscard,
 }: {
   token: string;
+  /** O dia de hoje para o servidor: o rascunho vale só para ele. */
+  today: string;
   due: OperatorChecklistDue;
   onBack: () => void;
   onSaved: (view: OperatorChecklistView, saved: Saved) => void;
+  /** Apaga o rascunho e abre o formulário em branco. */
+  onDiscard: () => void;
 }) {
-  const [answers, setAnswers] = useState<AnswerDraft>({});
-  const [photos, setPhotos] = useState<PhotoDraft[]>([]);
-  const [note, setNote] = useState('');
-  const [location, setLocation] = useState('');
-  const [name, setName] = useState(savedName);
-  const [company, setCompany] = useState(savedCompany);
+  const draftKey = checklistDraftKey(token, due.modelId);
+  const photosKey = checklistDraftPhotosKey(token, due.modelId);
+  // O rascunho deste checklist, lido uma vez ao abrir o formulário (a tela só chega aqui no navegador, depois da
+  // carga, então ler o `localStorage` no estado inicial não descasa com o servidor).
+  const [restored] = useState(() => {
+    const draft = readDraft(token, due, today);
+    return draft ? { draft, photos: parseChecklistDraftPhotos(readStored(photosKey), today) } : null;
+  });
+  const [submissionId] = useState(() => restored?.draft.submissionId ?? newSubmissionId());
+  const [answers, setAnswers] = useState<AnswerDraft>(() => restored?.draft.answers ?? {});
+  const [photos, setPhotos] = useState<PhotoDraft[]>(() => restored?.photos ?? []);
+  const [note, setNote] = useState(() => restored?.draft.note ?? '');
+  const [location, setLocation] = useState(() => restored?.draft.location ?? '');
+  const [name, setName] = useState(() => restored?.draft.operatorName || savedName());
+  const [company, setCompany] = useState(() => restored?.draft.operatorCompany || savedCompany());
   const [signature, setSignature] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /** O aparelho está guardando o rascunho? `null` enquanto nada foi escrito. */
+  const [kept, setKept] = useState<boolean | null>(null);
+  const cameBack = !!restored && checklistDraftHasContent(restored.draft);
+  const lostPhotos = restored ? Math.max(0, restored.draft.photoCount - restored.photos.length) : 0;
+  const photosFit = checklistDraftPhotosToKeep(photos).length === photos.length;
+
+  // Depois do envio confirmado o rascunho sai e nada mais é escrito (nem pelo aviso de página escondida).
+  const sent = useRef(false);
+  const draft = useMemo<OperatorChecklistDraft>(
+    () => ({
+      v: 1,
+      day: today,
+      modelId: due.modelId,
+      submissionId,
+      open: true,
+      // Só os itens com algo marcado ou escrito: é o que conta como conteúdo do rascunho.
+      answers: Object.fromEntries(Object.entries(answers).filter(([, entry]) => entry.answer || entry.note)),
+      note,
+      location,
+      operatorName: name,
+      operatorCompany: company,
+      photoCount: photos.length,
+    }),
+    [today, due.modelId, submissionId, answers, note, location, name, company, photos.length],
+  );
+  const storeDraft = useCallback(
+    (next: OperatorChecklistDraft) => {
+      if (sent.current) return;
+      // Formulário ainda em branco não deixa rascunho: só o nome e a empresa não valem a volta.
+      if (!checklistDraftHasContent(next)) return removeStored(draftKey);
+      const value = JSON.stringify(next);
+      if (writeStored(draftKey, value)) return setKept(true);
+      // Armazenamento cheio: as respostas valem mais que as fotos deste rascunho. Saem as fotos e tenta de novo.
+      removeStored(photosKey);
+      setKept(writeStored(draftKey, value));
+    },
+    [draftKey, photosKey],
+  );
+  // Grava logo depois de cada alteração (com um respiro, para não escrever a cada letra) e na hora em que a página
+  // é escondida: é quando o celular abre a câmera ou troca de aplicativo, e pode não devolver a página inteira.
+  useEffect(() => {
+    const write = () => storeDraft(draft);
+    const timer = window.setTimeout(write, 400);
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') write();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', write);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', write);
+    };
+  }, [draft, storeDraft]);
+  // As fotos vão em chave própria e só quando mudam. As que não cabem com folga ficam de fora, e se o aparelho
+  // recusar a gravação (armazenamento cheio) a chave sai: ao voltar, a tela avisa que é preciso tirar de novo.
+  const storedPhotos = useRef<PhotoDraft[] | undefined>(restored?.photos);
+  useEffect(() => {
+    if (sent.current || storedPhotos.current === photos) return;
+    storedPhotos.current = photos;
+    const keep = checklistDraftPhotosToKeep(photos);
+    if (!keep.length || !writeStored(photosKey, serializeChecklistDraftPhotos(today, keep))) removeStored(photosKey);
+  }, [photos, photosKey, today]);
+
   const missing = due.items.filter(item => !answers[item.id]?.answer).length;
   const fullName = name.trim().split(/\s+/).length >= 2;
   const otherBlock =
@@ -172,6 +326,8 @@ function FillForm({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          // O mesmo id em todo reenvio deste preenchimento: o servidor não grava a inspeção duas vezes.
+          submissionId,
           modelId: due.modelId,
           ...(due.asksLocation ? { location } : {}),
           answers: due.items.map(item => ({ itemId: item.id, answer: answers[item.id]!.answer!, note: answers[item.id]?.note ?? '' })),
@@ -188,6 +344,9 @@ function FillForm({
         saved?: Omit<Saved, 'operatorName' | 'operatorCompany'>;
       };
       if (!response.ok || !body.view || !body.saved) throw new Error(body.error ?? 'Não foi possível enviar. Tente de novo.');
+      // Envio confirmado: o rascunho não é mais preciso.
+      sent.current = true;
+      clearDraft(token, due.modelId);
       try {
         window.localStorage.setItem(NAME_KEY, name.trim());
         window.localStorage.setItem(COMPANY_KEY, company.trim());
@@ -210,10 +369,28 @@ function FillForm({
 
   return (
     <form onSubmit={submit} className="space-y-3">
-      <button type="button" className="text-link inline-flex items-center gap-1 text-sm" onClick={onBack} disabled={busy}>
+      <button
+        type="button"
+        className="text-link inline-flex items-center gap-1 text-sm"
+        onClick={() => {
+          // O que já foi preenchido fica guardado: o cartão do checklist passa a oferecer "Continuar".
+          storeDraft({ ...draft, open: false });
+          onBack();
+        }}
+        disabled={busy}
+      >
         <ArrowLeft size={15} aria-hidden />
         Voltar
       </button>
+      {cameBack && (
+        <p role="status" className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900">
+          Suas respostas voltaram como estavam. Confira, assine e envie.
+          {lostPhotos > 0 && ' As fotos não ficaram guardadas: tire de novo.'}{' '}
+          <button type="button" className="font-semibold underline" onClick={onDiscard} disabled={busy}>
+            Começar do zero
+          </button>
+        </p>
+      )}
       <fieldset disabled={busy} className="space-y-3">
         {due.asksLocation && (
           <label className="panel block p-3 text-xs font-semibold text-slate-600">
@@ -248,7 +425,7 @@ function FillForm({
         <AnswerList items={due.items} answers={answers} onChange={setAnswers} large />
         <section className="panel p-3">
           <h2 className="mb-2 text-xs font-semibold text-slate-600">Fotos (opcional, até {CHECKLIST_LIMITS.photos})</h2>
-          <PhotoPicker photos={photos} onChange={setPhotos} disabled={busy} />
+          <PhotoPicker photos={photos} onChange={setPhotos} disabled={busy} light />
         </section>
         <label className="panel block p-3 text-xs font-semibold text-slate-600">
           Observação (opcional)
@@ -295,6 +472,13 @@ function FillForm({
         {busy ? 'Enviando…' : 'Enviar checklist'}
       </button>
       {blocked && <p className="text-center text-xs text-slate-500">{blocked}</p>}
+      {kept !== null && (
+        <p className="text-center text-xs text-slate-400">
+          {kept
+            ? `Suas respostas ficam guardadas neste aparelho até o envio.${photosFit ? '' : ' As fotos, não: se a página recarregar, tire de novo.'}`
+            : 'Este aparelho não guarda as respostas: não feche a página antes de enviar.'}
+        </p>
+      )}
     </form>
   );
 }
@@ -303,6 +487,11 @@ export function OperatorChecklist({ token }: { token: string }) {
   const [state, setState] = useState<State>({ status: 'loading' });
   const [modelId, setModelId] = useState<string>();
   const [saved, setSaved] = useState<Saved>();
+  /** Os checklists com preenchimento começado neste aparelho: o cartão oferece "Continuar". */
+  const [drafted, setDrafted] = useState<string[]>([]);
+  /** Sobe a cada "Começar do zero", para o formulário nascer de novo, em branco. */
+  const [attempt, setAttempt] = useState(0);
+  const resumed = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -310,6 +499,19 @@ export function OperatorChecklist({ token }: { token: string }) {
       const body = (await response.json().catch(() => ({}))) as OperatorChecklistView & { error?: string };
       if (!response.ok) throw new Error(body.error ?? 'Não foi possível carregar o checklist.');
       setState(toState(body));
+      if (!body.available) return;
+      sweepDrafts(body.today);
+      setDrafted(draftedModels(token, body));
+      // A página recarregou no meio de um preenchimento: volta direto ao formulário que estava aberto. Só na
+      // primeira carga, e só para o checklist que ainda aceita inspeção.
+      if (resumed.current) return;
+      resumed.current = true;
+      const open = body.dues.find(due => {
+        if (!awaitsRun(due.status) && !due.canRepeat) return false;
+        const draft = readDraft(token, due, body.today);
+        return !!draft && draft.open && checklistDraftHasContent(draft);
+      });
+      if (open) setModelId(open.modelId);
     } catch (cause) {
       setState({
         status: 'error',
@@ -367,14 +569,24 @@ export function OperatorChecklist({ token }: { token: string }) {
     return (
       <Shell eyebrow={`${view.equipment.name} · ${FREQUENCY_LABEL[filling.frequency]}`} title={filling.name}>
         <FillForm
-          key={filling.modelId}
+          key={`${filling.modelId}:${attempt}`}
           token={token}
+          today={view.today}
           due={filling}
-          onBack={() => setModelId(undefined)}
+          onBack={() => {
+            setModelId(undefined);
+            setDrafted(draftedModels(token, view));
+          }}
           onSaved={(next, done) => {
             setState(toState(next));
             setSaved(done);
             setModelId(undefined);
+            setDrafted(next.available ? draftedModels(token, next) : []);
+            window.scrollTo({ top: 0 });
+          }}
+          onDiscard={() => {
+            clearDraft(token, filling.modelId);
+            setAttempt(count => count + 1);
             window.scrollTo({ top: 0 });
           }}
         />
@@ -417,6 +629,7 @@ export function OperatorChecklist({ token }: { token: string }) {
             <DueCard
               key={due.modelId}
               due={due}
+              drafted={drafted.includes(due.modelId)}
               onFill={() => {
                 setSaved(undefined);
                 setModelId(due.modelId);

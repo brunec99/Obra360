@@ -138,7 +138,13 @@ Texto livre do dia, com até 4.000 letras.
 
 ### Gravação
 
-O que se preenche fica gravado como rascunho no Obra 360. Se outra pessoa gravou o mesmo diário antes de você, o sistema recusa a gravação feita em cima da versão antiga, para ninguém apagar o trabalho do outro.`,
+O que se preenche fica gravado como rascunho no Obra 360. Se outra pessoa gravou o mesmo diário antes de você, o sistema recusa a gravação feita em cima da versão antiga, para ninguém apagar o trabalho do outro: a tela trava com o aviso **"Outra pessoa gravou este diário antes de você."** e dois botões.
+
+- **"Trazer de volta o que escrevi"** (o principal): recarrega o diário gravado e recoloca nele o que **só você** tinha mudado, salvando em seguida. Onde as duas pessoas mexeram no mesmo ponto (um turno, o pluviométrico, as observações, uma atividade, equipamento ou ocorrência), fica o que a outra gravou e o seu aparece no quadro **"O que você tinha escrito"**, para decidir ponto a ponto: **"Usar o meu"**, **"Juntar os dois"** (só nas observações) ou **"Deixar como está"**. O que você tinha excluído não é excluído de novo sozinho: aparece no quadro com **"Tirar de novo"**. **"Dispensar tudo"** fecha o quadro (pede confirmação). O quadro fica guardado no aparelho e volta se a tela for fechada e reaberta.
+- **"Recarregar e descartar as minhas alterações"**: fica só o que a outra pessoa gravou; agora pede confirmação.
+- Diário que já foi enviado ao Sienge não recebe nada de volta: o quadro fica só para consulta.
+
+Se o sinal cai bem na hora em que o diário está salvando e você continua escrevendo, o sistema reconhece que a gravação anterior era sua e segue salvando, sem acusar que outra pessoa gravou. O aviso de conflito fica para quando outra pessoa de fato mudou o diário.`,
   },
   {
     id: 'diario-fotos-e-campo',
@@ -164,6 +170,9 @@ O que se preenche fica gravado como rascunho no Obra 360. Se outra pessoa gravou
 
 - Cada foto leva uma **descrição** (até 500 letras; sem ela o diário não é enviado) e um **local**, escolhido na lista de Locais da obra. O diário aceita até 30 fotos.
 - A foto é reduzida no próprio aparelho antes de subir.
+- **A foto não espera a descrição para subir**: assim que é tirada e há sinal, o arquivo vai para o servidor, e a etiqueta da foto passa de "No aparelho · falta a descrição" para "Arquivo no servidor · falta a descrição". Descrever depois grava em um instante. Enquanto não tem descrição, a foto **não entra no diário** nem pode ir ao Sienge, e continua contando como pendência do dia. Num dia que ainda não tem diário salvo, o arquivo sobe logo depois do rascunho.
+- **A foto nova já vem com o local da foto anterior** (e marcada para o Relatório Fotográfico); troque se for outro lugar. Várias fotos escolhidas de uma vez recebem o mesmo local.
+- Enquanto houver foto sem local, cada foto com local mostra o botão **"Aplicar este local às N fotos sem local"** ("Aplicar este local à foto sem local", quando é uma só): preenche de uma vez as que estão sem. As que já têm local e as que já foram ao Sienge não mudam.
 - A caixa **"Mostrar no Relatório Fotográfico"** aparece quando a foto tem local e já vem **marcada** quando o local é escolhido: desmarque só a foto que não deve ir ao relatório.
 
 ### Por que o local importa

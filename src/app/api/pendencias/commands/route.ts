@@ -89,16 +89,19 @@ export async function POST(request: NextRequest) {
       if (owner !== workId) return responseError('Registro não encontrado. Recarregue a página.', 404);
     }
 
-    const [current, people] = await Promise.all([loadPending(workId), listPeople(workId)]);
     // A entrega do card ligado a tarefa ou serviço não é digitada: sai do início atual da origem, que
-    // precisa existir nesta obra (regras 4 e 5). Sem origem achada o planejador recusa.
-    const source =
+    // precisa existir nesta obra (regras 4 e 5). Sem origem achada o planejador recusa. A origem não depende
+    // dos cards nem das pessoas, então as três leituras saem juntas (23/12/2026).
+    const [current, people, source] = await Promise.all([
+      loadPending(workId),
+      listPeople(workId),
       command.type === 'create_card' &&
       (command.origin === 'medio_prazo' || command.origin === 'longo_prazo') &&
       typeof command.sourceId === 'string' &&
       command.sourceId
-        ? await resolveSourceForCreate(workId, command.origin, command.sourceId)
-        : null;
+        ? resolveSourceForCreate(workId, command.origin, command.sourceId)
+        : null,
+    ]);
     const ctx = {
       ...commandContext(profile.id),
       admin,
@@ -115,14 +118,18 @@ export async function POST(request: NextRequest) {
     // Defesa extra: o planejador só enxerga a obra carregada, mas a gravação não pode sair dela.
     if (mutation.workId !== workId) return responseError('Você não tem acesso a esta obra.', 403);
     await applyMutation(mutation);
-    await sendNotifications(mutation.notifications, {
-      workId,
-      // O link do e-mail precisa do endereço público: fora da Vercel, `request.nextUrl.origin` é o interno.
-      origin: publicOrigin(request.headers, request.nextUrl.origin, process.env.PUBLIC_SITE_URL),
-      now: ctx.now,
-      actorId: profile.id,
-    });
-    const fresh = await loadPending(workId);
+    // Os avisos saem junto com a releitura da obra, em vez de segurá-la (23/12/2026): a rota só espera os dois
+    // terminarem. `sendNotifications` não lança (cada falha vira log), então nada aqui derruba a resposta.
+    const [fresh] = await Promise.all([
+      loadPending(workId),
+      sendNotifications(mutation.notifications, {
+        workId,
+        // O link do e-mail precisa do endereço público: fora da Vercel, `request.nextUrl.origin` é o interno.
+        origin: publicOrigin(request.headers, request.nextUrl.origin, process.env.PUBLIC_SITE_URL),
+        now: ctx.now,
+        actorId: profile.id,
+      }),
+    ]);
     return NextResponse.json({ available: true, people, admin, actorId: profile.id, ...fresh } satisfies PendingResponse, { headers });
   } catch (error) {
     if (error instanceof PendingUnavailableError) return responseError(error.message, 503);

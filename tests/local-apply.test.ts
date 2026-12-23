@@ -214,6 +214,22 @@ test('comandos fora do curto prazo não têm projeção local', () => {
   assert.equal(apply(before, { type: 'create_location', workId: 'obra-1', name: 'Torre' }), null);
   assert.equal(apply(before, { type: 'update_team', teamId: 'equipe-1', company: 'A', name: 'B', weeklyCapacity: 1 }), null);
 });
+test('save_plan_revision: sem projeção local, nem antes nem depois da resposta (22/12/2026)', () => {
+  // O cronograma salvo chega pelo retalho da resposta (`applyPlanSavePatch`, tests/plan-save-patch.test.ts):
+  // uma projeção montada no navegador não bate com o retrato que o servidor compara no salvamento seguinte.
+  const before = planning();
+  const command: Command = {
+    type: 'save_plan_revision',
+    planId: 'plano-1',
+    expectedSnapshot: '',
+    reason: 'Salvamento automático',
+    tasks: [],
+    links: [],
+    calendar: { weekdays: [1, 2, 3, 4, 5], hoursPerDay: 8, daysPerMonth: 20, holidays: [] },
+  };
+  assert.equal(projectsBeforeServer(command), false);
+  assert.equal(apply(before, command), null);
+});
 test('record_fulfillments: projeta o lote inteiro, ou nada se uma linha não existe', () => {
   const before = planning();
   const second: WeeklyCommitment = { ...row, id: 'c2', name: 'Reboco', fulfilled: undefined, cause: undefined, justification: undefined };

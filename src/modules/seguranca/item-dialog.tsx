@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { CheckCircle2, CircleAlert, CircleCheckBig, LoaderCircle, Trash2 } from 'lucide-react';
+import { CheckCircle2, CircleAlert, CircleCheckBig, Copy, LoaderCircle, Trash2 } from 'lucide-react';
 import {
   isSafetyConsequence,
   isSafetyProbability,
@@ -16,7 +16,7 @@ import {
   type SafetyType,
 } from '@/domain/safety';
 import { Field } from '@/modules/planejamento/forms';
-import { usePlanning } from '@/modules/planejamento/planning-provider';
+import { usePlanningBase } from '@/modules/planejamento/planning-provider';
 import { Callout } from '@/modules/planejamento/ui';
 import { useConfirm } from '@/modules/layout/confirm';
 import { useToast } from '@/modules/layout/toast';
@@ -67,6 +67,9 @@ const byOrder = (a: SafetyType, b: SafetyType) => a.orderIndex - b.orderIndex ||
 const byCreated = (a: SafetyPhoto, b: SafetyPhoto) => a.createdAt.localeCompare(b.createdAt);
 const errorText = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
 const daysLabel = (days: number) => `${days} ${days === 1 ? 'dia' : 'dias'}`;
+/** Aviso do 409 (outra gravação chegou antes): o diálogo continua aberto, com o que a pessoa digitou. */
+const CONFLICT_MESSAGE =
+  'Outra pessoa gravou antes de você e os dados mudaram. Nada do que você digitou foi perdido: confira o apontamento e salve de novo.';
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** "Apontado por" do histórico importado da planilha, que não tem autor no sistema. */
 const SPREADSHEET_AUTHOR = 'Planilha SST - Controle geral';
@@ -118,12 +121,16 @@ function changed(item: SafetyItem, fields: Fields) {
 /** Lançamento, edição e consulta de um apontamento da aba 6 (Segurança do trabalho), com as fotos do
  * apontamento. Mesmo fluxo do diálogo da pendência da aba 5:
  *
- * Lançar: o apontamento nasce primeiro (`create_item`, com id gerado aqui) e só então as fotos sobem, uma
- * a uma (Storage + `add_photo`). Se uma foto falha, o apontamento já existe: o diálogo continua aberto,
- * agora editando o apontamento criado, com as fotos que faltam na fila para tentar de novo.
+ * Lançar: o apontamento nasce primeiro (`create_item`, com id gerado aqui) e só então as fotos sobem: os arquivos
+ * até três de cada vez e o registro (`add_photo`) em série, com a lista atualizada uma vez só, no fim (23/12/2026,
+ * `uploadPendingSafetyPhotos`). Se uma foto falha, o apontamento já existe: o diálogo continua aberto, agora
+ * editando o apontamento criado, com as fotos que faltam na fila para tentar de novo (as que foram registradas
+ * saem da fila).
  * Editar (só TST): `update_item` só se algum campo mudou, mais as fotos novas; as já enviadas abrem grandes
  * e podem ser excluídas. `readOnly` (quem não é TST) mostra tudo e não deixa mudar nada.
- * Num 409 (outra gravação chegou antes) avisa e fecha, para a lista recarregar.
+ * Num 409 (outra gravação chegou antes) avisa e continua aberto, com tudo o que a pessoa digitou (23/12/2026; antes
+ * fechava e o texto se perdia): a tela relê a lista por trás, a pessoa confere e salva de novo, ou copia a
+ * descrição. Só some se o próprio apontamento foi excluído por outra pessoa, porque a tela deixa de ter o que abrir.
  * Finalizar (10/11/2026, "igual o do APP"): no apontamento aberto, o TST tem "Finalizar apontamento" no
  * rodapé, que troca este diálogo pela janela de finalizar (`onResolve`). Com alteração não salva, pergunta
  * antes de descartar. Quem tem só a liberação "Concluir apontamentos" abre em `readOnly` com `onResolve`: vê
@@ -148,7 +155,8 @@ export function SafetyItemDialog(props: {
   const consequenceRef = useRef<HTMLSelectElement>(null);
   const confirm = useConfirm();
   const { toast } = useToast();
-  const planning = usePlanning();
+  // Do planejamento só os nomes dos usuários (quem apontou, quem reabriu): a base basta e chega antes (23/12/2026).
+  const planning = usePlanningBase();
 
   const [form, setForm] = useState<FormState>(() => initialForm(props));
   /** Id do apontamento criado neste diálogo, quando o envio de alguma foto falhou depois. */
@@ -160,6 +168,9 @@ export function SafetyItemDialog(props: {
   const [error, setError] = useState('');
   /** A última tentativa salvou os campos, mas alguma foto não subiu: o botão vira "Tentar de novo". */
   const [uploadFailed, setUploadFailed] = useState(false);
+  /** O último erro foi um 409: o aviso ganha o botão de copiar a descrição digitada. */
+  const [conflict, setConflict] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState('');
   const [viewer, setViewer] = useState<{ photos: SafetyPhoto[]; index: number }>();
   /** Conta os "Salvar e lançar outro": o foco volta ao risco depois que o formulário destrava. */
@@ -207,15 +218,29 @@ export function SafetyItemDialog(props: {
     if (!busy) dialog.current?.close();
   };
 
-  /** 409: outra gravação chegou antes (apontamento apagado ou alterado por outra pessoa). Avisa e fecha;
-   * a lista recarrega. Devolve se tratou o erro. */
-  const closeOnConflict = (cause: unknown, title: string) => {
-    if (!isSafetyConflict(cause)) return false;
-    toast({ title, description: errorText(cause, 'Os dados mudaram enquanto você editava.'), tone: 'danger' });
-    setProgress('');
-    setBusy(false);
-    dialog.current?.close();
-    return true;
+  /** Mostra a falha de um comando no próprio diálogo. No 409 (outra gravação chegou antes) o diálogo não fecha
+   * e o formulário fica como está: a pessoa confere e salva de novo, ou copia a descrição. O aviso também sai na
+   * faixa da tela, como antes: se o apontamento foi excluído por outra pessoa, a tela relê a lista e tira este
+   * diálogo, e a faixa é o que sobra para explicar. */
+  const showFailure = (cause: unknown, fallback: string) => {
+    const conflicted = isSafetyConflict(cause);
+    setConflict(conflicted);
+    setCopied(false);
+    setError(conflicted ? `${fallback} ${CONFLICT_MESSAGE}` : errorText(cause, fallback));
+    if (conflicted) toast({ title: fallback, description: 'Outra pessoa gravou antes de você e os dados mudaram.', tone: 'danger' });
+  };
+  const clearFailure = () => {
+    setError('');
+    setConflict(false);
+  };
+  const copyDescription = async () => {
+    try {
+      await navigator.clipboard.writeText(form.description);
+      setCopied(true);
+    } catch {
+      // Sem permissão de área de transferência: o texto continua no campo, para copiar à mão.
+      setCopied(false);
+    }
   };
 
   const validate = (): string => {
@@ -241,11 +266,12 @@ export function SafetyItemDialog(props: {
     const problem = validate();
     const { consequence, probability } = form;
     if (problem || !consequence || !probability) {
+      setConflict(false);
       setError(problem);
       return;
     }
     setBusy(true);
-    setError('');
+    clearFailure();
     setUploadFailed(false);
     setNotice('');
     const fields = commandFields(form, consequence, probability);
@@ -266,8 +292,7 @@ export function SafetyItemDialog(props: {
         updated = true;
       }
     } catch (cause) {
-      if (closeOnConflict(cause, 'Não foi possível salvar o apontamento.')) return;
-      setError(errorText(cause, 'Não foi possível salvar o apontamento.'));
+      showFailure(cause, 'Não foi possível salvar o apontamento.');
       setProgress('');
       setBusy(false);
       return;
@@ -287,7 +312,9 @@ export function SafetyItemDialog(props: {
     } catch (cause) {
       // O apontamento existe; só a foto falhou. O diálogo fica aberto editando o apontamento, com as
       // fotos que não subiram ainda na fila, e o botão de salvar tenta de novo só o que falta.
-      const saved = createdNow ? 'O apontamento foi salvo, mas uma foto não subiu. ' : updated ? 'As alterações foram salvas. ' : '';
+      const missing = queue.length === 1 ? 'a foto não subiu' : 'nem todas as fotos subiram';
+      const saved = createdNow ? `O apontamento foi salvo, mas ${missing}. ` : updated ? 'As alterações foram salvas. ' : '';
+      setConflict(false);
       setError(`${saved}${errorText(cause, 'Falha ao enviar a foto.')} Toque em “Tentar de novo” para reenviar o que falta.`);
       setUploadFailed(true);
       setProgress('');
@@ -329,13 +356,12 @@ export function SafetyItemDialog(props: {
     });
     if (!ok) return;
     setBusy(true);
-    setError('');
+    clearFailure();
     try {
       await execute({ type: 'delete_photo', photoId: photo.id });
       toast({ title: 'Foto excluída.', tone: 'success' });
     } catch (cause) {
-      if (closeOnConflict(cause, 'Não foi possível excluir a foto.')) return;
-      setError(errorText(cause, 'Não foi possível excluir a foto.'));
+      showFailure(cause, 'Não foi possível excluir a foto.');
     } finally {
       setBusy(false);
     }
@@ -371,12 +397,11 @@ export function SafetyItemDialog(props: {
     });
     if (!ok) return;
     setBusy(true);
-    setError('');
+    clearFailure();
     try {
       await execute({ type: 'delete_item', itemId });
     } catch (cause) {
-      if (closeOnConflict(cause, 'Não foi possível excluir o apontamento.')) return;
-      setError(errorText(cause, 'Não foi possível excluir o apontamento.'));
+      showFailure(cause, 'Não foi possível excluir o apontamento.');
       setBusy(false);
       return;
     }
@@ -634,6 +659,12 @@ export function SafetyItemDialog(props: {
             <Callout tone="danger" role="alert">
               {error}
             </Callout>
+          )}
+          {error && conflict && !readOnly && form.description.trim() && (
+            <button type="button" className="button-ghost min-h-11" onClick={copyDescription}>
+              <Copy size={16} aria-hidden />
+              {copied ? 'Descrição copiada' : 'Copiar a descrição'}
+            </button>
           )}
 
           {readOnly && canResolve && (

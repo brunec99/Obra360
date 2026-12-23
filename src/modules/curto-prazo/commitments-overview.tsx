@@ -1,10 +1,12 @@
 'use client';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   Fragment,
   memo,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ButtonHTMLAttributes,
@@ -19,7 +21,7 @@ import {
 import { flushSync } from 'react-dom';
 import type { Command, FulfillmentItem } from '@/application/use-cases/commands';
 import { selectWorkPlanning, type Planning } from '@/application/use-cases/get-planning';
-import { NON_FULFILLMENT_CAUSES, type Activity, type User, type Wagon, type WeeklyCommitment } from '@/domain/entities';
+import { NON_FULFILLMENT_CAUSES, type Activity, type Team, type User, type Wagon, type WeeklyCommitment } from '@/domain/entities';
 import { leadTimeDeadline, ppc } from '@/domain/rules';
 import { PPC_EXCLUDED_COMPANY, ppcLines } from '@/domain/ppc-scope';
 import { addDays, startOfWeek } from '@/domain/validation';
@@ -34,7 +36,18 @@ import { claudiaMenuItem, useContextMenu, useScreenPrint } from '@/modules/layou
 import { formatDate, wagonLabel, workPath } from '@/shared/format';
 import { ColumnFilter, PillCombo, PillSelect } from '@/modules/curto-prazo/sheet-controls';
 import { FillHandle, type FillColumn } from '@/modules/curto-prazo/fill-handle';
-import { BulkBar, bulkFulfillmentItems, type BulkBarHandle, type BulkChoice } from '@/modules/curto-prazo/bulk-bar';
+import {
+  BulkBar,
+  bulkFulfillmentItems,
+  carryDestination,
+  carryHint,
+  carryOutCount,
+  carryOutReason,
+  carryPlan,
+  type BulkBarHandle,
+  type BulkChoice,
+  type CarryBlock,
+} from '@/modules/curto-prazo/bulk-bar';
 import {
   PRINT_LABELS,
   printKindOf,
@@ -71,7 +84,7 @@ import {
 } from '@/modules/curto-prazo/commitment-local';
 import { byCompany as companyOrder, placeBefore, sheetOrder } from '@/domain/commitment-order';
 import { useWorkSettings } from '@/modules/configuracoes/work-settings';
-import { ColumnResizeHandle, useColumnWidths, useWideScreen } from '@/modules/curto-prazo/column-widths';
+import { ColumnResizeHandle, useColumnWidths, useFinePointer, useWideScreen } from '@/modules/curto-prazo/column-widths';
 import { SectionNav } from '@/modules/curto-prazo/section-nav';
 import { PrintDialog } from '@/modules/curto-prazo/print-dialog';
 import type { PrintKind } from '@/modules/curto-prazo/print-options';
@@ -265,6 +278,47 @@ const same = (a: unknown, b: unknown): boolean => {
 const sameProps = <P extends object>(prev: P, next: P) => (Object.keys(prev) as (keyof P)[]).every(key => same(prev[key], next[key]));
 const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 type Pinned = { week: string; ids: string[]; session: boolean; sig: string };
+/** Listas vazias das derivações memorizadas (22/12/2026). São compartilhadas entre redesenhos: ninguém as
+ * altera (a planilha copia antes de ordenar), e a identidade fixa poupa a comparação das linhas. */
+const NO_ROWS: WeeklyCommitment[] = [];
+const NO_TEAMS: Team[] = [];
+const NO_NAMES: string[] = [];
+const NO_ACTIVITIES: Activity[] = [];
+/** A empresa da linha é o fornecedor escrito nela; sem ele, a empresa da equipe alocada. */
+const companyOfRow = (row: WeeklyCommitment, teamById: ReadonlyMap<string, Team>) =>
+  row.supplier.trim() || (row.teamId ? teamById.get(row.teamId)?.company : undefined) || '';
+/** Chave de "a mesma linha noutra semana" (o aviso "Levar de novo"): semana, atividade e fornecedor exatos.
+ * Os tamanhos vão na chave para dois trios diferentes nunca darem o mesmo texto. */
+const carryKey = (weekStart: string, name: string, supplier: string) => `${weekStart.length}:${weekStart}${name.length}:${name}${supplier}`;
+
+/** Semana analisada no endereço (23/12/2026): `?semana=AAAA-MM-DD`, o início da semana. Antes a escolha vivia só
+ * na tela, e recarregar a página (ou a tela voltar do "carregando") devolvia a pessoa à semana atual. É o mesmo
+ * nome que a página de impressão do curto prazo já usa para a semana. */
+const WEEK_PARAM = 'semana';
+/** O que o `?semana=` pede: a segunda-feira da semana da data, ou '' quando o parâmetro falta ou não é uma data
+ * de verdade. Se a semana existe para a obra, quem decide é a planilha (`weeks`); sem ela, vale a semana atual. */
+export function weekFromQuery(value: string | null | undefined): string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
+  const time = Date.parse(value);
+  // 2026-02-31 passa pelo formato e, em alguns navegadores, vira 03/03: só vale a data que volta igual.
+  if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== value) return '';
+  return startOfWeek(value);
+}
+/** A parte `?…` do endereço com a semana escolhida, mantendo os outros parâmetros da página (`secao` e o que mais
+ * vier). A semana atual não vai para o endereço: o endereço limpo é o que abre "a semana de agora", e um favorito
+ * ou uma aba esquecida aberta não ficam presos numa semana que já passou. */
+export function weekQuery(search: string, week: string, currentWeek: string): string {
+  const params = new URLSearchParams(search);
+  if (week && week !== currentWeek) params.set(WEEK_PARAM, week);
+  else params.delete(WEEK_PARAM);
+  const query = params.toString();
+  return query ? `?${query}` : '';
+}
+/** O Desfazer do "Limpar" regrava o apontamento como estava (`undoFulfillmentCommand`), e o servidor só aceita um
+ * Não com causa da lista. O Não sem causa, ou com causa que saiu da lista (dado antigo), não voltaria: para essa
+ * linha o "Limpar" continua perguntando antes. */
+export const clearIsUndoable = (row: Pick<WeeklyCommitment, 'fulfilled' | 'cause'>) =>
+  row.fulfilled !== false || NON_FULFILLMENT_CAUSES.some(cause => cause === row.cause?.trim());
 
 function Sheet({
   workId,
@@ -284,7 +338,14 @@ function Sheet({
   const { toast } = useToast();
   const confirm = useConfirm();
   const contextMenu = useContextMenu();
-  const [chosen, setChosen] = useState('');
+  // A semana analisada vem do endereço (`?semana=`, 23/12/2026) e volta para ele a cada troca (`pickWeek`). A tela
+  // guarda a escolha para o seletor responder na hora: o Next repassa a troca do endereço ao `useSearchParams` um
+  // instante depois. O `Suspense` que o `useSearchParams` pede já existe em `CurtoPrazoSections`.
+  const urlWeek = weekFromQuery(useSearchParams().get(WEEK_PARAM));
+  const [chosen, setChosen] = useState(urlWeek);
+  /** O `?semana=` que a tela já viu. Quando ele muda por fora do seletor (Voltar, um link, "Curto prazo" no menu
+   * lateral), a tela segue o endereço; quando a mudança é a do próprio seletor, a escolha já é essa. */
+  const [seenUrlWeek, setSeenUrlWeek] = useState(urlWeek);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [pendencyFor, setPendencyFor] = useState('');
@@ -303,8 +364,15 @@ function Sheet({
   const [ncsOpen, setNcsOpen] = useStoredFlag(NCS_KEY);
   const { weekOneStart } = useWorkSettings(workId);
   const wide = useWideScreen();
+  /** Tela de mouse: a célula Semana monta as ~100 opções só na primeira interação (`PillSelect`). */
+  const deferWeeks = useFinePointer();
   /** "Excluir linhas marcadas" em curso: a barra de seleção espera as N exclusões terminarem. */
   const [removingMany, setRemovingMany] = useState(false);
+  /** "Levar N" em curso: a barra espera as N linhas da semana seguinte nascerem. */
+  const [carryingMany, setCarryingMany] = useState(false);
+  /** Linhas com um "Limpar" a caminho do servidor. Sem a janela de confirmação, o clique duplo (ou o Delete
+   * segurado) mandaria a limpeza duas vezes e empilharia dois Desfazer iguais. */
+  const clearing = useRef(new Set<string>());
   /** Fila das gravações: cada uma espera a anterior terminar. Antes, sair de uma célula enquanto
    * outra linha gravava descartava a edição em silêncio. */
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -323,33 +391,87 @@ function Sheet({
   const refocus = useRef('');
   const { data } = planning;
   const viewer = actor.role === 'viewer';
+  if (seenUrlWeek !== urlWeek) {
+    setSeenUrlWeek(urlWeek);
+    if (urlWeek !== chosen) {
+      setChosen(urlWeek);
+      setPendencyFor('');
+    }
+  }
 
-  const teams = data.teams
-    .filter(t => t.workId === workId)
-    .sort((a, b) => a.company.localeCompare(b.company) || a.name.localeCompare(b.name, 'pt-BR'));
-  const commitments = data.commitments.filter(c => c.workId === workId);
+  // Derivações da obra memorizadas (22/12/2026). A planilha redesenha a cada clique (marcar uma linha, abrir um
+  // funil, a fila de gravação) e refazia tudo isto: filtrar os compromissos de todas as obras, remontar as
+  // semanas, procurar a equipe de cada linha no cadastro inteiro. As listas do planejamento só trocam de
+  // identidade quando os dados mudam (gravação ou recarga), então cada conta abaixo é refeita só nesse momento.
+  const allTeams = data.teams;
+  const allCommitments = data.commitments;
+  const today = planning.today;
+  const teams = useMemo(
+    () =>
+      allTeams.filter(t => t.workId === workId).sort((a, b) => a.company.localeCompare(b.company) || a.name.localeCompare(b.name, 'pt-BR')),
+    [allTeams, workId],
+  );
+  const commitments = useMemo(() => allCommitments.filter(c => c.workId === workId), [allCommitments, workId]);
+  /** Equipe por id; em id repetido vale a primeira, como no `find` que isto substitui. */
+  const teamById = useMemo(() => {
+    const map = new Map<string, Team>();
+    for (const team of teams) if (!map.has(team.id)) map.set(team.id, team);
+    return map;
+  }, [teams]);
+  /** Equipes de cada empresa (pela chave sem acento nem caixa), na ordem do cadastro, e os nomes delas. */
+  const teamsByCompany = useMemo(() => {
+    const map = new Map<string, { teams: Team[]; names: string[] }>();
+    for (const team of teams) {
+      const key = textKey(team.company);
+      const entry = map.get(key);
+      if (entry) {
+        entry.teams.push(team);
+        entry.names.push(team.name);
+      } else map.set(key, { teams: [team], names: [team.name] });
+    }
+    return map;
+  }, [teams]);
   // NCs da FVS (09/12/2026): por NC, as linhas que a programam; a leitura da FVS só acontece com o painel aberto ou
   // com alguma linha ligada (para a marca "NC resolvida na FVS" ao lado do nome). Fechado e sem linha ligada, nada.
-  const ncSchedule = ncScheduleOf(commitments);
+  const ncSchedule = useMemo(() => ncScheduleOf(commitments), [commitments]);
   const fvsNcs = useFvsNcs(workId, ncsOpen || ncSchedule.size > 0);
   const openNcCount = fvsNcs.response?.available ? fvsNcs.response.open.length : 0;
-  const currentWeek = startOfWeek(planning.today);
+  const currentWeek = startOfWeek(today);
   // A semana 1 vem das configurações da obra; sem ela, é a primeira semana com linha na planilha.
-  const firstWeek =
-    weekOneStart ?? startOfWeek(commitments.reduce((earliest, c) => (c.weekStart < earliest ? c.weekStart : earliest), planning.today));
+  const firstWeek = useMemo(
+    () => weekOneStart ?? startOfWeek(commitments.reduce((earliest, c) => (c.weekStart < earliest ? c.weekStart : earliest), today)),
+    [weekOneStart, commitments, today],
+  );
   // Da primeira semana da obra até quatro à frente, mais qualquer semana já usada fora desse intervalo.
-  const weeks = [...new Set([...weekOptions(firstWeek, currentWeek), ...commitments.map(c => c.weekStart)])].sort();
+  const weeks = useMemo(
+    () => [...new Set([...weekOptions(firstWeek, currentWeek), ...commitments.map(c => c.weekStart)])].sort(),
+    [firstWeek, currentWeek, commitments],
+  );
+  /** As linhas de cada semana, na ordem em que vêm do planejamento (a mesma do `filter` por semana). */
+  const rowsByWeek = useMemo(() => {
+    const map = new Map<string, WeeklyCommitment[]>();
+    for (const row of commitments) {
+      const list = map.get(row.weekStart);
+      if (list) list.push(row);
+      else map.set(row.weekStart, [row]);
+    }
+    return map;
+  }, [commitments]);
   const week = weeks.includes(chosen) ? chosen : currentWeek;
+  /** Troca a semana analisada e põe a escolha no endereço. `replaceState` não empilha histórico nem recarrega
+   * dados: o Next só atualiza o `useSearchParams`. Os outros parâmetros do endereço ficam como estão. */
+  const pickWeek = (value: string) => {
+    setChosen(value);
+    setPendencyFor('');
+    const { pathname, search, hash } = window.location;
+    const next = weekQuery(search, value, currentWeek);
+    if (next !== search) window.history.replaceState(null, '', `${pathname}${next}${hash}`);
+  };
   // Semana encerrada (depois da terça seguinte): só admin altera; o servidor confere o mesmo.
   const locked = isWeekLocked(week, planning.today);
   const readOnly = viewer || (locked && actor.role !== 'admin');
   const weekNumber = (start: string) => weekNumberFrom(firstWeek, start);
-  const weekRows = commitments.filter(c => c.weekStart === week);
-  // O PPC do cabeçalho deixa a ATR ENG (equipes de escritório) de fora, como os dashboards e o e-mail (12/12/2026); as
-  // linhas dela continuam na planilha, com apontamento.
-  const weekPpc = (rows: readonly WeeklyCommitment[]) => ppc(ppcLines(rows, teams));
-  const stats = weekPpc(weekRows);
-  const officeInWeek = weekRows.length - ppcLines(weekRows, teams).length;
+  const weekRows = rowsByWeek.get(week) ?? NO_ROWS;
   // "Gerar PDF desta aba" do menu geral (22/12/2026, modelo "Menu do botão direito"): o PDF que a semana analisada
   // pede agora (`printKindOf`), pela mesma janela dos botões "PDF do planejamento" e "PDF do fechamento".
   const printKind = printKindOf(weekRows);
@@ -357,17 +479,27 @@ function Sheet({
   // Semanas vizinhas (pedido da obra, 19/10/2026): quem planeja vê a semana anterior, para levar o que
   // não foi feito, e a próxima, para ver a continuidade. A trava não muda: a anterior só aceita apontamento.
   const around = neighbors ? neighborWeeks(week, firstWeek) : undefined;
-  const previousRows = around?.previous ? commitments.filter(c => c.weekStart === around.previous) : [];
-  const nextRows = around ? commitments.filter(c => c.weekStart === around.next) : [];
+  const previousRows = (around?.previous ? rowsByWeek.get(around.previous) : undefined) ?? NO_ROWS;
+  const nextRows = (around ? rowsByWeek.get(around.next) : undefined) ?? NO_ROWS;
+  // O PPC do cabeçalho deixa a ATR ENG (equipes de escritório) de fora, como os dashboards e o e-mail (12/12/2026); as
+  // linhas dela continuam na planilha, com apontamento. O das faixas das vizinhas segue a mesma regra.
+  const { stats, officeInWeek } = useMemo(() => {
+    const counted = ppcLines(weekRows, teams);
+    return { stats: ppc(counted), officeInWeek: weekRows.length - counted.length };
+  }, [weekRows, teams]);
+  const previousStats = useMemo(() => ppc(ppcLines(previousRows, teams)), [previousRows, teams]);
+  const nextStats = useMemo(() => ppc(ppcLines(nextRows, teams)), [nextRows, teams]);
   const nextReadOnly = !around || viewer || (isWeekLocked(around.next, planning.today) && actor.role !== 'admin');
-  const wagonIds = new Set(wagons.map(w => w.id));
-  const activities = data.activities.filter(a => wagonIds.has(a.wagonId));
-  const pendencyRow = commitments.find(r => r.id === pendencyFor);
+  const pendencyRow = pendencyFor ? commitments.find(r => r.id === pendencyFor) : undefined;
+  // As atividades dos vagões só servem ao diálogo "Gerar restrição": fechado, a lista de todas as obras não é varrida.
+  const pendencyWagons = developer && pendencyRow ? new Set(wagons.map(w => w.id)) : undefined;
+  const activities = pendencyWagons ? data.activities.filter(a => pendencyWagons.has(a.wagonId)) : NO_ACTIVITIES;
   // Locais da obra (05/11/2026): a lista da Linha de Balanço, de cima para baixo. A célula mostra o nome; id que
   // saiu da lista aparece vazio.
   const workLocals = useWorkLocals(workId);
-  const localOptions = workLocals.locals.map(local => ({ id: local.id, name: local.name }));
-  const knownLocals = new Set(localOptions.map(local => local.id));
+  const loadedLocals = workLocals.locals;
+  const localOptions = useMemo(() => loadedLocals.map(local => ({ id: local.id, name: local.name })), [loadedLocals]);
+  const knownLocals = useMemo(() => new Set(localOptions.map(local => local.id)), [localOptions]);
   const localOf = (row: WeeklyCommitment) => localKeyOf(row.localId, knownLocals);
   /** Por que a lista está vazia: carregando, erro ou obra sem locais. Com locais, nada. */
   const localHint =
@@ -512,9 +644,10 @@ function Sheet({
    * vizinhas, a linha com Sim ou sem Status também pode continuar na semana seguinte: vira um
    * compromisso novo daquela semana, sem marca de continuação, e a de origem não muda. O local vai junto
    * (05/11/2026). */
+  const carryOne = (row: WeeklyCommitment) => run(carryCommand(row, actor.id), row.id);
   const carry = async (row: WeeklyCommitment) => {
     const target = weekNumber(addDays(row.weekStart, 7));
-    const created = await run(carryCommand(row, actor.id), row.id);
+    const created = await carryOne(row);
     if (created) {
       const entry = pushUndo(`linha ${quote(row.name)} levada para a semana ${target}`, () =>
         run({ type: 'delete_commitment', commitmentId: created }, created),
@@ -527,8 +660,65 @@ function Sheet({
       });
     }
   };
-  const alreadyCarried = (row: WeeklyCommitment) =>
-    commitments.some(c => c.weekStart === addDays(row.weekStart, 7) && c.name === row.name && c.supplier === row.supplier);
+  /** As linhas da obra pela chave semana + atividade + fornecedor: a planilha perguntava, para cada linha da
+   * tela e a cada redesenho, se algum dos compromissos da obra era a mesma linha na semana seguinte. */
+  const carriedKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const c of commitments) keys.add(carryKey(c.weekStart, c.name, c.supplier));
+    return keys;
+  }, [commitments]);
+  const alreadyCarried = (row: WeeklyCommitment) => carriedKeys.has(carryKey(addDays(row.weekStart, 7), row.name, row.supplier));
+  /** O número da semana para onde as linhas vão, quando é a mesma para todas (com as vizinhas, pode não ser). */
+  const carryWeekOf = (list: readonly WeeklyCommitment[]) => {
+    const targets = new Set(list.map(row => addDays(row.weekStart, 7)));
+    return targets.size === 1 ? weekNumber([...targets][0]) : undefined;
+  };
+  /** "Levar N" da barra de linhas marcadas (23/12/2026): o mesmo "Levar ›" da linha (`carryOne`), uma gravação por
+   * linha na fila, na ordem da tela, e um Desfazer só, que apaga as linhas criadas. Ficam de fora as marcadas que o
+   * botão da linha não levaria (sem o Não gravado fora das Semanas vizinhas, semana seguinte encerrada) e as que
+   * já têm a mesma linha na semana seguinte (`carryBlock`); o aviso diz quantas ficaram e por quê. As levadas saem
+   * da seleção, e as que ficaram continuam marcadas, à vista. Se uma gravação falhar, as outras valem. */
+  const carryMany = async (chosenRows: readonly WeeklyCommitment[]) => {
+    if (carryingMany || removingMany) return;
+    const { targets, out } = carryPlan(chosenRows, carryBlock);
+    if (!targets.length) return;
+    setCarryingMany(true);
+    try {
+      const results = await Promise.all(targets.map(carryOne));
+      const done = targets.filter((_, i) => results[i]);
+      const created = results.filter((id): id is string => !!id);
+      if (!created.length) return;
+      const to = carryDestination(carryWeekOf(done));
+      const gone = new Set(done.map(row => row.id));
+      setSelected(current => new Set([...current].filter(id => !gone.has(id))));
+      const entry = pushUndo(
+        done.length === 1 ? `linha ${quote(done[0].name)} levada para ${to}` : `${done.length} linhas levadas para ${to}`,
+        async () => {
+          let all = true;
+          for (const id of created) if (!(await run({ type: 'delete_commitment', commitmentId: id }, id))) all = false;
+          return all;
+        },
+      );
+      const left = carryOutCount(out);
+      const failed = targets.length - done.length;
+      toast({
+        title: done.length === 1 ? `Linha levada para ${to}.` : `${done.length} linhas levadas para ${to}.`,
+        description: [
+          done.length === 1
+            ? 'Entrou sem apontamento; a linha de origem não muda.'
+            : 'Entraram sem apontamento; as linhas de origem não mudam.',
+          left ? `${left} ${left === 1 ? 'ficou' : 'ficaram'} de fora: ${carryOutReason(out)}.` : '',
+          failed ? `${failed} não ${failed === 1 ? 'foi levada' : 'foram levadas'}: veja o aviso de erro.` : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
+        tone: failed ? 'info' : 'success',
+        action: undoAction(entry),
+      });
+    } finally {
+      setCarryingMany(false);
+    }
+  };
   /** O ✕ apaga a linha e, com ela, o Sim/Não e a causa: por isso pergunta antes. */
   const removeRow = async (row: WeeklyCommitment) => {
     const ok = await confirm({
@@ -651,21 +841,41 @@ function Sheet({
 
   const weekEnd = addDays(week, 6);
   const columns = WEEKDAYS.map(day => ({ day, date: addDays(week, day - 1) }));
-  const teamOf = (row: WeeklyCommitment) => teams.find(t => t.id === row.teamId);
+  const teamOf = (row: WeeklyCommitment) => (row.teamId ? teamById.get(row.teamId) : undefined);
   /** A empresa da linha é o fornecedor escrito nela; sem ele, a empresa da equipe alocada. */
-  const companyOf = (row: WeeklyCommitment) => row.supplier.trim() || teamOf(row)?.company || '';
-  const companies = companyOptions(
-    teams.map(t => t.company),
-    commitments.map(c => c.supplier),
+  const companyOf = (row: WeeklyCommitment) => companyOfRow(row, teamById);
+  const companies = useMemo(
+    () =>
+      companyOptions(
+        teams.map(t => t.company),
+        commitments.map(c => c.supplier),
+      ),
+    [teams, commitments],
   );
-  const teamsOfCompany = (company: string) => (company.trim() ? teams.filter(t => textKey(t.company) === textKey(company)) : []);
+  const teamsOfCompany = (company: string) => (company.trim() ? (teamsByCompany.get(textKey(company))?.teams ?? NO_TEAMS) : NO_TEAMS);
+  /** Os nomes das equipes da empresa, sempre a mesma lista enquanto o cadastro não muda. */
+  const teamNamesOf = (company: string) => (company.trim() ? (teamsByCompany.get(textKey(company))?.names ?? NO_NAMES) : NO_NAMES);
   // "Não" escolhido e ainda sem causa não é gravado: o comando exige a causa, e inventar uma
   // poluiria o Pareto. A linha fica marcada até a causa ser escolhida, inclusive quando corrige um
   // Sim já gravado — antes a marca só valia para linha sem Status, e o Sim não tinha volta.
   const statusOf = (row: WeeklyCommitment) =>
     awaitingCause.includes(row.id) ? 'Não' : row.fulfilled === undefined ? '' : row.fulfilled ? 'Sim' : 'Não';
-  const weekLabel = (start: string) => `${weekNumber(start)} · ${dayMonth(start)}`;
-  const weekChoices = weeks.map(w => ({ value: w, label: weekLabel(w) }));
+  // A mesma lista (e os mesmos `<option>` do seletor do cabeçalho) entre redesenhos: cada linha recebe as
+  // ~100 semanas, e a comparação das linhas memorizadas para no primeiro passo quando a lista é a mesma.
+  const weekChoices = useMemo(
+    () => weeks.map(w => ({ value: w, label: `${weekNumberFrom(firstWeek, w)} · ${dayMonth(w)}` })),
+    [weeks, firstWeek],
+  );
+  const weekPickerOptions = useMemo(
+    () =>
+      [...weeks].reverse().map(w => (
+        <option key={w} value={w}>
+          {weekNumberFrom(firstWeek, w)} · {dayMonth(w)} a {dayMonth(addDays(w, 5))}
+          {w === currentWeek ? ' (atual)' : ''}
+        </option>
+      )),
+    [weeks, firstWeek, currentWeek],
+  );
 
   const accessors: Record<string, Accessor<WeeklyCommitment>> = {
     empresa: companyOf,
@@ -685,15 +895,22 @@ function Sheet({
   // Ordem salva (domínio, a mesma do servidor): a posição gravada por quem inseriu ou arrastou linhas;
   // sem ela, a de inclusão (09/10/2026, pedido da obra), com o histórico importado desempatado pela
   // planilha de origem (empresa, início).
-  const byCompany = companyOrder(companyOf);
   const defaultOrder = sheetOrder(companyOf);
-  const defaultIds = [...weekRows].sort(defaultOrder).map(r => r.id);
-  const companyIds = [...weekRows].sort(byCompany).map(r => r.id);
-  const orderSig = weekRows
-    .filter(r => r.order !== undefined)
-    .sort(defaultOrder)
-    .map(r => `${r.id}:${r.order}`)
-    .join();
+  // As três ordens da semana (salva, por empresa e a assinatura das posições gravadas) só dependem das linhas
+  // da semana e do cadastro de equipes: ordenar 120 linhas três vezes a cada clique era trabalho repetido.
+  const { defaultIds, companyIds, orderSig } = useMemo(() => {
+    const company = (row: WeeklyCommitment) => companyOfRow(row, teamById);
+    const saved = sheetOrder(company);
+    return {
+      defaultIds: [...weekRows].sort(saved).map(r => r.id),
+      companyIds: [...weekRows].sort(companyOrder(company)).map(r => r.id),
+      orderSig: weekRows
+        .filter(r => r.order !== undefined)
+        .sort(saved)
+        .map(r => `${r.id}:${r.order}`)
+        .join(),
+    };
+  }, [weekRows, teamById]);
   const keep = pinned.week === week && (pinned.session || pinned.sig === orderSig);
   const orderIds = keep ? mergePinned(pinned.ids, defaultIds) : defaultIds;
   const session = keep && pinned.session;
@@ -757,6 +974,9 @@ function Sheet({
       label={label}
       width={columnWidths.widths[column]}
       onResize={width => columnWidths.resize(column, width)}
+      // Arrastando, a largura só muda na tela; o navegador guarda a escolha ao soltar a borda.
+      onDrag={width => columnWidths.drag(column, width)}
+      onDragEnd={columnWidths.commit}
       onReset={() => columnWidths.reset(column)}
     />
   );
@@ -766,7 +986,8 @@ function Sheet({
       <ColumnFilter
         label={label}
         align={align}
-        values={distinctValues(filterRows, accessors[column])}
+        // Função, e não a lista pronta: os valores de cada coluna só são contados com o funil dela aberto.
+        values={() => distinctValues(filterRows, accessors[column])}
         selected={filters[column]}
         onChange={next => setFilters(current => ({ ...current, [column]: next }))}
         sort={sort?.column === column ? sort.dir : undefined}
@@ -994,23 +1215,40 @@ function Sheet({
     });
   };
   /** Sim marcado por engano não tinha volta: o Status só trocava para Não (pedido da obra, 11/10/2026).
-   * O Não ainda pendente só sai da marca local; o apontamento gravado pergunta e vai ao servidor. */
+   * O Não ainda pendente só sai da marca local; o apontamento gravado vai ao servidor.
+   * Sem janela de confirmação desde 23/12/2026 (aprovado): o aviso traz o Desfazer, que regrava o Status, a causa
+   * e a justificativa como estavam. Quem e quando apontou passam a ser os de quem desfez, como em todo Desfazer
+   * de apontamento; o registro original continua no histórico de comandos. A pergunta só ficou para a linha cujo
+   * Desfazer o servidor recusaria (`clearIsUndoable`). */
   const clearFulfillment = async (row: WeeklyCommitment) => {
     if (row.fulfilled === undefined) return settled(row);
-    const ok = await confirm({
-      title: `Limpar o apontamento de “${row.name}”?`,
-      description: 'O Sim/Não, a causa e a justificativa saem; a linha continua.',
-      confirmLabel: 'Limpar',
-    });
-    if (ok && (await run({ type: 'clear_fulfillment', commitmentId: row.id }, row.id))) {
+    if (clearing.current.has(row.id)) return;
+    const undoable = clearIsUndoable(row);
+    if (
+      !undoable &&
+      !(await confirm({
+        title: `Limpar o apontamento de “${row.name}”?`,
+        description:
+          'O Sim/Não, a causa e a justificativa saem; a linha continua. Este Não está sem causa da lista, e o Desfazer não consegue devolvê-lo.',
+        confirmLabel: 'Limpar',
+      }))
+    )
+      return;
+    clearing.current.add(row.id);
+    try {
+      if (!(await run({ type: 'clear_fulfillment', commitmentId: row.id }, row.id))) return;
       settled(row);
-      const entry = pushUndo(`limpeza do apontamento de ${quote(row.name)}`, () => run(undoFulfillmentCommand([row]), row.id));
+      const entry = undoable
+        ? pushUndo(`limpeza do apontamento de ${quote(row.name)}`, () => run(undoFulfillmentCommand([row]), row.id))
+        : undefined;
       toast({
         title: 'Apontamento limpo.',
         description: `“${row.name}” voltou a ficar sem Status.`,
         tone: 'success',
-        action: undoAction(entry),
+        action: entry && undoAction(entry),
       });
+    } finally {
+      clearing.current.delete(row.id);
     }
   };
   /** Grava a ordem da semana como a tela vai mostrar (`ids`): arrastar, mover pelo teclado ou "Salvar esta
@@ -1138,7 +1376,9 @@ function Sheet({
       {
         count: selectedRows.length,
         deletable: selectedRows.filter(editableRow).length,
-        busy: busy === 'lote' || removingMany,
+        carriable: carrySelection.targets.length,
+        carryWeek: carryWeekOf(carrySelection.targets),
+        busy: busy === 'lote' || removingMany || carryingMany,
         allYes: selectedRows.every(r => statusOf(r) === 'Sim'),
         allNo: selectedRows.every(r => statusOf(r) === 'Não'),
         yesWrites: bulkFulfillmentItems(selectedRows, BULK_YES).items.length > 0,
@@ -1146,6 +1386,7 @@ function Sheet({
       {
         markYes: () => void applyBulk(BULK_YES),
         markNo: () => bulkBar.current?.chooseNo(),
+        carry: () => void carryMany(selectedRows),
         clearSelection: () => setSelected(new Set()),
         remove: () => void removeMany(selectedRows),
       },
@@ -1222,7 +1463,7 @@ function Sheet({
   /** "Levar para a semana N" do painel NCs da FVS (09/12/2026): uma linha por NC, na mesma fila de gravação, com um
    * "Desfazer" só para o lote. A empresa já vem na grafia do cadastro da obra e a equipe, quando o painel a pediu;
    * o servidor recusa a mesma NC duas vezes na mesma semana. Se uma gravação falhar, as anteriores ficam. */
-  const registeredNames = registeredCompanies(teams);
+  const registeredNames = useMemo(() => registeredCompanies(teams), [teams]);
   const ncCreateHint = viewer
     ? 'Leitor não altera a planilha.'
     : readOnly
@@ -1263,6 +1504,10 @@ function Sheet({
   // Levar para a próxima só mexe na semana seguinte, e é ela que o servidor confere: a linha de
   // uma semana encerrada pode ser levada por quem não é admin, desde que a próxima esteja aberta.
   const canCarryRow = (row: WeeklyCommitment) => !viewer && canEditWeek(addDays(row.weekStart, 7), planning.today, actor.role);
+  /** O que tira a linha marcada do "Levar N" da barra (`carryBlockOf`); `undefined` = vai. */
+  const carryBlock = (row: WeeklyCommitment) => carryBlockOf(row, canCarryRow(row), !!around, alreadyCarried(row));
+  // Das marcadas, as que o "Levar N" leva e as que ficam: é o que o botão da barra mostra antes do clique.
+  const carrySelection = carryPlan(selectedRows, carryBlock);
   // Tour "Como usar": cada botão da coluna Apontamento leva a marca na primeira linha da tela que o tem,
   // para o valor do `data-tour` não se repetir.
   const firstWith = (button: keyof FollowUp) =>
@@ -1283,13 +1528,14 @@ function Sheet({
       status: statusOf(row),
       company,
       teamName: teamOf(row)?.name ?? '',
-      teamOptions: teamsOfCompany(company).map(t => t.name),
+      teamOptions: teamNamesOf(company),
       local: localOf(row),
       fvsNc: row.fvsNcId ? fvsNcLinkLabel(row.fvsNcId, fvsNcs.response) : null,
       locals: localOptions,
       localHint,
       companies,
       weekOptions: weekChoices,
+      deferWeeks,
       nextWeek: weekNumber(addDays(row.weekStart, 7)),
       canCarry: canCarryRow(row),
       carried: alreadyCarried(row),
@@ -1323,7 +1569,7 @@ function Sheet({
   const band = (scope: WeekScope, start: string, shown: number, total: number) => ({
     scope,
     label: `Semana ${weekNumber(start)} · ${dayMonth(start)} a ${dayMonth(addDays(start, 5))}`,
-    stats: weekPpc(commitments.filter(c => c.weekStart === start)),
+    stats: scope === 'anterior' ? previousStats : scope === 'proxima' ? nextStats : stats,
     shown,
     total,
     note:
@@ -1380,8 +1626,10 @@ function Sheet({
             <p>
               Ao encerrar a semana, registre Sim ou Não em cada linha. O Não só é gravado depois que a causa é escolhida na lista: é dela
               que saem o PPC e o Pareto. Do não cumprido, leve a linha para a próxima semana
-              {developer ? ' ou gere uma restrição no longo prazo' : ''}; a linha original fica como registro do que aconteceu. Marcou por
-              engano? Escolha a opção em branco do Status (ou tecle Delete na célula) ou use "Limpar": a linha volta a ficar sem Status.
+              {developer ? ' ou gere uma restrição no longo prazo' : ''}; a linha original fica como registro do que aconteceu. Para levar
+              várias de uma vez, marque as caixas e use "Levar N" na barra de linhas marcadas: um Desfazer só devolve o lote. Marcou por
+              engano? Escolha a opção em branco do Status (ou tecle Delete na célula) ou use "Limpar": a linha volta a ficar sem Status, e o
+              aviso traz o Desfazer.
             </p>
             <p>
               A semana fica aberta até a terça-feira seguinte. Depois disso ela é encerrada: incluir, editar ou excluir linhas, só
@@ -1394,7 +1642,8 @@ function Sheet({
             </p>
             <p>
               A semana 1 vem das configurações da obra; sem ela, é a primeira semana com linha na planilha. O número de cada semana é
-              contado a partir daí.
+              contado a partir daí. A semana escolhida em "Semana analisada" fica no endereço da página: recarregar mantém a semana, e o
+              link aberto por outra pessoa cai na mesma semana.
             </p>
           </>
         }
@@ -1432,20 +1681,8 @@ function Sheet({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-semibold text-slate-600">
         <label data-tour="curto-semana" className="flex items-center gap-2">
           Semana analisada
-          <select
-            className="field max-w-60 py-1.5"
-            value={week}
-            onChange={e => {
-              setChosen(e.target.value);
-              setPendencyFor('');
-            }}
-          >
-            {[...weeks].reverse().map(w => (
-              <option key={w} value={w}>
-                {weekNumber(w)} · {dayMonth(w)} a {dayMonth(addDays(w, 5))}
-                {w === currentWeek ? ' (atual)' : ''}
-              </option>
-            ))}
+          <select className="field max-w-60 py-1.5" value={week} onChange={e => pickWeek(e.target.value)}>
+            {weekPickerOptions}
           </select>
         </label>
         <span data-tour="curto-semana-atual">
@@ -1586,10 +1823,13 @@ function Sheet({
             total={shownRows.length}
             rows={selectedRows}
             causes={NON_FULFILLMENT_CAUSES}
-            busy={busy === 'lote' || removingMany}
+            busy={busy === 'lote' || removingMany || carryingMany}
             onApply={applyBulk}
             deletable={selectedRows.filter(editableRow).length}
             onDelete={() => void removeMany(selectedRows)}
+            carriable={carrySelection.targets.length}
+            carryTitle={carryHint(carrySelection.targets.length, carrySelection.out, carryWeekOf(carrySelection.targets))}
+            onCarry={() => void carryMany(selectedRows)}
             onSelectAll={() => setSelected(new Set(shownRows.map(r => r.id)))}
             onClear={() => setSelected(new Set())}
           />
@@ -1755,7 +1995,7 @@ function Sheet({
                         weekEnd={weekEnd}
                         weekNumber={weekNumber(week)}
                         companies={companies}
-                        teamNames={company => teamsOfCompany(company).map(t => t.name)}
+                        teamNames={teamNamesOf}
                         locals={localOptions}
                         localHint={localHint}
                         onCreate={draft => createRow(draft, row.id)}
@@ -1772,7 +2012,7 @@ function Sheet({
                     weekEnd={weekEnd}
                     weekNumber={weekNumber(week)}
                     companies={companies}
-                    teamNames={company => teamsOfCompany(company).map(t => t.name)}
+                    teamNames={teamNamesOf}
                     locals={localOptions}
                     localHint={localHint}
                     onCreate={createRow}
@@ -1824,7 +2064,7 @@ function Sheet({
                     weekEnd={weekEnd}
                     weekNumber={weekNumber(week)}
                     companies={companies}
-                    teamNames={company => teamsOfCompany(company).map(t => t.name)}
+                    teamNames={teamNamesOf}
                     locals={localOptions}
                     localHint={localHint}
                     onCreate={draft => createRow(draft, row.id)}
@@ -1840,7 +2080,7 @@ function Sheet({
                 weekEnd={weekEnd}
                 weekNumber={weekNumber(week)}
                 companies={companies}
-                teamNames={company => teamsOfCompany(company).map(t => t.name)}
+                teamNames={teamNamesOf}
                 locals={localOptions}
                 localHint={localHint}
                 onCreate={createRow}
@@ -1920,6 +2160,8 @@ type RowProps = {
   localHint: string;
   companies: string[];
   weekOptions: { value: string; label: string }[];
+  /** A lista de semanas da célula só entra na primeira interação (tela de mouse); ver `PillSelect`. */
+  deferWeeks: boolean;
   nextWeek: number;
   canCarry: boolean;
   /** Já existe a mesma linha na semana seguinte. */
@@ -1946,7 +2188,7 @@ type FollowUp = { carry: boolean; restriction: boolean; clear: boolean };
 /** Os botões da coluna Apontamento de uma linha. A mesma regra desenha a linha e escolhe onde ficam as
  * marcas do tour. Apontamento é livre mesmo na semana encerrada, por isso o "Limpar" olha só o leitor. */
 const followUpOf = (
-  row: WeeklyCommitment,
+  row: Pick<WeeklyCommitment, 'fulfilled'>,
   status: string,
   canCarry: boolean,
   carryAny: boolean,
@@ -1957,6 +2199,19 @@ const followUpOf = (
   restriction: row.fulfilled === false && canCarry && developer,
   clear: !viewer && status !== '',
 });
+/** Por que a linha marcada fica de fora do "Levar N" da barra (`undefined` = vai). As duas primeiras condições são
+ * as do botão "Levar ›" da linha, pela mesma `followUpOf`; `carried` (a mesma linha já existe na semana seguinte)
+ * só barra o lote, onde "Levar de novo" criaria a cópia repetida sem a pessoa ver. */
+export const carryBlockOf = (
+  row: Pick<WeeklyCommitment, 'fulfilled'>,
+  canCarry: boolean,
+  carryAny: boolean,
+  carried: boolean,
+): CarryBlock | undefined => {
+  if (!canCarry) return 'trava';
+  if (!followUpOf(row, '', canCarry, carryAny, false, false).carry) return 'estado';
+  return carried ? 'levada' : undefined;
+};
 /** As marcas do tour "Como usar" (`data-tour`) que a linha leva: as das células e a do ✕ só na primeira
  * linha da semana analisada; a de cada botão de Apontamento, na primeira linha da tela que tem o botão. */
 type RowTour = FollowUp & { cells: boolean };
@@ -2014,6 +2269,7 @@ function rowControls({
   localHint,
   companies,
   weekOptions,
+  deferWeeks,
   nextWeek,
   canCarry,
   carried,
@@ -2066,6 +2322,7 @@ function rowControls({
         ariaLabel={`Semana da linha ${line}`}
         title={`${dayMonth(row.weekStart)} a ${dayMonth(addDays(row.weekStart, 5))}`}
         options={weekOptions}
+        deferOptions={deferWeeks}
         dataCol="semana"
         onKeyDown={keys(false)}
         onChange={value => actions.moveWeek(row, value)}

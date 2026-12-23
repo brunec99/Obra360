@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from 'react';
 import {
   ArrowLeft,
   Camera,
@@ -9,6 +9,7 @@ import {
   CloudDownload,
   CloudUpload,
   ImageOff,
+  Images,
   LogIn,
   Plus,
   RefreshCw,
@@ -18,7 +19,13 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import type { TerminalityItem, TerminalityPhoto, TerminalityPhotoKind } from '@/domain/terminality';
+import {
+  TERMINALITY_LIMITS,
+  type TerminalityData,
+  type TerminalityItem,
+  type TerminalityPhoto,
+  type TerminalityPhotoKind,
+} from '@/domain/terminality';
 import { HelpButton } from '@/modules/tour/help-button';
 import { TourOverlay } from '@/modules/tour/tour-overlay';
 import { TourProvider } from '@/modules/tour/tour-provider';
@@ -66,8 +73,88 @@ const dateLabel = (iso?: string) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7
 const stampLabel = (iso: string) =>
   new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const LOGIN_URL = '/login?redirect=%2Fcampo%2Fterminalidade';
+/** De quanto em quanto tempo tentar de novo o que ficou na fila, com sinal (o mesmo intervalo do Diário de Obra). */
+const RETRY_EVERY = 30_000;
 
 type Toast = { text: string; tone: 'ok' | 'error' } | null;
+
+/** O que o formulário de campo lembra da última pendência lançada, por obra (23/12/2026): quem anda pelo prédio
+ * lança várias no mesmo apartamento, do mesmo tipo e com os mesmos responsáveis. Fica só neste aparelho. A chave
+ * é só do campo, para não se misturar com a memória da janela do computador (`item-dialog.tsx`). */
+export interface FieldMemory {
+  floorId: string;
+  unitId: string;
+  typeId: string;
+  personId: string;
+  contractor: string;
+}
+const MEMORY_FIELDS = ['floorId', 'unitId', 'typeId', 'personId', 'contractor'] as const;
+const NOTHING_REMEMBERED: FieldMemory = { floorId: '', unitId: '', typeId: '', personId: '', contractor: '' };
+const memoryKey = (workId: string) => `obra360-terminalidade-campo-ultimo:${workId}`;
+
+/** Lê o texto guardado; qualquer coisa fora do formato vira "nada lembrado". */
+export function parseFieldMemory(raw: string | null | undefined): FieldMemory {
+  if (!raw) return NOTHING_REMEMBERED;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return NOTHING_REMEMBERED;
+    const out = { ...NOTHING_REMEMBERED };
+    for (const key of MEMORY_FIELDS) {
+      const value = (parsed as Record<string, unknown>)[key];
+      if (typeof value === 'string') out[key] = value;
+    }
+    return out;
+  } catch {
+    return NOTHING_REMEMBERED;
+  }
+}
+
+const nameKey = (name: string) => name.trim().toLocaleLowerCase('pt-BR');
+
+/** O que propor no formulário novo: só o que ainda existe na obra. Pavimento ou apto excluído, tipo ou
+ * responsável desativado não voltam (sem o pavimento, o apto também não). O terceiro é texto livre, então só
+ * volta se ainda é empresa das equipes da obra ou de alguma pendência dela, e na grafia da lista. */
+export function proposeFromMemory(
+  memory: FieldMemory,
+  data: Pick<TerminalityData, 'floors' | 'units' | 'types' | 'people' | 'items'>,
+  companies: string[],
+): FieldMemory {
+  const floorId = data.floors.some(f => f.id === memory.floorId) ? memory.floorId : '';
+  const wanted = nameKey(memory.contractor);
+  const known = wanted ? [...companies, ...data.items.map(i => i.contractor ?? '')].find(name => nameKey(name) === wanted) : undefined;
+  return {
+    floorId,
+    unitId: floorId && data.units.some(u => u.id === memory.unitId && u.floorId === floorId) ? memory.unitId : '',
+    typeId: data.types.some(t => t.active && t.id === memory.typeId) ? memory.typeId : '',
+    personId: data.people.some(p => p.active && p.id === memory.personId) ? memory.personId : '',
+    contractor: known?.trim() ?? '',
+  };
+}
+
+/** Local proposto ao abrir o formulário. O filtro da lista manda (a pessoa está olhando aquele pavimento), e o
+ * apto lembrado entra se é do mesmo pavimento. Sem filtro, ou no "Lançar e abrir outra", vale o último lançamento. */
+export function startLocation(
+  filter: { floorId: string; unitId: string },
+  remembered: Pick<FieldMemory, 'floorId' | 'unitId'>,
+  chained: boolean,
+): { floorId: string; unitId: string } {
+  if (chained || !filter.floorId) return { floorId: remembered.floorId, unitId: remembered.unitId };
+  return { floorId: filter.floorId, unitId: filter.unitId || (remembered.floorId === filter.floorId ? remembered.unitId : '') };
+}
+
+function readFieldMemory(workId: string): FieldMemory {
+  try {
+    return parseFieldMemory(localStorage.getItem(memoryKey(workId)));
+  } catch {
+    return NOTHING_REMEMBERED;
+  }
+}
+/** Lembrar é só um atalho: sem espaço ou em navegação privada o lançamento segue igual. */
+function writeFieldMemory(workId: string, memory: FieldMemory) {
+  try {
+    localStorage.setItem(memoryKey(workId), JSON.stringify(memory));
+  } catch {}
+}
 
 /** O tour "Como usar" (botão "?" do cabeçalho e das folhas) também aqui, que fica fora do layout do
  * sistema e por isso não herda o dele. Só componentes de cliente, importados direto: entram nos
@@ -118,7 +205,10 @@ function FieldApp() {
       if (!silent) setBusy('sync');
       try {
         const result = await synchronize();
-        await reloadLocal();
+        // Nada subiu: os pacotes guardados não mudaram, basta reler a fila (a recusa fica marcada nela). Poupa
+        // reler obras inteiras do aparelho a cada nova tentativa.
+        if (result.sent) await reloadLocal();
+        else setQueue(await readQueue());
         if (result.sessionExpired) setNeedsLogin(true);
         if (result.error && !silent) show(result.error, 'error');
         else if (result.sent) show(result.sent === 1 ? '1 alteração enviada.' : `${result.sent} alterações enviadas.`);
@@ -155,6 +245,25 @@ function FieldApp() {
     return () => window.removeEventListener('online', back);
   }, [syncNow]);
 
+  // Com sinal e algo na fila, tenta de novo de tempos em tempos (servidor fora, sinal fraco), como o Diário de
+  // Obra (22/12/2026): antes, o que falhava só subia de novo num lançamento, na volta do sinal ou no botão. Só
+  // com a tela à vista, e sem insistir na alteração que o servidor recusou (o envio para nela até o descarte).
+  // O envio é um de cada vez (`synchronize`): a tentativa que cai no meio de outro só pede mais uma rodada.
+  const waiting = queue.length > 0 && !queue[0].error;
+  useEffect(() => {
+    if (!waiting || !online) return;
+    const retry = () => {
+      if (document.visibilityState === 'visible') void syncNow(true);
+    };
+    const interval = setInterval(retry, RETRY_EVERY);
+    // A tela voltou a ser vista (celular tirado do bolso): tenta já, sem esperar o intervalo.
+    document.addEventListener('visibilitychange', retry);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', retry);
+    };
+  }, [waiting, online, syncNow]);
+
   async function prepare(id: string) {
     setBusy('prepare');
     try {
@@ -181,17 +290,20 @@ function FieldApp() {
   const view = useMemo(() => (pkg ? localView(pkg, queue) : undefined), [pkg, queue]);
   const failed = queue.filter(q => q.error);
 
+  /** Grava no aparelho e, com sinal, já tenta enviar. A fila é relida mesmo na recusa: uma parte do
+   * lançamento (a pendência, algumas fotos) pode ter entrado antes do erro. */
   async function act(run: (pkg: FieldPackage) => Promise<void>, success: string) {
     if (!pkg) return false;
     try {
       await run(pkg);
-      setQueue(await readQueue());
       show(navigator.onLine ? success : `${success} Fica no aparelho até o sinal voltar.`);
       if (navigator.onLine) void syncNow(true);
       return true;
     } catch (error) {
       show(error instanceof Error ? error.message : 'Não foi possível registrar.', 'error');
       return false;
+    } finally {
+      setQueue(await readQueue());
     }
   }
 
@@ -509,7 +621,9 @@ function WorkScreen({
   const [unitId, setUnitId] = useState('');
   const [situation, setSituation] = useState<Situation>('open');
   const [query, setQuery] = useState('');
-  const [creating, setCreating] = useState(false);
+  // Formulário "Nova pendência" aberto. `round` conta os "Lançar e abrir outra" (23/12/2026): cada rodada monta
+  // um formulário novo, com outro id, sem descrição nem fotos.
+  const [creating, setCreating] = useState<{ round: number } | null>(null);
   const [resolving, setResolving] = useState<TerminalityItem | null>(null);
   const [adding, setAdding] = useState<TerminalityItem | null>(null);
   const readOnly = pkg.actor.role === 'viewer';
@@ -642,7 +756,7 @@ function WorkScreen({
       {!readOnly && (
         <button
           type="button"
-          onClick={() => setCreating(true)}
+          onClick={() => setCreating({ round: 0 })}
           data-tour="campo-nova-pendencia"
           className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-30 inline-flex h-14 items-center gap-2 rounded-full bg-primary px-5 text-base font-semibold text-white shadow-xl active:scale-95"
         >
@@ -650,7 +764,19 @@ function WorkScreen({
         </button>
       )}
       {creating && (
-        <NewItemSheet pkg={pkg} view={view} initialFloor={floorId} initialUnit={unitId} onClose={() => setCreating(false)} act={act} />
+        <NewItemSheet
+          key={creating.round}
+          pkg={pkg}
+          view={view}
+          initialFloor={floorId}
+          initialUnit={unitId}
+          // No "abrir outra" vale o local da pendência que acabou de ser lançada, e não o filtro da lista.
+          chained={creating.round > 0}
+          onClose={() => setCreating(null)}
+          // Só abre outra se o formulário continua aberto: fechado no X durante a gravação, fica fechado.
+          onAnother={() => setCreating(current => (current ? { round: current.round + 1 } : current))}
+          act={act}
+        />
       )}
       {resolving && <ResolveSheet item={resolving} view={view} onClose={() => setResolving(null)} act={act} />}
       {adding && <AddPhotoSheet item={adding} onClose={() => setAdding(null)} act={act} />}
@@ -831,7 +957,8 @@ const fieldClass = 'mt-1 h-12 w-full rounded-xl border border-slate-300 bg-white
 
 type Prepared = { image: Blob; thumb: Blob; width: number; height: number; preview: string };
 
-/** Fotos tiradas pela câmera do celular, já comprimidas (≈1600 px, ≈300 KB) e com miniatura. */
+/** Fotos tiradas pela câmera do celular ou escolhidas na galeria, já comprimidas (≈1600 px, ≈300 KB) e com
+ * miniatura. */
 function PhotoPicker({
   photos,
   onChange,
@@ -843,9 +970,39 @@ function PhotoPicker({
   label: string;
   tourId: string;
 }) {
-  const input = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const gallery = useRef<HTMLInputElement>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
+  // Com a galeria dá para escolher dezenas de fotos de uma vez: o que passa do limite da pendência nem é
+  // comprimido. O limite de verdade (que conta as fotos que a pendência já tem) continua sendo o da fila.
+  const room = Math.max(0, TERMINALITY_LIMITS.maxPhotosPerItem - photos.length);
+  // Câmera e galeria (23/12/2026) passam pelo mesmo caminho: a mesma compressão e os mesmos limites.
+  const pick = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = [...(e.target.files ?? [])];
+    e.target.value = '';
+    if (!files.length) return;
+    setWorking(true);
+    setError('');
+    const ready: Prepared[] = [];
+    for (const file of files.slice(0, room))
+      try {
+        const done = await compressImage(file);
+        ready.push({ ...done, preview: URL.createObjectURL(done.thumb) });
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : 'Não foi possível usar a foto.');
+      }
+    if (files.length > room)
+      setError(
+        room > 0
+          ? `Cabem só mais ${room} ${room === 1 ? 'foto' : 'fotos'} nesta pendência.`
+          : `Limite de ${TERMINALITY_LIMITS.maxPhotosPerItem} fotos por pendência.`,
+      );
+    onChange([...photos, ...ready]);
+    setWorking(false);
+  };
+  const tileClass =
+    'flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-slate-300 text-xs font-semibold text-slate-600 disabled:opacity-50';
   return (
     <div className="mt-3" data-tour={tourId}>
       <p className="text-sm font-semibold text-slate-700">{label}</p>
@@ -867,41 +1024,18 @@ function PhotoPicker({
             </button>
           </span>
         ))}
-        <button
-          type="button"
-          onClick={() => input.current?.click()}
-          disabled={working}
-          className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-slate-300 text-xs font-semibold text-slate-600 disabled:opacity-50"
-        >
+        <button type="button" onClick={() => camera.current?.click()} disabled={working} className={tileClass}>
           <Camera size={20} aria-hidden />
           {working ? '…' : 'Câmera'}
         </button>
+        <button type="button" onClick={() => gallery.current?.click()} disabled={working} className={tileClass}>
+          <Images size={20} aria-hidden />
+          {working ? '…' : 'Galeria'}
+        </button>
       </div>
-      <input
-        ref={input}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        multiple
-        className="hidden"
-        onChange={async e => {
-          const files = [...(e.target.files ?? [])];
-          e.target.value = '';
-          if (!files.length) return;
-          setWorking(true);
-          setError('');
-          const ready: Prepared[] = [];
-          for (const file of files)
-            try {
-              const done = await compressImage(file);
-              ready.push({ ...done, preview: URL.createObjectURL(done.thumb) });
-            } catch (cause) {
-              setError(cause instanceof Error ? cause.message : 'Não foi possível usar a foto.');
-            }
-          onChange([...photos, ...ready]);
-          setWorking(false);
-        }}
-      />
+      <input ref={camera} type="file" accept="image/*" capture="environment" multiple className="hidden" onChange={pick} />
+      {/* Sem `capture`: o celular abre as fotos já tiradas (no iPhone, o menu com a Fototeca). */}
+      <input ref={gallery} type="file" accept="image/*" multiple className="hidden" onChange={pick} />
       {error && (
         <p role="alert" className="mt-1 text-xs text-danger">
           {error}
@@ -911,8 +1045,16 @@ function PhotoPicker({
   );
 }
 
-async function enqueuePhotos(pkg: FieldPackage, itemId: string, kind: TerminalityPhotoKind, photos: Prepared[]) {
-  for (const photo of photos)
+/** Põe as fotos na fila uma a uma. `onQueued` (na pendência nova) tira do formulário a que já entrou, para uma
+ * nova tentativa, depois de uma recusa no meio, não guardar a mesma foto duas vezes. */
+async function enqueuePhotos(
+  pkg: FieldPackage,
+  itemId: string,
+  kind: TerminalityPhotoKind,
+  photos: Prepared[],
+  onQueued?: (photo: Prepared) => void,
+) {
+  for (const photo of photos) {
     await enqueue(
       pkg,
       {
@@ -926,6 +1068,8 @@ async function enqueuePhotos(pkg: FieldPackage, itemId: string, kind: Terminalit
       },
       { image: photo.image, thumb: photo.thumb },
     );
+    onQueued?.(photo);
+  }
 }
 
 function NewItemSheet({
@@ -933,26 +1077,51 @@ function NewItemSheet({
   view,
   initialFloor,
   initialUnit,
+  chained,
   onClose,
+  onAnother,
   act,
 }: {
   pkg: FieldPackage;
   view: LocalView;
   initialFloor: string;
   initialUnit: string;
+  /** Aberto pelo "Lançar e abrir outra": o local vem da pendência recém-lançada, e não do filtro da lista. */
+  chained: boolean;
   onClose: () => void;
+  /** Troca este formulário por um novo ("Lançar e abrir outra"). */
+  onAnother: () => void;
   act: (run: (pkg: FieldPackage) => Promise<void>, success: string) => Promise<boolean>;
 }) {
   const { data } = view;
-  const [floorId, setFloorId] = useState(initialFloor);
-  const [unitId, setUnitId] = useState(initialUnit);
+  // O id nasce com o formulário (como na segurança em campo, 22/12/2026): se a gravação parar no meio (uma foto
+  // recusada, aparelho sem espaço) ou o botão for tocado duas vezes, tentar de novo não cria outra pendência.
+  // Antes o id era sorteado a cada toque, e a segunda tentativa lançava a mesma pendência de novo. O "Lançar e
+  // abrir outra" monta outro formulário (outra `key`), que por isso nasce com outro id.
+  const [itemId] = useState(() => crypto.randomUUID());
+  // Local, tipo e responsáveis do último lançamento nesta obra, só o que ainda existe nela (23/12/2026). Lido
+  // uma vez, ao abrir.
+  const [remembered] = useState(() => proposeFromMemory(readFieldMemory(pkg.work.id), data, pkg.companies));
+  const [start] = useState(() => startLocation({ floorId: initialFloor, unitId: initialUnit }, remembered, chained));
+  const [floorId, setFloorId] = useState(start.floorId);
+  const [unitId, setUnitId] = useState(start.unitId);
   const [description, setDescription] = useState('');
-  const [typeId, setTypeId] = useState('');
-  const [personId, setPersonId] = useState('');
-  const [contractor, setContractor] = useState('');
+  const [typeId, setTypeId] = useState(remembered.typeId);
+  const [personId, setPersonId] = useState(remembered.personId);
+  const [contractor, setContractor] = useState(remembered.contractor);
   const [observedOn, setObservedOn] = useState(todayInSaoPaulo());
   const [photos, setPhotos] = useState<Prepared[]>([]);
   const [saving, setSaving] = useState(false);
+  // Trava na hora, sem esperar a tela redesenhar: dois toques seguidos chegam antes de `saving` valer.
+  const submitting = useRef(false);
+  // Qual dos dois botões foi tocado. O toque chega antes do envio do formulário; `submitter` não existe no iOS 15.
+  const another = useRef(false);
+  // Já na fila (ou já enviada) por uma tentativa anterior: os campos travam, e falta só guardar as fotos.
+  const created = data.items.some(i => i.id === itemId);
+  const photoQueued = (photo: Prepared) => {
+    URL.revokeObjectURL(photo.preview);
+    setPhotos(current => current.filter(p => p !== photo));
+  };
   const floors = [...data.floors].sort(compareFloors);
   const units = floorId ? unitOptions(data, floorId) : [];
   const types = data.types.filter(t => t.active).sort((a, b) => a.orderIndex - b.orderIndex);
@@ -967,35 +1136,49 @@ function NewItemSheet({
         <form
           onSubmit={async e => {
             e.preventDefault();
-            if (saving) return;
+            if (saving || submitting.current) return;
+            submitting.current = true;
+            const next = another.current;
+            another.current = false;
             setSaving(true);
-            const itemId = crypto.randomUUID();
             const ok = await act(async current => {
-              await enqueue(current, {
-                kind: 'command',
-                command: {
-                  type: 'create_item',
-                  workId: current.work.id,
-                  itemId,
-                  floorId,
-                  unitId: unitId || undefined,
-                  description,
-                  typeId: typeId || undefined,
-                  observedOn,
-                  atrPersonId: personId || undefined,
-                  contractor: contractor.trim() || undefined,
-                },
-              });
-              await enqueuePhotos(current, itemId, 'issue', photos);
+              if (!created) {
+                await enqueue(current, {
+                  kind: 'command',
+                  command: {
+                    type: 'create_item',
+                    workId: current.work.id,
+                    itemId,
+                    floorId,
+                    unitId: unitId || undefined,
+                    description,
+                    typeId: typeId || undefined,
+                    observedOn,
+                    atrPersonId: personId || undefined,
+                    contractor: contractor.trim() || undefined,
+                  },
+                });
+                // A pendência já está na fila: é ela que o próximo formulário desta obra propõe.
+                writeFieldMemory(current.work.id, { floorId, unitId, typeId, personId, contractor: contractor.trim() });
+              }
+              await enqueuePhotos(current, itemId, 'issue', photos, photoQueued);
             }, 'Pendência lançada.');
+            submitting.current = false;
             setSaving(false);
-            if (ok) onClose();
+            // Só depois de tudo guardado na fila: com recusa no meio, o formulário fica aberto para tentar de novo.
+            if (ok) (next ? onAnother : onClose)();
           }}
         >
           <div data-tour="campo-nova-local">
             <label className="block text-sm font-semibold text-slate-700">
               Pavimento
-              <select required className={fieldClass} value={floorId} onChange={e => (setFloorId(e.target.value), setUnitId(''))}>
+              <select
+                required
+                className={fieldClass}
+                value={floorId}
+                disabled={created}
+                onChange={e => (setFloorId(e.target.value), setUnitId(''))}
+              >
                 <option value="">Escolha</option>
                 {floors.map(f => (
                   <option key={f.id} value={f.id}>
@@ -1006,7 +1189,7 @@ function NewItemSheet({
             </label>
             <label className="mt-3 block text-sm font-semibold text-slate-700">
               Apto ou área
-              <select className={fieldClass} value={unitId} disabled={!floorId} onChange={e => setUnitId(e.target.value)}>
+              <select className={fieldClass} value={unitId} disabled={!floorId || created} onChange={e => setUnitId(e.target.value)}>
                 <option value="">Do pavimento todo</option>
                 {units.map(u => (
                   <option key={u.id} value={u.id}>
@@ -1021,6 +1204,7 @@ function NewItemSheet({
             <textarea
               required
               maxLength={1000}
+              disabled={created}
               className="mt-1 min-h-24 w-full rounded-xl border border-slate-300 p-3 text-base"
               value={description}
               onChange={e => setDescription(e.target.value)}
@@ -1029,7 +1213,7 @@ function NewItemSheet({
           <div data-tour="campo-nova-tipo-data" className="mt-3 grid grid-cols-2 gap-2">
             <label className="block text-sm font-semibold text-slate-700">
               Tipo
-              <select className={fieldClass} value={typeId} onChange={e => setTypeId(e.target.value)}>
+              <select className={fieldClass} value={typeId} disabled={created} onChange={e => setTypeId(e.target.value)}>
                 <option value="">—</option>
                 {types.map(t => (
                   <option key={t.id} value={t.id}>
@@ -1044,6 +1228,7 @@ function NewItemSheet({
                 type="date"
                 required
                 max={todayInSaoPaulo()}
+                disabled={created}
                 className={fieldClass}
                 value={observedOn}
                 onChange={e => setObservedOn(e.target.value)}
@@ -1053,7 +1238,7 @@ function NewItemSheet({
           <div data-tour="campo-nova-responsaveis">
             <label className="mt-3 block text-sm font-semibold text-slate-700">
               Responsável ATR
-              <select className={fieldClass} value={personId} onChange={e => setPersonId(e.target.value)}>
+              <select className={fieldClass} value={personId} disabled={created} onChange={e => setPersonId(e.target.value)}>
                 <option value="">—</option>
                 {people.map(p => (
                   <option key={p.id} value={p.id}>
@@ -1066,6 +1251,7 @@ function NewItemSheet({
               Responsável terceiro
               <input
                 list="field-companies"
+                disabled={created}
                 className={fieldClass}
                 value={contractor}
                 onChange={e => setContractor(e.target.value)}
@@ -1081,11 +1267,21 @@ function NewItemSheet({
           <PhotoPicker photos={photos} onChange={setPhotos} label="Fotos da pendência" tourId="campo-nova-fotos" />
           <button
             type="submit"
+            onClick={() => (another.current = false)}
             disabled={saving}
             data-tour="campo-nova-lancar"
             className="mt-5 h-13 w-full rounded-xl bg-primary py-3.5 text-base font-semibold text-white disabled:opacity-60"
           >
             {saving ? 'Guardando…' : 'Lançar pendência'}
+          </button>
+          {/* Guarda esta e abre um formulário novo com o mesmo local, tipo e responsáveis, sem descrição nem fotos. */}
+          <button
+            type="submit"
+            onClick={() => (another.current = true)}
+            disabled={saving}
+            className="mt-2 w-full rounded-xl border border-slate-300 bg-white py-3.5 text-base font-semibold text-slate-700 disabled:opacity-60"
+          >
+            Lançar e abrir outra
           </button>
         </form>
       )}

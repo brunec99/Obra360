@@ -21,7 +21,7 @@ export const steps: TourStep[] = [
   {
     target: 'campo-nova-local',
     title: 'Pavimento e apto',
-    body: 'O pavimento é obrigatório. O apto ou área é opcional: vazio vale para o pavimento todo, e a lista depende do pavimento escolhido. Os dois já vêm com o filtro da lista.',
+    body: 'O pavimento é obrigatório. O apto ou área é opcional: vazio vale para o pavimento todo, e a lista depende do pavimento escolhido. Os dois já vêm com o filtro da lista ou, sem filtro, com o local do último lançamento desta obra neste celular.',
   },
   {
     target: 'campo-nova-descricao',
@@ -31,22 +31,22 @@ export const steps: TourStep[] = [
   {
     target: 'campo-nova-tipo-data',
     title: 'Tipo e data',
-    body: 'O tipo é opcional e sai da lista cadastrada no computador. A data da observação começa em hoje e não aceita dia futuro.',
+    body: 'O tipo é opcional e sai da lista cadastrada no computador; já vem com o do último lançamento desta obra, e você troca se for outro. A data da observação começa em hoje e não aceita dia futuro.',
   },
   {
     target: 'campo-nova-responsaveis',
     title: 'Responsáveis',
-    body: 'Quem da ATR acompanha e a empresa que vai corrigir, os dois opcionais. A empresa pode ser digitada ou escolhida entre as das equipes cadastradas na obra.',
+    body: 'Quem da ATR acompanha e a empresa que vai corrigir, os dois opcionais. A empresa pode ser digitada ou escolhida entre as das equipes cadastradas na obra. Os dois já vêm com os do último lançamento desta obra.',
   },
   {
     target: 'campo-nova-fotos',
     title: 'Fotos da pendência',
-    body: 'Câmera tira a foto com o celular, e dá para juntar várias. Elas são reduzidas no próprio aparelho antes de guardar; o X no canto tira uma antes de lançar. Aqui as fotos são opcionais.',
+    body: 'Câmera tira a foto na hora; Galeria escolhe fotos que já estão no celular, várias de uma vez. Elas são reduzidas no próprio aparelho antes de guardar, até 10 por pendência; o X no canto tira uma antes de lançar. Aqui as fotos são opcionais.',
   },
   {
     target: 'campo-nova-lancar',
     title: 'Lançar pendência',
-    body: 'Guarda a pendência e as fotos no aparelho e fecha o formulário. Com sinal, sobe na hora; sem sinal, aparece na lista com a etiqueta "no aparelho" até ser enviada.',
+    body: 'Guarda a pendência e as fotos no aparelho e fecha o formulário. Com sinal, sobe na hora; sem sinal, aparece na lista com a etiqueta "no aparelho" até ser enviada. Para lançar várias em seguida, use "Lançar e abrir outra", logo abaixo: guarda esta e reabre o formulário com o mesmo local, tipo e responsáveis, faltando só a descrição e as fotos.',
   },
 
   // Folha "Resolver pendência"
@@ -68,7 +68,7 @@ export const steps: TourStep[] = [
   {
     target: 'campo-resolucao-fotos',
     title: 'Foto da correção',
-    body: 'Obrigatória quando a pendência ainda não tem foto da correção; se já tiver, mais fotos são opcionais. Câmera tira a foto, e o X tira uma antes de confirmar.',
+    body: 'Obrigatória quando a pendência ainda não tem foto da correção; se já tiver, mais fotos são opcionais. Câmera tira a foto na hora, Galeria escolhe uma que já está no celular, e o X tira uma antes de confirmar.',
   },
   {
     target: 'campo-resolucao-salvar',
@@ -84,8 +84,8 @@ export const steps: TourStep[] = [
   },
   {
     target: 'campo-mais-fotos-camera',
-    title: 'Câmera',
-    body: 'Tire uma ou mais fotos; elas são reduzidas no aparelho antes de guardar. O X no canto tira uma foto da seleção.',
+    title: 'Câmera e Galeria',
+    body: 'Tire uma ou mais fotos pela Câmera ou escolha na Galeria as que já estão no celular; elas são reduzidas no aparelho antes de guardar. O X no canto tira uma foto da seleção.',
   },
   {
     target: 'campo-mais-fotos-guardar',
@@ -117,7 +117,7 @@ export const steps: TourStep[] = [
   {
     target: 'campo-enviar',
     title: 'Enviar agora',
-    body: 'Envia já o que está guardado no aparelho. Não é obrigatório: com sinal, o envio acontece sozinho ao lançar e quando a conexão volta. Fica apagado sem sinal ou sem nada para enviar.',
+    body: 'Envia já o que está guardado no aparelho. Não é obrigatório: com sinal, o envio acontece sozinho ao lançar, quando a conexão volta e, com a tela à vista, a cada 30 segundos enquanto houver algo guardado. Fica apagado sem sinal ou sem nada para enviar.',
   },
   {
     target: 'campo-fila',
@@ -206,6 +206,6 @@ export const steps: TourStep[] = [
   {
     target: 'campo-nova-pendencia',
     title: 'Abrir nova pendência',
-    body: 'Abre o formulário da pendência nova, já com o pavimento e a unidade do filtro. Funciona sem sinal.',
+    body: 'Abre o formulário da pendência nova, já com o pavimento e a unidade do filtro (sem filtro, os do último lançamento desta obra) e com o tipo e os responsáveis usados por último. Funciona sem sinal.',
   },
 ];

@@ -1,6 +1,6 @@
 'use client';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
-import { ArrowLeft, ChevronDown, Minus, Plus, Search } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { ArrowLeft, ChevronDown, LogIn, Minus, Plus, Search } from 'lucide-react';
 import {
   cleanStockCode,
   cleanStockText,
@@ -8,6 +8,7 @@ import {
   STOCK_ENTRY_NOTE,
   STOCK_LIMITS,
   STOCK_READ_ONLY_MESSAGE,
+  stockDay,
   stockLedgerOf,
   type StockCode,
   type StockItem,
@@ -18,11 +19,21 @@ import { Drawer } from '@/modules/layout/drawer';
 import { useToast } from '@/modules/layout/toast';
 import {
   findStockCode,
+  parseScanDraft,
+  readScanDraft,
   registerStockExit,
+  scanDraftKey,
+  scanLaunchedAsShown,
+  scanRequestSignature,
   searchStockAppropriation,
   searchStockItems,
   StockExitUncertainError,
+  StockExitUnknownError,
+  StockSessionExpiredError,
   suggestStockAppropriation,
+  writeScanDraft,
+  type ScanAttempt,
+  type ScanDraft,
   type StockExecute,
   type StockView,
 } from './api';
@@ -47,6 +58,7 @@ import {
   suggestScanAppropriation,
   type ScanBatch,
 } from './scan-model';
+import { stockReadWhen, stockTime } from './stock-ui';
 
 /** Tela de bipar da aba 3.5, Estoque. Desde 30/11/2026 ela só registra SAÍDA, e o "Registrar" LANÇA O
  * MOVIMENTO NO SIENGE (`POST /api/estoque/saida`): o Obra 360 não guarda saldo próprio. A entrada chega ao
@@ -65,6 +77,19 @@ import {
  *
  * Idempotência: o lote nasce com um `batchId`; reenviar o mesmo lote não lança de novo. Se o Sienge não
  * confirmar, a tela trava o registro e pede para conferir no Sienge antes de liberar um novo envio.
+ *
+ * Lote guardado no aparelho (22/12/2026): cada mudança grava o lote no `localStorage`, por obra e por
+ * pessoa (`ScanDraft`, em `api.ts`), com o `batchId` dele. Se o Android descartar a aba, ou a página for
+ * recarregada, o lote volta com o aviso "Lote recuperado". Ele é apagado quando o envio é confirmado, quando
+ * a pessoa limpa a lista ou sai sem registrar, e quando passa de 12 horas. O lote recuperado mantém o
+ * MESMO `batchId`: se ele já tinha sido enviado e a resposta se perdeu, registrar de novo cai na
+ * idempotência da rota (responde "já lançado" ou "confira no Sienge", nunca lança outra vez). O `batchId`
+ * só troca em dois momentos, como antes: lote novo depois de um lançamento confirmado e "não está no
+ * Sienge" depois de a pessoa conferir lá.
+ *
+ * Envio sem resposta: antes de cada envio a tela guarda o que mandou (`attempt`). Se a rota responder "já
+ * lançado" e a lista tiver mudado depois daquele envio, a tela NÃO diz que a lista inteira foi lançada:
+ * avisa que o que mudou depois não foi, e pede para conferir no Sienge.
  *
  * Foco: o campo recebe o foco ao abrir e depois de cada ação da tela (botões, registrar, fechar um quadro),
  * e qualquer tecla digitada fora de um campo vai para ele. Nada tira o foco de quem está digitando
@@ -88,15 +113,30 @@ interface Matches {
   code: string | null;
 }
 
+/** "Entrar de novo" da sessão vencida. Abre o login em OUTRA aba: esta fica como está, com o lote bipado. */
+export function StockLoginLink({ href, className = 'text-link inline-flex items-center gap-1' }: { href: string; className?: string }) {
+  return (
+    <a href={href} target="_blank" rel="noopener" className={className}>
+      <LogIn size={14} aria-hidden /> Entrar de novo
+    </a>
+  );
+}
+
 export function ScanView(props: {
   workId: string;
+  /** Quem está bipando: o lote guardado no aparelho é desta pessoa, nesta obra. */
+  userId: string;
   data: StockView;
   execute: StockExecute;
   onClose: () => void;
   /** Depois de um lançamento aceito (ou conferido): relê a posição do Sienge. */
   onRegistered: () => void;
+  /** De quando é a posição do Sienge que a tela está usando (e se está sendo relida). */
+  reading?: ReactNode;
+  /** Endereço do login, para a sessão vencida. */
+  loginHref: string;
 }) {
-  const { workId, data, execute, onClose, onRegistered } = props;
+  const { workId, userId, data, execute, onClose, onRegistered, reading, loginHref } = props;
   const { toast } = useToast();
   const confirm = useConfirm();
   const ids = useId();
@@ -107,13 +147,70 @@ export function ScanView(props: {
     stockLinesRef.current = stockLines;
   }, [stockLines]);
 
-  const [batch, setBatch] = useState<ScanBatch>(() => emptyScanBatch(newBatchId(), exit?.defaultTypeId ?? null));
+  // O lote que ficou guardado neste aparelho (aba descartada pelo Android, página recarregada), lido uma vez.
+  const draftKey = scanDraftKey(workId, userId);
+  const [restored] = useState<ScanDraft | null>(() => readScanDraft(draftKey));
+  const [batch, setBatch] = useState<ScanBatch>(() => {
+    if (!restored) return emptyScanBatch(newBatchId(), exit?.defaultTypeId ?? null);
+    // O tipo de saída guardado pode ter saído da lista da obra: aí vale o padrão de agora.
+    const typeKnown = !exit || exit.types.some(type => type.id === restored.batch.typeId);
+    return typeKnown ? restored.batch : { ...restored.batch, typeId: exit.defaultTypeId };
+  });
   const batchRef = useRef(batch);
-  const update = useCallback((change: (current: ScanBatch) => ScanBatch) => {
-    const next = change(batchRef.current);
-    batchRef.current = next;
-    setBatch(next);
-  }, []);
+  /** Envios deste lote que ficaram sem resposta (ver `ScanDraft.attempt`). */
+  const [attempt, setAttempt] = useState<ScanAttempt | null>(restored?.attempt ?? null);
+  const attemptRef = useRef(attempt);
+  /** O Sienge não confirmou o último envio: o registro fica travado até a pessoa conferir lá. */
+  const [uncertain, setUncertain] = useState<string | null>(restored?.uncertain ?? null);
+  const uncertainRef = useRef(uncertain);
+  // Insumos e códigos achados no cadastro da empresa que a obra ainda não tinha: a tela guarda para
+  // mostrar o nome e reconhecer a próxima bipada.
+  const [extra, setExtra] = useState<{ items: Record<string, StockItem>; codes: Record<string, string> }>(() => ({
+    items: Object.fromEntries((restored?.items ?? []).map(item => [item.id, item])),
+    codes: {},
+  }));
+  const extraRef = useRef(extra);
+  /** O aparelho não guardou o lote (sem espaço, armazenamento bloqueado): ele vive só nesta página. */
+  const [unsaved, setUnsaved] = useState(false);
+
+  /** Grava no aparelho o lote como está agora. Lote sem linhas apaga o guardado. */
+  const persist = useCallback(() => {
+    const current = batchRef.current;
+    const inBatch = new Set(current.lines.map(line => line.itemId));
+    const saved = writeScanDraft(draftKey, {
+      batch: current,
+      savedAt: new Date().toISOString(),
+      attempt: attemptRef.current,
+      uncertain: uncertainRef.current,
+      items: Object.values(extraRef.current.items).filter(item => inBatch.has(item.id)),
+    });
+    setUnsaved(!saved);
+  }, [draftKey]);
+  const update = useCallback(
+    (change: (current: ScanBatch) => ScanBatch) => {
+      const next = change(batchRef.current);
+      batchRef.current = next;
+      setBatch(next);
+      persist();
+    },
+    [persist],
+  );
+  const markAttempt = useCallback(
+    (next: ScanAttempt | null) => {
+      attemptRef.current = next;
+      setAttempt(next);
+      persist();
+    },
+    [persist],
+  );
+  const markUncertain = useCallback(
+    (next: string | null) => {
+      uncertainRef.current = next;
+      setUncertain(next);
+      persist();
+    },
+    [persist],
+  );
 
   const [text, setText] = useState('');
   const [focused, setFocused] = useState(false);
@@ -125,16 +222,28 @@ export function ScanView(props: {
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const [freshId, setFreshId] = useState<string | null>(null);
-  /** O Sienge não confirmou o último envio: o registro fica travado até a pessoa conferir lá. */
-  const [uncertain, setUncertain] = useState<string | null>(null);
+  /** A rota respondeu "já lançado" para um lote cuja lista mudou depois do envio que foi lançado: a tela
+   * trava e pede para conferir no Sienge, em vez de dizer que a lista de agora foi lançada. */
+  const [review, setReview] = useState(false);
+  /** O aviso "Lote recuperado", até a pessoa fechar ou o lote terminar. */
+  const [recovered, setRecovered] = useState<string | null>(() => {
+    if (!restored) return null;
+    const count = restored.batch.lines.length;
+    const when = stockReadWhen(restored.savedAt, stockDay(new Date().toISOString()));
+    return `Lote recuperado: ${countLabel(count)} que ${count === 1 ? 'estava' : 'estavam'} na tela ${when}.`;
+  });
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const noteSessionExpired = useCallback(() => setSessionExpired(true), []);
+  /** Sessão vencida numa chamada: mostra o aviso com "Entrar de novo" e diz se era isso. */
+  const expired = (failure: unknown) => {
+    if (!(failure instanceof StockSessionExpiredError)) return false;
+    setSessionExpired(true);
+    return true;
+  };
   /** O insumo com o quadro de apropriação aberto. */
   const [pickerFor, setPickerFor] = useState<string | null>(null);
   /** Sugestões de apropriação de cada insumo; `null` enquanto a consulta está em andamento. */
   const [suggested, setSuggested] = useState<Record<string, StockAppropriationOption[] | null>>({});
-  // Insumos e códigos achados no cadastro da empresa que a obra ainda não tinha: a tela guarda para
-  // mostrar o nome e reconhecer a próxima bipada.
-  const [extra, setExtra] = useState<{ items: Record<string, StockItem>; codes: Record<string, string> }>({ items: {}, codes: {} });
-  const extraRef = useRef(extra);
 
   const itemsById = useMemo(() => {
     const map = new Map<string, StockItem>(Object.entries(extra.items));
@@ -176,14 +285,71 @@ export function ScanView(props: {
     return () => window.removeEventListener('keydown', onKey);
   }, [usable, panelOpen]);
 
-  // Fechar ou recarregar a página com lote na tela: o navegador pergunta antes.
+  // Fechar ou recarregar a página com lote na tela: o lote está guardado no aparelho e volta. O navegador só
+  // pergunta antes quando o aparelho não conseguiu guardar.
   const hasLines = batch.lines.length > 0;
   useEffect(() => {
-    if (!hasLines) return;
+    if (!hasLines || !unsaved) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [hasLines]);
+  }, [hasLines, unsaved]);
+
+  // O mesmo lote aberto em duas abas do aparelho: as duas mostram o que foi guardado por último, com o mesmo
+  // `batchId`. Sem isso, duas listas diferentes sairiam com o mesmo `batchId`, e a segunda a registrar
+  // receberia "já lançado" sem ter sido. Quando a outra aba registra (e apaga o guardado), esta começa um
+  // lote novo. Durante um envio desta aba, nada muda.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== draftKey || sendingRef.current) return;
+      const other = parseScanDraft(event.newValue, Date.now());
+      const next = other?.batch ?? emptyScanBatch(newBatchId(), batchRef.current.typeId);
+      batchRef.current = next;
+      setBatch(next);
+      attemptRef.current = other?.attempt ?? null;
+      setAttempt(attemptRef.current);
+      uncertainRef.current = other?.uncertain ?? null;
+      setUncertain(uncertainRef.current);
+      setReview(false);
+      if (other?.items.length) {
+        const items = { ...extraRef.current.items, ...Object.fromEntries(other.items.map(item => [item.id, item])) };
+        extraRef.current = { ...extraRef.current, items };
+        setExtra(extraRef.current);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [draftKey]);
+
+  // Lote recuperado: as linhas que ainda esperavam a sugestão de apropriação pedem de novo, uma vez.
+  useEffect(() => {
+    if (!usable || !restored) return;
+    let active = true;
+    for (const line of restored.batch.lines) {
+      if (line.appropriation !== undefined) continue;
+      suggestStockAppropriation(workId, line.itemId)
+        .then(found => {
+          if (!active) return;
+          setSuggested(current => ({ ...current, [line.itemId]: found.options }));
+          if (found.options[0]) update(current => suggestScanAppropriation(current, line.itemId, found.options[0]));
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      active = false;
+    };
+  }, [usable, restored, workId, update]);
+
+  // Voltou à aba (depois de entrar de novo na outra): o aviso de sessão vencida sai. Se a sessão ainda
+  // estiver vencida, a próxima chamada mostra de novo.
+  useEffect(() => {
+    if (!sessionExpired) return;
+    const onVisible = () => {
+      if (!document.hidden) setSessionExpired(false);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [sessionExpired]);
 
   const remember = (items: StockItem[], codes: Pick<StockCode, 'code' | 'itemId'>[]) => {
     const next = {
@@ -207,7 +373,10 @@ export function ScanView(props: {
         setSuggested(current => ({ ...current, [itemId]: found.options }));
         if (found.options[0]) update(current => suggestScanAppropriation(current, itemId, found.options[0]));
       })
-      .catch(() => setSuggested(current => ({ ...current, [itemId]: [] })));
+      .catch(failure => {
+        expired(failure);
+        setSuggested(current => ({ ...current, [itemId]: [] }));
+      });
   };
 
   const addItem = (item: StockItem, code = '') => {
@@ -249,7 +418,7 @@ export function ScanView(props: {
         setNotice(items.length ? `${countLabel(items.length)} com "${query}". Escolha na lista.` : '');
       }
     } catch (failure) {
-      setError(`Não deu para buscar "${query}": ${messageOf(failure)}`);
+      if (!expired(failure)) setError(`Não deu para buscar "${query}": ${messageOf(failure)}`);
     } finally {
       setBusy(count => count - 1);
     }
@@ -277,7 +446,7 @@ export function ScanView(props: {
       } else if (fallback && fallback.length >= SEARCH_MIN) await searchName(fallback, code);
       else askUnknown(code);
     } catch (failure) {
-      setError(`Não deu para procurar o código ${code}: ${messageOf(failure)} Bipe de novo.`);
+      if (!expired(failure)) setError(`Não deu para procurar o código ${code}: ${messageOf(failure)} Bipe de novo.`);
     } finally {
       setBusy(count => count - 1);
     }
@@ -307,16 +476,31 @@ export function ScanView(props: {
   };
 
   const costCenterId = data.sienge.status === 'ok' ? data.sienge.costCenterId : null;
+  /** Lote novo, com `batchId` novo: só depois de um lançamento confirmado ou de a pessoa limpar a lista. */
   const startOver = () => {
+    attemptRef.current = null;
+    setAttempt(null);
+    uncertainRef.current = null;
+    setUncertain(null);
+    setReview(false);
+    setRecovered(null);
+    // Apaga também o lote guardado no aparelho (lote sem linhas não fica guardado).
     update(current => emptyScanBatch(newBatchId(), current.typeId));
     setFreshId(null);
     setMatches(null);
     setSuggested({});
-    setUncertain(null);
+  };
+
+  /** A lista de agora é diferente do que algum envio sem resposta deste lote mandou? */
+  const changedSinceAttempt = () => {
+    const tried = attemptRef.current;
+    if (!tried || !exit) return false;
+    const built = buildScanRequest(batchRef.current, exit.lines);
+    return !built.ok || !scanLaunchedAsShown(tried, scanRequestSignature(built.request));
   };
 
   const register = async () => {
-    if (sendingRef.current || !exit || uncertain) return;
+    if (sendingRef.current || !exit || uncertain || review) return;
     const sent = batchRef.current;
     const result = buildScanRequest(sent, exit.lines, itemId => itemsById.get(itemId)?.name ?? 'Insumo');
     if (!result.ok) {
@@ -350,8 +534,24 @@ export function ScanView(props: {
     sendingRef.current = true;
     setSending(true);
     setError(null);
+    // Guardado ANTES do envio: se a aba morrer com o pedido no ar, o lote recuperado sabe que este envio
+    // começou e o que ele mandou.
+    const signature = scanRequestSignature(result.request);
+    const before = attemptRef.current;
+    markAttempt({
+      at: before?.at ?? new Date().toISOString(),
+      signatures: before?.signatures.includes(signature) ? before.signatures : [...(before?.signatures ?? []), signature],
+    });
     try {
       const response = await registerStockExit(workId, result.request);
+      setSessionExpired(false);
+      if (response.duplicate && !scanLaunchedAsShown(before, signature)) {
+        // O lote já estava lançado por um envio anterior que ficou sem resposta, e a lista mudou depois dele.
+        setReview(true);
+        setNotice('');
+        onRegistered();
+        return;
+      }
       const done = response.duplicate
         ? 'Este lote já tinha sido lançado no Sienge: nada foi enviado de novo'
         : `Saída de ${countLabel(sent.lines.length)} lançada no Sienge`;
@@ -360,8 +560,13 @@ export function ScanView(props: {
       setNotice(`${done}. Pode bipar o próximo.`);
       onRegistered();
     } catch (failure) {
-      if (failure instanceof StockExitUncertainError) setUncertain(failure.message);
-      else setError(`${messageOf(failure)} Os insumos bipados continuam na tela.`);
+      if (failure instanceof StockExitUncertainError) markUncertain(failure.message);
+      else if (!(failure instanceof StockExitUnknownError)) {
+        // A rota respondeu, e nada foi lançado NESTE envio: a marca volta ao que era antes dele. (Sem resposta,
+        // a marca fica, e o aviso do envio sem resposta aparece.)
+        markAttempt(before);
+        if (!expired(failure)) setError(`${messageOf(failure)} Os insumos bipados continuam na tela.`);
+      }
     } finally {
       sendingRef.current = false;
       setSending(false);
@@ -375,7 +580,11 @@ export function ScanView(props: {
       launched
         ? {
             title: 'A saída está lançada no Sienge?',
-            description: 'A lista da tela será limpa e a posição, relida do Sienge. Use só depois de ver o movimento lá.',
+            description: `A lista da tela será limpa e a posição, relida do Sienge. Use só depois de ver o movimento lá.${
+              changedSinceAttempt()
+                ? ' Atenção: a lista mudou depois daquele envio. O que entrou ou mudou depois não foi lançado: confira o movimento no Sienge e bipe de novo o que faltou.'
+                : ''
+            }`,
             confirmLabel: 'Sim, limpar a lista',
             cancelLabel: 'Ainda não conferi',
           }
@@ -393,8 +602,12 @@ export function ScanView(props: {
       startOver();
       setNotice('Lista limpa. Pode bipar o próximo.');
     } else {
-      update(current => ({ ...current, batchId: newBatchId() }));
+      // Lote com `batchId` novo: os envios sem resposta eram do anterior.
+      attemptRef.current = null;
+      setAttempt(null);
+      uncertainRef.current = null;
       setUncertain(null);
+      update(current => ({ ...current, batchId: newBatchId() }));
     }
     onRegistered();
     focusCode();
@@ -415,7 +628,31 @@ export function ScanView(props: {
       focusCode();
       return;
     }
+    // Saiu sem registrar, por escolha: o lote guardado no aparelho sai junto.
+    if (count) writeScanDraft(draftKey, null);
     onClose();
+  };
+
+  /** "Limpar a lista" do aviso de lote recuperado (e do lote já lançado antes das mudanças). */
+  const clearList = async () => {
+    const count = batchRef.current.lines.length;
+    const go =
+      !count ||
+      (await confirm({
+        title: 'Limpar a lista?',
+        description: `${countLabel(count)} ${count === 1 ? 'sai' : 'saem'} da tela sem registrar.${
+          attemptRef.current ? ' O envio que ficou sem resposta não é desfeito: se ele chegou ao Sienge, a saída está lá.' : ''
+        }`,
+        confirmLabel: 'Limpar a lista',
+        cancelLabel: 'Manter a lista',
+        tone: 'danger',
+      }));
+    if (go) {
+      startOver();
+      setError(null);
+      setNotice('Lista limpa. Pode bipar o próximo.');
+    }
+    focusCode();
   };
 
   const backOnEnter = (event: KeyboardEvent<HTMLElement>) => {
@@ -445,7 +682,8 @@ export function ScanView(props: {
       </div>
     );
 
-  const blocked = sending || !hasLines || uncertain !== null;
+  const blocked = sending || !hasLines || uncertain !== null || review;
+  const loginLink = <StockLoginLink href={loginHref} />;
   const actionLabel = sending
     ? 'Lançando no Sienge…'
     : hasLines
@@ -474,12 +712,20 @@ export function ScanView(props: {
         </button>
       </header>
 
+      {sessionExpired && (
+        <p role="alert" className="callout callout-warning">
+          Sua sessão expirou. O lote bipado continua {unsaved ? 'nesta tela' : 'guardado neste aparelho'}. {loginLink} (abre em outra aba) e
+          volte para esta.
+        </p>
+      )}
+
       {panelOpen && (
         <UnknownCode
           key={pending[0].code}
           workId={workId}
           code={pending[0].code}
           execute={execute}
+          onSessionExpired={noteSessionExpired}
           onDone={resolved}
           onCancel={() => {
             setPending(current => current.slice(1));
@@ -570,6 +816,45 @@ export function ScanView(props: {
           </div>
         </div>
 
+        {reading}
+        {recovered && (
+          <p role="status" className="callout callout-info flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+            <span className="min-w-0 flex-[1_1_220px]">{recovered}</span>
+            {hasLines && !uncertain && !review && !sending && (
+              <button type="button" className="text-link min-h-9" onClick={() => void clearList()}>
+                Limpar a lista
+              </button>
+            )}
+            <button type="button" className="text-link min-h-9" onClick={() => setRecovered(null)}>
+              Fechar aviso
+            </button>
+          </p>
+        )}
+        {unsaved && hasLines && (
+          <p role="status" className="callout callout-warning text-[13px]">
+            Este aparelho não está guardando o lote (sem espaço ou armazenamento bloqueado): se a página fechar, a lista se perde. Registre
+            antes de trocar de aplicativo.
+          </p>
+        )}
+        {review && (
+          <div role="alert" className="callout callout-danger flex flex-col gap-3">
+            <p>
+              <strong>Este lote já tinha sido lançado no Sienge antes das últimas mudanças na lista.</strong> O lançamento é o do envio
+              {attempt ? ` das ${stockTime(attempt.at)}` : ' anterior'}, que tinha ficado sem resposta. Nada foi enviado agora, e o que
+              entrou ou mudou na lista depois daquele envio não foi lançado. Confira o movimento no Sienge, limpe a lista e bipe só o que
+              faltou.
+            </p>
+            <button type="button" className="button-secondary min-h-11 self-start" onClick={() => void clearList()}>
+              Conferi no Sienge: limpar a lista
+            </button>
+          </div>
+        )}
+        {attempt && !sending && !uncertain && !review && (
+          <p role="alert" className="callout callout-warning">
+            <strong>O envio das {stockTime(attempt.at)} ficou sem resposta.</strong> Não dá para saber se a saída foi lançada no Sienge.
+            Registre de novo para conferir, antes de mudar a lista: o mesmo lote não é lançado duas vezes.
+          </p>
+        )}
         {uncertain && (
           <div role="alert" className="callout callout-danger flex flex-col gap-3">
             <p>
@@ -917,6 +1202,7 @@ export function ScanView(props: {
         {pickerLine && (
           <AppropriationPicker
             workId={workId}
+            onSessionExpired={noteSessionExpired}
             current={pickerLine.appropriation}
             suggestions={suggested[pickerLine.itemId] ?? []}
             onPick={option => {
@@ -987,8 +1273,9 @@ function AppropriationPicker(props: {
   current: StockAppropriationOption | null | undefined;
   suggestions: StockAppropriationOption[];
   onPick: (option: StockAppropriationOption | null) => void;
+  onSessionExpired: () => void;
 }) {
-  const { workId, current, suggestions, onPick } = props;
+  const { workId, current, suggestions, onPick, onSessionExpired } = props;
   const ids = useId();
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<{ query: string; options: StockAppropriationOption[]; total: number } | null>(null);
@@ -1006,13 +1293,17 @@ function AppropriationPicker(props: {
           setFound({ query: wanted, options: response.options, total: response.total ?? response.options.length });
           setFailure(null);
         })
-        .catch(cause => active && setFailure(messageOf(cause)));
+        .catch(cause => {
+          if (!active) return;
+          if (cause instanceof StockSessionExpiredError) onSessionExpired();
+          setFailure(messageOf(cause));
+        });
     }, 450);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [wanted, workId]);
+  }, [wanted, workId, onSessionExpired]);
   const results = found && found.query === wanted ? found : null;
   const searching = wanted.length >= SEARCH_MIN && !results && !failure;
 
@@ -1098,8 +1389,9 @@ function UnknownCode(props: {
   execute: StockExecute;
   onDone: (item: StockItem, code: string) => void;
   onCancel: () => void;
+  onSessionExpired: () => void;
 }) {
-  const { workId, code, execute, onDone, onCancel } = props;
+  const { workId, code, execute, onDone, onCancel, onSessionExpired } = props;
   const ids = useId();
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<{ query: string; items: StockItem[] } | null>(null);
@@ -1126,13 +1418,17 @@ function UnknownCode(props: {
           setFound({ query: wanted, items: response.items.filter(item => item.active) });
           setSearchError(null);
         })
-        .catch(failure => active && setSearchError(`Não deu para buscar: ${messageOf(failure)}`));
+        .catch(failure => {
+          if (!active) return;
+          if (failure instanceof StockSessionExpiredError) onSessionExpired();
+          setSearchError(`Não deu para buscar: ${messageOf(failure)}`);
+        });
     }, 350);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [wanted, workId]);
+  }, [wanted, workId, onSessionExpired]);
   const results = found && found.query === wanted ? found.items : null;
 
   const link = async (item: StockItem) => {
@@ -1144,6 +1440,7 @@ function UnknownCode(props: {
       await execute({ type: 'link_code', itemId: item.id, code });
       onDone(item, code);
     } catch (failure) {
+      if (failure instanceof StockSessionExpiredError) onSessionExpired();
       setError(messageOf(failure));
       workingRef.current = false;
       setWorking(false);

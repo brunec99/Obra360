@@ -278,7 +278,13 @@ export interface OperatorRunInput {
   operatorCompany: string;
   signature: string;
   photos?: ChecklistPhotoInput[];
+  /** O id do preenchimento, gerado no aparelho quando o formulário abre e enviado junto (22/12/2026). O reenvio do
+   * mesmo preenchimento (sinal caiu, a página recarregou) traz o mesmo id, e o servidor responde com a inspeção
+   * que já gravou em vez de gravar outra. Ausente na tela aberta antes desta versão. */
+  submissionId?: string;
 }
+/** O formato do id do preenchimento que o aparelho gera (um UUID cabe). */
+export const CHECKLIST_SUBMISSION_ID = /^[A-Za-z0-9_-]{16,64}$/;
 /** Pelo link, o mesmo operador não registra o mesmo checklist duas vezes em menos de um minuto: é o toque
  * dobrado ou o reenvio depois de uma queda de sinal, e não outra pessoa usando o equipamento. */
 export const CHECKLIST_RESEND_MS = 60_000;
@@ -549,3 +555,124 @@ export function operatorDues(data: ChecklistData, equipmentId: string, today: st
     doneLocations: due.model.asksLocation ? doneLocations(due.periodRuns) : [],
   }));
 }
+
+// ─── Rascunho do preenchimento pelo QR, guardado no aparelho (22/12/2026) ───────────────────────────────
+// O celular do operador recarrega a página com facilidade (a câmera tira o navegador da memória, o sinal cai, a
+// aba é fechada sem querer), e as respostas iam embora. Elas ficam no `localStorage` do aparelho até o envio
+// confirmar, por equipamento, checklist e dia. Aqui fica só a parte pura (forma, conferência e limites); quem lê e
+// grava no navegador é `operator-app.tsx`. Nada disto vai ao servidor.
+
+export const CHECKLIST_DRAFT_PREFIX = 'obra360.checklist.rascunho.';
+/** A chave leva só o começo do segredo do QR (o bastante para separar os equipamentos), e não o link inteiro. */
+export const checklistDraftKey = (token: string, modelId: string) => `${CHECKLIST_DRAFT_PREFIX}${token.slice(0, 16)}.${modelId}`;
+/** As fotos vão em chave própria: são grandes, e assim digitar uma observação não regrava as fotos. */
+export const checklistDraftPhotosKey = (token: string, modelId: string) => `${checklistDraftKey(token, modelId)}.fotos`;
+/** Teto das fotos guardadas num rascunho, em caracteres de base64 (~1,1 MB de JPEG). O `localStorage` do celular
+ * tem perto de 5 MB para o site inteiro: acima disto as fotos ficam fora do rascunho e são tiradas de novo. */
+export const CHECKLIST_DRAFT_PHOTO_CHARS = 1_500_000;
+
+export interface OperatorChecklistDraft {
+  v: 1;
+  /** O dia (o do servidor, que a tela recebe) em que o rascunho foi escrito. Pelo QR só se registra hoje: o
+   * rascunho de outro dia não volta. */
+  day: string;
+  modelId: string;
+  /** O id do preenchimento: o reenvio depois de recarregar leva o mesmo. */
+  submissionId: string;
+  /** O formulário estava aberto na última gravação: ao recarregar, a tela volta direto para ele. */
+  open: boolean;
+  answers: Record<string, { answer?: ChecklistAnswer; note: string }>;
+  note: string;
+  location: string;
+  operatorName: string;
+  operatorCompany: string;
+  /** Quantas fotos o formulário tinha. Se voltarem menos, a tela avisa que é preciso tirar de novo. */
+  photoCount: number;
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const draftText = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : '');
+function parseJson(raw: string | null | undefined): Record<string, unknown> | null {
+  if (!raw) return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    return isPlainObject(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Lê o rascunho guardado, desconfiando de tudo (o `localStorage` é do aparelho, qualquer coisa pode estar lá):
+ * só volta o que é deste checklist e de hoje, com as respostas dos itens que o checklist ainda tem e os textos
+ * dentro dos limites. Qualquer coisa fora da forma devolve `null`, e o formulário abre em branco. */
+export function parseChecklistDraft(
+  raw: string | null | undefined,
+  expect: { day: string; modelId: string; items: readonly ChecklistModelItem[] },
+): OperatorChecklistDraft | null {
+  const draft = parseJson(raw);
+  if (!draft || draft.v !== 1 || draft.day !== expect.day || draft.modelId !== expect.modelId) return null;
+  if (typeof draft.submissionId !== 'string' || !CHECKLIST_SUBMISSION_ID.test(draft.submissionId)) return null;
+  const given = isPlainObject(draft.answers) ? draft.answers : {};
+  const answers: OperatorChecklistDraft['answers'] = {};
+  for (const item of expect.items) {
+    const entry = Object.hasOwn(given, item.id) ? given[item.id] : undefined;
+    if (!isPlainObject(entry)) continue;
+    const answer = CHECKLIST_ANSWERS.find(option => option === entry.answer);
+    const note = draftText(entry.note, CHECKLIST_LIMITS.note);
+    if (answer || note) answers[item.id] = { ...(answer ? { answer } : {}), note };
+  }
+  const photoCount = typeof draft.photoCount === 'number' && Number.isInteger(draft.photoCount) ? draft.photoCount : 0;
+  return {
+    v: 1,
+    day: expect.day,
+    modelId: expect.modelId,
+    submissionId: draft.submissionId,
+    open: draft.open === true,
+    answers,
+    note: draftText(draft.note, CHECKLIST_LIMITS.note),
+    location: draftText(draft.location, CHECKLIST_LIMITS.location),
+    operatorName: draftText(draft.operatorName, CHECKLIST_LIMITS.operator),
+    operatorCompany: draftText(draft.operatorCompany, CHECKLIST_LIMITS.company),
+    photoCount: Math.min(Math.max(photoCount, 0), CHECKLIST_LIMITS.photos),
+  };
+}
+
+/** O rascunho tem algo que valha trazer de volta? Só o nome e a empresa não contam: esses o aparelho já lembra. */
+export const checklistDraftHasContent = (draft: OperatorChecklistDraft): boolean =>
+  Object.keys(draft.answers).length > 0 || !!draft.note.trim() || !!draft.location.trim() || draft.photoCount > 0;
+
+/** As fotos que cabem no rascunho, na ordem, até o teto: a que estouraria fica de fora, com as seguintes. */
+export function checklistDraftPhotosToKeep(
+  photos: readonly ChecklistPhotoInput[],
+  budget: number = CHECKLIST_DRAFT_PHOTO_CHARS,
+): { id: string; data: string }[] {
+  const kept: { id: string; data: string }[] = [];
+  let used = 0;
+  for (const photo of photos) {
+    if (!photo.data || used + photo.data.length > budget) break;
+    used += photo.data.length;
+    kept.push({ id: photo.id, data: photo.data });
+  }
+  return kept;
+}
+export const serializeChecklistDraftPhotos = (day: string, photos: readonly { id: string; data: string }[]) =>
+  JSON.stringify({ v: 1, day, photos });
+/** As fotos guardadas com o rascunho de hoje: só JPEG em base64, dentro do limite do envio e com id de formato
+ * conhecido (o mesmo que o servidor aceita), sem repetir, até o máximo de fotos da inspeção. */
+export function parseChecklistDraftPhotos(raw: string | null | undefined, day: string): { id: string; data: string }[] {
+  const stored = parseJson(raw);
+  if (!stored || stored.v !== 1 || stored.day !== day || !Array.isArray(stored.photos)) return [];
+  const photos: { id: string; data: string }[] = [];
+  for (const photo of stored.photos as unknown[]) {
+    if (photos.length >= CHECKLIST_LIMITS.photos) break;
+    if (!isPlainObject(photo) || typeof photo.id !== 'string' || typeof photo.data !== 'string') continue;
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(photo.id) || photos.some(other => other.id === photo.id)) continue;
+    if (photo.data.length > CHECKLIST_LIMITS.photoData || !isJpegBase64(photo.data)) continue;
+    photos.push({ id: photo.id, data: photo.data });
+  }
+  return photos;
+}
+/** O que está guardado nesta chave já não serve (é de outro dia ou está fora da forma)? A tela apaga ao abrir,
+ * para o aparelho não acumular rascunhos velhos. Vale para a chave das respostas e para a das fotos. */
+export const isStaleChecklistDraft = (raw: string | null | undefined, today: string): boolean => parseJson(raw)?.day !== today;

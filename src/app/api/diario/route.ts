@@ -93,6 +93,14 @@ export async function GET(request: NextRequest) {
     return dailyError('Data inválida.', 400);
   }
   try {
+    // O apoio (listas do Sienge, locais, ligações) não depende de nada da primeira leva: começa junto com ela
+    // (22/12/2026), em vez de só depois, e as idas ao Sienge deixam de somar ao tempo das leituras do banco. Ele
+    // continua sendo aguardado na segunda leva, então a falha dele é tratada onde sempre foi; o `catch` vazio só
+    // evita rejeição sem tratamento quando a primeira leva falha antes.
+    const supportRead = getAuthUser()
+      .catch(() => null)
+      .then(authUser => loadDailySupport(workId, date, { id: profile.id, name: profile.name, email: authUser?.email }));
+    supportRead.catch(() => undefined);
     const [current, headcount, days, previous, presence, responsibles] = await Promise.all([
       loadDailyReport(workId, date),
       // A mão de obra do diário é a do histograma naquele dia (sem sugestões desde 04/12/2026). Os 30 dias antes servem
@@ -109,7 +117,7 @@ export async function GET(request: NextRequest) {
     ]);
     const [photos, support, sentCrews] = await Promise.all([
       signDailyPhotos(current.photos),
-      loadDailySupport(workId, date, { id: profile.id, name: profile.name, email: (await getAuthUser().catch(() => null))?.email }),
+      supportRead,
       current.report?.status === 'sent' ? loadDailySentCrews(current.report.id) : Promise.resolve(null),
     ]);
     const dayEntries = headcount.entries.filter(entry => entry.workedOn === date);

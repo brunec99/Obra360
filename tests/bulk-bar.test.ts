@@ -1,7 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { NonFulfillmentCause, WeeklyCommitment } from '../src/domain/entities';
-import { bulkChoiceChanges, bulkFulfillmentItems, deleteHint, type BulkChoice } from '../src/modules/curto-prazo/bulk-bar';
+import {
+  bulkChoiceChanges,
+  bulkFulfillmentItems,
+  carryDestination,
+  carryHint,
+  carryLabel,
+  carryOutCount,
+  carryOutReason,
+  carryPlan,
+  deleteHint,
+  type BulkChoice,
+  type CarryBlock,
+} from '../src/modules/curto-prazo/bulk-bar';
 
 /* Apontamento em lote do Curto prazo (26/10/2026): o que vai ser gravado em cada linha marcada a
  * partir de uma escolha de Status/Causa/Justificativa, respeitando a regra "Não exige causa; Sim
@@ -135,4 +147,72 @@ test('Excluir marcadas: a dica diz quantas saem e quantas ficam de fora', () => 
   assert.equal(deleteHint(4, 4), 'Excluir as 4 linhas marcadas, depois de confirmar.');
   assert.equal(deleteHint(5, 3), 'Excluir 3 das 5 marcadas, depois de confirmar; 2 ficam de fora: semana só para apontamento.');
   assert.equal(deleteHint(3, 2), 'Excluir 2 das 3 marcadas, depois de confirmar; 1 fica de fora: semana só para apontamento.');
+});
+
+/* "Levar N" da barra (23/12/2026): quais das marcadas vão para a semana seguinte, quais ficam e o que a barra diz. */
+
+const NONE: Record<CarryBlock, number> = { trava: 0, estado: 0, levada: 0 };
+
+test('Levar N: vão as que nada barra, na ordem da tela; as outras são contadas por motivo', () => {
+  const rows = [
+    { id: 'a', block: undefined },
+    { id: 'b', block: 'levada' },
+    { id: 'c', block: 'estado' },
+    { id: 'd', block: undefined },
+    { id: 'e', block: 'trava' },
+    { id: 'f', block: 'levada' },
+  ] as const;
+  const plan = carryPlan(rows, row => row.block);
+  assert.deepEqual(
+    plan.targets.map(row => row.id),
+    ['a', 'd'],
+  );
+  assert.deepEqual(plan.out, { trava: 1, estado: 1, levada: 2 });
+  assert.equal(carryOutCount(plan.out), 4);
+});
+
+test('Levar N: sem marcadas, ou com todas barradas, não há o que levar', () => {
+  assert.deepEqual(
+    carryPlan([], () => undefined),
+    { targets: [], out: NONE },
+  );
+  const blocked = carryPlan(['x', 'y'], () => 'estado' as const);
+  assert.deepEqual(blocked.targets, []);
+  assert.deepEqual(blocked.out, { ...NONE, estado: 2 });
+});
+
+test('Levar N: o botão diz quantas vão e, quando alguma fica, de quantas', () => {
+  assert.equal(carryLabel(3, 3), 'Levar 3');
+  assert.equal(carryLabel(5, 3), 'Levar 3 de 5');
+  assert.equal(carryLabel(1, 1), 'Levar 1');
+});
+
+test('Levar N: os motivos das que ficam, no singular e no plural, juntados em frase', () => {
+  assert.equal(carryOutReason(NONE), '');
+  assert.equal(carryOutReason({ ...NONE, levada: 1 }), '1 já levada');
+  assert.equal(carryOutReason({ ...NONE, levada: 2 }), '2 já levadas');
+  assert.equal(carryOutReason({ ...NONE, estado: 3 }), '3 sem Não gravado');
+  assert.equal(carryOutReason({ ...NONE, trava: 1 }), '1 com a semana seguinte encerrada');
+  assert.equal(carryOutReason({ levada: 1, estado: 2, trava: 0 }), '1 já levada e 2 sem Não gravado');
+  assert.equal(carryOutReason({ levada: 1, estado: 2, trava: 1 }), '1 já levada, 2 sem Não gravado e 1 com a semana seguinte encerrada');
+});
+
+test('Levar N: a dica diz para onde vão e quantas ficam de fora', () => {
+  assert.equal(carryDestination(52), 'a semana 52');
+  assert.equal(carryDestination(), 'a semana seguinte de cada uma');
+  assert.equal(carryHint(1, NONE, 52), 'Levar a linha marcada para a semana 52: cria a mesma linha lá, sem apontamento.');
+  assert.equal(carryHint(4, NONE, 52), 'Levar as 4 linhas marcadas para a semana 52: cria as mesmas linhas lá, sem apontamento.');
+  assert.equal(
+    carryHint(3, { levada: 1, estado: 1, trava: 0 }, 52),
+    'Levar 3 das 5 marcadas para a semana 52, sem apontamento; 2 ficam de fora: 1 já levada e 1 sem Não gravado.',
+  );
+  assert.equal(
+    carryHint(2, { ...NONE, levada: 1 }, 52),
+    'Levar 2 das 3 marcadas para a semana 52, sem apontamento; 1 fica de fora: 1 já levada.',
+  );
+  // Com as Semanas vizinhas a seleção atravessa semanas: cada linha vai para a seguinte à dela.
+  assert.equal(
+    carryHint(2, NONE),
+    'Levar as 2 linhas marcadas para a semana seguinte de cada uma: cria as mesmas linhas lá, sem apontamento.',
+  );
 });

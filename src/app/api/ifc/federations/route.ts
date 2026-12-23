@@ -68,7 +68,9 @@ export async function POST(request: NextRequest) {
     const { profile } = gate.access;
     if (!profile?.workIds.includes(workId)) return responseError('Você não tem acesso a esta obra.', 403);
     if (profile.role === 'viewer') return responseError('Seu perfil permite apenas consulta.', 403);
-    const snapshot = await new SupabasePlanningRepository().getSnapshot({ workIds: profile.workIds });
+    // Só a obra da composição, cujo acesso foi conferido acima (22/12/2026): antes vinha o planejamento de todas as
+    // obras da pessoa. O `validateFederation` só aceita versão de modelo desta obra, então o resultado é o mesmo.
+    const snapshot = await new SupabasePlanningRepository().getSnapshot({ workIds: [workId] });
     let composition: ReturnType<typeof validateFederation>;
     try {
       composition = validateFederation(body, workId, snapshot.ifcModels, snapshot.ifcVersions);

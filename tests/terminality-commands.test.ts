@@ -394,6 +394,38 @@ test('resolver exige foto da correção e data entre a observação e hoje', () 
   rejects(resolved(), { type: 'resolve_item', itemId: ITEM, correctedOn: '2026-10-05' }, 'A pendência já está resolvida.');
 });
 
+test('repetir o MESMO pedido de resolver não grava nada e não é recusa; reabrir a que já está aberta continua recusado', () => {
+  // Resolvida por user-2 em 01/10, sem texto: o reenvio da mesma pessoa, com a mesma data, é sucesso sem gravação.
+  const done = resolved();
+  const again = run(done, { type: 'resolve_item', itemId: ITEM, correctedOn: '2026-10-01' }, { actorId: 'user-2' });
+  assert.deepEqual(touched(again), []);
+  assert.equal(again.workId, W);
+  // Outra pessoa, outra data ou outro texto: continua recusado, como duas pessoas fazendo a mesma ação.
+  rejects(done, { type: 'resolve_item', itemId: ITEM, correctedOn: '2026-10-01' }, 'A pendência já está resolvida.', { actorId: 'user-1' });
+  rejects(done, { type: 'resolve_item', itemId: ITEM, correctedOn: '2026-10-02' }, 'A pendência já está resolvida.', { actorId: 'user-2' });
+  rejects(
+    done,
+    { type: 'resolve_item', itemId: ITEM, correctedOn: '2026-10-01', resolutionNote: 'Repintado' },
+    'A pendência já está resolvida.',
+    {
+      actorId: 'user-2',
+    },
+  );
+  done.items = [{ ...done.items[0], resolutionNote: 'Repintado' }];
+  assert.deepEqual(
+    touched(
+      run(done, { type: 'resolve_item', itemId: ITEM, correctedOn: '2026-10-01', resolutionNote: ' Repintado ' }, { actorId: 'user-2' }),
+    ),
+    [],
+  );
+  rejects(done, { type: 'resolve_item', itemId: ITEM, correctedOn: '2026-10-01' }, 'A pendência já está resolvida.', { actorId: 'user-2' });
+  // A pendência não guarda quem reabriu: não dá para separar o reenvio de outra pessoa reabrindo, então a recusa fica.
+  const reopened = run(resolved(), { type: 'reopen_item', itemId: ITEM }, { actorId: 'user-2' }).update.items[0];
+  const open = data();
+  open.items = [reopened];
+  rejects(open, { type: 'reopen_item', itemId: ITEM }, 'A pendência já está aberta.', { actorId: 'user-2' });
+});
+
 test('reabrir limpa a correção e mantém as fotos', () => {
   const m = run(resolved(), { type: 'reopen_item', itemId: ITEM });
   const r = m.update.items[0];

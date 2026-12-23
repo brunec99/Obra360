@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, Check, Users } from 'lucide-react';
 import { usePlanning } from '@/modules/planejamento/planning-provider';
@@ -42,21 +42,31 @@ export function ResourceAnalysis({ workId }: { workId: string }) {
   const [period, setPeriod] = useState('');
   const [teamId, setTeamId] = useState('');
   const [cell, setCell] = useState<{ teamId: string; weekStart: string }>();
+  // Os hooks vêm antes dos retornos antecipados: sem planejamento carregado, ou com a obra fora do
+  // alcance de quem está logado, eles não calculam nada e a tela cai nos mesmos avisos de sempre.
+  const planning = context.state === 'ready' ? context.planning : undefined;
+  const actorId = context.state === 'ready' ? context.actorId : undefined;
+  const selected = useMemo(() => (planning ? selectWorkPlanning(planning, workId) : undefined), [planning, workId]);
+  const allowed = !!selected && !!planning?.data.users.find(u => u.id === actorId)?.workIds.includes(workId);
+  // A carga semanal percorre todas as atividades e linhas de plano da obra, equipe por equipe e
+  // semana por semana: só é refeita quando o planejamento recarrega ou o período muda, e não a cada
+  // clique numa célula ou troca de equipe do histograma.
+  const analysis = useMemo(() => {
+    if (!planning || !allowed) return undefined;
+    const { data, today } = planning;
+    // Gantt de legalização (04/11/2026, regra 17): o mês dele não vira período aqui (a carga também o ignora).
+    const months = [
+      ...new Set(data.plans.filter(p => p.workId === workId && !p.baselineOf && !p.frozenAt && isMonthlyPlan(p)).map(p => p.month)),
+    ].sort((a, b) => b.localeCompare(a));
+    const chosen = period === NEXT_WEEKS || months.includes(period) ? period : (months[0] ?? NEXT_WEEKS);
+    const from = chosen === NEXT_WEEKS ? startOfWeek(today) : `${chosen}-01`;
+    const to = chosen === NEXT_WEEKS ? addDays(startOfWeek(today), 12 * 7 - 1) : monthEndOf(chosen);
+    const result = weeklyTeamLoad(data, workId, from, to);
+    return { months, chosen, result, looseIds: new Set(result.unassigned.flatMap(w => w.items.map(i => i.id))) };
+  }, [planning, allowed, workId, period]);
   if (context.state !== 'ready') return <LoadState error={context.state === 'error'} />;
-  const { planning } = context;
-  const selected = selectWorkPlanning(planning, workId);
-  const actor = planning.data.users.find(u => u.id === context.actorId);
-  if (!selected || !actor?.workIds.includes(workId)) return <Missing label="Obra não encontrada" />;
-  const { data, today } = planning;
-
-  // Gantt de legalização (04/11/2026, regra 17): o mês dele não vira período aqui (a carga também o ignora).
-  const months = [
-    ...new Set(data.plans.filter(p => p.workId === workId && !p.baselineOf && !p.frozenAt && isMonthlyPlan(p)).map(p => p.month)),
-  ].sort((a, b) => b.localeCompare(a));
-  const chosen = period === NEXT_WEEKS || months.includes(period) ? period : (months[0] ?? NEXT_WEEKS);
-  const from = chosen === NEXT_WEEKS ? startOfWeek(today) : `${chosen}-01`;
-  const to = chosen === NEXT_WEEKS ? addDays(startOfWeek(today), 12 * 7 - 1) : monthEndOf(chosen);
-  const result = weeklyTeamLoad(data, workId, from, to);
+  if (!analysis) return <Missing label="Obra não encontrada" />;
+  const { months, chosen, result, looseIds } = analysis;
   const { teams, weeks, unassigned } = result;
 
   const overloadedTeams = teams.filter(t => t.overloadedWeeks > 0).length;
@@ -65,7 +75,6 @@ export function ResourceAnalysis({ workId }: { workId: string }) {
     (best, t) => (t.peak > best.load ? { load: t.peak, label: t.team.name } : best),
     { load: 0 },
   );
-  const looseIds = new Set(unassigned.flatMap(w => w.items.map(i => i.id)));
   const focus = teams.find(t => t.team.id === teamId) ?? teams.find(t => t.overloadedWeeks > 0) ?? teams[0];
   const detail = cell && teams.find(t => t.team.id === cell.teamId)?.weeks.find(w => w.weekStart === cell.weekStart);
   const detailTeam = cell && teams.find(t => t.team.id === cell.teamId)?.team;

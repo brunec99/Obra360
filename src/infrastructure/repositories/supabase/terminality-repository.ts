@@ -247,15 +247,17 @@ async function fetchWorkRows(table: TerminalityTable, workId: string): Promise<u
   }
 }
 
-/** Todos os cadastros e pendências de uma obra, sem URLs de foto. */
-export async function loadTerminality(workId: string): Promise<TerminalityData> {
+/** Todos os cadastros e pendências de uma obra, sem URLs de foto. Com `{ photos: false }` (22/12/2026) as linhas de
+ * `terminality_photos` nem são lidas e `photos` volta vazio: é para quem só conta pendências, como o Dashboard geral,
+ * que lia as fotos de cada obra e as descartava. O padrão continua lendo tudo. */
+export async function loadTerminality(workId: string, options: { photos?: boolean } = {}): Promise<TerminalityData> {
   const [floors, units, types, people, items, photos] = await Promise.all([
     fetchWorkRows('floors', workId),
     fetchWorkRows('units', workId),
     fetchWorkRows('types', workId),
     fetchWorkRows('people', workId),
     fetchWorkRows('items', workId),
-    fetchWorkRows('photos', workId),
+    options.photos === false ? Promise.resolve([] as unknown[]) : fetchWorkRows('photos', workId),
   ]);
   return {
     floors: (floors as FloorRow[]).map(terminalityFromRow.floors),

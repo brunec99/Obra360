@@ -11,7 +11,7 @@ import {
   type LobMutation,
   type LobScheduleResponse,
 } from '@/application/use-cases/lob-commands';
-import type { LobCommand, LobCostAccess } from '@/domain/lob';
+import { lobPhotoPaths, type LobCommand, type LobCostAccess } from '@/domain/lob';
 import type { LongTermPlanDocument } from '@/domain/long-term-plan';
 import {
   applyLobMutation,
@@ -45,6 +45,15 @@ import type { User } from '@/domain/entities';
 export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'no-store' };
 const responseError = (error: string, status: number) => NextResponse.json({ error }, { status, headers });
+
+/** Começa uma leitura agora para esperá-la mais adiante (22/12/2026): as leituras independentes de um comando saem
+ * juntas, mas cada uma é conferida no ponto de sempre, então a ordem dos erros não muda. Se a rota responder antes de
+ * chegar a esse ponto, a falha da leitura fica sem dono; o `catch` vazio só impede que ela vire rejeição solta no
+ * processo. Quem espera a promessa devolvida recebe a falha normalmente. */
+function startRead<T>(read: Promise<T>): Promise<T> {
+  read.catch(() => undefined);
+  return read;
+}
 
 /** O plano do Planejador da obra, para "Importar do Planejador". `undefined` sem plano. */
 async function loadPlannerDocument(workId: string): Promise<LongTermPlanDocument | undefined> {
@@ -115,9 +124,11 @@ async function runInScenario(scenarioId: string, command: LobCommand, target: Re
   } catch (error) {
     return responseError(error instanceof Error ? error.message : 'Esta alteração vale só no oficial.', 400);
   }
+  // A obra é lida junto com o fluxo (22/12/2026); o fluxo continua sendo conferido primeiro.
+  const officialRead = startRead(loadLobWithCosts(scenario.workId));
   const extras: LobExtras = {};
   if (command.type === 'launch_flow' || command.type === 'sync_flow') extras.flow = (await getFlow(command.flowId)) ?? undefined;
-  const { data: official } = await loadLobWithCosts(scenario.workId);
+  const { data: official } = await officialRead;
   const view = scenarioData(official, scenario);
   const context = commandContext(profile.id);
   let mutation: LobMutation;
@@ -150,7 +161,12 @@ async function runInScenario(scenarioId: string, command: LobCommand, target: Re
  * Comandos de datas (mover, esticar ou devolver blocos; `isLobScheduleCommand`) seguem o caminho curto
  * (23/11/2026): leem só blocos, dependências e calendário, gravam os blocos alterados em lote e
  * respondem `{ partial: true, activities }` com o que foi gravado, sem reler a obra nem reassinar as
- * fotos. A tela já aplicou a mesma regra na hora e só confere; se divergir, ela recarrega. */
+ * fotos. A tela já aplicou a mesma regra na hora e só confere; se divergir, ela recarrega.
+ *
+ * 22/12/2026, nos demais comandos: a obra é lida junto com o que o comando pede a mais (o fluxo, o plano do
+ * Planejador, o cenário a adotar, a conferência dos arquivos da foto no Storage); depois de gravar, o Histórico é
+ * gravado junto com a releitura da obra, e as fotos são assinadas enquanto as outras tabelas chegam. Cada resultado é
+ * conferido no mesmo ponto de antes, e a resposta só sai com o Histórico já gravado (ou com a falha dele no log). */
 export async function POST(request: Request) {
   const gate = await requireModuleAccess('longo-prazo');
   if (gate.error) return gate.error;
@@ -180,6 +196,13 @@ export async function POST(request: Request) {
     if (!workId) return responseError('Registro não encontrado. Recarregue a página.', 404);
     if (!profile.workIds.includes(workId)) return responseError('Você não tem acesso a esta obra.', 403);
 
+    // Fora dos comandos de datas (que leem só o cronograma, mais abaixo), a obra inteira começa a ser lida já, junto
+    // com o que o comando pede a mais. O acesso à obra foi conferido logo acima.
+    const currentRead = isLobScheduleCommand(command) ? undefined : startRead(loadLobWithCosts(workId));
+    // Os arquivos da foto: o caminho é fixo (`lobPhotoPaths`) e é o único que o `add_photo` aceita, então a conferência
+    // no Storage não depende do plano. O resultado só é olhado depois que o comando passa pelas regras.
+    const photoFilesRead =
+      command.type === 'add_photo' ? startRead(photoFilesExist(lobPhotoPaths(workId, command.itemId, command.photoId))) : undefined;
     const extras: LobExtras = {};
     if (command.type === 'launch_flow' || command.type === 'sync_flow') extras.flow = (await getFlow(command.flowId)) ?? undefined;
     if (command.type === 'import_planner') extras.plannerDocument = await loadPlannerDocument(workId);
@@ -208,7 +231,7 @@ export async function POST(request: Request) {
       return NextResponse.json(body, { headers });
     }
 
-    const { data: current, costsAvailable, calendarAvailable } = await loadLobWithCosts(workId);
+    const { data: current, costsAvailable, calendarAvailable } = await (currentRead ?? loadLobWithCosts(workId));
     // Sem a tabela, todo item pareceria novo: recusa antes de planejar.
     if (command.type === 'save_costs' && !costsAvailable) return responseError(new LobCostsUnavailableError().message, 503);
     // Sem a 0056 não há onde gravar o calendário: recusa antes de calcular datas com ele.
@@ -226,7 +249,13 @@ export async function POST(request: Request) {
     if (mutation.workId !== workId) return responseError('Você não tem acesso a esta obra.', 403);
     if (command.type === 'add_photo') {
       const photo = mutation.insert.photos[0];
-      if (!photo || !(await photoFilesExist(photo))) return responseError('Envie a foto antes de registrá-la.', 400);
+      // O plano só aceita o caminho fixo, que é o que a conferência adiantada olhou. Se um dia ele aceitar outro, a
+      // conferência volta a ser feita aqui, sobre o caminho que vai ser gravado.
+      const expected = lobPhotoPaths(workId, command.itemId, command.photoId);
+      const checkedAhead =
+        !!photo && !!photoFilesRead && photo.storagePath === expected.storagePath && photo.thumbPath === expected.thumbPath;
+      if (!photo || !(await (checkedAhead ? photoFilesRead : photoFilesExist(photo))))
+        return responseError('Envie a foto antes de registrá-la.', 400);
     }
     if (command.type === 'adopt_scenario' && extras.scenario) {
       const scenario = extras.scenario;
@@ -240,9 +269,16 @@ export async function POST(request: Request) {
         throw error;
       }
     } else await applyLobMutation(mutation);
-    await recordHistory(current, command, mutation, context);
-    const reloaded = await loadLobWithCosts(workId);
-    const fresh = await withSignedUrls(reloaded.data);
+    // O Histórico e a releitura saem juntos. `recordHistory` nunca lança (a falha dele vai para o log), e a rota espera
+    // por ele também quando a releitura falha, como antes: nenhuma resposta sai com o Histórico ainda por gravar.
+    const history = recordHistory(current, command, mutation, context);
+    let reloaded: Awaited<ReturnType<typeof loadLobWithCosts>>;
+    try {
+      reloaded = await loadLobWithCosts(workId, { signPhotos: true });
+    } finally {
+      await history;
+    }
+    const fresh = reloaded.data;
     const costAccess: LobCostAccess = reloaded.costsAvailable ? 'full' : 'unavailable';
     const extra = mutation.summary ?? {};
     // As linhas gravadas (16/12/2026): a tela calcula o "Desfazer" só sobre elas.

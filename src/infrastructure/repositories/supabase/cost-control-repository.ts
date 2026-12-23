@@ -7,7 +7,7 @@ import { readCostReading } from '../../integrations/sienge/cost-outcome';
 import { logRouteError } from '../../log';
 import { getServiceClient } from './client';
 import { loadSiengeLink } from './daily-report-repository';
-import { loadLobWithCosts } from './lob-repository';
+import { loadLobForCostControl } from './lob-repository';
 
 /** Controle de custos (aba 2.1, 19/12/2026, migração 0081): as fotos das leituras do Sienge em `cost_snapshots`, uma por
  * obra e por dia. A tela é montada NA HORA (`costControlReport`) com a Linha de Balanço atual e a última leitura: mudar
@@ -16,7 +16,10 @@ import { loadLobWithCosts } from './lob-repository';
  *
  * Ler o Sienge (`refreshCostControl`) gasta a cota diária pequena do bulk-data: no máximo uma vez por hora por obra
  * (`COST_RULES.refreshMinIntervalMs`, conferido no banco, então vale entre processos) e, no mesmo processo, dois pedidos
- * ao mesmo tempo da mesma obra viram uma leitura só. */
+ * ao mesmo tempo da mesma obra viram uma leitura só.
+ *
+ * 22/12/2026: da Linha de Balanço vêm só as tabelas que a tela consulta (`loadLobForCostControl`: serviços, blocos,
+ * medições, itens de custo e calendário), sem as linhas de base, as dependências e as fotos. */
 
 const TABLE = 'cost_snapshots';
 /** Fotos mais novas de cada obra que guardam a leitura inteira. */
@@ -201,12 +204,12 @@ export async function hasCostSnapshot(workId: string, takenOn: LocalDate, source
  * migração 0081 lança `CostControlUnavailableError`; sem as tabelas da Linha de Balanço, `LobUnavailableError`. */
 export async function loadCostControl(workId: string, today: LocalDate = todayInSaoPaulo()): Promise<CostControlView> {
   const [lob, reading, history, link] = await Promise.all([
-    loadLobWithCosts(workId),
+    loadLobForCostControl(workId),
     loadLatestReading(workId),
     listSnapshotSummaries(workId),
     loadSiengeLink(workId),
   ]);
-  const report = costControlReport({ lob: lob.data, reading, today });
+  const report = costControlReport({ lob, reading, today });
   const readAt = reading?.readAt ?? null;
   return { report, history, readAt, nextRefreshAt: nextRefreshOf(readAt), siengeLinked: link.buildingId !== null };
 }
@@ -245,8 +248,8 @@ async function readAndSave(workId: string, userId: string | null, source: CostSn
 
   const today = todayInSaoPaulo(now);
   const reading = await readCostReading(link.account, link.buildingId, today);
-  const lob = await loadLobWithCosts(workId);
-  const report = costControlReport({ lob: lob.data, reading, today });
+  const lob = await loadLobForCostControl(workId);
+  const report = costControlReport({ lob, reading, today });
   const summary = snapshotSummary(report, today);
   if (!summary) throw new Error('A leitura do Sienge não gerou o resumo da foto do controle de custos.');
   await saveCostSnapshot({ workId, takenOn: today, source, reading, summary, userId });

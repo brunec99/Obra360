@@ -107,6 +107,7 @@ O código novo sem a 0043 não quebra nada (a visão fica indisponível). A cóp
 - O botão "Gerar restrição" do curto prazo (só desenvolvedor) continua criando restrição de vagão, não card.
 - Sem feriados no calendário de dias úteis; sem anexos no card; sem aviso por e-mail de prazo vencendo.
 - Passeio guiado do quadro tem só três passos.
+- **Leva de otimização de 22–23/12/2026** (pacote [D3](otimizacao/D3.md), aguardando publicação como `V2.4.1`, sem mudança de tela nem de contrato): em `POST /api/pendencias/commands`, os avisos por e-mail (`sendNotifications`, que não lança) passam a sair junto com a releitura que monta a resposta, e a rota espera os dois; antes vinham um depois do outro. A origem do card ligado a tarefa ou serviço (`resolveSourceForCreate`) passa a ser lida junto com os cards e as pessoas, em vez de depois. O formato da resposta é o mesmo, e a primeira leitura continua inteira (todo comando lê cards, checklists ou itens). **Ressalva:** com a origem lida em paralelo, se duas leituras falharem juntas, o erro que aparece pode ser o da outra. Validado só por teste de unidade (`pending-email` e os testes do quadro); nada rodou contra o banco real, e o e-mail de menção de ponta a ponta continua sem conferência.
 
 ## Retorno do Atmos (16/11/2026)
 

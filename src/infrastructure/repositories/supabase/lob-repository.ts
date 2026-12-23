@@ -1,4 +1,4 @@
-import { isLobLinkType, linkTypeOf } from '../../../domain/lob';
+import { emptyLobData, isLobLinkType, linkTypeOf } from '../../../domain/lob';
 import type {
   LobActivity,
   LobBaseline,
@@ -398,18 +398,26 @@ export async function loadLobCalendar(workId: string): Promise<LobCalendar | und
 /** Tudo de uma obra, sem URLs de foto, e se as tabelas opcionais existem: sem as tabelas da 0038
  * lança `LobUnavailableError`, como antes; sem a 0044 devolve `costs: []` e `costsAvailable: false`,
  * para a rota responder `costAccess: 'unavailable'`; sem a 0056 (ou sem calendário gravado) devolve
- * `calendar` ausente, que todas as contas leem como segunda a sexta sem feriados. */
-export async function loadLobWithCosts(workId: string): Promise<{ data: LobData; costsAvailable: boolean; calendarAvailable: boolean }> {
-  const [rows, costs, calendar] = await Promise.all([
-    Promise.all(LOB_TABLE_LIST.map(table => fetchWorkRows(table, workId))),
-    fetchCosts(workId),
-    fetchCalendar(workId),
-  ]);
+ * `calendar` ausente, que todas as contas leem como segunda a sexta sem feriados.
+ *
+ * `signPhotos` (22/12/2026), para quem responde a obra à tela: as fotos já voltam com as URLs assinadas, as mesmas de
+ * `withSignedUrls`. A assinatura começa assim que a lista de fotos chega, enquanto as outras tabelas ainda estão
+ * sendo lidas, em vez de esperar a obra inteira para só então ir ao Storage. */
+export async function loadLobWithCosts(
+  workId: string,
+  options: { signPhotos?: boolean } = {},
+): Promise<{ data: LobData; costsAvailable: boolean; calendarAvailable: boolean }> {
+  const reads = LOB_TABLE_LIST.map(table => fetchWorkRows(table, workId));
+  const signing = options.signPhotos
+    ? reads[LOB_TABLE_LIST.indexOf('photos')].then(photoRows => signPhotos(photoRows.map(lobFromRow.photos)))
+    : undefined;
+  const [rows, costs, calendar, signedPhotos] = await Promise.all([Promise.all(reads), fetchCosts(workId), fetchCalendar(workId), signing]);
   const data = { costs: costs ?? [] } as LobData;
   LOB_TABLE_LIST.forEach((table, index) => {
     const convert = lobFromRow[table] as (r: Row) => unknown;
     (data as unknown as Record<LobTable, unknown[]>)[table] = rows[index].map(convert);
   });
+  if (signedPhotos) data.photos = signedPhotos;
   if (calendar.calendar) data.calendar = calendar.calendar;
   return { data, costsAvailable: costs !== null, calendarAvailable: calendar.available };
 }
@@ -442,6 +450,93 @@ export async function loadLobSchedule(workId: string): Promise<LobData> {
   if (calendar.calendar) data.calendar = calendar.calendar;
   return data;
 }
+
+// ----- Leitores enxutos (22/12/2026) -----
+// Cada um lê só as tabelas que o seu uso consulta; as demais listas voltam vazias, como em `loadLobSchedule`.
+// NENHUM deles serve para responder a obra à tela nem para os comandos da Linha de Balanço (fora os citados).
+
+/** Só os locais e os blocos, para o cadastro de "Locais da obra" nas Configurações (`/api/work-locals`): é o que a
+ * lista mostra (os locais e quantos blocos cada um tem) e o que os quatro comandos do cadastro conferem
+ * (`create_locals`, `rename_local`, `reorder_locals` e `delete_local`, que recusa o local com blocos). Duas leituras
+ * no lugar das onze da obra inteira, sem linhas de base nem fotos. Sem a 0038, `LobUnavailableError`, como antes. */
+export async function loadLobLocals(workId: string): Promise<LobData> {
+  const [locals, activities] = await Promise.all([fetchWorkRows('locals', workId), fetchWorkRows('activities', workId)]);
+  return { ...emptyLobData(), locals: locals.map(lobFromRow.locals), activities: activities.map(lobFromRow.activities) };
+}
+
+/** As linhas de base que os indicadores podem usar: as manuais e a marcada como referência (migração 0080), cada uma
+ * com a foto do cronograma. É entre elas que `performanceBaseline` escolhe a do IDP (a referência; sem referência, a
+ * manual mais recente), então a escolha é a mesma de quando vinham todas. Ficam de fora as automáticas ("Antes do
+ * lançamento…", "Antes da edição do pacote…"): cada uma guarda um registro por bloco, a obra chega a ter cem delas, e
+ * nenhum quadro as consulta. Uma leitura só, como antes. Banco sem a coluna `reference`: lê todas, como antes. */
+async function fetchIndicatorBaselines(workId: string): Promise<LobBaseline[]> {
+  const table = TABLE_NAMES.baselines;
+  const rows: Row[] = [];
+  for (let from = 0; ; from += PAGE) {
+    let query = getServiceClient().from(table).select('*').eq('work_id', workId).or('automatic.eq.false,reference.eq.true');
+    for (const column of ORDER.baselines) query = query.order(column);
+    const { data, error } = await query.range(from, from + PAGE - 1);
+    if (error?.code === '42703' || error?.code === 'PGRST204') return (await fetchWorkRows('baselines', workId)).map(lobFromRow.baselines);
+    check(error, `ler ${table}`, 'baselines');
+    rows.push(...((data ?? []) as Row[]));
+    if (!data || data.length < PAGE) return rows.map(lobFromRow.baselines);
+  }
+}
+
+/** O que os quadros dos dashboards leem da Linha de Balanço (IDP, durações, marcos, custo da 1.1 e o Controle de
+ * custos montado na hora): locais, serviços, blocos, medições com os valores lançados, itens de custo, calendário e as
+ * linhas de base de `fetchIndicatorBaselines` (as manuais e a referência, sem as automáticas). Ficam de fora também as
+ * dependências, os lançamentos de fluxo e as fotos das medições, que nenhum quadro consulta. `costsAvailable` como em
+ * `loadLobWithCosts`. */
+export async function loadLobIndicators(workId: string): Promise<{ data: LobData; costsAvailable: boolean }> {
+  const [locals, services, activities, measurements, items, baselines, costs, calendar] = await Promise.all([
+    fetchWorkRows('locals', workId),
+    fetchWorkRows('services', workId),
+    fetchWorkRows('activities', workId),
+    fetchWorkRows('measurements', workId),
+    fetchWorkRows('items', workId),
+    fetchIndicatorBaselines(workId),
+    fetchCosts(workId),
+    fetchCalendar(workId),
+  ]);
+  const data: LobData = {
+    ...emptyLobData(),
+    locals: locals.map(lobFromRow.locals),
+    services: services.map(lobFromRow.services),
+    activities: activities.map(lobFromRow.activities),
+    baselines,
+    measurements: measurements.map(lobFromRow.measurements),
+    items: items.map(lobFromRow.items),
+    costs: costs ?? [],
+  };
+  if (calendar.calendar) data.calendar = calendar.calendar;
+  return { data, costsAvailable: costs !== null };
+}
+
+/** O que o Controle de custos (2.1) lê da Linha de Balanço para montar a tela (`costControlReport`): serviços,
+ * blocos, medições com os valores lançados, itens de custo (a ligação com o Sienge) e o calendário. Sem linhas de
+ * base (a 2.1 não as consulta), locais, dependências nem fotos. `costs: []` sem a 0044, como em `loadLob`. */
+export async function loadLobForCostControl(workId: string): Promise<LobData> {
+  const [services, activities, measurements, items, costs, calendar] = await Promise.all([
+    fetchWorkRows('services', workId),
+    fetchWorkRows('activities', workId),
+    fetchWorkRows('measurements', workId),
+    fetchWorkRows('items', workId),
+    fetchCosts(workId),
+    fetchCalendar(workId),
+  ]);
+  const data: LobData = {
+    ...emptyLobData(),
+    services: services.map(lobFromRow.services),
+    activities: activities.map(lobFromRow.activities),
+    measurements: measurements.map(lobFromRow.measurements),
+    items: items.map(lobFromRow.items),
+    costs: costs ?? [],
+  };
+  if (calendar.calendar) data.calendar = calendar.calendar;
+  return data;
+}
+
 /** As tabelas da 0038; os custos (0044) são lidos à parte, tolerando a tabela ausente. */
 const LOB_TABLE_LIST: Exclude<LobTable, 'costs'>[] = [
   'locals',
@@ -461,21 +556,24 @@ export async function findWorkIdForEntity(table: LobTable, id: string): Promise<
   return (data as { work_id: string } | null)?.work_id ?? null;
 }
 
-/** Lançamento e quantas fotos já tem, para liberar (ou não) mais um envio. */
+/** Lançamento e quantas fotos já tem, para liberar (ou não) mais um envio. As duas consultas saem juntas
+ * (22/12/2026) e são conferidas na ordem de sempre: sem o lançamento, a contagem nem é olhada. */
 export async function findItemForUpload(itemId: string): Promise<{ workId: string; photoCount: number } | null> {
   const client = getServiceClient();
-  const { data, error } = await client.from('lob_measurement_items').select('work_id').eq('id', itemId).maybeSingle();
+  const [{ data, error }, photos] = await Promise.all([
+    client.from('lob_measurement_items').select('work_id').eq('id', itemId).maybeSingle(),
+    client.from('lob_photos').select('id', { count: 'exact', head: true }).eq('item_id', itemId),
+  ]);
   check(error, 'ler lob_measurement_items');
   if (!data) return null;
-  const photos = await client.from('lob_photos').select('id', { count: 'exact', head: true }).eq('item_id', itemId);
   check(photos.error, 'ler lob_photos');
   return { workId: (data as { work_id: string }).work_id, photoCount: photos.count ?? 0 };
 }
 
-/** URLs assinadas por uma hora para as fotos (o bucket é privado). */
-export async function withSignedUrls(data: LobData): Promise<LobData> {
-  const paths = [...new Set(data.photos.flatMap(p => [p.storagePath, p.thumbPath]))];
-  if (!paths.length) return data;
+/** As fotos com as URLs assinadas por uma hora (o bucket é privado); sem foto, a própria lista. */
+async function signPhotos(photos: LobPhoto[]): Promise<LobPhoto[]> {
+  const paths = [...new Set(photos.flatMap(p => [p.storagePath, p.thumbPath]))];
+  if (!paths.length) return photos;
   const bucket = getServiceClient().storage.from(LOB_BUCKET);
   const signed = new Map<string, string>();
   const batches: string[][] = [];
@@ -485,7 +583,12 @@ export async function withSignedUrls(data: LobData): Promise<LobData> {
     if (error) throw new Error(`Falha ao assinar as fotos: ${error.message}`);
     for (const entry of urls ?? []) if (entry.path && entry.signedUrl && !entry.error) signed.set(entry.path, entry.signedUrl);
   }
-  return { ...data, photos: data.photos.map(p => ({ ...p, url: signed.get(p.storagePath), thumbUrl: signed.get(p.thumbPath) })) };
+  return photos.map(p => ({ ...p, url: signed.get(p.storagePath), thumbUrl: signed.get(p.thumbPath) }));
+}
+/** URLs assinadas por uma hora para as fotos (o bucket é privado). */
+export async function withSignedUrls(data: LobData): Promise<LobData> {
+  const photos = await signPhotos(data.photos);
+  return photos === data.photos ? data : { ...data, photos };
 }
 
 // ----- Gravação -----

@@ -63,7 +63,7 @@ As obras da ATR leem o **Sienge da ATR**. O **Tauá** lê o **Sienge da Dreamis*
 
 Por isso, **entradas, saídas e acertos de contagem são lançados no Sienge**: a entrada nasce da nota fiscal de compra e a saída é um movimento de consumo. O que se lança lá aparece aqui na leitura seguinte. Dois desses lançamentos podem ser feitos daqui e vão direto ao Sienge: a **saída bipada** e, desde 07/12/2026, a **entrada de nota**.
 
-Logo abaixo do alternador das visões, a linha **"Lido do Sienge às HH:MM"** diz de quando é a leitura. Ela vale **15 minutos**: "Atualizar" antes disso devolve a mesma leitura (veja a seção do Sienge).
+Logo abaixo do alternador das visões, a linha **"Lido do Sienge às HH:MM"** diz de quando é a leitura. Ela vale **15 minutos**: "Atualizar" antes disso devolve a mesma leitura. Passado esse tempo, a aba abre na hora com a última leitura (**"Posição das HH:MM, atualizando"**) e troca sozinha quando a nova chega; se o Sienge não responder, a última leitura continua na tela, com o aviso de que não atualizou (veja a seção do Sienge).
 
 ### As visões
 
@@ -156,6 +156,19 @@ O botão **"Bipar saída"**, no cabeçalho da aba 3.5, abre a tela de bipar. Ela
 - **O Sienge recusou**: nada foi lançado. A lista continua na tela: corrija e registre de novo. Se o texto falar de apropriação, o item escolhido não serve para aquela obra (nível de apropriação diferente ou item bloqueado), ou a obra apropria no nível da obra e pede "Sem apropriação".
 - **"Confira no Sienge antes de continuar"**: o Sienge não confirmou o lançamento (queda de rede, demora). O sistema **não reenvia sozinho**, para não lançar em dobro. Veja no Sienge se o movimento existe e responda na tela: "a saída está no Sienge" (limpa a lista) ou "não está no Sienge" (libera um novo envio).
 - **Registrar o mesmo lote duas vezes** não lança duas vezes: o sistema reconhece o lote.
+- **"O envio das HH:MM ficou sem resposta."**: o sinal caiu no meio do envio e não dá para saber se a saída foi lançada. Registre de novo para conferir, **antes de mudar a lista**: o mesmo lote não é lançado duas vezes.
+- **"Sua sessão expirou."**, com **"Entrar de novo"**: o login abre em outra aba e o lote bipado continua onde estava.
+
+### O lote fica guardado no aparelho
+
+- A lista que você está bipando fica guardada no próprio aparelho (por obra e por pessoa). Se o celular fechar a página quando você troca de aplicativo, ou se a página recarregar, a lista volta sozinha com o aviso **"Lote recuperado: N insumos que estavam na tela às HH:MM."**, com os botões "Limpar a lista" e "Fechar aviso".
+- O lote guardado só some quando a saída é registrada, quando você limpa a lista ou escolhe "Sair sem registrar", ou depois de **12 horas**. Sair pelo menu, sem passar por esse botão, mantém o lote.
+- Registrar um lote recuperado é seguro: ele continua sendo o mesmo lote, e o mesmo lote nunca é lançado duas vezes no Sienge.
+- Duas abas do mesmo aparelho mostram a mesma lista.
+
+### Depois de registrar
+
+O saldo é relido do Sienge em seguida: por alguns segundos a tela mostra a posição anterior com "atualizando". A saída recém-registrada aparece na visão **Movimentações** só na próxima leitura dos movimentos, que pode levar **até 60 minutos** (a linha da leitura diz de quando são as movimentações). Não é sinal de que a saída falhou: confira pelo saldo.
 
 ### Quando a bipagem não está disponível
 
@@ -177,7 +190,7 @@ Não existe passo de "conectar" na tela: o leitor funciona como um teclado, e o 
 
 Se o código lido não está no cadastro, a tela pede para dizer que insumo é (busca pelo nome) e liga o código a ele; na próxima bipada já reconhece, em todas as obras. Insumo novo não é cadastrado na bipagem: ele entra no cadastro sozinho quando tem saldo no Sienge.
 
-A câmera funciona no Android e no iPhone: no Chrome do Android usa o leitor do próprio navegador; no Safari do iPhone (e no Firefox), desde 02/12/2026, usa um leitor do Obra 360 que é carregado quando a câmera é ligada. A câmera só liga pelo botão "Ligar câmera" e o navegador pede permissão na primeira vez; se a permissão foi negada, libere a câmera para o site nas configurações do navegador (no iPhone, Ajustes → Safari → Câmera) e abra a tela de novo. Aponte para o código dentro da moldura; código de barras na vertical precisa do celular virado na mesma direção.
+A câmera funciona no Android e no iPhone: no Chrome do Android usa o leitor do próprio navegador; no Safari do iPhone (e no Firefox), desde 02/12/2026, usa um leitor do Obra 360 que é carregado quando a câmera é ligada. A câmera liga pelo botão "Ligar câmera" e o navegador pede permissão na primeira vez. Depois disso, se você troca de aplicativo ou atende uma ligação com a câmera ligada, ela **religa sozinha** ao voltar para a tela, quando o navegador já tem a permissão (no Chrome do Android; no iPhone e no Firefox costuma ficar o botão, como antes). "Desligar câmera" desliga de vez. Vale também na entrada de nota. Se a permissão foi negada, libere a câmera para o site nas configurações do navegador (no iPhone, Ajustes → Safari → Câmera) e abra a tela de novo. Aponte para o código dentro da moldura; código de barras na vertical precisa do celular virado na mesma direção.
 
 Até 30/11/2026 nenhum lançamento real tinha sido feito por esta tela: se algo estiver diferente deste manual, vale a tela.`,
   },
@@ -733,6 +746,10 @@ O motivo: o cadastro de insumos é **um só para a empresa**. Mudar o nome de um
 - O estoque do Sienge é guardado por **centro de custo**. O centro de custo da obra tem o **mesmo código do empreendimento** ligado a ela em **Configurações da obra** (seção "Orçamento do Sienge"; é a mesma ligação da visão Custos e do Diário de Obra).
 - A cada abertura da aba, o Obra 360 pede ao Sienge a **posição** (saldo e custo médio de cada insumo) e os **movimentos dos últimos 90 dias**.
 - Para poupar a cota de consultas da empresa no Sienge, a posição lida **vale 15 minutos** e os movimentos, **60 minutos**. Dentro desse tempo, abrir a aba de novo, ou clicar em **"Atualizar"**, devolve a mesma leitura. A linha "Lido do Sienge às HH:MM · nova leitura a partir das HH:MM" mostra os dois horários.
+- **Passado esse tempo, a aba não fica esperando**: abre na hora com a **última leitura do Sienge** e a linha vira **"Posição das HH:MM, atualizando"**; a leitura nova acontece por trás e a tela troca sozinha quando ela chega. O saldo continua sendo sempre o do Sienge: o que muda é que a tela mostra a leitura anterior, com a hora dela, enquanto espera a nova.
+- **Se o Sienge não responder** na releitura, a última leitura boa continua na tela: a linha diz "Posição das HH:MM, não atualizou" e um aviso traz o motivo, a hora da última leitura boa e **"Tentar de novo"** (o sistema espera um minuto antes de perguntar de novo ao Sienge). Com a sessão vencida, o aviso traz "Entrar de novo", que abre o login em outra aba.
+- **Depois de uma saída bipada**, só a posição é relida em seguida. Os movimentos seguem a janela deles: a saída recém-registrada pode levar **até 60 minutos** para aparecer em Movimentações, e a linha da leitura mostra de quando são as movimentações quando elas são mais antigas que a posição.
+- Só a aba da obra mostra a última leitura desse jeito; o Dashboard geral, o relatório semanal e a assistente esperam a leitura nova.
 - O Dashboard geral lê só a posição de cada obra, sem os movimentos.
 - Fora a **saída bipada** e a **entrada de nota** (que lança a nota de compra), o Obra 360 **só lê** o estoque do Sienge.
 
@@ -750,7 +767,7 @@ O Obra 360 fala com **dois Sienges**: o da **ATR**, onde estão as obras da ATR,
 
 ### Os avisos, quando a leitura não vem
 
-No lugar do saldo aparece um destes motivos, com o botão **"Tentar de novo"**:
+Quando a aba **nunca teve leitura** nesta abertura, no lugar do saldo aparece um destes motivos, com o botão **"Tentar de novo"** (se já havia leitura na tela, ela continua, com o aviso de que não atualizou):
 
 - **"Esta obra ainda não está ligada a um empreendimento do Sienge."** Faça a ligação em Configurações da obra.
 - **"O Sienge recusou a leitura do estoque: falta liberar os recursos de estoque para o usuário de API."** O usuário de integração do Obra 360 não tem permissão no estoque do Sienge. Quem resolve é o **administrador do Sienge**, no Painel de Integrações. Depois de uma recusa, o sistema espera um minuto antes de perguntar de novo ao Sienge.
@@ -759,7 +776,7 @@ No lugar do saldo aparece um destes motivos, com o botão **"Tentar de novo"**:
 - No Tauá: **"O estoque desta obra é lido do Sienge da Dreamis (Tauá): aplique as migrações 0067_sienge_accounts.sql e 0068_sienge_account_keys.sql…"** Faltam as atualizações do banco que guardam a conta de cada insumo; avise o administrador do sistema.
 - **Outra falha** (limite de consultas atingido, Sienge fora do ar, centro de custo não encontrado): a mensagem diz qual. Em geral basta tentar de novo em alguns minutos.
 
-Em todos esses casos a tela **não mostra saldo**: o Obra 360 não tem um saldo próprio para pôr no lugar. O cadastro, os códigos de barras e o mínimo continuam em "Insumos e etiquetas".
+Sem nenhuma leitura do Sienge, a tela **não mostra saldo**: o Obra 360 não tem um saldo próprio para pôr no lugar. O cadastro, os códigos de barras e o mínimo continuam em "Insumos e etiquetas".
 
 Pode acontecer de a **posição** ser lida e os **movimentos** não. Aí a posição aparece normalmente e um aviso diz que as movimentações, a cobertura e os parados ficam sem dado.
 

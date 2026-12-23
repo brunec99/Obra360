@@ -5,7 +5,7 @@ import { NextResponse } from 'next/server';
 import type { User } from '../../domain/entities';
 import { getServiceClient } from '../repositories/supabase/client';
 import { devBypassProfileId } from './dev-bypass';
-import { trustedHeaderSecret, trustedUserFrom } from './trusted-user';
+import { profileFromRow, trustedHeaderSecret, trustedProfileFrom, trustedUserFrom } from './trusted-user';
 import { hasDeveloperAccess, hasSectionAccess, RESTRICTED_MODULE_MESSAGE } from '../../application/module-access';
 
 /** SSR client bound to the request's cookies. Only for auth (getUser/signIn/signOut) — never for querying
@@ -44,20 +44,19 @@ export const getAuthUser = cache(async (): Promise<SessionUser | null> => {
   return data.user ? { id: data.user.id, email: data.user.email } : null;
 });
 
-const loadProfile = cache(async (id: string): Promise<User | null> => {
+/** Perfil lido de `profiles`. A conversão da linha (`profileFromRow`) é a mesma que o proxy usa. */
+const readProfile = cache(async (id: string): Promise<User | null> => {
   const { data, error } = await getServiceClient().from('profiles').select('*').eq('id', id).maybeSingle();
   if (error) throw new Error(`Falha ao carregar perfil: ${error.message}`);
-  if (!data) return null;
-  return {
-    id: data.id,
-    createdAt: data.created_at,
-    updatedAt: data.updated_at,
-    name: data.name,
-    role: data.role,
-    workIds: data.work_ids,
-    modules: Array.isArray(data.module_access) ? data.module_access : [],
-    ...(data.tst === true ? { tst: true } : {}),
-  };
+  return profileFromRow(data);
+});
+
+/** Perfil de quem a sessão identificou. Nos endereços de módulo o proxy já leu essa linha de `profiles`
+ * nesta mesma requisição, para decidir o acesso, e a repassou assinada (23/12/2026, `trustedProfileFrom`):
+ * a rota usa essa leitura e não vai ao banco de novo. Sem o repasse, ou com qualquer coisa fora do lugar
+ * (assinatura, dono, validade, formato, identidade que não veio do proxy), lê o banco como sempre leu. */
+const loadProfile = cache(async (id: string): Promise<User | null> => {
+  return trustedProfileFrom(await headers(), id, trustedHeaderSecret()) ?? readProfile(id);
 });
 
 export type RouteAccess = { profile: User | null; developer: boolean; modules: string[] };
@@ -67,7 +66,8 @@ export type RouteAccess = { profile: User | null; developer: boolean; modules: s
  * sem login conta como desenvolvedor. */
 export const getRouteAccess = cache(async (): Promise<RouteAccess> => {
   const bypass = devBypassProfileId();
-  if (bypass) return { profile: await loadProfile(bypass), developer: true, modules: [] };
+  // O acesso local sem login lê sempre o banco: nele o proxy não repassa nada, e cabeçalho nenhum é consultado.
+  if (bypass) return { profile: await readProfile(bypass), developer: true, modules: [] };
   const authUser = await getAuthUser();
   if (!authUser) return { profile: null, developer: false, modules: [] };
   const profile = await loadProfile(authUser.id);

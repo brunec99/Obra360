@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, CloudUpload, LoaderCircle, LockOpen, LogIn, RefreshCw, Send, WifiOff } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CloudUpload, LoaderCircle, LockOpen, LogIn, RefreshCw, Send, Undo2, WifiOff } from 'lucide-react';
 import {
   DAILY_LIMITS,
   DAILY_READ_ONLY_MESSAGE,
@@ -32,23 +32,28 @@ import {
   clampDate,
   companiesToLink,
   conference,
+  conflictSummary,
   crewsChangedNotice,
   crewTotals,
   dayStrip,
   diarySituation,
   draftProblems,
+  inheritedPhotoLocal,
   localDay,
   pendingUnlinked,
+  recoveredItems,
   sendable,
   shiftDate,
   todayInSaoPaulo,
   unlinkedAdminLine,
   unlinkedAdminTitle,
   unlinkedEditorText,
+  type ConflictItem,
   type DiaryPhoto,
   type DiarySideCommand,
   type DiarySituation,
   type QueuedOperation,
+  type RecoveredDraft,
 } from './diary-model';
 import {
   CrewsSection,
@@ -57,6 +62,7 @@ import {
   inputClass,
   NotesSection,
   PhotosSection,
+  RecoveredDraftPanel,
   ShiftsSection,
   TasksSection,
 } from './diary-sections';
@@ -67,16 +73,21 @@ import {
   deletePhoto,
   diaryDayOf,
   discardQueued,
+  dismissRecovered,
   freshReportId,
   initDiaryStore,
   patchDay,
   queueCommand,
   readImage,
   readLocalDay,
+  readRecovered,
+  recoverAfterConflict,
+  recoveredOf,
   refreshDay,
   reloadAfterConflict,
   retryQueued,
   saveDraft,
+  settleRecovered,
   synchronize,
   useDiaryStore,
 } from './offline-store';
@@ -206,6 +217,8 @@ export function DiaryEditor({
     }
     void (async () => {
       await initDiaryStore();
+      // O que ficou esperando a decisão da pessoa depois de um conflito neste dia (22/12/2026).
+      void readRecovered(workId, date);
       const local = await readLocalDay(workId, date, todayInSaoPaulo());
       if (!active) return;
       if (!navigator.onLine) {
@@ -352,11 +365,34 @@ export function DiaryEditor({
     scheduleSync();
   };
 
+  /* ----- o que a pessoa tinha escrito num conflito (22/12/2026) ----- */
+
+  // Comparado com o formulário de agora: o ponto que ela já resolveu, ou redigitou igual, sai sozinho da lista.
+  const recovered = recoveredOf(store, workId, date).map(draft => ({ draft, items: recoveredItems(draft, content, support.locals) }));
+  /** A pessoa decidiu um ponto: o diário muda como uma alteração qualquer (grava e sobe) e o ponto sai da lista. */
+  const decideRecovered = (draft: RecoveredDraft, item: ConflictItem, change: ConflictItem['apply'] | undefined) => {
+    if (!editable || !change) return;
+    update(change(form.content));
+    settleRecovered(workId, date, draft.id, item.key);
+  };
+  const dismissRecoveredAsk = async (draft: RecoveredDraft) => {
+    const ok = await confirm({
+      title: 'Dispensar o que você tinha escrito?',
+      description: 'O diário fica como está agora, e estes pontos são apagados do aparelho.',
+      confirmLabel: 'Dispensar',
+      tone: 'danger',
+    });
+    if (ok) dismissRecovered(workId, date, draft.id);
+  };
+
   const addFiles = async (files: File[]) => {
     const room = Math.max(0, DAILY_LIMITS.photos - view.photos.length);
     const accepted = files.slice(0, room);
     const errors: string[] = [];
     if (files.length > room) errors.push(`O diário aceita até ${DAILY_LIMITS.photos} fotos; ${files.length - room} ficaram de fora.`);
+    // A foto nova nasce com o local da foto anterior (22/12/2026); a pessoa troca se for outro lugar. Vale para todas
+    // as fotos escolhidas de uma vez.
+    const localId = inheritedPhotoLocal(view.photos, support.locals);
     for (const [index, file] of accepted.entries()) {
       setPreparing({ current: index + 1, total: accepted.length });
       try {
@@ -368,7 +404,7 @@ export function DiaryEditor({
           { content: form.content },
           crypto.randomUUID(),
           { image, thumb },
-          { description: '', localId: null, showInReports: true },
+          { description: '', localId, showInReports: true },
         );
       } catch (cause) {
         errors.push(cause instanceof PhotoError || cause instanceof Error ? cause.message : `Não foi possível preparar “${file.name}”.`);
@@ -483,8 +519,44 @@ export function DiaryEditor({
     }
   };
 
+  /** Conflito, "Trazer de volta o que escrevi" (22/12/2026): relê o diário gravado e recoloca nele só o que apenas a
+   * pessoa mudou. Onde as duas mexeram fica o gravado, e o dela aparece em "O que você tinha escrito" para decidir. */
+  const bringBack = async () => {
+    if (!conflict || conflict.operation.kind !== 'save') return;
+    setBusy('conflict');
+    try {
+      const result = await recoverAfterConflict(workId, date, conflict.operation.reportId);
+      const back = conflictSummary(result.applied);
+      // O que voltou é rascunho local de novo: uma leitura do servidor não troca o formulário.
+      touched.current = result.applied.length > 0;
+      setSeed(current => current + 1);
+      if (back && result.pending > 0)
+        toast({
+          title: 'Parte voltou para o diário',
+          description: `${back}. O resto está em "O que você tinha escrito", para você decidir.`,
+        });
+      else if (back) toast({ title: 'O que você escreveu voltou', description: `${back}. Confira antes de enviar.` });
+      else if (result.pending > 0)
+        toast({ title: 'Sua versão está guardada', description: 'Veja em "O que você tinha escrito" e decida ponto a ponto.' });
+      else toast({ title: 'Nada a trazer de volta', description: 'O diário gravado já está como você tinha escrito.' });
+      scheduleSync();
+    } catch (error) {
+      toast({ title: 'Não foi possível recarregar', description: errorMessage(error, 'Confira o sinal e tente de novo.'), tone: 'danger' });
+    } finally {
+      setBusy('');
+    }
+  };
+
   const reloadConflict = async () => {
     if (!conflict || conflict.operation.kind !== 'save') return;
+    // Com o "Trazer de volta" ao lado, descartar pede confirmação: um toque errado apagaria o que a pessoa digitou.
+    const ok = await confirm({
+      title: 'Descartar as suas alterações deste dia?',
+      description: 'Fica só o que a outra pessoa gravou. O que você escreveu neste diário e ainda não foi gravado é apagado do aparelho.',
+      confirmLabel: 'Descartar',
+      tone: 'danger',
+    });
+    if (!ok) return;
     setBusy('conflict');
     try {
       await reloadAfterConflict(workId, date, conflict.operation.reportId);
@@ -619,7 +691,9 @@ export function DiaryEditor({
               {pendingAll === 0
                 ? 'Sem sinal. O que você preencher fica guardado neste aparelho.'
                 : `${pendingAll} ${pendingAll === 1 ? 'alteração guardada' : 'alterações guardadas'} no aparelho${online ? '.' : '. Sobem sozinhas quando o sinal voltar.'}`}
-              {localPhotos > 0 && view.photos.some(photo => photo.held) && ' Foto sem descrição espera a descrição.'}
+              {localPhotos > 0 &&
+                view.photos.some(photo => photo.held) &&
+                ' Foto sem descrição: o arquivo sobe assim que há sinal, e ela entra no diário quando ganhar a descrição.'}
             </span>
             {online && pendingAll > stuck && (
               <button type="button" className="button-ghost min-h-10" disabled={store.syncing} onClick={() => void runSync()}>
@@ -734,15 +808,36 @@ export function DiaryEditor({
         <div role="alert" className="callout callout-danger grid gap-2">
           <p>
             <b>Outra pessoa gravou este diário antes de você.</b> Suas alterações deste dia continuam no aparelho, mas não foram gravadas, e
-            a tela está travada para não apagar o que a outra pessoa fez. Recarregue para ver a versão atual e refaça o que faltar.
+            a tela está travada para não apagar o que a outra pessoa fez.
           </p>
-          <div>
-            <button type="button" className="button min-h-11" disabled={busy !== '' || !online} onClick={() => void reloadConflict()}>
+          <p>
+            “Trazer de volta o que escrevi” recarrega a versão gravada e recoloca nela o que só você mudou. Onde as duas pessoas mexeram,
+            fica o que está gravado e o seu aparece ao lado, para você decidir.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="button min-h-11" disabled={busy !== '' || !online} onClick={() => void bringBack()}>
+              {busy === 'conflict' ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <Undo2 size={16} aria-hidden />}
+              Trazer de volta o que escrevi
+            </button>
+            <button type="button" className="button-ghost min-h-11" disabled={busy !== '' || !online} onClick={() => void reloadConflict()}>
               <RefreshCw size={16} aria-hidden /> Recarregar e descartar as minhas alterações
             </button>
           </div>
         </div>
       )}
+      {/* Depois do "Trazer de volta": o que ficou para a pessoa decidir. Com outro conflito aberto, espera (a tela está travada). */}
+      {!conflict &&
+        recovered.map(({ draft, items }) => (
+          <RecoveredDraftPanel
+            key={draft.id}
+            items={items}
+            canApply={editable}
+            onApply={item => decideRecovered(draft, item, item.apply)}
+            onJoin={item => decideRecovered(draft, item, item.join)}
+            onKeep={item => settleRecovered(workId, date, draft.id, item.key)}
+            onDismiss={() => void dismissRecoveredAsk(draft)}
+          />
+        ))}
       {view.failed.length > 0 && (
         <div role="alert" className="callout callout-danger grid gap-2">
           <p className="font-semibold">

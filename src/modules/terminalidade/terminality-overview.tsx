@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import type { TerminalityCommand, TerminalityItem, TerminalityPhoto } from '@/domain/terminality';
-import { usePlanning } from '@/modules/planejamento/planning-provider';
+import { usePlanningBase } from '@/modules/planejamento/planning-provider';
 import { Callout, Empty, LoadState, Missing, StatCard } from '@/modules/planejamento/ui';
 import { TabHeader } from '@/modules/layout/tab-header';
 import { HelpNote } from '@/modules/layout/help-note';
@@ -74,7 +74,9 @@ const SORT_LABEL = Object.fromEntries(SORT_COLUMNS.map(c => [c.value, c.label]))
 const DIR_LABEL = { asc: 'crescente', desc: 'decrescente' } as const;
 
 export function TerminalityOverview({ workId }: { workId: string }) {
-  const context = usePlanning();
+  // Do planejamento a tela só lê a obra, o perfil, as equipes (empreiteiros) e o "hoje": abre pela base, sem
+  // esperar a carga completa (22/12/2026). As pendências têm leitura própria (`useTerminality`).
+  const context = usePlanningBase();
   const { state, reload, execute } = useTerminality(workId);
   const { toast } = useToast();
   const confirm = useConfirm();

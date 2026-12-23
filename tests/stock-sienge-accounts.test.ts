@@ -6,7 +6,12 @@ import type { SiengeAccount } from '../src/domain/sienge-account';
 import { planSiengeStockSync, siengeStockNames } from '../src/application/use-cases/stock-sienge';
 import { siengeNotConfiguredMessage, siengeRequest, SiengeError } from '../src/infrastructure/integrations/sienge/client';
 import { novoContador } from '../src/infrastructure/integrations/sienge/consumo';
-import { fetchSiengeInventory, StockInventoryReader } from '../src/infrastructure/integrations/sienge/stock-inventory';
+import {
+  fetchSiengeInventory,
+  StockInventoryReader,
+  stockInventoryReader,
+  withLastStockReading,
+} from '../src/infrastructure/integrations/sienge/stock-inventory';
 import {
   accountStockNames,
   fetchStockResources,
@@ -70,7 +75,7 @@ interface FakeTable {
 }
 
 let siengeCalls: SiengeCall[] = [];
-let siengeReply: (call: SiengeCall) => Response = call => {
+let siengeReply: (call: SiengeCall) => Response | Promise<Response> = call => {
   throw new Error(`chamada inesperada ao Sienge: ${call.method} ${call.url.pathname}`);
 };
 let dbCalls: DbCall[] = [];
@@ -691,6 +696,57 @@ test('obra da ATR depois da 0067: o insumo da Dreamis com o mesmo id e o mesmo n
     siengeCalls.map(call => [accountOfCall(call), call.auth]),
     [['empresa-teste', ATR_AUTH]],
   );
+});
+
+/* ---------- última leitura por parâmetro (`allowStale`, 23/12/2026) ---------- */
+
+test('allowStale: só quem pede recebe a última leitura do Sienge, e a resposta diz que ela é antiga', async () => {
+  db.work_settings.rows.push({ work_id: 'w-atm', sienge_building_id: 32, sienge_account: 'atr' });
+  let quantity = 10;
+  let release = () => {};
+  let hold: Promise<void> | null = null;
+  siengeReply = async () => {
+    const sent = quantity;
+    if (hold) await hold;
+    return page([{ resourceId: 2, resourceName: 'Cimento CP II', unitOfMeasure: 'sc', quantity: sent, averagePrice: 30 }]);
+  };
+  const quantities = (read: Awaited<ReturnType<typeof readStock>>) => read.balances?.map(balance => balance.quantity);
+  const readAtOf = (read: Awaited<ReturnType<typeof readStock>>) => (read.sienge.status === 'ok' ? read.sienge.readAt : '');
+
+  // Primeira leitura, sem nada guardado: espera o Sienge, e nada está sendo relido.
+  const first = await readStock('w-atm', { actorId: 'u-1', movements: false, allowStale: true });
+  assert.deepEqual(quantities(first), [10]);
+  assert.deepEqual(first.lastReading, { position: false, movements: false, positionFailure: null, movementsFailure: null });
+
+  // Um lançamento descartou a posição, e o Sienge demora a responder a releitura.
+  quantity = 7;
+  stockInventoryReader().invalidatePosition(32, 'atr');
+  hold = new Promise(resolve => (release = resolve));
+  const stale = await readStock('w-atm', { actorId: 'u-1', movements: false, allowStale: true });
+  assert.deepEqual(quantities(stale), [10], 'a última leitura do Sienge, não um saldo calculado aqui');
+  assert.equal(readAtOf(stale), readAtOf(first), 'com a hora da leitura que ela é');
+  assert.equal(stale.lastReading?.position, true, 'e a resposta diz que a posição está sendo relida');
+
+  // Sem a opção (Dashboard geral, Claudia, resumo semanal), a leitura espera a nova e não leva a marca.
+  const strict = readStock('w-atm', { actorId: 'u-1', movements: false });
+  release();
+  const fresh = await strict;
+  assert.deepEqual(quantities(fresh), [7]);
+  assert.equal('lastReading' in fresh, false);
+  assert.equal(siengeCalls.length, 2, 'a releitura por trás e a leitura estrita são a mesma chamada');
+
+  // `GET /api/estoque` segue pelo `withLastStockReading`: recebe a última leitura sem a opção, e a marca vem por fora.
+  quantity = 5;
+  stockInventoryReader().invalidatePosition(32, 'atr');
+  hold = new Promise(resolve => (release = resolve));
+  const scoped = await withLastStockReading(() => readStock('w-atm', { actorId: 'u-1', movements: false }));
+  assert.deepEqual(quantities(scoped.result), [7]);
+  assert.equal(scoped.refresh?.position, true);
+  assert.equal('lastReading' in scoped.result, false, 'o corpo que a rota manda não ganha campo novo');
+  // `allowStale: false` espera a leitura nova mesmo dentro do `withLastStockReading`.
+  const forced = withLastStockReading(() => readStock('w-atm', { actorId: 'u-1', movements: false, allowStale: false }));
+  release();
+  assert.deepEqual(quantities((await forced).result), [5]);
 });
 
 /* ---------- banco com a 0067 e sem a 0068 (a coluna existe, as únicas ainda são de uma coluna) ---------- */

@@ -268,7 +268,7 @@ O Orçamento 4D usa o mesmo banco (Supabase `takt-hub`), no schema `orcamento`. 
 - **O visualizador foi copiado do Orçamento 4D**, não reescrito: `Visualizador.ts`, `medicao.ts` e `orientacao.ts` vieram de `~/Orçamento-4D/app/src/viewer` (commit `ae6a175`), com os nomes em português para as duas cópias poderem ser comparadas. Saiu o que é só de lá: linha do tempo 5D, cores da Claudia, destaque do item da EAP, isolamento e a conversão de `.ifc` no navegador. As regras puras da medição foram para `medicao-regras.ts`, sem three.js.
 - **Dependências novas:** `@thatopen/components` 3.4.8 e `camera-controls` 3.1.2, fixadas nas versões do Orçamento 4D. O `@thatopen/fragments` continua em 3.4.7: o `^3.4.8` do npm puxaria o 3.6 e os `.frag` das duas bases foram gerados com o 3.4.
 - **A tela antiga ficou como segunda fonte**, intacta. Unificar os dois visualizadores fica para depois, se fizer sentido.
-- three.js e o That Open só são carregados no navegador, quando a cena abre (`import()` dentro do efeito).
+- three.js e o That Open só são carregados no navegador, quando a cena abre (`import()` dentro do efeito). *Correção de 23/12/2026:* a frase só passa a ser verdade com o pacote P7 da leva de otimização (aguardando publicação como `V2.4.1`). Até ele, `scene.tsx` importava o valor `digitando` de `visualizador.ts` junto com os tipos, e esse único import estático levava `three` e o That Open para a entrada da página ([Otimização para os operadores](#otimização-para-os-operadores-2223122026)).
 
 ### Arquivos
 
@@ -404,3 +404,30 @@ Publicado em 05/12/2026 como **V1.20.1** (`a7af02c4153a`, imagem `sha256:f6c9a02
 - O filtro procura só nas disciplinas ligadas e já abertas, com no máximo 25.000 elementos por vez.
 - Com o ortogonal ligado, a área é medida em trechos travados nos eixos, o que serve para cômodos retangulares.
 - Custos e preços continuam só no Orçamento 4D. O painel da peça mostra a linha e a quantidade, não o valor.
+
+## Otimização para os operadores (22–23/12/2026)
+
+**Situação: implementado, aguardando publicação como `V2.4.1`.** Sem migração. O código está na pasta de trabalho, sem commit. Nenhuma tela mudou de desenho nem de comportamento. **Nada foi aberto no navegador, o `next build` não foi rodado e nenhuma rota foi exercitada contra o banco real.** Notas dos pacotes: [P7](otimizacao/P7.md) (JavaScript por rota) e [P5](otimizacao/P5.md) (rotas IFC); índice em [docs/otimizacao](otimizacao/README.md).
+
+### Comportamento entregue
+
+- **`three` e o That Open fora da entrada do modelo federado** (P7). A função `digitando` e a expressão `SEM_TEXTO` foram para um arquivo sem dependências (`src/modules/federacao/orcamento/digitando.ts`); `visualizador.ts` importa dele e reexporta, e `scene.tsx` ficou só com `import type` de `./visualizador`. O `import('./visualizador')` e o `import('three')` da montagem da cena não mudaram. Pelo grafo de imports estáticos a partir de `federation-hub.tsx`, os únicos pacotes alcançados passam a ser `react`, `next` e `lucide-react`. Na auditoria de 22/12 a entrada de `/obras/[obraId]/federacao` tinha 6,95 MB.
+- **Rotas IFC lendo pelas chaves** (P5). `/api/ifc/fragments`, `/api/ifc/elements` e `/api/ifc/download-url` leem a versão e o modelo dela pelas chaves (`ifc_model_versions` por `id`, `ifc_models` por `id`), em vez do snapshot de todas as obras da pessoa; `/api/ifc/upload-url` lê o modelo pela chave; `POST /api/ifc/federations` lê só a obra pedida (`getSnapshot({ workIds: [workId] })`), depois da conferência de acesso que já existia.
+- **A regra de acesso é a mesma:** a versão existe, o modelo existe e `model.work_id` está nas obras do perfil. Versão ou modelo de outra obra responde "não encontrada" (400), como em produção hoje. As outras barreiras ficaram: módulo, perfil, papel consulta e `isIfcStoragePathOf` antes de assinar ou registrar caminho.
+- **Carga do planejamento por obra** (D1): dentro da obra, as telas de IFC e do federado passam a receber só as coleções pesadas daquela obra. Detalhes em [Planejamento em três níveis](planejamento-tres-niveis.md#otimização-para-os-operadores-2223122026).
+
+### Decisões
+
+- **`federations` continuou pelo snapshot da obra**, e não pela consulta direta: os ids das versões vêm do corpo sem formato conferido e iriam para a URL da consulta.
+- **Diferença que só existe sem a função `planning_snapshot` no banco** (caminho de antes da 0027): ali a versão de outra obra respondia 403 "Você não tem acesso a esta obra."; agora responde 400 "não encontrada". Em produção a função existe, e o 403 nunca era alcançado.
+
+### Validação
+
+- `federado-medicao`, `federado-orientacao`, `federado-sugestoes`, `federation-appearance`, `ifc-federation` e `tour-targets`: 36 de 36 (P7). Os testes `ifc-*` e `ifc.test.ts` entraram na rodada do P5 (737 de 737, com os demais módulos do pacote). `tsc --noEmit`, ESLint e Prettier limpos nos arquivos dos pacotes.
+- **Não validado:** as rotas de IFC não têm teste de rota no repositório e não foram exercitadas contra o banco real; nada foi aberto no navegador; `next build` e e2e não foram rodados.
+
+### Pendências
+
+- **Medir depois do build** a entrada de `/obras/[obraId]/federacao` (esperado: perto da base, de cerca de 0,5 MB) e conferir que nenhum arquivo de entrada da rota contém `three` nem `@thatopen`; na aba Rede, eles só devem aparecer depois que a cena é montada.
+- **Conferir logado:** abrir um modelo federado (várias chamadas a `/api/ifc/fragments`), a lista de elementos, o download do `.ifc` e um envio novo.
+- **Próximas etapas continuam as de antes:** a prioridade é a federação e a sua organização; o BIM 4D fica para uma etapa posterior. Esta leva não acrescentou funcionalidade ao IFC nem ao federado.

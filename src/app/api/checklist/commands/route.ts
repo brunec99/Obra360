@@ -90,21 +90,25 @@ export async function POST(request: NextRequest) {
     // Inspeção nova com item não conforme: avisa por e-mail os TSTs da obra (17/11/2026) e, quando ela leva um
     // item à 3ª não conformidade seguida no mesmo lugar, manda o e-mail de embargo aos TSTs e engenheiros
     // (01/12/2026; a sequência conta as inspeções da janela carregada antes da gravação mais a nova). Os avisos
-    // nunca derrubam a gravação; a edição de uma inspeção já feita não avisa de novo.
+    // nunca derrubam a gravação; a edição de uma inspeção já feita não avisa de novo. Desde 23/12/2026 os avisos
+    // saem junto com a releitura da obra, em vez de segurá-la: a rota só espera os dois terminarem.
     const created = mutation.insert.runs[0];
-    if (created && nonConformities(created) > 0) {
-      const equipment = current.equipment.find(e => e.id === created.equipmentId);
-      const work = await findWorkLabel(workId).catch(() => null);
-      const notice = {
-        run: created,
-        equipment: { name: equipment?.name ?? '' },
-        workName: work?.name ?? '',
-        origin: publicOrigin(request.headers, request.nextUrl.origin, process.env.PUBLIC_SITE_URL),
-        route: 'POST /api/checklist/commands',
-      };
-      await Promise.all([notifyChecklistNc(notice), notifyChecklistEmbargo({ ...notice, runs: current.runs })]);
-    }
-    const fresh = await loadChecklist(workId, since);
+    const notices =
+      created && nonConformities(created) > 0
+        ? (async () => {
+            const equipment = current.equipment.find(e => e.id === created.equipmentId);
+            const work = await findWorkLabel(workId).catch(() => null);
+            const notice = {
+              run: created,
+              equipment: { name: equipment?.name ?? '' },
+              workName: work?.name ?? '',
+              origin: publicOrigin(request.headers, request.nextUrl.origin, process.env.PUBLIC_SITE_URL),
+              route: 'POST /api/checklist/commands',
+            };
+            await Promise.all([notifyChecklistNc(notice), notifyChecklistEmbargo({ ...notice, runs: current.runs })]);
+          })()
+        : Promise.resolve();
+    const [fresh] = await Promise.all([loadChecklist(workId, since), notices]);
     return NextResponse.json(
       { available: true, canEdit: true, canManage: canManageChecklist(profile), today: context.today, ...fresh },
       { headers },

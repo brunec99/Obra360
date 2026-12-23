@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getRouteProfile, requireModuleAccess } from '@/infrastructure/auth/supabase-server';
+import { requireModuleAccess } from '@/infrastructure/auth/supabase-server';
 import { getServiceClient } from '@/infrastructure/repositories/supabase/client';
 import { logRouteError } from '@/infrastructure/log';
 
@@ -29,7 +29,8 @@ export async function GET(request: NextRequest) {
   // 11/12/2026 o médio prazo também lê a lista, para a coluna Local do cronograma do mês.
   const gate = await requireModuleAccess('curto-prazo', 'medio-prazo');
   if (gate.error) return gate.error;
-  const profile = await getRouteProfile().catch(() => null);
+  // O perfil é o que a conferência do módulo acabou de ler (22/12/2026): `getRouteProfile()` aqui lia `profiles` de novo.
+  const { profile } = gate.access;
   if (!profile) return responseError('Perfil não provisionado. Contate o gestor.', 403);
   if (!profile.workIds.includes(workId)) return responseError('Você não tem acesso a esta obra.', 403);
   try {

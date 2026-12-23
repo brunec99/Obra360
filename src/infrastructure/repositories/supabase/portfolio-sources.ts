@@ -33,7 +33,8 @@ import { loadContractorLinks, loadWorkCompanies } from './work-contractors-repos
  * migração, `hubLinksAvailable: false` e nenhuma obra traz a conta; outra falha vira `hubLinksError` na obra. */
 
 const ROUTE = 'GET /api/dashboard/obras';
-/** Quantas obras têm a terminalidade lida ao mesmo tempo: cada uma faz seis consultas paginadas. */
+/** Quantas obras têm a terminalidade lida ao mesmo tempo: cada uma faz cinco consultas paginadas (as fotos não são
+ * lidas desde 22/12/2026: a resposta sempre as devolveu vazias). */
 export const TERMINALITY_CONCURRENCY = 4;
 
 /** Leitura do longo prazo: sem acesso ao módulo, as linhas de `long_term_plans` ou a falha (código do banco). */
@@ -138,7 +139,8 @@ async function readTerminality(workIds: readonly string[], actorId: string, labe
   const reads = await mapLimited(workIds, TERMINALITY_CONCURRENCY, async (workId): Promise<TerminalityRead> => {
     if (unavailable) return { kind: 'unavailable' };
     try {
-      return { kind: 'ready', data: await loadTerminality(workId) };
+      // Sem as fotos: `assemblePortfolioSources` já as devolvia vazias, e a leitura de cada obra era descartada.
+      return { kind: 'ready', data: await loadTerminality(workId, { photos: false }) };
     } catch (cause) {
       if (cause instanceof TerminalityUnavailableError) {
         unavailable = true;

@@ -217,34 +217,87 @@ const runToRow = (r: ChecklistRun, always = false): RunRow => ({
 /** Os modelos (todos), os equipamentos da obra e as inspeções dela a partir de `since` (dia ISO). */
 export async function loadChecklist(workId: string, since: string): Promise<ChecklistData> {
   const db = getServiceClient();
-  const [models, equipment] = await Promise.all([
+  /** As inspeções da janela, página a página. */
+  const readWindow = async () => {
+    const rows: RunRow[] = [];
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await db
+        .from(RUNS)
+        .select('*')
+        .eq('work_id', workId)
+        .gte('done_on', since)
+        .order('done_on')
+        .order('id')
+        .range(from, from + PAGE - 1);
+      check(error, 'ler as inspeções');
+      rows.push(...((data ?? []) as RunRow[]));
+      if ((data ?? []).length < PAGE) return rows;
+    }
+  };
+  // As quatro leituras não dependem uma da outra e saem juntas (22/12/2026); antes as inspeções só começavam depois
+  // dos modelos e dos equipamentos, e as liberações depois das inspeções. A falha das inspeções fica guardada para
+  // as conferências seguirem na ordem de sempre (checklists, equipamentos, inspeções, liberações).
+  const [models, equipment, inWindow, released] = await Promise.all([
     db.from(MODELS).select('*').order('name'),
     db.from(EQUIPMENT).select('*').eq('work_id', workId).order('name'),
+    readWindow().then(
+      rows => ({ ok: true as const, rows }),
+      (failure: unknown) => ({ ok: false as const, failure }),
+    ),
+    // A liberação vale para sempre: as inspeções dela anteriores à janela entram junto, senão o equipamento
+    // liberado há mais de `CHECKLIST_WINDOW_DAYS` dias voltaria a aparecer como pendente.
+    db.from(RUNS).select('*').eq('work_id', workId).eq('frequency', 'once').lt('done_on', since).limit(PAGE),
   ]);
   check(models.error, 'ler os checklists');
   check(equipment.error, 'ler os equipamentos');
-  const runs: RunRow[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await db
-      .from(RUNS)
-      .select('*')
-      .eq('work_id', workId)
-      .gte('done_on', since)
-      .order('done_on')
-      .order('id')
-      .range(from, from + PAGE - 1);
-    check(error, 'ler as inspeções');
-    runs.push(...((data ?? []) as RunRow[]));
-    if ((data ?? []).length < PAGE) break;
-  }
-  // A liberação vale para sempre: as inspeções dela anteriores à janela entram junto, senão o equipamento
-  // liberado há mais de `CHECKLIST_WINDOW_DAYS` dias voltaria a aparecer como pendente.
-  const released = await db.from(RUNS).select('*').eq('work_id', workId).eq('frequency', 'once').lt('done_on', since).limit(PAGE);
+  if (!inWindow.ok) throw inWindow.failure;
   check(released.error, 'ler as liberações');
-  runs.push(...((released.data ?? []) as RunRow[]));
+  const runs: RunRow[] = [...inWindow.rows, ...((released.data ?? []) as RunRow[])];
   return {
     models: ((models.data ?? []) as ModelRow[]).map(modelFromRow),
     equipment: ((equipment.data ?? []) as EquipmentRow[]).map(equipmentFromRow),
+    runs: runs.map(runFromRow),
+  };
+}
+
+/** Para o QR do operador (22/12/2026): os modelos e só as inspeções DESTE equipamento a partir de `since`, em vez
+ * do checklist inteiro da obra (`loadChecklist`), que a tela do operador lia a cada abertura e a cada envio. O
+ * equipamento é o que o segredo do link já achou (`findEquipmentByToken`), e é o único que volta em `equipment`:
+ * nada de outro equipamento sai do banco por aqui. Os modelos continuam vindo todos: a lista é única e pequena, e
+ * quais valem para o equipamento depende do tipo comparado sem acento nem maiúsculas (`modelsFor`), o que o banco
+ * não faz; o envio também precisa do modelo desativado para dar a recusa certa. As três leituras saem juntas. */
+export async function loadEquipmentChecklist(equipment: ChecklistEquipment, since: string): Promise<ChecklistData> {
+  const db = getServiceClient();
+  const mine = () => db.from(RUNS).select('*').eq('work_id', equipment.workId).eq('equipment_id', equipment.id);
+  const readWindow = async () => {
+    const rows: RunRow[] = [];
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await mine()
+        .gte('done_on', since)
+        .order('done_on')
+        .order('id')
+        .range(from, from + PAGE - 1);
+      check(error, 'ler as inspeções');
+      rows.push(...((data ?? []) as RunRow[]));
+      if ((data ?? []).length < PAGE) return rows;
+    }
+  };
+  const [models, inWindow, released] = await Promise.all([
+    db.from(MODELS).select('*').order('name'),
+    readWindow().then(
+      rows => ({ ok: true as const, rows }),
+      (failure: unknown) => ({ ok: false as const, failure }),
+    ),
+    // A liberação anterior à janela, como em `loadChecklist`: é a última que o cartão do operador mostra.
+    mine().eq('frequency', 'once').lt('done_on', since).limit(PAGE),
+  ]);
+  check(models.error, 'ler os checklists');
+  if (!inWindow.ok) throw inWindow.failure;
+  check(released.error, 'ler as liberações');
+  const runs: RunRow[] = [...inWindow.rows, ...((released.data ?? []) as RunRow[])];
+  return {
+    models: ((models.data ?? []) as ModelRow[]).map(modelFromRow),
+    equipment: [equipment],
     runs: runs.map(runFromRow),
   };
 }

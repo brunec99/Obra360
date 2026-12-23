@@ -16,7 +16,9 @@ export function useHistory(workId: string, entityIds: string[], options: { actio
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!enabled || !key) {
-      setState({ status: 'ready', events: [] });
+      // Já vazio e pronto: o mesmo estado, sem redesenhar a tela. Este efeito roda a cada recarga do
+      // planejamento (`updatedAt`), e com a lista de ids vazia cada uma delas trocava o estado por outro igual.
+      setState(current => (current.status === 'ready' && !current.events.length ? current : { status: 'ready', events: [] }));
       return;
     }
     let active = true;

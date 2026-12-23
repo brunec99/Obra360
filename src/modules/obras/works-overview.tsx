@@ -1,14 +1,15 @@
 'use client';
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { ArrowRight, BarChart3, Building2, CircleAlert, CircleCheck, TriangleAlert } from 'lucide-react';
 import { WorkActions } from '@/modules/planejamento/planning-actions';
-import { useDeveloper, usePlanning } from '@/modules/planejamento/planning-provider';
+import { useDeveloper, usePlanning, usePlanningBase } from '@/modules/planejamento/planning-provider';
 import { canComparePortfolio } from '@/modules/layout/work-nav';
 import { Empty, LoadState } from '@/modules/planejamento/ui';
-import { selectWorkPlanning } from '@/application/use-cases/get-planning';
+import type { Planning } from '@/application/use-cases/get-planning';
 import { formatDate, workPath } from '@/shared/format';
-import { actsAsManager, ppcSeries, weightedProgress } from '@/domain/rules';
+import type { Activity, Team, WeeklyCommitment } from '@/domain/entities';
+import { actsAsManager, ppcSeries, weightedProgress, type WeekPpc } from '@/domain/rules';
 import { ppcLines } from '@/domain/ppc-scope';
 
 type Tone = 'default' | 'success' | 'warning' | 'danger';
@@ -46,26 +47,138 @@ const ppcTone = (percent: number): Tone => (percent >= 80 ? 'success' : percent 
  * bom e uma restrição vencida está vermelha, porque é a restrição que vai parar a frente. */
 const worst = (tones: Tone[]): Tone => tones.reduce((acc, tone) => (RANK[tone] > RANK[acc] ? tone : acc), 'default');
 
-function Indicator({ label, value, state, tone }: { label: string; value: ReactNode; state: string; tone: Tone }) {
+/** `loading`: a carga completa do planejamento ainda não chegou e o número não é conhecido. No lugar do valor e
+ * do estado entram duas barras pulsando, na mesma altura das duas linhas: nunca um zero ou um traço, que se
+ * leriam como dado da obra. */
+function Indicator({
+  label,
+  value,
+  state,
+  tone,
+  loading = false,
+}: {
+  label: string;
+  value: ReactNode;
+  state: string;
+  tone: Tone;
+  loading?: boolean;
+}) {
   return (
     <div className="min-w-0">
       <dt className="text-xs font-medium text-slate-500">{label}</dt>
-      <dd className="mt-0.5">
-        <span className={`block text-lg font-bold leading-tight tabular-nums ${TEXT[tone]}`}>{value}</span>
-        <span className={`block truncate text-xs ${tone === 'default' ? 'text-slate-400' : TEXT[tone]}`}>{state}</span>
-      </dd>
+      {loading ? (
+        <dd className="mt-0.5" aria-busy="true" aria-label="Carregando">
+          <span aria-hidden className="block text-lg leading-tight">
+            <span className="skeleton inline-block h-4 w-9 align-middle" />
+          </span>
+          <span aria-hidden className="block text-xs">
+            <span className="skeleton inline-block h-2.5 w-16 max-w-full align-middle" />
+          </span>
+        </dd>
+      ) : (
+        <dd className="mt-0.5">
+          <span className={`block text-lg font-bold leading-tight tabular-nums ${TEXT[tone]}`}>{value}</span>
+          <span className={`block truncate text-xs ${tone === 'default' ? 'text-slate-400' : TEXT[tone]}`}>{state}</span>
+        </dd>
+      )}
     </div>
   );
 }
 
+/** Os indicadores do cartão de uma obra. */
+type WorkHealth = {
+  /** A última semana apurada do PPC; ausente = sem semana apurada. */
+  closed?: WeekPpc;
+  overdueRestrictions: number;
+  overdueWagons: number;
+  /** Vagões em produção e o progresso ponderado das atividades deles. */
+  inProduction: number;
+  progress: number;
+};
+
+/** Os indicadores de todas as obras, com uma passada por coleção (22/12/2026). Antes, cada cartão filtrava os
+ * compromissos, as restrições e as atividades de todas as obras, a cada desenho da lista; agora o agrupamento por
+ * obra é feito uma vez por carga do planejamento (`useMemo`). As contas são as mesmas de antes, e as linhas de cada
+ * obra ficam na ordem em que vêm do planejamento. Exportada para poder ser conferida em teste. */
+export function worksHealth(planning: Planning): Map<string, WorkHealth> {
+  const { data, today } = planning;
+  type Group = {
+    commitments: WeeklyCommitment[];
+    teams: Team[];
+    producing: Activity[];
+    overdueRestrictions: number;
+    overdueWagons: number;
+    inProduction: number;
+  };
+  const groups = new Map<string, Group>(
+    data.works.map(work => [
+      work.id,
+      { commitments: [], teams: [], producing: [], overdueRestrictions: 0, overdueWagons: 0, inProduction: 0 },
+    ]),
+  );
+  const workOfSequence = new Map(data.sequences.map(sequence => [sequence.id, sequence.workId]));
+  const groupOfWagon = new Map<string, Group>();
+  const producingIds = new Set<string>();
+  for (const wagon of planning.wagons) {
+    const group = groups.get(workOfSequence.get(wagon.sequenceId) ?? '');
+    if (!group) continue;
+    groupOfWagon.set(wagon.id, group);
+    // Takt vencido é atraso, não bloqueio: pesa como atenção, igual ao painel de vagões.
+    if (wagon.overdue) group.overdueWagons += 1;
+    // O progresso ponderado só das frentes em produção: o que está sendo executado agora.
+    if (wagon.status === 'in_production') {
+      group.inProduction += 1;
+      producingIds.add(wagon.id);
+    }
+  }
+  for (const commitment of data.commitments) groups.get(commitment.workId)?.commitments.push(commitment);
+  for (const team of data.teams) groups.get(team.workId)?.teams.push(team);
+  // Restrição aberta com prazo vencido é a que já está segurando uma frente.
+  for (const restriction of data.restrictions) {
+    if (restriction.status !== 'open' || !(restriction.dueDate < today)) continue;
+    const group = groupOfWagon.get(restriction.wagonId);
+    if (group) group.overdueRestrictions += 1;
+  }
+  for (const activity of data.activities)
+    if (producingIds.has(activity.wagonId)) groupOfWagon.get(activity.wagonId)?.producing.push(activity);
+  const health = new Map<string, WorkHealth>();
+  for (const [workId, group] of groups) {
+    // PPC da última semana apurada: a última da série em que nenhum compromisso ficou sem
+    // Sim/Não. A semana corrente, ainda aberta, diria "50%" só porque metade foi registrada.
+    // A ATR ENG (equipes de escritório) fica fora do PPC (12/12/2026, `ppcLines`).
+    const series = ppcSeries(ppcLines(group.commitments, group.teams));
+    health.set(workId, {
+      closed: [...series].reverse().find(week => week.pending === 0),
+      overdueRestrictions: group.overdueRestrictions,
+      overdueWagons: group.overdueWagons,
+      inProduction: group.inProduction,
+      progress: group.inProduction ? weightedProgress(group.producing) : 0,
+    });
+  }
+  return health;
+}
+
 export function WorksOverview() {
-  const context = usePlanning();
+  // A lista sai pela base (obras e usuários, `usePlanningBase`, 22/12/2026): os cartões aparecem sem esperar a
+  // carga completa do planejamento, e os indicadores de cada um, que dependem dela (compromissos, restrições,
+  // vagões e atividades), ficam em carregamento até ela chegar.
+  const context = usePlanningBase();
+  const full = usePlanning();
   const developer = useDeveloper();
+  // Planejamento por obra (23/12/2026): dentro de uma obra o planejamento em memória traz só as coleções
+  // pesadas dela. Os indicadores comparam todas as obras, então só são calculados com a carga completa
+  // (`scope === 'all'`); com qualquer outra coisa em memória (quem acabou de sair de uma obra), os cartões
+  // ficam no carregamento de sempre e nunca mostram a conta de uma obra só como se fosse a da carteira.
+  // Quem pede a completa é o provedor, pelo endereço desta tela (`planningNeedOf`).
+  const complete = full.state === 'ready' && full.scope === 'all' ? full.planning : undefined;
+  const health = useMemo(() => (complete ? worksHealth(complete) : undefined), [complete]);
   // Abrir uma obra cai no dashboard (aba 0, 04/11/2026), que mostra só os módulos que a pessoa pode abrir.
   const landing = 'dashboard';
-  if (context.state !== 'ready') return <LoadState error={context.state === 'error'} />;
-  const { planning } = context;
-  const { data, today } = planning;
+  // A carga completa falhou sem nunca ter chegado: o mesmo aviso de antes, com o "Tentar de novo", em vez dos
+  // cartões com indicadores que não viriam.
+  if (full.state === 'error') return <LoadState error />;
+  if (context.state !== 'ready') return <LoadState />;
+  const { data } = context.planning;
   const actor = data.users.find(u => u.id === context.actorId);
   const works = data.works.filter(w => actor?.workIds.includes(w.id));
   return (
@@ -100,39 +213,20 @@ export function WorksOverview() {
         </div>
       ) : (
         // As marcas do tour dentro do cartão se repetem em todos; o tour destaca a do primeiro.
-        <div data-tour="obras-grid" className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div data-tour="obras-grid" aria-busy={!health} className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {works.map(work => {
-            const selected = selectWorkPlanning(planning, work.id)!;
-            const wagonIds = new Set(selected.wagons.map(w => w.id));
-
-            // PPC da última semana apurada: a última da série em que nenhum compromisso ficou sem
-            // Sim/Não. A semana corrente, ainda aberta, diria "50%" só porque metade foi registrada.
-            // A ATR ENG (equipes de escritório) fica fora do PPC (12/12/2026, `ppcLines`).
-            const series = ppcSeries(
-              ppcLines(
-                data.commitments.filter(c => c.workId === work.id),
-                data.teams.filter(t => t.workId === work.id),
-              ),
-            );
-            const closed = [...series].reverse().find(week => week.pending === 0);
+            // Sem `item`, a carga completa ainda não chegou: o cartão fica neutro e os indicadores, em carregamento.
+            const item = health?.get(work.id);
+            const closed = item?.closed;
             const ppcState: Tone = closed ? ppcTone(closed.percent) : 'default';
-
-            // Restrição aberta com prazo vencido é a que já está segurando uma frente.
-            const overdueRestrictions = data.restrictions.filter(
-              r => wagonIds.has(r.wagonId) && r.status === 'open' && r.dueDate < today,
-            ).length;
+            const overdueRestrictions = item?.overdueRestrictions ?? 0;
             const restrictionState: Tone = overdueRestrictions > 0 ? 'danger' : 'success';
-
-            // Takt vencido é atraso, não bloqueio: pesa como atenção, igual ao painel de vagões.
-            const overdueWagons = selected.wagons.filter(w => w.overdue).length;
+            const overdueWagons = item?.overdueWagons ?? 0;
             const wagonState: Tone = overdueWagons > 0 ? 'warning' : 'success';
+            const inProduction = item?.inProduction ?? 0;
+            const progress = item?.progress ?? 0;
 
-            // O progresso ponderado só das frentes em produção: o que está sendo executado agora.
-            const inProduction = selected.wagons.filter(w => w.status === 'in_production');
-            const producingIds = new Set(inProduction.map(w => w.id));
-            const progress = inProduction.length ? weightedProgress(data.activities.filter(a => producingIds.has(a.wagonId))) : 0;
-
-            const tone = worst([ppcState, restrictionState, wagonState]);
+            const tone = item ? worst([ppcState, restrictionState, wagonState]) : 'default';
             const Icon = ICON[tone];
             return (
               <Link
@@ -152,13 +246,18 @@ export function WorksOverview() {
                     <p className="eyebrow">{work.code}</p>
                     <h2 className="mt-1 text-base font-bold leading-snug text-slate-900">{work.name}</h2>
                   </div>
-                  <span
-                    data-tour="obras-card-status"
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${PILL[tone]}`}
-                  >
-                    <Icon size={13} aria-hidden />
-                    {LABEL[tone]}
-                  </span>
+                  {item ? (
+                    <span
+                      data-tour="obras-card-status"
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${PILL[tone]}`}
+                    >
+                      <Icon size={13} aria-hidden />
+                      {LABEL[tone]}
+                    </span>
+                  ) : (
+                    // O selo ainda não é conhecido: "Sem apuração" aqui se leria como resultado da obra.
+                    <span data-tour="obras-card-status" aria-hidden className="skeleton h-[26px] w-20 shrink-0 rounded-full" />
+                  )}
                 </div>
                 <dl
                   data-tour="obras-card-indicators"
@@ -166,28 +265,31 @@ export function WorksOverview() {
                 >
                   <Indicator
                     label="PPC da semana"
+                    loading={!item}
                     tone={ppcState}
                     value={closed ? `${Math.round(closed.percent)}%` : '—'}
                     state={closed ? `Semana de ${formatDate(closed.weekStart)}` : 'Sem semana apurada'}
                   />
                   <Indicator
                     label="Restrições vencidas"
+                    loading={!item}
                     tone={restrictionState}
                     value={overdueRestrictions}
                     state={overdueRestrictions > 0 ? (overdueRestrictions === 1 ? 'Prazo vencido' : 'Prazos vencidos') : 'Em dia'}
                   />
                   <Indicator
                     label="Takt vencido"
+                    loading={!item}
                     tone={wagonState}
                     value={overdueWagons}
                     state={overdueWagons > 0 ? (overdueWagons === 1 ? 'Vagão atrasado' : 'Vagões atrasados') : 'Em dia'}
                   />
                 </dl>
-                {inProduction.length > 0 && (
+                {inProduction > 0 && (
                   <div data-tour="obras-card-progress" className="mx-5 mt-4">
                     <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
                       <span>
-                        Progresso em produção · {inProduction.length} {inProduction.length === 1 ? 'vagão' : 'vagões'}
+                        Progresso em produção · {inProduction} {inProduction === 1 ? 'vagão' : 'vagões'}
                       </span>
                       <span className="font-semibold tabular-nums text-slate-700">{Math.round(progress)}%</span>
                     </div>

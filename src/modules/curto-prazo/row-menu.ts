@@ -1,13 +1,18 @@
 import { ArrowRight, BetweenHorizontalStart, ChevronDown, ChevronUp, Eraser, SquareCheck, Trash2, TriangleAlert, X } from 'lucide-react';
 import type { ContextMenuItem, ContextMenuSpec } from '@/modules/layout/context-menu';
+import { carryDestination, carryLabel } from '@/modules/curto-prazo/bulk-bar';
 import type { PrintKind } from '@/modules/curto-prazo/print-options';
 
 /** Menu do botão direito da planilha do curto prazo (22/12/2026, modelo "Menu do botão direito", aprovado).
  *
  * A parte sem tela, que dá para testar sem navegador: quais itens a linha da semana mostra e com que condição.
- * Cada item só chama o que a planilha já faz pelo botão, pela lista ou pelo atalho, com a mesma confirmação e a
- * mesma condição (regra 5); o que a pessoa não pode fazer não aparece (regra 6: leitor, semana encerrada para quem
- * não é admin, semana anterior das vizinhas). Quem monta o estado e as ações é `commitments-overview.tsx`. */
+ * Cada item só chama o que a planilha já faz pelo botão, pela lista ou pelo atalho, com a mesma condição e a mesma
+ * resposta da tela (regra 5); o que a pessoa não pode fazer não aparece (regra 6: leitor, semana encerrada para quem
+ * não é admin, semana anterior das vizinhas). Quem monta o estado e as ações é `commitments-overview.tsx`.
+ *
+ * Desde 23/12/2026 o "Limpar" não abre janela: limpa na hora e o aviso traz o Desfazer, pelo botão, pelo Delete e por
+ * este menu. A janela só continua na linha com Não sem causa da lista (dado antigo), que o Desfazer não devolveria.
+ * "Excluir" segue perguntando antes. */
 
 /** O que a linha mostra e permite na hora do clique, nos mesmos valores que desenham os botões dela. */
 export interface RowMenuState {
@@ -70,7 +75,7 @@ export function rowMenu(state: RowMenuState, actions: RowMenuActions, claudia: C
       // Apontamento: aberto mesmo na semana encerrada; só o leitor não aponta (a lista Status fica travada para ele).
       !state.viewer && { label: 'Apontar Sim', checked: status === 'Sim', onSelect: actions.markYes },
       !state.viewer && { label: 'Apontar Não e escolher a causa', checked: status === 'Não', onSelect: actions.markNo },
-      // Delete (ou Backspace) na célula Status faz o mesmo "Limpar".
+      // Delete (ou Backspace) na célula Status faz o mesmo "Limpar": sem janela, com o Desfazer no aviso.
       followUp.clear && { label: 'Limpar o apontamento', icon: Eraser, shortcut: 'Delete', onSelect: actions.clear },
       { type: 'separator' },
       followUp.carry && {
@@ -101,6 +106,10 @@ export interface SelectionMenuState {
   count: number;
   /** Quantas das marcadas se podem excluir (o "Excluir N" da barra); 0 tira o item. */
   deletable: number;
+  /** Quantas das marcadas o "Levar N" da barra leva para a semana seguinte (`carryPlan`); 0 tira o item. */
+  carriable: number;
+  /** Número da semana para onde vão, quando é a mesma para todas; com as Semanas vizinhas pode não ser. */
+  carryWeek?: number;
   /** A barra está gravando (apontamento em lote ou exclusão): os botões dela ficam travados. */
   busy: boolean;
   /** Todas já estão com Sim / com Não (o ✓ do item). */
@@ -113,19 +122,29 @@ export interface SelectionMenuState {
 export interface SelectionMenuActions {
   markYes: () => void;
   markNo: () => void;
+  /** O "Levar N" da barra: o mesmo lote, com as mesmas linhas de fora e um Desfazer só. */
+  carry: () => void;
   clearSelection: () => void;
   remove: () => void;
 }
 
-/** O menu das linhas marcadas: o caminho da barra (Status, "Aplicar a N", "Desmarcar", "Excluir N"). A barra não
- * limpa apontamento em lote, então o menu também não. */
+/** O menu das linhas marcadas: o caminho da barra (Status, "Aplicar a N", "Levar N", "Desmarcar", "Excluir N"). A
+ * barra não limpa apontamento em lote, então o menu também não. O "Levar" usa o texto do botão da barra ("Levar 3" ou
+ * "Levar 3 de 5", quando alguma marcada fica de fora) e diz o destino, que na barra está na dica do botão. */
 export function selectionMenu(state: SelectionMenuState, actions: SelectionMenuActions): ContextMenuSpec {
-  const { count, deletable, busy } = state;
+  const { count, deletable, carriable, busy } = state;
   return {
     title: `${count} linhas marcadas`,
     items: [
       { label: `Apontar Sim nas ${count}`, checked: state.allYes, disabled: busy || !state.yesWrites, onSelect: actions.markYes },
       { label: `Apontar Não nas ${count} e escolher a causa`, checked: state.allNo, disabled: busy, onSelect: actions.markNo },
+      { type: 'separator' },
+      carriable > 0 && {
+        label: `${carryLabel(count, carriable)} para ${carryDestination(state.carryWeek)}`,
+        icon: ArrowRight,
+        disabled: busy,
+        onSelect: actions.carry,
+      },
       { type: 'separator' },
       { label: 'Desmarcar', icon: X, disabled: busy, onSelect: actions.clearSelection },
       { type: 'separator' },

@@ -46,6 +46,10 @@ const chevron = (disabled?: boolean) =>
   `pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 ${disabled ? 'opacity-30' : 'opacity-60'}`;
 // Os popovers vão para o body; eventos de portal sobem pela árvore React, então não podem vazar para a grade.
 const stop = (event: SyntheticEvent) => event.stopPropagation();
+const NO_OPTIONS: { value: string; label: string }[] = [];
+/** Um valor da coluna no funil, com quantas linhas o têm. */
+export type FilterValue = { value: string; count: number };
+const NO_VALUES: FilterValue[] = [];
 
 /** Posiciona um popover fixo sob a âncora (ou acima, sem espaço) e fecha ao clicar fora. */
 function useAnchoredPopover(anchor: RefObject<HTMLElement | null>, open: boolean, onClose: () => void, width: number, height: number) {
@@ -163,7 +167,15 @@ function SearchBox(props: {
   );
 }
 
-/** Select nativo com cara de chip do Sheets: teclado e seletor do celular continuam os do sistema. */
+/** Select nativo com cara de chip do Sheets: teclado e seletor do celular continuam os do sistema.
+ *
+ * `deferOptions` (22/12/2026) é para a lista longa repetida em cada linha (a Semana tem ~100 opções, e numa
+ * semana de 120 linhas eram 12 mil `<option>` montados para mostrar 120 valores): até a primeira interação o
+ * select só tem a opção escolhida, e a lista inteira entra quando o ponteiro aperta o select ou o foco chega
+ * nele. As duas coisas acontecem antes de o navegador abrir a lista (a lista abre na ação padrão do
+ * `mousedown`, depois dos ouvintes; pelo teclado, numa tecla posterior ao foco), então quem abre já vê todas
+ * as semanas. Depois de armado, o select fica com a lista inteira: nada é tirado com a lista aberta. Quem
+ * chama só liga isto em tela de mouse; no toque (iOS monta o seletor ao focar) a lista vem sempre inteira. */
 export function PillSelect({
   value,
   options,
@@ -175,6 +187,7 @@ export function PillSelect({
   title,
   dataCol,
   onKeyDown,
+  deferOptions = false,
 }: {
   value: string;
   options: { value: string; label: string }[];
@@ -187,14 +200,27 @@ export function PillSelect({
   /** Coluna da planilha, para o Enter levar o foco à mesma coluna da linha vizinha (`row-navigation.ts`). */
   dataCol?: string;
   onKeyDown?: (event: KeyboardEvent<HTMLSelectElement>) => void;
+  /** Monta as opções só na primeira interação; até lá, só a escolhida. */
+  deferOptions?: boolean;
 }) {
+  // Nasce armado quando não adia: se a tela passar a adiar depois (um mouse ligado no meio do uso), o
+  // select que já mostrava a lista inteira continua com ela.
+  const [armed, setArmed] = useState(!deferOptions);
   const current = options.find(option => option.value === value);
+  const full = !deferOptions || armed;
+  const arm = full ? undefined : () => setArmed(true);
+  // Sempre uma lista com a mesma chave por opção: ao armar, o `<option>` escolhido é o mesmo nó, e o
+  // navegador mantém a seleção enquanto os outros entram em volta.
+  const shown = full ? options : current ? [current] : NO_OPTIONS;
   return (
     <div className="relative w-full min-w-0">
       <select
         value={value}
         onChange={event => onChange(event.target.value)}
         onKeyDown={onKeyDown}
+        onPointerDown={arm}
+        onMouseDown={arm}
+        onFocus={arm}
         data-col={dataCol}
         aria-label={ariaLabel}
         title={title ?? current?.label ?? (value || placeholder)}
@@ -212,7 +238,7 @@ export function PillSelect({
             {value}
           </option>
         )}
-        {options.map(option => (
+        {shown.map(option => (
           <option key={option.value} value={option.value} className="text-slate-800">
             {option.label}
           </option>
@@ -377,10 +403,14 @@ export function PillCombo({
   );
 }
 
-/** Cabeçalho de coluna com o funil do Sheets: classificar e filtrar por valores (edição só vale no OK). */
+/** Cabeçalho de coluna com o funil do Sheets: classificar e filtrar por valores (edição só vale no OK).
+ *
+ * `values` pode ser uma função (22/12/2026): o funil só a chama com a lista aberta, então quem tem 16
+ * colunas não conta os valores de todas a cada redesenho da planilha. Aberto, lê a cada redesenho, como a
+ * lista pronta: os valores acompanham a planilha. */
 export function ColumnFilter({
   label,
-  values,
+  values: source,
   selected,
   onChange,
   sort,
@@ -388,7 +418,7 @@ export function ColumnFilter({
   align = 'left',
 }: {
   label: string;
-  values: { value: string; count: number }[];
+  values: FilterValue[] | (() => FilterValue[]);
   selected: Set<string> | undefined;
   onChange: (next: Set<string> | undefined) => void;
   sort: 'asc' | 'desc' | undefined;
@@ -404,6 +434,9 @@ export function ColumnFilter({
   const filtered = selected !== undefined,
     active = filtered || sort !== undefined;
   const text = (value: string) => value || '(vazias)';
+  const read = () => (typeof source === 'function' ? source() : source);
+  // Fechado, o funil não mostra nem usa os valores: a lista, a ordem e a busca só existem com ele aberto.
+  const values = open ? read() : NO_VALUES;
   // Vazias primeiro e ordem natural ("Semana 2" antes de "Semana 10"), como na lista do Sheets.
   const ordered = [...values].sort(
     (a, b) => (a.value ? 1 : 0) - (b.value ? 1 : 0) || a.value.localeCompare(b.value, 'pt-BR', { numeric: true, sensitivity: 'base' }),
@@ -419,7 +452,8 @@ export function ColumnFilter({
   const toggle = () => {
     if (open) return close();
     setQuery('');
-    setChecked(new Set(selected ?? values.map(v => v.value)));
+    // Ainda fechado: os valores são lidos agora, para a lista abrir com todos marcados.
+    setChecked(new Set(selected ?? read().map(v => v.value)));
     setOpen(true);
   };
   const apply = () => {

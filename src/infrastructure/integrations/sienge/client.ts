@@ -295,6 +295,15 @@ export async function siengeBulkRequest(
   throw new SiengeError('Não foi possível conectar ao Sienge. Tente novamente.', 502);
 }
 
+/** Envia a contagem ao painel de consumo sem segurar quem leu o Sienge (22/12/2026). O envio é um POST a outro
+ * servidor, com até 10 s de espera, e ficava dentro da resposta à pessoa (`finally { await enviarConsumo }`).
+ * `enviarConsumo` monta o item e dispara o `fetch` já nesta chamada, com o total deste instante; só a resposta do
+ * receptor fica para depois. Ele nunca lança: o `catch` existe para uma rejeição inesperada não ficar sem
+ * tratamento. Não usa o `after()` do Next porque os agendadores chamam estas leituras fora de requisição. */
+export function dispararConsumo(contador: ContadorSienge): void {
+  void enviarConsumo(contador).catch(() => undefined);
+}
+
 /** Leitura simples, como o orçamento sempre usou: devolve só o JSON. */
 async function request(contador: ContadorSienge, path: string, query: Record<string, string | number> = {}): Promise<unknown> {
   return (await siengeRequest(contador, path, { query })).body;
@@ -317,7 +326,7 @@ export async function listEnterprises(account: SiengeAccount = DEFAULT_SIENGE_AC
   try {
     return normalizeEnterprises(await collect(contador, '/enterprises'));
   } finally {
-    await enviarConsumo(contador);
+    dispararConsumo(contador);
   }
 }
 
@@ -328,7 +337,7 @@ export async function fetchBudget(buildingId: number, account: SiengeAccount = D
   try {
     return await readBudget(contador, buildingId);
   } finally {
-    await enviarConsumo(contador);
+    dispararConsumo(contador);
   }
 }
 

@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { RefreshCw, WifiOff } from 'lucide-react';
-import { usePlanning } from '@/modules/planejamento/planning-provider';
+import { usePlanning, usePlanningBase } from '@/modules/planejamento/planning-provider';
 
 const relative = (at: number, now: number) => {
   const minutes = Math.round((now - at) / 60_000);
@@ -11,15 +11,22 @@ const relative = (at: number, now: number) => {
 };
 
 /** Faixa fina sob o cabeçalho quando a última recarga falhou: os dados na tela continuam
- * valendo, mas a pessoa precisa saber de quando são. Some sozinha na recarga seguinte. */
+ * valendo, mas a pessoa precisa saber de quando são. Some sozinha na recarga seguinte.
+ *
+ * Lê também a base (23/12/2026): com a carga completa na tela, `usePlanningBase()` é o mesmo objeto de
+ * `usePlanning()`. Quando só a base chegou e a carga completa falhou, as telas leves seguem abertas pela base,
+ * mas `usePlanning()` está em erro: sem olhar os dois, a faixa não aparecia e a pessoa não sabia que estava sem
+ * servidor. Nesse caso o "Tentar de novo" é o `retry` da carga completa. */
 export function ConnectionBanner() {
-  const context = usePlanning();
+  const full = usePlanning();
+  const context = usePlanningBase();
+  const fullFailed = full.state === 'error';
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
-  if (context.state !== 'ready' || !context.stale) return null;
+  if (context.state !== 'ready' || !(context.stale || fullFailed)) return null;
   return (
     <div
       role="status"
@@ -33,7 +40,7 @@ export function ConnectionBanner() {
         type="button"
         className="inline-flex items-center gap-1 font-semibold hover:underline"
         disabled={context.refreshing}
-        onClick={() => context.refresh()}
+        onClick={() => (full.state === 'error' ? full.retry() : context.refresh())}
       >
         <RefreshCw size={13} aria-hidden className={context.refreshing ? 'animate-spin' : ''} />
         {context.refreshing ? 'Recarregando…' : 'Tentar de novo'}

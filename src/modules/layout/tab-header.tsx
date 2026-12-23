@@ -1,6 +1,6 @@
 'use client';
 import type { ReactNode } from 'react';
-import { usePlanning } from '@/modules/planejamento/planning-provider';
+import { usePlanningBase } from '@/modules/planejamento/planning-provider';
 import { WORK_TABS } from '@/modules/layout/work-nav';
 import { HelpNote } from '@/modules/layout/help-note';
 
@@ -24,7 +24,8 @@ export function TabHeader({
   helpTitle?: string;
   children?: ReactNode;
 }) {
-  const context = usePlanning();
+  // Só o código e o nome da obra: a base basta, e o cabeçalho não espera a carga completa (22/12/2026).
+  const context = usePlanningBase();
   const tab = WORK_TABS.find(t => t.section === section)!;
   // O código da tela no menu ("1.3"; o dashboard é o zero). O planejamento de vagão leva o do longo prazo.
   const number = tab.number;

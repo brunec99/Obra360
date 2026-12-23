@@ -28,7 +28,7 @@ export const steps: TourStep[] = [
   {
     target: 'curto-semana',
     title: 'Semana analisada',
-    body: 'Escolhe a semana exibida na planilha: da semana 1 da obra até quatro semanas à frente da atual, mais qualquer semana que já tenha linha. A tela abre sempre na semana atual.',
+    body: 'Escolhe a semana exibida na planilha: da semana 1 da obra até quatro semanas à frente da atual, mais qualquer semana que já tenha linha. A tela abre na semana atual. A semana escolhida fica no endereço da página: recarregar mantém, e o link aberto por outra pessoa cai na mesma semana.',
   },
   {
     target: 'curto-semana-atual',
@@ -108,7 +108,7 @@ export const steps: TourStep[] = [
   {
     target: 'curto-marcar',
     title: 'Marcar várias linhas',
-    body: 'A caixa de cada linha (ou esta, que marca todas as visíveis) abre a barra "linhas marcadas": escolha Status, causa e justificativa uma vez e aplique a todas numa gravação só. A mesma barra tem "Excluir N", que apaga as marcadas com uma confirmação só e um Desfazer só. Com a planilha filtrada, só as linhas à vista contam.',
+    body: 'A caixa de cada linha (ou esta, que marca todas as visíveis) abre a barra "linhas marcadas": escolha Status, causa e justificativa uma vez e aplique a todas numa gravação só. A mesma barra tem "Levar N", que leva as marcadas não cumpridas para a semana seguinte de uma vez, e "Excluir N", que apaga as marcadas com uma confirmação só; cada um tem um Desfazer só. Com a planilha filtrada, só as linhas à vista contam.',
   },
   {
     target: 'curto-faixa-semana',
@@ -183,7 +183,7 @@ export const steps: TourStep[] = [
   {
     target: 'curto-limpar-apontamento',
     title: 'Limpar: limpar o apontamento',
-    body: 'Desfaz um Sim ou Não marcado por engano: tira Status, causa e justificativa, e a linha continua, sem Status. Pede confirmação quando o apontamento já estava gravado.',
+    body: 'Desfaz um Sim ou Não marcado por engano: tira Status, causa e justificativa, e a linha continua, sem Status. Limpa na hora, sem perguntar: o aviso traz o Desfazer, que devolve os três.',
   },
   {
     target: 'curto-linha-inserir',

@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useCallback, type ReactNode } from 'react';
-import { Camera, Copy, ImageOff, ImagePlus, LoaderCircle, Plus, RotateCcw, Trash2, Users, X } from 'lucide-react';
+import { Camera, Copy, ImageOff, ImagePlus, LoaderCircle, MapPin, Plus, RotateCcw, Trash2, Users, X } from 'lucide-react';
 import {
   copyPreviousEquipments,
   DAILY_EQUIPMENT_STATUS,
@@ -26,7 +26,7 @@ import {
   type SiengeOption,
 } from '@/domain/daily-report';
 import { formatDay } from '@/domain/headcount';
-import { crewTotals, type DiaryPhoto, type PhotoFields } from './diary-model';
+import { applyLocalToPhotos, crewTotals, photosWithoutLocal, type ConflictItem, type DiaryPhoto, type PhotoFields } from './diary-model';
 import { readThumb } from './offline-store';
 
 /* As seções do formulário do Diário de Obra, na ordem do protótipo aprovado. Cada uma recebe o valor e
@@ -773,7 +773,12 @@ function PhotoStatus({ photo, reportSent }: { photo: DiaryPhoto; reportSent: boo
   if (photo.local)
     return (
       <span className={`${badge} border-warning-ring bg-warning-soft text-warning`}>
-        {photo.held ? 'No aparelho · falta a descrição' : 'No aparelho · aguardando envio'}
+        {/* Desde 22/12/2026 o arquivo sobe antes da descrição: a foto já está segura, falta só entrar no diário. */}
+        {photo.held
+          ? photo.uploaded
+            ? 'Arquivo no servidor · falta a descrição'
+            : 'No aparelho · falta a descrição'
+          : 'No aparelho · aguardando envio'}
       </span>
     );
   if (photo.siengeStatus === 'sent') return <span className={`${badge} border-success-ring bg-success-soft text-success`}>No Sienge</span>;
@@ -819,6 +824,8 @@ export function PhotosSection({
   onOpen: (photo: DiaryPhoto) => void;
 }) {
   const withLocal = photos.filter(photo => photo.localId !== null).length;
+  /** Fotos sem local que ainda aceitam um: é o que o "Aplicar este local às fotos sem local" preenche. */
+  const missingLocal = canEdit ? photosWithoutLocal(photos).length : 0;
   const room = DAILY_LIMITS.photos - photos.length;
   const blocked = !canAdd || preparing !== null || room <= 0;
   const pick = (input: HTMLInputElement) => {
@@ -893,6 +900,24 @@ export function PhotosSection({
                       })
                     }
                   />
+                  {/* 22/12/2026: o local desta foto vai de uma vez para as que estão sem local. As que já têm não mudam. */}
+                  {photo.localId !== null && missingLocal > 0 && (
+                    <div>
+                      <button
+                        type="button"
+                        className="button-ghost min-h-11 text-left"
+                        aria-label={`Aplicar o local da foto ${index + 1} às fotos sem local`}
+                        onClick={() => {
+                          for (const change of applyLocalToPhotos(photos, photo.localId!)) onChange(change.photo, change.fields);
+                        }}
+                      >
+                        <MapPin size={16} className="shrink-0" aria-hidden />
+                        {missingLocal === 1
+                          ? 'Aplicar este local à foto sem local'
+                          : `Aplicar este local às ${missingLocal} fotos sem local`}
+                      </button>
+                    </div>
+                  )}
                   {photo.localId !== null ? (
                     <label className="flex min-h-11 items-center gap-2 text-sm font-medium text-slate-700">
                       <input
@@ -985,5 +1010,82 @@ export function PhotosSection({
         </div>
       )}
     </Section>
+  );
+}
+
+/* ---------- O que a pessoa tinha escrito (conflito) ---------- */
+
+/** Depois de "Trazer de volta o que escrevi" (22/12/2026): os pontos em que a outra pessoa também mexeu, ou que a pessoa
+ * tinha excluído. No diário ficou o que está gravado; aqui fica o dela, para ler, copiar e decidir ponto a ponto. Nada
+ * volta sem o clique. `canApply` falso (diário já enviado, ou perfil que não grava): só consulta. */
+export function RecoveredDraftPanel({
+  items,
+  canApply,
+  onApply,
+  onJoin,
+  onKeep,
+  onDismiss,
+}: {
+  items: ConflictItem[];
+  canApply: boolean;
+  onApply: (item: ConflictItem) => void;
+  onJoin: (item: ConflictItem) => void;
+  /** "Deixar como está": o ponto sai da lista sem mudar o diário. */
+  onKeep: (item: ConflictItem) => void;
+  onDismiss: () => void;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <section className="callout callout-warning grid gap-2" aria-labelledby="diario-recuperado">
+      <h2 id="diario-recuperado" className="text-sm font-bold">
+        O que você tinha escrito
+      </h2>
+      <p className="text-sm">
+        {canApply
+          ? 'Nestes pontos ficou o que a outra pessoa gravou. O seu está aqui: decida ponto a ponto.'
+          : 'O diário não aceita mais alteração. O que você tinha escrito fica aqui para consulta.'}
+      </p>
+      <ul className="grid gap-2">
+        {items.map(item => (
+          <li key={item.key} className="grid gap-1.5 rounded-lg bg-white/70 p-2 text-sm">
+            <b>{item.label}</b>
+            {item.kind === 'remove' ? (
+              <span>Você tinha tirado: {item.current || 'em branco'}</span>
+            ) : (
+              <>
+                {/* O texto dela inteiro, com as quebras de linha, e selecionável para copiar. */}
+                <span className="whitespace-pre-wrap break-words select-text">Você: {item.mine}</span>
+                <span className="whitespace-pre-wrap break-words text-slate-600">
+                  {item.current ? `No diário agora: ${item.current}` : 'Não está no diário agora.'}
+                </span>
+              </>
+            )}
+            {item.blocked && <span className="text-xs text-danger">{item.blocked}</span>}
+            {canApply && (
+              <span className="flex flex-wrap gap-2">
+                {!item.blocked && (
+                  <button type="button" className="button-ghost min-h-10" onClick={() => onApply(item)}>
+                    {item.kind === 'remove' ? 'Tirar de novo' : 'Usar o meu'}
+                  </button>
+                )}
+                {item.join && (
+                  <button type="button" className="button-ghost min-h-10" onClick={() => onJoin(item)}>
+                    Juntar os dois
+                  </button>
+                )}
+                <button type="button" className="button-ghost min-h-10" onClick={() => onKeep(item)}>
+                  Deixar como está
+                </button>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div>
+        <button type="button" className="button-ghost min-h-10" onClick={onDismiss}>
+          Dispensar tudo
+        </button>
+      </div>
+    </section>
   );
 }

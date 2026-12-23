@@ -1,7 +1,21 @@
 import type { PlanningRepository } from '../ports/planning-repository';
+import type { Activity } from '../../domain/entities';
 import { isOverdue, wagonStatus, weightedProgress } from '../../domain/rules';
 export async function getPlanning(repository: PlanningRepository, today: string) {
   const data = await repository.getSnapshot();
+  // Atividades por vagão e sucessor por predecessor numa passada só (22/12/2026): antes cada vagão
+  // percorria todas as atividades e todos os vagões de novo. A ordem das atividades de cada vagão é a
+  // do snapshot, e o sucessor é o primeiro vagão que aponta para ele, como o `filter` e o `find` davam.
+  const activitiesByWagon = new Map<string, Activity[]>();
+  for (const activity of data.activities) {
+    const own = activitiesByWagon.get(activity.wagonId);
+    if (own) own.push(activity);
+    else activitiesByWagon.set(activity.wagonId, [activity]);
+  }
+  const successorByPredecessor = new Map<string, string>();
+  for (const next of data.wagons)
+    if (typeof next.predecessorId === 'string' && !successorByPredecessor.has(next.predecessorId))
+      successorByPredecessor.set(next.predecessorId, next.id);
   return {
     data,
     today,
@@ -9,8 +23,8 @@ export async function getPlanning(repository: PlanningRepository, today: string)
       ...wagon,
       status: wagonStatus(wagon, data),
       overdue: isOverdue(wagon, data, today),
-      progress: weightedProgress(data.activities.filter(a => a.wagonId === wagon.id)),
-      successorId: data.wagons.find(next => next.predecessorId === wagon.id)?.id,
+      progress: weightedProgress(activitiesByWagon.get(wagon.id) ?? []),
+      successorId: successorByPredecessor.get(wagon.id),
     })),
   };
 }

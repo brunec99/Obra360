@@ -1,20 +1,34 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { requireModuleAccess } from '@/infrastructure/auth/supabase-server';
 import { getServiceClient } from '@/infrastructure/repositories/supabase/client';
-import { SupabasePlanningRepository } from '@/infrastructure/repositories/supabase/planning-repository';
 
 export const runtime = 'nodejs';
 
 // Linhas por página da consulta de elementos (a pessoa escolhe; padrão 50). O Excel de todos os filtrados lê de 5000
-// em 5000, como o mapa, para não reler o snapshot que autoriza a consulta a cada 500 linhas.
+// em 5000, como o mapa, para não refazer a conferência de acesso (`versionAccess`) a cada 500 linhas.
 const PAGE_SIZES = [25, 50, 100, 250, 500];
 const DEFAULT_PAGE = 50;
 const EXPORT_PAGE = 5000;
 // O mapa alimenta o 3D inteiro de uma vez: paginar de 500 em 500 faria centenas de idas ao
-// servidor para um modelo de obra, e cada ida relê o snapshot que autoriza a consulta.
+// servidor para um modelo de obra, e cada ida confere de novo o acesso à versão.
 const MAP_PAGE = 5000;
 // Teto de linhas por resposta da API REST do Supabase, do qual nenhum range escapa.
 const CHUNK = 1000;
+
+/** A versão, se o modelo dela é de uma obra da pessoa, lida pelas chaves (22/12/2026). Antes cada chamada (cada
+ * lote da gravação, cada página da leitura) lia o snapshot do planejamento de todas as obras da pessoa só para achar
+ * uma versão. A regra de acesso é a mesma do snapshot, que já vinha recortado pelas obras da pessoa
+ * (`planning_snapshot`): versão de outra obra volta `null`, como "não encontrada". */
+async function findVersion(versionId: string, workIds: readonly string[]) {
+  const client = getServiceClient();
+  const version = await client.from('ifc_model_versions').select('id, model_id').eq('id', versionId).maybeSingle();
+  if (version.error) throw new Error(version.error.message);
+  if (!version.data) return null;
+  const model = await client.from('ifc_models').select('id, work_id').eq('id', version.data.model_id).maybeSingle();
+  if (model.error) throw new Error(model.error.message);
+  if (!model.data || !workIds.includes(model.data.work_id)) return null;
+  return { id: version.data.id as string, modelId: version.data.model_id as string };
+}
 
 /** As tabelas transcritas do IFC não entram no snapshot do planejamento: um modelo real tem
  * centenas de milhares de linhas, e o snapshot trafega inteiro a cada comando. Elas são
@@ -24,12 +38,8 @@ async function versionAccess(versionId: string) {
   if (gate.error) return { error: gate.error };
   const { profile } = gate.access;
   if (!profile) return { error: NextResponse.json({ error: 'Perfil não provisionado. Contate o gestor.' }, { status: 403 }) };
-  const snapshot = await new SupabasePlanningRepository().getSnapshot({ workIds: profile.workIds });
-  const version = snapshot.ifcVersions.find(v => v.id === versionId);
-  const model = version && snapshot.ifcModels.find(m => m.id === version.modelId);
-  if (!version || !model) return { error: NextResponse.json({ error: 'Versão não encontrada.' }, { status: 400 }) };
-  if (!profile.workIds.includes(model.workId))
-    return { error: NextResponse.json({ error: 'Você não tem acesso a esta obra.' }, { status: 403 }) };
+  const version = await findVersion(versionId, profile.workIds);
+  if (!version) return { error: NextResponse.json({ error: 'Versão não encontrada.' }, { status: 400 }) };
   return { profile, version };
 }
 
@@ -195,7 +205,7 @@ export async function GET(request: NextRequest) {
           : DEFAULT_PAGE;
     // A página é montada em blocos porque a API REST nunca devolve mais de mil linhas por
     // requisição, qualquer que seja o range pedido. Quem paginasse de mil em mil pelo navegador
-    // releria o snapshot do planejamento (que autoriza a consulta) a cada bloco.
+    // refaria a conferência de acesso à versão a cada bloco.
     const elementos: unknown[] = [];
     let total = 0;
     for (let taken = 0; taken < size; taken += CHUNK) {

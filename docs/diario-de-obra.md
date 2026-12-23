@@ -15,6 +15,142 @@ Sienge foi validada com gravações reais no Atmos** (diários de teste criados 
 passo a passo com o pedido de uso e de retorno. Ficaram de fora os engenheiros da Takt (o Tauá não está
 ligado ao Sienge) e quem tem perfil de consulta.
 
+## Fotos que sobem antes da descrição, local herdado e conflito (22–23/12/2026)
+
+**Situação: implementado, aguardando publicação como `V2.4.1`.** Sem migração. O código está na pasta de trabalho, sem
+commit. Conferido por testes automáticos (regras puras e a fila de ponta a ponta, com aparelho e servidor simulados).
+**Nenhuma tela foi aberta no navegador nem no celular.**
+
+**Pedido do usuário** (22/12/2026): "deixar tudo mais rápido para os operadores". No diário, a auditoria apontou a
+foto que esperava a descrição para subir e o conflito que só oferecia descartar o que a pessoa tinha escrito. **A
+mudança de fluxo foi aprovada pelo usuário.** Notas dos pacotes: [D4](otimizacao/D4.md) (fotos e conflito),
+[P8](otimizacao/P8.md) (prazos das requisições), [P5](otimizacao/P5.md) (leitura do dia), [P9](otimizacao/P9.md) (a
+aba abre pela base) e [D8](otimizacao/D8.md) (atalho do ícone e abertura com sinal fraco); índice em
+[docs/otimizacao](otimizacao/README.md).
+
+### O que muda para quem preenche
+
+- **A foto sobe assim que é tirada.** Com sinal e o diário já salvo, o arquivo vai para o servidor sem esperar a
+  descrição, e a etiqueta passa de "No aparelho · falta a descrição" para "Arquivo no servidor · falta a descrição".
+  Descrever depois grava em um instante, sem novo envio do arquivo. **O que não muda:** enquanto não tem descrição, a
+  foto não está no diário para mais ninguém e continua contando como pendência do dia (o "Enviar ao Sienge" espera,
+  como antes). O aviso de pendências diz: "Foto sem descrição: o arquivo sobe assim que há sinal, e ela entra no
+  diário quando ganhar a descrição."
+- **A foto nova herda o local da anterior** (se o local ainda existe no cadastro da obra), já com "Mostrar no
+  Relatório Fotográfico" marcada, como toda foto que ganha local. Fotos escolhidas de uma vez recebem o mesmo local. A
+  pessoa troca se for outro lugar.
+- **"Aplicar este local às N fotos sem local"**: enquanto houver foto sem local, cada foto com local mostra o botão.
+  As que já têm local e as que já foram ao Sienge não mudam.
+- **Conflito: "Trazer de volta o que escrevi".** Quando outra pessoa grava o mesmo diário antes, a tela trava como
+  antes, com dois botões: **"Trazer de volta o que escrevi"** (principal) e "Recarregar e descartar as minhas
+  alterações", que agora pede confirmação. Trazer de volta recarrega o diário gravado e recoloca nele o que só a
+  pessoa tinha mudado. Onde as duas mexeram no mesmo ponto, fica o que a outra gravou, e o da pessoa aparece no quadro
+  **"O que você tinha escrito"**, com "Usar o meu", "Juntar os dois" (só nas observações), "Tirar de novo" (quando ela
+  tinha excluído), "Deixar como está" e "Dispensar tudo" (com confirmação). O quadro fica guardado no aparelho e volta
+  ao reabrir a tela.
+- **Resposta perdida não vira mais conflito falso.** Se o sinal cai bem na hora em que o diário está salvando e a
+  pessoa continua escrevendo, o sistema reconhece que a gravação anterior era dela e segue salvando.
+- **Quem está com rascunho na fila quando outra pessoa grava passa a ver o conflito**, em vez de gravar por cima sem
+  aviso (ver "A versão em que o rascunho se apoia").
+- **No Android, segurar o dedo no ícone instalado** mostra o atalho "Diário" (`/campo/diario`); com sinal fraco, a
+  tela de campo abre em 3 s com o que está guardado. Detalhes do service worker em
+  [Terminalidade](terminalidade.md#otimização-para-os-operadores-2223122026).
+
+### Como funciona
+
+- **Arquivo e registro separados** (`src/modules/diario/offline-store.ts`, `uploadFiles` e `sendPhoto`). O arquivo vai
+  direto ao Storage por URL assinada (`/api/diario/upload-url`) e o registro é o comando `add_photo`, que **continua
+  exigindo a descrição** no servidor. Depois de subir, a operação fica marcada (`uploaded`); o registro vai quando a
+  foto tem descrição e não sobe o arquivo de novo. Os arquivos continuam no aparelho até o registro ser aceito. Vale
+  também para a foto com descrição cujo registro falhou por sinal.
+- **`uploadEarly`, no fim de cada rodada da fila**, sobe o arquivo das fotos sem descrição de um diário que já existe
+  no servidor (`uploadable`, em `diary-model.ts`). É adiantamento: recusa aqui não aparece na tela nem segura o resto
+  da fila.
+- **409 no registro** ("os arquivos não chegaram ao servidor"): a marca sai, e o "Tentar de novo" sobe o arquivo outra
+  vez. **Foto excluída depois de o arquivo subir**, sem nunca ter sido registrada: a fila pede ao servidor para apagar
+  o arquivo (`DELETE /api/diario/upload-url`, que só apaga arquivo de foto sem registro).
+- **Regra da mescla no conflito** (`conflictDiff`, `mergeConflict`): compara ponto a ponto (cada turno, o
+  pluviométrico, as observações, cada atividade, equipamento e ocorrência) três versões: a da pessoa, a gravada e a
+  que o aparelho tinha lido antes de ela mexer (a base).
+  1. Volta sozinho, e é gravado, só o ponto que **apenas ela mudou**.
+  2. Onde as duas pessoas mexeram, fica o gravado; o dela vai para o quadro.
+  3. Exclusão nunca volta sozinha (linha tirada, turno desligado, texto apagado): é mostrada, com "Tirar de novo".
+  4. Sem a base, nada volta sozinho: tudo o que difere é mostrado.
+  5. Diário já enviado ao Sienge: nada é reaplicado; o quadro fica só para consulta.
+  6. Lista no limite (60 atividades, 40 equipamentos, 30 ocorrências): a linha dela não entra e fica mostrada com o
+     motivo.
+  7. A mesma atividade do curto prazo trazida pelas duas pessoas não entra em dobro.
+- **Prazos nas requisições do diário** (P8, `src/modules/diario/api.ts`): comando e pedido ou descarte das URLs com 20
+  s mais 250 ms por KB enviado até a resposta começar, e 60 s para o corpo; envio do arquivo com 60 s mais 250 ms por
+  KB (2 MB ≈ 9 min 30 s). O estouro vira a mesma falha passageira de uma queda de sinal. **Ficaram sem prazo, de
+  propósito:** a leitura do dia (`fetchDiary`, que consulta o Sienge antes de responder), `set_sienge_user`, o envio
+  ao Sienge e a reabertura.
+- **Leitura do dia** (P5, `GET /api/diario`): o apoio do Sienge (`loadDailySupport`: listas, locais, ligações) começa
+  junto com as leituras do banco, em vez de depois delas. A ordem das falhas é a de sempre.
+- **A aba 3.4 abre pela base** (P9): `DiaryOverview` lê só obras e usuários do planejamento, sem esperar a carga
+  completa.
+
+### A versão em que o rascunho se apoia (complemento de 23/12/2026)
+
+- **O defeito, que já existia:** `saveDraft` tirava a versão sempre do dia guardado em memória. Quando uma leitura do
+  servidor trazia a versão da outra pessoa com um rascunho ainda na fila, a alteração seguinte passava a se apoiar na
+  versão nova, e o envio gravava por cima do que a outra pessoa tinha feito, **sem conflito**.
+- **A correção:** com rascunho na fila, a alteração seguinte mantém a versão do rascunho (`draftBaseVersion`). O
+  servidor recusa, a tela trava no conflito e oferece "Trazer de volta o que escrevi".
+- **Para não criar conflito falso depois de resposta perdida:** antes de mandar um rascunho, a fila anota o conteúdo
+  que vai mandar (`unconfirmed`, até três). Diante da recusa por versão, se o servidor tem **exatamente** um conteúdo
+  que este aparelho mandou, a versão nova é a gravação da própria pessoa: o rascunho passa a se apoiar nela e vai de
+  novo. Qualquer diferença no servidor continua sendo conflito.
+- **Limites:** se a aba fecha com o envio no ar antes de a anotação ser gravada no aparelho, ou se mais de três envios
+  seguidos ficam sem resposta, ainda vira conflito falso. Nos dois casos o texto não se perde: "Trazer de volta o que
+  escrevi" o recoloca.
+
+### Decisões
+
+- **A foto sem descrição não entra no diário.** O servidor exige a descrição no registro (o Sienge exige). Para a foto
+  entrar sem descrição faltaria `add_photo` e `update_photo` aceitarem descrição vazia e a exigência ficar só no envio
+  ao Sienge. Não foi feito.
+- **Só volta sozinho o que apenas a pessoa mudou, e exclusão nunca volta sozinha:** reaplicar não pode apagar nada de
+  ninguém.
+- **Reconhecer a própria gravação só com conteúdo exatamente igual.** Se o servidor tem, sem tirar nem pôr, algo que
+  já esteve na tela dela e sobre o qual ela seguiu escrevendo, gravar por cima não apaga nada de ninguém.
+- **Operação guardada no aparelho antes desta versão** (sem `uploaded`, sem `unconfirmed`) é lida como sempre.
+
+### Validação
+
+- `tests/diary-photo-conflict.test.ts` (26, novo): herança de local, aplicar às fotos sem local, `uploadable`, a marca
+  de arquivo enviado e a mescla em todos os casos; o resultado da mescla é passado ao planejador de verdade
+  (`planDailyReportCommand`), que aceita.
+- `tests/diary-offline-store.test.ts` (14, novo): a fila inteira com IndexedDB e servidor simulados em memória; o
+  servidor de mentira usa as regras de verdade e recusa arquivo repetido no mesmo caminho, como o Storage. Conferido
+  que o teste pega o erro: com o `saveDraft` antigo, 2 dos 14 falham; sem o reconhecimento da própria gravação, 1
+  falha.
+- Demais testes do diário verdes (`daily-report-model` 21, `daily-report` 17, `daily-report-previous` 9,
+  `diary-coringa-ui` 9 e os do Sienge). `tsc --noEmit`, ESLint e Prettier limpos nos arquivos do pacote.
+- **Não validado:** a tela no navegador e no celular; o Storage de produção; `npm test` inteiro, build e e2e.
+
+### Pendências
+
+- **Conferir em tela**, pelo roteiro de 17 passos da nota D4: fotos no celular (etiquetas, herança, "Aplicar este
+  local", sem sinal, exclusão), conflito com duas abas e a versão do rascunho com rede lenta. Posição do botão em cada
+  foto, quebra de texto no celular e o quadro com textos longos precisam de olho.
+- **Storage e arquivo repetido:** o desenho supõe que o Storage recusa um segundo envio no mesmo caminho (URL assinada
+  sem `upsert`). Não conferido no Supabase de produção; se ele aceitar, nada quebra.
+- **Aba antiga aberta no mesmo aparelho** ignora a marca e tenta subir de novo o arquivo que a aba nova já subiu.
+  Cruzamento não testado.
+- **Conflito onde antes passava:** em obra com duas pessoas no mesmo diário, o conflito pode aparecer mais vezes
+  (antes a segunda gravava por cima sem aviso).
+- **Arquivo órfão:** foto excluída **sem sinal** depois de o arquivo subir deixa o arquivo no bucket (privado, sem
+  aparecer em diário nenhum). Uma limpeza completa pede rotina no servidor.
+- **Ponto resolvido à mão no quadro:** se a pessoa redigita igual em vez de clicar, o ponto some da lista, mas
+  continua guardado e pode reaparecer até ela clicar em "Deixar como está".
+- **`delete_photo` repetido** pela fila ainda aparece como recusa ("Foto não encontrada."), para descartar; nada é
+  apagado em dobro.
+- **`discardUploadOf`** faz o `DELETE` direto em `offline-store.ts`, sem o prazo que as outras chamadas ganharam; o
+  lugar certo é uma função em `api.ts`.
+- **Manual da Claudia e tour** (`src/modules/agente/manual/diario.ts`, `src/modules/tour/pages/diario.ts`):
+  atualizados em 23/12/2026 com as fotos, o local herdado e o conflito ([nota I1](otimizacao/I1.md)).
+
 ## Responsáveis pelo diário e lembrete das 10h e das 15h (20/12/2026)
 
 **Situação:** **V1.41.1 publicada em produção em 20/12/2026, no commit `3abf2cf30f96`** (CI e imagem verdes, rotas sem
@@ -590,6 +726,10 @@ Obra 360 quando o sinal volta. Subir para o Obra 360 não é enviar ao Sienge.
 - **Ocorrências:** tipo (lista do Sienge) e descrição.
 - **Observações** e **fotos** com descrição e local. Foto que ganha local entra com **"Mostrar no
   Relatório Fotográfico"** marcada (14/12/2026); quem não quer a foto no relatório desmarca.
+  *Leva de 22–23/12/2026 (aguardando publicação como `V2.4.1`):* o arquivo da foto sobe antes da descrição, a foto
+  nova herda o local da anterior e há o botão "Aplicar este local às fotos sem local"; a foto continua só entrando no
+  diário depois de descrita ([Fotos que sobem antes da descrição, local herdado e conflito
+  (22–23/12/2026)](#fotos-que-sobem-antes-da-descrição-local-herdado-e-conflito-2223122026)).
 - **Conferência e envio:** a tela monta o mesmo corpo que o servidor vai enviar e mostra o que impede o
   envio e o que vai ficar de fora; o botão **"Enviar ao Sienge"** cria o diário e manda as fotos.
 - **Ligações com o Sienge**, feitas na própria tela: o usuário do Sienge de quem preenche, o local da
@@ -801,6 +941,9 @@ Em 24/11/2026, no branch `diario-de-obra`:
 
 ## Pendências
 
+- **Leva de 22–23/12/2026 (fotos, local herdado e conflito):** aguardando publicação como `V2.4.1`; nenhuma tela foi
+  aberta no navegador. As pendências dessa entrega estão na seção [Fotos que sobem antes da descrição, local herdado e
+  conflito (22–23/12/2026)](#fotos-que-sobem-antes-da-descrição-local-herdado-e-conflito-2223122026).
 - **Primeiro diário de verdade pela tela**, no Atmos, com quem preenche hoje no Sienge.
 - **Cada pessoa ligar o usuário do Sienge** na primeira vez que abrir o diário (o aviso no alto pede).
   **Atenção (01/12/2026):** o login do Sienge não é o prefixo do e-mail. A Jennefer (Atmos) tentou

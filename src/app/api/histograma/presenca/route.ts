@@ -51,15 +51,23 @@ export async function GET(request: NextRequest) {
   const shift: PresenceShift = shiftParam;
 
   try {
-    const work = await loadWorkContext(workId);
-    if (!work) return responseError('Obra não encontrada.', 404);
-    const [record, previous, lastRoles, recent, portal] = await Promise.all([
+    // As leituras da lista não dependem da obra e saem junto com ela (22/12/2026); só o portal espera a obra, de
+    // quem precisa do nome e da sigla. A obra continua sendo conferida primeiro ("não encontrada" e a falha dela
+    // vêm antes de qualquer outra); o `catch` vazio só evita rejeição sem tratamento quando a resposta sai por ali.
+    const workRead = loadWorkContext(workId);
+    const reads = Promise.all([
       loadPresenceRecord(workId, day, shift),
       loadPreviousList(workId, day, shift),
       loadLastRoles(workId, addDays(today, -60)),
       loadRecentLists(workId, addDays(today, -14), today),
-      readPortalForWork(work),
+      workRead.then(found => (found ? readPortalForWork(found) : null)),
     ]);
+    reads.catch(() => undefined);
+    const work = await workRead;
+    if (!work) return responseError('Obra não encontrada.', 404);
+    const [record, previous, lastRoles, recent, portal] = await reads;
+    // O portal só volta nulo sem a obra, caso já respondido acima; a conferência é para o tipo.
+    if (!portal) return responseError('Obra não encontrada.', 404);
     const body: PresenceResponse = {
       available: true,
       canEdit: canWriteHeadcount(profile),
@@ -100,9 +108,13 @@ export async function POST(request: NextRequest) {
   const now = new Date().toISOString();
 
   try {
-    const work = await loadWorkContext(workId);
+    // A obra e a lista do dia saem juntas (22/12/2026); a obra continua sendo conferida primeiro.
+    const workRead = loadWorkContext(workId);
+    const recordRead = loadPresenceRecord(workId, command.day, command.shift);
+    recordRead.catch(() => undefined);
+    const work = await workRead;
     if (!work) return responseError('Obra não encontrada.', 404);
-    const record = await loadPresenceRecord(workId, command.day, command.shift);
+    const record = await recordRead;
 
     if (command.type === 'save') {
       if (record && command.baseUpdatedAt && record.row.updated_at !== command.baseUpdatedAt) throw new PresenceConflictError();

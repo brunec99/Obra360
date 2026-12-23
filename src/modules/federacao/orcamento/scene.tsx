@@ -32,7 +32,10 @@ import { downloadGeometry } from './geometry';
 import { CORES_ENCAIXE, formatarArea, formatarMetros, type EstadoMedicao, type ModoMedicao } from './medicao-regras';
 import { faixaDosNiveis, prioridadeDaDisciplina, type Nivel } from './niveis';
 import { SelectionPanel } from './selection-panel';
-import { digitando, type EstiloModelo, type MapaElementos, type ModoOcultos, type Selecionado, type Visualizador } from './visualizador';
+import { digitando } from './digitando';
+// Do visualizador só os tipos: o módulo traz `three` e o That Open, e só entra pelo `import()` da montagem da cena.
+// Um import de valor aqui põe as duas bibliotecas no JavaScript de entrada da página.
+import type { EstiloModelo, MapaElementos, ModoOcultos, Selecionado, Visualizador } from './visualizador';
 
 /**
  * Os modelos do Orçamento 4D da obra na mesma cena, com o painel de modelos (liga/desliga, cor e opacidade), a caixa

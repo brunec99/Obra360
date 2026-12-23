@@ -2,17 +2,20 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
-import { usePlanning } from '@/modules/planejamento/planning-provider';
+import { usePlanning, usePlanningBase } from '@/modules/planejamento/planning-provider';
 import { SUPPORT, WORK_TABS } from '@/modules/layout/work-nav';
 import { workPath } from '@/shared/format';
 
 type Crumb = { label: string; href?: string };
 
 /** A trilha "Obras › obra › aba" sai do endereço e do planejamento já carregado: nenhuma tela
- * precisa declarar a própria. Enquanto o planejamento carrega, a obra aparece só como "Obra". */
+ * precisa declarar a própria. O nome da obra vem da base (`usePlanningBase`, 22/12/2026), que chega
+ * bem antes da carga completa; até ela chegar, a obra aparece só como "Obra". O número do vagão
+ * continua vindo da carga completa: até lá, o último item da trilha é só "Vagão". */
 function useCrumbs(): Crumb[] {
   const pathname = usePathname();
-  const context = usePlanning();
+  const context = usePlanningBase();
+  const full = usePlanning();
   // A obra abre na mesma aba que o cartão da lista de obras: o dashboard (aba 0, 04/11/2026).
   const landing = 'dashboard';
   const data = context.state === 'ready' ? context.planning.data : undefined;
@@ -31,7 +34,8 @@ function useCrumbs(): Crumb[] {
   const tab = WORK_TABS.find(t => t.section === section) ?? SUPPORT.find(s => s.section === section);
   if (tab) crumbs.push({ label: 'short' in tab ? tab.short : tab.label, href: child ? workPath(workId, section) : undefined });
   if (section === 'vagoes' && child) {
-    const wagon = data?.wagons.find(w => w.id === decodeURIComponent(child));
+    const wagons = full.state === 'ready' ? full.planning.data.wagons : undefined;
+    const wagon = wagons?.find(w => w.id === decodeURIComponent(child));
     crumbs.push({ label: wagon ? `Vagão ${String(wagon.number).padStart(2, '0')}` : 'Vagão' });
   }
   return crumbs;

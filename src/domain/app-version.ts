@@ -41,6 +41,24 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '2.4.1',
+    date: '2026-12-23',
+    level: 'feature',
+    title: 'Sistema mais rápido e campo mais seguro: menos espera para abrir, digitar, salvar e lançar',
+    changes: [
+      'As telas abrem mais rápido: Diário, Estoque, Segurança, Terminalidade, Checklist e as demais telas que não usam o cronograma deixam de esperar o planejamento inteiro carregar.',
+      'Médio prazo: digitar numa célula responde na hora mesmo em cronograma grande, e salvar não recarrega mais a tela inteira.',
+      'Curto prazo: a grade responde mais rápido; a semana escolhida fica no endereço (dá para recarregar ou mandar o link); "Levar N" leva várias linhas marcadas para a semana seguinte de uma vez; "Limpar" limpa na hora e o aviso traz "Desfazer".',
+      'Segurança e Terminalidade em campo: o formulário abre com o que você usou por último na obra, "Lançar e abrir outro" lança vários em seguida, o botão "Galeria" escolhe fotos que já estão no celular e, com sinal fraco, a tela abre em 3 segundos com o que está guardado. No Android, segurar o dedo no ícone instalado leva direto a Segurança, Terminalidade ou Diário.',
+      'Segurança e Terminalidade no computador: as fotos sobem até três de cada vez, "Tentar de novo" envia só as que faltaram e cada gravação responde mais rápido. Na Segurança, se outra pessoa grava antes, a janela fica aberta com o seu texto e "Copiar a descrição".',
+      'Diário de Obra: a foto sobe assim que é tirada (a descrição pode vir depois), a foto nova já vem com o local da anterior e "Aplicar este local às fotos sem local" preenche as demais. Se outra pessoa grava o mesmo diário antes, "Trazer de volta o que escrevi" recoloca as suas alterações.',
+      'Estoque: a lista que você está bipando fica guardada no aparelho e volta sozinha se a página fechar ("Lote recuperado"), sem lançar o mesmo lote duas vezes. A posição continua vindo sempre do Sienge: a tela abre com a última leitura e a hora dela enquanto atualiza. A saída aparece em Movimentações em até 60 minutos.',
+      'Lista de presença: as marcações ficam guardadas no aparelho até a gravação terminar e a lista de hoje abre no turno da hora (Manhã ou Tarde).',
+      'Checklist pelo QR: as respostas ficam guardadas no aparelho até o envio ser confirmado, e enviar de novo com sinal ruim grava uma inspeção só.',
+      'No Estoque e na Lista de presença, quando a sessão expira no meio de um lançamento, "Entrar de novo" abre o login em outra aba e o que você estava fazendo continua onde estava.',
+    ],
+  },
+  {
     version: '2.3.1',
     date: '2026-12-22',
     level: 'feature',
@@ -54,6 +72,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'Só aparece o que a pessoa pode fazer: quem só consulta, o cadeado fechado e a semana encerrada tiram os itens que editam. Nenhum botão saiu das barras.',
       'Campos de texto, texto selecionado, links e fotos continuam com o menu do navegador, e Shift + botão direito o abre em qualquer ponto. No celular nada muda.',
     ],
+    commit: '4100d46dd6bd',
   },
   {
     version: '2.2.1',

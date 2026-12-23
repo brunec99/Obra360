@@ -1,6 +1,6 @@
 'use client';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, Copy, Eye, RefreshCw, RotateCcw, Search, UserPlus } from 'lucide-react';
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight, Copy, Eye, LogIn, RefreshCw, RotateCcw, Save, Search, UserPlus } from 'lucide-react';
 import { addDays, formatDay, weekdayName, type NameChoice } from '@/domain/headcount';
 import {
   NO_ROLE,
@@ -22,7 +22,16 @@ import { Callout, Empty } from '@/modules/planejamento/ui';
 import { useToast } from '@/modules/layout/toast';
 import { useConfirm } from '@/modules/layout/confirm';
 import { NameCombo } from '@/modules/layout/name-combo';
-import { discardPresence, usePresence, usePresenceDraft, type PresenceReady } from './presence-api';
+import {
+  defaultPresenceShift,
+  discardPresence,
+  presenceDraftMoment,
+  pruneStoredPresenceDrafts,
+  useOtherPresenceDrafts,
+  usePresence,
+  usePresenceDraft,
+  type PresenceReady,
+} from './presence-api';
 import {
   addAvulso,
   changedAfterCopy,
@@ -64,10 +73,18 @@ import {
  * portal na cópia, manda o e-mail à responsável de SST quando uma marca à mão libera quem o portal não libera e
  * preenche a Folha do dia. No celular as duas colunas ficam uma embaixo da outra.
  * Desde 04/12/2026 é a única entrada do efetivo e fica no alto da página do Histograma, acima dos gráficos; o dia é
- * da página (`day`/`onDayChange`), para o efetivo do dia mostrado embaixo acompanhar a lista. */
+ * da página (`day`/`onDayChange`), para o efetivo do dia mostrado embaixo acompanhar a lista.
+ * Desde 22/12/2026 (pacote D6): a lista de hoje abre na Tarde depois do meio-dia de Brasília (turno escolhido à mão
+ * vale sempre); o que foi marcado e ainda não gravou fica guardado no aparelho e volta com aviso se a página
+ * recarregar, o celular descartar a aba ou a gravação falhar; e sessão vencida mostra "Entrar de novo" (outra aba),
+ * sem perder as marcações. As regras do que fica guardado estão em `presence-api.ts`. */
 
 const CHIPS_SHOWN = 7;
 const dayLabel = (iso: string) => `${formatDay(iso)} (${weekdayName(iso)})`;
+/** A entrada (`/login` leva ao Portal e volta) com o caminho desta lista: obra e dia. Abre em outra aba, para as
+ * marcações da tela ficarem onde estão. */
+const loginUrl = (workId: string, day: string, today: string) =>
+  `/login?redirect=${encodeURIComponent(`/obras/${workId}/histograma${day === today ? '' : `?dia=${day}`}`)}`;
 const newId = () =>
   typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
@@ -93,35 +110,65 @@ export function PresenceView(props: PresenceViewProps) {
   const { workId, today, day, onDayChange } = props;
   const { toast } = useToast();
   const confirm = useConfirm();
-  const [shift, setShift] = useState<PresenceShift>('manha');
+  // O turno com que a lista abre: a tarde, se é a lista de hoje e já passou do meio-dia em Brasília. Calculado ao abrir
+  // e a cada troca de dia, nunca no meio da marcação: lista aberta às 11h50 não vira "Tarde" sozinha ao meio-dia.
+  const [shift, setShift] = useState<PresenceShift>(() => defaultPresenceShift(day, new Date()));
+  // A pessoa escolheu o turno à mão: daí em diante vale a escolha, também ao trocar de dia.
+  const [shiftPicked, setShiftPicked] = useState(false);
   const { state, reload } = usePresence(workId, day, shift);
+  const others = useOtherPresenceDrafts(workId, day, shift, today);
   const [retrying, setRetrying] = useState(false);
-  const flushRef = useRef<(() => Promise<boolean>) | null>(null);
-  const registerFlush = useCallback((flush: (() => Promise<boolean>) | null) => {
-    flushRef.current = flush;
+  const boardRef = useRef<BoardHandle | null>(null);
+  const registerBoard = useCallback((board: BoardHandle | null) => {
+    boardRef.current = board;
   }, []);
 
-  // Trocar de dia ou turno grava antes o que estiver pendente na lista aberta; se a gravação falhar, pergunta.
-  const go = async (nextDay: string, nextShift: PresenceShift) => {
-    const saved = (await flushRef.current?.()) ?? true;
+  // Marcações guardadas há mais de uma semana saem do aparelho ao abrir a tela.
+  useEffect(() => pruneStoredPresenceDrafts(), []);
+
+  // A lista não abriu porque a sessão venceu: quando a pessoa volta para esta aba (depois de entrar pela outra), relê.
+  const expiredOnLoad = state.status === 'error' && state.sessionExpired === true;
+  useEffect(() => {
+    if (!expiredOnLoad) return;
+    const retry = () => {
+      if (document.visibilityState === 'visible') void reload();
+    };
+    document.addEventListener('visibilitychange', retry);
+    return () => document.removeEventListener('visibilitychange', retry);
+  }, [expiredOnLoad, reload]);
+
+  // Trocar de dia ou turno grava antes o que estiver pendente na lista aberta; se a gravação falhar, pergunta. Com
+  // `pickedShift`, a pessoa escolheu o turno; sem ele (troca de dia), o turno segue a escolha anterior ou o padrão do dia.
+  const go = async (nextDay: string, pickedShift?: PresenceShift) => {
+    const board = boardRef.current;
+    const saved = (await board?.flush()) ?? true;
     if (
       !saved &&
       !(await confirm({
         title: 'A última mudança da lista não foi gravada',
-        description: 'Trocando de dia ou turno agora, ela se perde. Fique para tentar de novo, ou troque mesmo assim.',
+        description: board?.kept
+          ? 'Ela continua guardada neste aparelho e volta quando você abrir esta lista de novo. Fique para tentar gravar agora, ou troque mesmo assim.'
+          : 'Trocando de dia ou turno agora, ela se perde. Fique para tentar de novo, ou troque mesmo assim.',
         confirmLabel: 'Trocar mesmo assim',
         cancelLabel: 'Ficar',
       }))
     )
       return;
-    onDayChange(clampDay(nextDay, today));
-    setShift(nextShift);
+    const target = clampDay(nextDay, today);
+    onDayChange(target);
+    if (pickedShift) {
+      setShiftPicked(true);
+      setShift(pickedShift);
+    } else if (!shiftPicked) setShift(defaultPresenceShift(target, new Date()));
   };
   const onConflict = useCallback(
     (message: string) => {
       toast({
         title: 'Outra pessoa gravou esta lista antes',
-        description: `${message} A tela recarregou com a versão gravada; refaça a última mudança, se precisar.`,
+        // Com o aparelho guardando, a marcação que não entrou volta como oferta no alto da lista recarregada.
+        description: boardRef.current?.kept
+          ? `${message} A tela recarregou com a versão gravada. Se as suas marcações eram outras, elas ficaram guardadas neste aparelho: veja o aviso no alto da lista.`
+          : `${message} A tela recarregou com a versão gravada; refaça a última mudança, se precisar.`,
         tone: 'info',
       });
       void reload();
@@ -139,7 +186,7 @@ export function PresenceView(props: PresenceViewProps) {
           className="button-ghost px-2.5"
           aria-label="Dia anterior"
           title={`Dia anterior: ${dayLabel(addDays(day, -1))}`}
-          onClick={() => go(addDays(day, -1), shift)}
+          onClick={() => go(addDays(day, -1))}
         >
           <ChevronLeft size={16} aria-hidden />
         </button>
@@ -149,7 +196,7 @@ export function PresenceView(props: PresenceViewProps) {
           aria-label="Dia da lista"
           value={day}
           max={today}
-          onChange={event => event.target.value && go(event.target.value, shift)}
+          onChange={event => event.target.value && go(event.target.value)}
         />
         <button
           type="button"
@@ -157,12 +204,12 @@ export function PresenceView(props: PresenceViewProps) {
           aria-label="Próximo dia"
           title={canGoForward ? `Próximo dia: ${dayLabel(dayAfter)}` : 'Não se monta lista de dia futuro'}
           disabled={!canGoForward}
-          onClick={() => canGoForward && go(dayAfter, shift)}
+          onClick={() => canGoForward && go(dayAfter)}
         >
           <ChevronRight size={16} aria-hidden />
         </button>
         {day !== today && (
-          <button type="button" className="button-ghost px-2.5" onClick={() => go(today, shift)}>
+          <button type="button" className="button-ghost px-2.5" onClick={() => go(today)}>
             Hoje
           </button>
         )}
@@ -183,10 +230,29 @@ export function PresenceView(props: PresenceViewProps) {
     </>
   );
   const bar = (extra?: ReactNode) => (
-    <div data-tour="presence-bar" className="mb-4 flex flex-wrap items-center gap-2">
-      {leading}
-      {extra}
-    </div>
+    <>
+      <div data-tour="presence-bar" className="mb-4 flex flex-wrap items-center gap-2">
+        {leading}
+        {extra}
+      </div>
+      {/* Marcações guardadas no aparelho em outro dia ou turno desta obra: sem o atalho ficariam escondidas. */}
+      {others.length > 0 && (
+        <div className="mb-4">
+          <Callout tone="info" role="status">
+            Este aparelho guarda marcações não gravadas de {others.length === 1 ? 'outra lista' : 'outras listas'}:{' '}
+            {others.slice(0, OTHER_DRAFTS_SHOWN).map((other, at) => (
+              <Fragment key={`${other.day}|${other.shift}`}>
+                {at > 0 && ', '}
+                <button type="button" className="text-link" onClick={() => go(other.day, other.shift)}>
+                  {brDate(other.day).slice(0, 5)} · {SHIFT_LABEL[other.shift]}
+                </button>
+              </Fragment>
+            ))}
+            {others.length > OTHER_DRAFTS_SHOWN ? ` e mais ${others.length - OTHER_DRAFTS_SHOWN}` : ''}. Abra para conferir e gravar.
+          </Callout>
+        </div>
+      )}
+    </>
   );
 
   if (state.status === 'loading')
@@ -209,21 +275,30 @@ export function PresenceView(props: PresenceViewProps) {
       <>
         {bar()}
         <div className="panel space-y-4 p-6">
-          <Callout tone="danger" role="alert">
-            Não foi possível carregar a lista de presença. {state.message}
+          <Callout tone={state.sessionExpired ? 'warning' : 'danger'} role="alert">
+            {state.sessionExpired
+              ? 'Sua sessão expirou. Entre de novo para abrir a lista de presença; a entrada abre em outra aba.'
+              : `Não foi possível carregar a lista de presença. ${state.message}`}
           </Callout>
-          <button
-            type="button"
-            className="button-ghost"
-            disabled={retrying}
-            onClick={() => {
-              setRetrying(true);
-              reload().finally(() => setRetrying(false));
-            }}
-          >
-            <RefreshCw size={15} aria-hidden />
-            {retrying ? 'Tentando…' : 'Tentar de novo'}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {state.sessionExpired && (
+              <a href={loginUrl(workId, day, today)} target="_blank" rel="noopener" className="button min-h-11">
+                <LogIn size={16} aria-hidden /> Entrar de novo
+              </a>
+            )}
+            <button
+              type="button"
+              className="button-ghost min-h-11"
+              disabled={retrying}
+              onClick={() => {
+                setRetrying(true);
+                reload().finally(() => setRetrying(false));
+              }}
+            >
+              <RefreshCw size={15} aria-hidden />
+              {retrying ? 'Tentando…' : 'Tentar de novo'}
+            </button>
+          </div>
         </div>
       </>
     );
@@ -245,11 +320,17 @@ export function PresenceView(props: PresenceViewProps) {
       data={state.data}
       bar={bar}
       reload={reload}
-      registerFlush={registerFlush}
+      registerBoard={registerBoard}
       onConflict={onConflict}
     />
   );
 }
+
+const OTHER_DRAFTS_SHOWN = 3;
+
+/** O que a barra de dia e turno precisa da lista aberta: gravar o pendente antes de trocar e saber se o aparelho está
+ * guardando as marcações (muda o texto da pergunta quando a gravação falha). */
+type BoardHandle = { flush: () => Promise<boolean>; kept: boolean };
 
 type Dialog =
   { mode: 'preview' } | { mode: 'ready'; result: PresenceCopyResult; autoCopied: boolean } | { mode: 'manual'; key: string } | null;
@@ -266,20 +347,23 @@ function PresenceBoard({
   data,
   bar,
   reload,
-  registerFlush,
+  registerBoard,
   onConflict,
+  today,
 }: PresenceViewProps & {
   day: string;
   shift: PresenceShift;
   data: PresenceReady;
   bar: (extra?: ReactNode) => ReactNode;
   reload: () => Promise<void>;
-  registerFlush: (flush: (() => Promise<boolean>) | null) => void;
+  registerBoard: (board: BoardHandle | null) => void;
   onConflict: (message: string) => void;
 }) {
   const { toast } = useToast();
   const confirm = useConfirm();
-  const draft = usePresenceDraft({ workId, day, shift, initial: data, onConflict });
+  // Outra aba deste navegador já gravou as marcações que esta ainda tinha por gravar: basta reler a lista.
+  const onSuperseded = useCallback(() => void reload(), [reload]);
+  const draft = usePresenceDraft({ workId, day, shift, initial: data, author: actorName, onConflict, onSuperseded });
   const { entries, list, flush } = draft;
   const [query, setQuery] = useState('');
   const [company, setCompany] = useState<string | null>(null);
@@ -298,10 +382,11 @@ function PresenceBoard({
       return next;
     });
 
+  const kept = !draft.mirrorFailed;
   useEffect(() => {
-    registerFlush(flush);
-    return () => registerFlush(null);
-  }, [flush, registerFlush]);
+    registerBoard({ flush, kept });
+    return () => registerBoard(null);
+  }, [flush, kept, registerBoard]);
 
   const { canEdit, portal, previous, lastRoles } = data;
   const workers = portal.status === 'ok' ? portal.workers : [];
@@ -417,9 +502,12 @@ function PresenceBoard({
     try {
       await flush();
       await discardPresence(workId, day, shift);
+      // A lista saiu do servidor: o que o aparelho guardava dela sai junto, para não voltar como "não gravado".
+      draft.forget();
       toast({ title: 'Rascunho descartado' });
       await reload();
     } catch (error) {
+      draft.noteFailure(error);
       toast({ title: 'Não foi possível descartar', description: error instanceof Error ? error.message : undefined, tone: 'danger' });
     } finally {
       setBusy(false);
@@ -436,17 +524,21 @@ function PresenceBoard({
     code: presenceCode(work.code, day, shift),
   });
   const manualEntry = dialog?.mode === 'manual' ? entries.find(entry => entry.key === dialog.key) : undefined;
+  // Há marcação na tela que o servidor ainda não confirmou.
+  const unsaved = draft.sync !== 'saved' && draft.sync !== 'idle';
+  const saving = draft.sync === 'saving';
   const syncLabel = (() => {
     if (draft.sync === 'error')
       return (
         <span role="alert" className="text-danger">
-          não salvo: {draft.error}{' '}
+          não salvo: {draft.sessionExpired ? 'a sessão expirou.' : draft.error}{' '}
           <button type="button" className="font-semibold underline" onClick={() => void flush()}>
             tentar de novo
           </button>
         </span>
       );
     if (draft.sync === 'pending' || draft.sync === 'saving') return 'salvando…';
+    if (draft.sync === 'restored') return <span className="font-semibold text-warning">marcações não gravadas</span>;
     if (draft.sync === 'saved' && list) return `rascunho salvo ${timeOf(list.updatedAt)}`;
     return canEdit ? 'nada salvo ainda' : 'nenhuma lista neste turno';
   })();
@@ -495,6 +587,61 @@ function PresenceBoard({
             A lista da tarde começa pela da manhã: “Repetir a lista da manhã” põe as {previous.entries.length} pessoas, e aí é só tirar quem
             saiu e pôr quem chegou.
           </Callout>
+        </div>
+      )}
+
+      {/* Sessão vencida: a entrada abre em outra aba e as marcações ficam onde estão (na tela e no aparelho). */}
+      {draft.sessionExpired && (
+        <div role="alert" className="callout callout-warning mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="min-w-0 flex-1 basis-64">
+            Sua sessão expirou.{' '}
+            {unsaved &&
+              (draft.mirrorFailed
+                ? 'Não feche esta aba: este aparelho não está conseguindo guardar o que foi marcado. '
+                : 'O que foi marcado continua guardado neste aparelho. ')}
+            A entrada abre em outra aba{unsaved ? '; depois de entrar, as marcações estão na lista para gravar.' : '.'}
+          </span>
+          <a href={loginUrl(workId, day, today)} target="_blank" rel="noopener" className="button min-h-10">
+            <LogIn size={15} aria-hidden /> Entrar de novo
+          </a>
+          {unsaved && (
+            <button type="button" className="button-ghost min-h-10" disabled={saving} onClick={() => void flush()}>
+              <Save size={15} aria-hidden /> {saving ? 'Gravando…' : 'Gravar agora'}
+            </button>
+          )}
+        </div>
+      )}
+      {/* A página recarregou (ou o celular descartou a aba) com marcações por gravar: voltaram do aparelho. */}
+      {draft.restoredAt && !draft.sessionExpired && (
+        <div role="status" className="callout callout-info mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="min-w-0 flex-1 basis-64">
+            Há marcações não gravadas nesta lista, recuperadas deste aparelho (de {presenceDraftMoment(draft.restoredAt)}). Confira e grave.
+          </span>
+          <button type="button" className="button-ghost min-h-10" disabled={saving} onClick={() => void flush()}>
+            <Save size={15} aria-hidden /> {saving ? 'Gravando…' : 'Gravar agora'}
+          </button>
+          <button type="button" className="text-link" disabled={saving} onClick={draft.discardRestored}>
+            Descartar
+          </button>
+        </div>
+      )}
+      {/* Marcações do aparelho feitas sobre uma versão mais antiga da lista (ou por outra pessoa): não entram sozinhas. */}
+      {draft.offer && (
+        <div role="status" className="callout callout-warning mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="min-w-0 flex-1 basis-64">
+            Este aparelho guarda marcações desta lista que não foram gravadas: {draft.offer.draft.entries.length}{' '}
+            {draft.offer.draft.entries.length === 1 ? 'pessoa' : 'pessoas'}, de {presenceDraftMoment(draft.offer.draft.savedAt)}
+            {draft.offer.reason === 'author'
+              ? `, marcadas por ${draft.offer.draft.author || 'outra pessoa'}.`
+              : '. A lista gravada mudou depois disso.'}{' '}
+            Usar troca a lista da tela por elas.
+          </span>
+          <button type="button" className="button-ghost min-h-10" onClick={draft.acceptOffer}>
+            Usar as marcações do aparelho
+          </button>
+          <button type="button" className="text-link" onClick={draft.dismissOffer}>
+            Descartar
+          </button>
         </div>
       )}
 

@@ -485,6 +485,63 @@ test('finalizar grava "como foi corrigido" (opcional, até o limite) e reabrir l
   rejects(data(), { type: 'reopen_item', itemId: ITEM, reason: 'x' }, 'O apontamento já está aberto.');
 });
 
+test('repetir o MESMO pedido de finalizar ou de reabrir não grava nada e não é recusa (reenvio do campo)', () => {
+  // Finalizado por tst-2 em 25/10, sem texto: o reenvio da mesma pessoa, com a mesma data, é sucesso sem gravação.
+  const done = resolved();
+  const again = run(done, { type: 'resolve_item', itemId: ITEM, correctedOn: '2026-10-25' }, { actorId: 'tst-2' });
+  assert.deepEqual(touched(again), []);
+  assert.equal(again.workId, W);
+  assert.deepEqual(
+    touched(run(done, { type: 'resolve_item', itemId: ITEM, correctedOn: '2026-10-25', resolutionNote: '  ' }, { actorId: 'tst-2' })),
+    [],
+  );
+  // Outra pessoa, outra data ou outro texto: continua recusado, como duas pessoas fazendo a mesma ação.
+  rejects(done, { type: 'resolve_item', itemId: ITEM, correctedOn: '2026-10-25' }, 'O apontamento já está finalizado.', {
+    actorId: 'tst-1',
+  });
+  rejects(done, { type: 'resolve_item', itemId: ITEM, correctedOn: '2026-10-26' }, 'O apontamento já está finalizado.', {
+    actorId: 'tst-2',
+  });
+  rejects(
+    done,
+    { type: 'resolve_item', itemId: ITEM, correctedOn: '2026-10-25', resolutionNote: 'Refixado' },
+    'O apontamento já está finalizado.',
+    {
+      actorId: 'tst-2',
+    },
+  );
+  rejects(
+    done,
+    { type: 'resolve_item', itemId: ITEM, correctedOn: '2026-10-25', resolutionNote: 5 as unknown as string },
+    'O apontamento já está finalizado.',
+    { actorId: 'tst-2' },
+  );
+  // Com texto gravado, o texto do pedido compara aparado, como foi gravado.
+  done.items = [{ ...done.items[0], resolutionNote: 'Guarda-corpo refixado.' }];
+  const withNote = { type: 'resolve_item', itemId: ITEM, correctedOn: '2026-10-25', resolutionNote: ' Guarda-corpo refixado. ' } as const;
+  assert.deepEqual(touched(run(done, withNote, { actorId: 'tst-2' })), []);
+  rejects(done, { type: 'resolve_item', itemId: ITEM, correctedOn: '2026-10-25' }, 'O apontamento já está finalizado.', {
+    actorId: 'tst-2',
+  });
+
+  // Reabrir: só é repetição se o apontamento está aberto pela última reabertura desta pessoa, com esta justificativa.
+  const reopened = run(resolved(), { type: 'reopen_item', itemId: ITEM, reason: 'Soltou de novo.\r\nConferir.' }, { actorId: 'tst-3' })
+    .update.items[0];
+  const open = data();
+  open.items = [reopened];
+  const repeat = run(open, { type: 'reopen_item', itemId: ITEM, reason: '  Soltou de novo.\nConferir. ' }, { actorId: 'tst-3' });
+  assert.deepEqual(touched(repeat), []);
+  // Nada atualizado: a rota não tem o que avisar por e-mail, e o contador fica em 1.
+  assert.deepEqual(repeat.update.items, []);
+  rejects(open, { type: 'reopen_item', itemId: ITEM, reason: 'Soltou de novo.\nConferir.' }, 'O apontamento já está aberto.', {
+    actorId: 'tst-1',
+  });
+  rejects(open, { type: 'reopen_item', itemId: ITEM, reason: 'Outro motivo' }, 'O apontamento já está aberto.', { actorId: 'tst-3' });
+  rejects(open, { type: 'reopen_item', itemId: ITEM } as unknown as SafetyCommand, 'O apontamento já está aberto.', { actorId: 'tst-3' });
+  // Aberto desde o lançamento (nunca reaberto): não há pedido anterior a repetir.
+  rejects(data(), { type: 'reopen_item', itemId: ITEM, reason: 'x' }, 'O apontamento já está aberto.', { actorId: 'tst-1' });
+});
+
 test('reabrir exige justificativa e conta as reaberturas', () => {
   const d = resolved();
   rejects(d, { type: 'reopen_item', itemId: ITEM } as unknown as SafetyCommand, 'Escreva a justificativa da reabertura.');

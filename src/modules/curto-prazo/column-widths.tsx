@@ -1,5 +1,6 @@
 'use client';
-import { useCallback, useEffect, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
+import { flushSync } from 'react-dom';
 
 /** Largura das colunas da planilha, ajustável arrastando a borda do cabeçalho, como no Sheets. Fica
  * guardada no navegador de cada pessoa (localStorage): é preferência de quem lê, não dado da obra.
@@ -107,6 +108,8 @@ export function useColumnWidths(
   visible: readonly string[],
 ) {
   const [stored, setStored] = useState<StoredWidths | null>(null);
+  /** Larguras do arrasto em curso, já na tela e ainda não guardadas no navegador: vão ao soltar (`commit`). */
+  const unsaved = useRef<StoredWidths | null>(null);
   /** Largura útil do painel da planilha; 0 até a primeira medição (e no servidor). */
   const [panel, setPanel] = useState(0);
   useEffect(() => {
@@ -156,21 +159,32 @@ export function useColumnWidths(
     };
   }, []);
   const widths = layoutWidths(defaults, minimums, visible, stored, panel);
-  /** A partir daqui as larguras são da pessoa: as que estão na tela, com a coluna mexida, neste painel. */
-  const choose = (column: string, width: number) => {
+  /** A partir daqui as larguras são da pessoa: as que estão na tela, com a coluna mexida, neste painel.
+   * `save` falso é o meio de um arrasto: a tela muda, e o navegador só guarda ao soltar (`commit`). */
+  const choose = (column: string, width: number, save = true) => {
     const next: StoredWidths = { widths: { ...widths, [column]: Math.max(minimums[column] ?? MIN_COLUMN_WIDTH, Math.round(width)) } };
     if (panel > 0) next.panel = panel;
     setStored(next);
-    persist(next);
+    unsaved.current = save ? null : next;
+    if (save) persist(next);
   };
   const resize = (column: string, width: number) => choose(column, width);
+  /** Arrastar a borda (22/12/2026): cada quadro só redesenha; gravar no localStorage a cada pixel travava o arrasto. */
+  const drag = (column: string, width: number) => choose(column, width, false);
+  /** Soltar a borda: guarda no navegador as larguras em que o arrasto parou. Sem arrasto pendente, nada. */
+  const commit = () => {
+    if (!unsaved.current) return;
+    persist(unsaved.current);
+    unsaved.current = null;
+  };
   const reset = (column: string) => choose(column, defaults[column]);
   /** Volta ao ajuste automático: esquece as larguras escolhidas, e as colunas voltam a acompanhar a tela. */
   const fit = useCallback(() => {
+    unsaved.current = null;
     setStored(null);
     persist(null);
   }, [persist]);
-  return { widths, resize, fit, reset, observe, manual: !!stored };
+  return { widths, resize, drag, commit, fit, reset, observe, manual: !!stored };
 }
 
 /** Telas largas (lg, 1024 px) desenham a tabela; as estreitas, os cartões. Desenhar as duas e esconder
@@ -187,18 +201,46 @@ export function useWideScreen(): boolean {
   );
 }
 
+const FINE_POINTER = '(hover: hover) and (pointer: fine)';
+/** iPhone e iPad (o iPad se apresenta como Mac, mas tem toque): o seletor do iOS é montado quando o campo
+ * recebe o foco, antes de a página saber disso. */
+const appleTouch = () => navigator.maxTouchPoints > 0 && /^(Mac|iP)/.test(navigator.platform);
+
+/** Tela em que o ponteiro principal é o mouse (ou o trackpad), fora do iPhone e do iPad. É onde a lista
+ * suspensa nativa só é montada pelo navegador ao abrir, depois do `pointerdown` e do foco: aí a célula
+ * Semana pode adiar as opções (`PillSelect`, `deferOptions`). No toque, e antes da montagem, é falso. */
+export function useFinePointer(): boolean {
+  return useSyncExternalStore(
+    notify => {
+      const query = window.matchMedia(FINE_POINTER);
+      query.addEventListener('change', notify);
+      return () => query.removeEventListener('change', notify);
+    },
+    () => window.matchMedia(FINE_POINTER).matches && !appleTouch(),
+    () => false,
+  );
+}
+
 /** Alça na borda direita do cabeçalho. Arrastar muda a largura; duplo clique volta ao padrão. O
- * teclado também ajusta (setas, com foco na alça), para não depender do mouse. */
+ * teclado também ajusta (setas, com foco na alça), para não depender do mouse.
+ *
+ * O arrasto redesenha uma vez por quadro (22/12/2026): o ponteiro manda dezenas de posições por quadro, e
+ * cada uma redesenhava a planilha inteira. `onDrag` recebe a largura de cada quadro e `onDragEnd` avisa
+ * que a borda foi solta (é quando quem chama guarda a largura); sem `onDrag`, o arrasto usa `onResize`. */
 export function ColumnResizeHandle({
   label,
   width,
   onResize,
   onReset,
+  onDrag = onResize,
+  onDragEnd,
 }: {
   label: string;
   width: number;
   onResize: (width: number) => void;
   onReset: () => void;
+  onDrag?: (width: number) => void;
+  onDragEnd?: () => void;
 }) {
   const start = (event: ReactPointerEvent<HTMLSpanElement>) => {
     event.preventDefault();
@@ -207,12 +249,29 @@ export function ColumnResizeHandle({
     handle.setPointerCapture(event.pointerId);
     const originX = event.clientX;
     const originWidth = width;
-    const move = (e: PointerEvent) => onResize(originWidth + e.clientX - originX);
+    let frame = 0;
+    let pending: number | undefined;
+    /** Aplica a última posição do ponteiro. `flushSync`: a largura entra no mesmo quadro, e não no seguinte. */
+    const apply = () => {
+      frame = 0;
+      if (pending === undefined) return;
+      const next = pending;
+      pending = undefined;
+      flushSync(() => onDrag(next));
+    };
+    const move = (e: PointerEvent) => {
+      pending = originWidth + e.clientX - originX;
+      if (!frame) frame = requestAnimationFrame(apply);
+    };
     const end = () => {
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', end);
       handle.removeEventListener('pointercancel', end);
       document.body.style.cursor = '';
+      // A posição em que o ponteiro parou vale mesmo que o quadro dela ainda não tenha chegado.
+      cancelAnimationFrame(frame);
+      apply();
+      onDragEnd?.();
     };
     document.body.style.cursor = 'col-resize';
     handle.addEventListener('pointermove', move);

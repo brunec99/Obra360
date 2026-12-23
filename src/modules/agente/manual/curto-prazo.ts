@@ -203,7 +203,7 @@ Ao encerrar a semana, registre em cada linha se o compromisso foi cumprido. "Sta
 - **"Sim"** grava na hora; uma justificativa já escrita sobe junto.
 - **"Não"** só é gravado depois que a causa é escolhida. Até lá a linha fica em rosa, a célula "Causas" mostra "Escolha a causa" com contorno vermelho e, acima da planilha, aparece "N linhas marcadas como Não aguardam a causa". Recarregar a página antes de escolher a causa perde a marca.
 - Para trocar um "Sim" gravado por "Não", escolha "Não" e a causa; a linha fica marcada do mesmo jeito até a causa entrar.
-- **Em branco** (desde 16/11/2026): a opção vazia do topo da lista, ou a tecla Delete (ou Backspace) com a célula em foco, faz o mesmo que o botão "Limpar": a linha volta a ficar sem Status. Com o apontamento já gravado, pergunta antes "Limpar o apontamento de “…”?".
+- **Em branco** (desde 16/11/2026): a opção vazia do topo da lista, ou a tecla Delete (ou Backspace) com a célula em foco, faz o mesmo que o botão "Limpar": a linha volta a ficar sem Status, na hora, e o aviso traz o "Desfazer".
 
 ## Causa do não cumprimento
 
@@ -223,9 +223,9 @@ Enter desce para a mesma coluna da linha de baixo e Shift+Enter sobe (em Status,
 
 ## Os botões da coluna "Apontamento"
 
-- **"Levar ›"**: cria a mesma linha (empresa, equipe, atividade e período) na semana seguinte, sem apontamento. A origem não muda e, se tinha "Não", ele continua no PPC dela. Aparece na linha com "Não" ou, com "Semanas vizinhas" ligado, em qualquer linha, e só quando a semana seguinte está aberta para você. Se já existe linha igual na semana seguinte, vira "Levar de novo" e avisa que criará outra.
+- **"Levar ›"**: cria a mesma linha (empresa, equipe, atividade e período) na semana seguinte, sem apontamento. A origem não muda e, se tinha "Não", ele continua no PPC dela. Aparece na linha com "Não" ou, com "Semanas vizinhas" ligado, em qualquer linha, e só quando a semana seguinte está aberta para você. Se já existe linha igual na semana seguinte, vira "Levar de novo" e avisa que criará outra. Para levar várias de uma vez, marque as caixas e use "Levar N" na barra de linhas marcadas (seção do lote).
 - **"Restrição"**: transforma o não cumprido numa restrição de um vagão, que aparece no detalhe do vagão (no "Planejamento de vagão", que desde 12/11/2026 não tem número no menu e abre pelo botão "Planejamento de vagão" dentro da aba 1.1). Em desenvolvimento: só aparece para desenvolvedores.
-- **"Limpar"**: desfaz um "Sim" ou "Não" marcado por engano. Tira Status, causa e justificativa; a linha continua, sem Status. Pergunta "Limpar o apontamento de “…”?" quando o apontamento já estava gravado; um "Não" ainda aguardando causa é limpo sem perguntar.
+- **"Limpar"**: desfaz um "Sim" ou "Não" marcado por engano. Tira Status, causa e justificativa; a linha continua, sem Status. Limpa na hora, sem janela de confirmação: o aviso "Apontamento limpo." traz o "Desfazer", que devolve os três como estavam. Só pergunta antes ("Limpar o apontamento de “…”?") na linha com "Não" sem causa da lista (dado antigo), porque esse o "Desfazer" não consegue devolver.
 
 ## Apontamento em qualquer semana
 
@@ -233,7 +233,7 @@ Status, causa, justificativa e "Limpar" ficam abertos em qualquer semana, inclus
 
 ## Como corrigir um apontamento errado
 
-Troque a célula: escolha o outro Status (e a causa, se for "Não"); para deixar sem Status, escolha a opção em branco da lista, tecle Delete na célula ou use "Limpar". Não exclua a linha: excluir apaga o compromisso e o tira da série do PPC e do Pareto. Se acabou de gravar, "Desfazer" (ou Ctrl+Z) volta a última gravação.`,
+Troque a célula: escolha o outro Status (e a causa, se for "Não"); para deixar sem Status, escolha a opção em branco da lista, tecle Delete na célula ou use "Limpar". Não exclua a linha: excluir apaga o compromisso e o tira da série do PPC e do Pareto. Se acabou de gravar, "Desfazer" (ou Ctrl+Z) volta a última gravação; vale também para o "Limpar".`,
   },
   {
     id: 'curto-prazo-lote-alca-desfazer',
@@ -267,6 +267,7 @@ Cada linha tem uma caixa de marcar na primeira coluna; a do cabeçalho marca tod
 - Embaixo de cada campo, **"Hoje: …"** mostra o valor atual nas marcadas ("vários" quando diferem, "vazio" quando não há).
 - **"Aplicar a N"** grava tudo numa ida só ao servidor; **"Desmarcar"** limpa a seleção.
 - **"Excluir N"** (em vermelho) apaga as linhas marcadas: pergunta uma vez ("Excluir N linhas?"), e o "Desfazer" devolve todas ao lugar. Só aparece para quem pode excluir; marcadas de semana que só aceita apontamento (a anterior das "Semanas vizinhas" ou uma encerrada) ficam de fora, e a pergunta diz quantas.
+- **"Levar N"**: leva as marcadas para a semana seguinte de uma vez, sem janela de confirmação. Cada linha é copiada sem apontamento e a original fica como registro. Vão as mesmas que o "Levar ›" da linha levaria: a que tem o "Não" gravado (com "Semanas vizinhas", qualquer uma), desde que a semana seguinte esteja aberta para você. As que já foram levadas ficam de fora (para repetir, use o "Levar de novo" da linha). Quando alguma fica, o botão diz **"Levar 3 de 5"** e, ao passar o mouse, conta o motivo: "já levada", "sem Não gravado" ou "com a semana seguinte encerrada". Sem nada a levar entre as marcadas, o botão não aparece. O aviso diz quantas foram e para qual semana e traz **um "Desfazer" só**, que apaga todas as linhas criadas. As levadas saem da seleção; as que ficaram continuam marcadas. O mesmo comando está no botão direito sobre as linhas marcadas ("Levar 3 para a semana 52").
 
 Regras, linha a linha: "Não" exige causa (a da barra ou a que a linha já tinha); "Sim" não tem causa; "Manter como está" numa linha sem Status não grava nada. As linhas que não dão para gravar ficam de fora, e a barra avisa antes: "N linhas ficam de fora: sem Status" ou "Não sem causa". Se nada muda: "Nada a gravar: as marcadas já estão assim." Depois de aplicar, a barra volta a "Manter como está".
 
@@ -285,9 +286,9 @@ A alça só existe na tabela de telas largas; no celular, use as caixas de marca
 
 ## Desfazer
 
-O botão **"Desfazer"**, ao lado do PPC, volta a última gravação desta sessão; ganha "(N)" quando há mais de uma na pilha e, ao passar o mouse, diz o que vai desfazer. **Ctrl+Z** (Cmd+Z no Mac) fora de um campo de texto faz o mesmo; dentro de um campo, Ctrl+Z desfaz a digitação do próprio campo. Os avisos de lote, alça, "Levar", exclusão e "Limpar" trazem o próprio "Desfazer", que desfaz aquela ação em particular (o aviso fica 8 segundos).
+O botão **"Desfazer"**, ao lado do PPC, volta a última gravação desta sessão; ganha "(N)" quando há mais de uma na pilha e, ao passar o mouse, diz o que vai desfazer. **Ctrl+Z** (Cmd+Z no Mac) fora de um campo de texto faz o mesmo; dentro de um campo, Ctrl+Z desfaz a digitação do próprio campo. Os avisos de lote, alça, "Levar" (de uma linha ou "Levar N"), exclusão e "Limpar" trazem o próprio "Desfazer", que desfaz aquela ação em particular (o aviso fica 8 segundos).
 
-Desfaz: apontamento (de uma linha, do lote ou da alça), justificativa, "Limpar", edição de célula, "Levar" (apaga a linha criada), exclusão (recria a linha no mesmo lugar e regrava o Sim/Não), linha nova ou inserida (apaga) e arrasto de linha (volta a ordem anterior). Uma equipe criada pela linha fica no cadastro.
+Desfaz: apontamento (de uma linha, do lote ou da alça), justificativa, "Limpar", edição de célula, "Levar" (apaga a linha criada; no "Levar N", todas as do lote), exclusão (recria a linha no mesmo lugar e regrava o Sim/Não), linha nova ou inserida (apaga) e arrasto de linha (volta a ordem anterior). Uma equipe criada pela linha fica no cadastro.
 
 Limites: guarda as últimas 20 ações; recarregar a página zera a lista, como no Sheets; não há "Refazer"; desfazer é uma gravação comum e passa pelas mesmas regras de semana encerrada e papel. Desfazer uma ação antiga pelo aviso não desfaz as que vieram depois nas mesmas linhas.`,
   },
@@ -315,6 +316,8 @@ Limites: guarda as últimas 20 ações; recarregar a página zera a lista, como 
     body: `## Trocar de semana
 
 O seletor **"Semana analisada"** lista as semanas da obra, da mais recente para a mais antiga, como "N · dd/mm a dd/mm", com "(atual)" na semana de hoje. Entram a semana 1 da obra até quatro semanas à frente da atual, mais qualquer semana que já tenha linha. A tela abre na semana atual.
+
+A semana escolhida fica no **endereço da página**: recarregar mantém a semana, e o link copiado (do navegador ou por "Copiar o link desta tela", no menu do botão direito) abre na mesma semana para outra pessoa. A semana atual não aparece no endereço: o endereço sem semana abre sempre a semana de agora, e voltar à atual pelo seletor limpa o endereço. Trocar de semana não enche o "Voltar" do navegador, que sai da tela de uma vez. "Curto prazo" no menu lateral abre a semana atual. As abas "Planilha da semana" e "Fechamento" mantêm a semana: ir ao Fechamento e voltar pela aba reabre a planilha na semana em que você estava (o seletor de semana do Fechamento continua próprio). Link de uma semana que a obra não tem abre a atual.
 
 ## De onde vem o número da semana
 
@@ -344,7 +347,7 @@ A semana fica aberta até a **terça-feira seguinte, inclusive**. A partir da qu
 
 ## Levar uma tarefa não feita para a semana seguinte
 
-Na linha com "Não", clique em "Levar ›". A cópia entra na semana seguinte sem apontamento, e o aviso traz "Desfazer". A original fica como registro: o "Não" continua no PPC e a causa no Pareto. Com "Semanas vizinhas", dá para levar também a linha que continua ("Sim") ou a sem Status, e da anterior para a analisada.`,
+Na linha com "Não", clique em "Levar ›". A cópia entra na semana seguinte sem apontamento, e o aviso traz "Desfazer". Para várias de uma vez, marque as caixas das linhas e clique em "Levar N" na barra de linhas marcadas: um "Desfazer" só devolve o lote inteiro. A original fica como registro: o "Não" continua no PPC e a causa no Pareto. Com "Semanas vizinhas", dá para levar também a linha que continua ("Sim") ou a sem Status, e da anterior para a analisada.`,
   },
   {
     id: 'curto-prazo-fechamento',
@@ -578,9 +581,9 @@ Observações:
 
 **A linha sumiu depois do filtro.** Um filtro de coluna está escondendo a linha: veja "Mostrando X de Y linhas" e clique em "Limpar filtros e classificação". Confira também "Semana analisada": uma linha movida de semana aparece na semana escolhida.
 
-**Como corrijo um apontamento errado?** Troque a célula "Status" (e a causa, se for "Não") ou use "Limpar" para voltar a linha ao estado sem Status. Não exclua a linha: isso apaga o compromisso e o tira da série do PPC e do Pareto. Se foi agora, "Desfazer" ou Ctrl+Z volta a última gravação.
+**Como corrijo um apontamento errado?** Troque a célula "Status" (e a causa, se for "Não") ou use "Limpar" para voltar a linha ao estado sem Status (limpa na hora, e o aviso traz "Desfazer"). Não exclua a linha: isso apaga o compromisso e o tira da série do PPC e do Pareto. Se foi agora, "Desfazer" ou Ctrl+Z volta a última gravação.
 
-**Como levo uma tarefa não feita para a semana seguinte?** Na linha com "Não", "Levar ›": a cópia entra na próxima semana sem apontamento e a original fica como registro. Com "Semanas vizinhas", qualquer linha pode ser levada, inclusive da semana anterior para a analisada.
+**Como levo uma tarefa não feita para a semana seguinte?** Na linha com "Não", "Levar ›": a cópia entra na próxima semana sem apontamento e a original fica como registro. Várias de uma vez: marque as caixas e use "Levar N" na barra de linhas marcadas. Com "Semanas vizinhas", qualquer linha pode ser levada, inclusive da semana anterior para a analisada.
 
 **O número da semana não bate com a planilha antiga.** Defina a semana 1 em Configurações da obra, "Numeração das semanas", informando o número da semana atual na planilha. Histórico importado pode mostrar semanas com número zero ou negativo quando a planilha de origem contava de outro jeito.
 

@@ -5,7 +5,7 @@ import { parseWorkLocalCommand, workLocalsView, type WorkLocalCommand, type Work
 import {
   applyLobMutation,
   findWorkIdForEntity,
-  loadLob,
+  loadLobLocals,
   LobConflictError,
   LobUnavailableError,
 } from '@/infrastructure/repositories/supabase/lob-repository';
@@ -20,7 +20,10 @@ const responseError = (error: string, status: number) => NextResponse.json({ err
  * Local do curto prazo. Fica fora de `/api/lob`, restrita ao módulo do longo prazo, porque as Configurações da obra
  * são abertas a todos e quem preenche o curto prazo precisa cadastrar os locais sem acesso à aba 1. Lê quem tem a
  * obra; grava quem tem a obra e não é Consulta, só os quatro comandos do cadastro (criar, renomear, reordenar,
- * excluir), pelas mesmas regras da Linha de Balanço. Sem a migração 0038 responde `available: false`. */
+ * excluir), pelas mesmas regras da Linha de Balanço. Sem a migração 0038 responde `available: false`.
+ *
+ * 22/12/2026: a rota lê só os locais e os blocos (`loadLobLocals`), que é tudo o que a lista mostra e o que os quatro
+ * comandos conferem, em vez da Linha de Balanço inteira (linhas de base, medições, fotos e custos) a cada leitura. */
 export async function GET(request: NextRequest) {
   const workId = request.nextUrl.searchParams.get('workId') ?? '';
   if (!workId) return responseError('Obra não informada.', 400);
@@ -28,7 +31,7 @@ export async function GET(request: NextRequest) {
   if (!profile) return responseError('Perfil não provisionado. Contate o gestor.', 403);
   if (!profile.workIds.includes(workId)) return responseError('Você não tem acesso a esta obra.', 403);
   try {
-    const body: WorkLocalsResponse = { available: true, ...workLocalsView(await loadLob(workId)) };
+    const body: WorkLocalsResponse = { available: true, ...workLocalsView(await loadLobLocals(workId)) };
     return NextResponse.json(body, { headers });
   } catch (error) {
     if (error instanceof LobUnavailableError) return NextResponse.json({ available: false } satisfies WorkLocalsResponse, { headers });
@@ -56,7 +59,7 @@ export async function POST(request: Request) {
     if (!workId) return responseError('Local não encontrado. Recarregue a página.', 404);
     if (!profile.workIds.includes(workId)) return responseError('Você não tem acesso a esta obra.', 403);
 
-    const current = await loadLob(workId);
+    const current = await loadLobLocals(workId);
     let mutation: LobMutation;
     try {
       mutation = planLobCommand(current, command, commandContext(profile.id));
@@ -65,7 +68,7 @@ export async function POST(request: Request) {
     }
     if (mutation.workId !== workId) return responseError('Você não tem acesso a esta obra.', 403);
     await applyLobMutation(mutation);
-    const body: WorkLocalsResponse = { available: true, ...workLocalsView(await loadLob(workId)) };
+    const body: WorkLocalsResponse = { available: true, ...workLocalsView(await loadLobLocals(workId)) };
     return NextResponse.json(body, { headers });
   } catch (error) {
     if (error instanceof LobUnavailableError) return responseError(error.message, 503);

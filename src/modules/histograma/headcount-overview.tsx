@@ -28,7 +28,7 @@ import {
   type HeadcountSeries,
   type RegistryCoverage,
 } from '@/domain/headcount';
-import { usePlanning } from '@/modules/planejamento/planning-provider';
+import { usePlanningBase } from '@/modules/planejamento/planning-provider';
 import { Callout, Empty, LoadState, Missing, StatCard } from '@/modules/planejamento/ui';
 import { TabHeader } from '@/modules/layout/tab-header';
 import { useToast } from '@/modules/layout/toast';
@@ -384,7 +384,9 @@ export function HeadcountOverview({ workId }: { workId: string }) {
  * `?visao=presenca` dos links antigos cai nesta mesma página. */
 function HeadcountPage({ workId }: { workId: string }) {
   const linkedDay = useSearchParams().get('dia');
-  const context = usePlanning();
+  // Do planejamento a tela só lê a obra, o perfil, as equipes (cadastro de empreiteiros) e o "hoje": abre pela
+  // base, sem esperar a carga completa (22/12/2026). O efetivo tem leitura própria (`useHeadcount`).
+  const context = usePlanningBase();
   const { state, reload, execute } = useHeadcount(workId);
   const { toast } = useToast();
   const confirm = useConfirm();

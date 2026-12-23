@@ -27,7 +27,7 @@ export const steps: TourStep[] = [
   {
     target: 'diario-fotos',
     title: 'Fotos',
-    body: 'Cada foto leva descrição e local. Ao escolher o local, a foto já vem marcada para o Relatório Fotográfico; desmarque só a que não deve ir. Foto sem local, ou com local ainda não ligado ao local do Sienge, sobe para o diário mas não entra no Relatório Fotográfico do Sienge. Foto nova pode entrar mesmo depois do envio.',
+    body: 'Cada foto leva descrição e local. O arquivo sobe assim que a foto é tirada, mas ela só entra no diário depois de descrita. A foto nova já vem com o local da anterior, e "Aplicar este local às fotos sem local" preenche de uma vez as que faltam. Com local, a foto já vem marcada para o Relatório Fotográfico; desmarque só a que não deve ir. Foto sem local, ou com local ainda não ligado ao local do Sienge, sobe para o diário mas não entra no Relatório Fotográfico do Sienge. Foto nova pode entrar mesmo depois do envio.',
   },
   {
     target: 'diario-enviar',

@@ -10,7 +10,13 @@ import { Camera, CameraOff } from 'lucide-react';
  *
  * A câmera só liga pelo botão, desliga ao sair da tela (ou quando a aba do navegador vai para o fundo) e
  * avisa cada leitura com uma vibração curta e a moldura verde. O mesmo código só conta de novo depois de
- * ficar 1,5 s fora da imagem: manter a câmera apontada não soma sozinho. */
+ * ficar 1,5 s fora da imagem: manter a câmera apontada não soma sozinho.
+ *
+ * Desde 22/12/2026 ela religa sozinha quando a pessoa volta à aba (trocou de aplicativo para atender o
+ * telefone, por exemplo), se estava ligada quando a aba foi para o fundo. Também religa quando o Android
+ * descartou a aba e a página foi recarregada. Nos dois casos, só quando o navegador informa que a câmera
+ * já está liberada para o site: aí ligar não abre pergunta nenhuma. Onde ele não informa (Firefox, iPhone
+ * antigo) ou a permissão é perguntada a cada vez, fica o botão, como antes. */
 
 const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code'];
 const SAME_CODE_MS = 1500;
@@ -31,6 +37,36 @@ interface BarcodeDetectorConstructor {
 }
 const detectorConstructor = (): BarcodeDetectorConstructor | undefined =>
   typeof window === 'undefined' ? undefined : (window as unknown as { BarcodeDetector?: BarcodeDetectorConstructor }).BarcodeDetector;
+
+/** Marca, enquanto a aba vive, que a câmera estava ligada: se o Android descartar a aba, a recarga religa. */
+const CAMERA_ON_KEY = 'obra360:estoque:camera';
+function rememberCameraOn(on: boolean) {
+  try {
+    if (on) window.sessionStorage.setItem(CAMERA_ON_KEY, '1');
+    else window.sessionStorage.removeItem(CAMERA_ON_KEY);
+  } catch {
+    // Armazenamento bloqueado: a câmera só não religa sozinha depois de uma recarga.
+  }
+}
+function cameraWasOn() {
+  try {
+    return window.sessionStorage.getItem(CAMERA_ON_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** A câmera já está liberada para o site? Só com "sim" a câmera é religada sem a pessoa tocar no botão:
+ * ligar com a permissão ainda por perguntar abriria a pergunta do navegador do nada. Onde o navegador não
+ * responde por `camera` (o Firefox lança erro), conta como "não sei". */
+async function cameraGranted(): Promise<boolean> {
+  try {
+    const status = await navigator.permissions.query({ name: 'camera' as PermissionName });
+    return status.state === 'granted';
+  } catch {
+    return false;
+  }
+}
 
 const subscribeNever = () => () => {};
 // Basta ter câmera: sem o leitor nativo, entra o leitor em JavaScript.
@@ -74,53 +110,96 @@ export function CameraScanner({
     pausedRef.current = paused;
   }, [onScan, paused]);
 
+  /** A câmera deve estar ligada: a pessoa ligou e não desligou. É o que decide religar ao voltar à aba. */
+  const wanted = useRef(false);
+  /** Cada tentativa de ligar tem um número: a que perdeu a vez devolve a câmera que abriu, e nunca ficam
+   * dois fluxos de vídeo abertos (toque duplo, ou ligar pelo botão enquanto a volta à aba também liga). */
+  const attempt = useRef(0);
+
   const release = useCallback(() => {
+    attempt.current += 1;
     stream.current?.getTracks().forEach(track => track.stop());
     stream.current = null;
     detector.current = null;
   }, []);
-  const stop = useCallback(() => {
+  /** Solta a câmera sem esquecer que ela estava ligada (aba no fundo): ao voltar, religa. */
+  const suspend = useCallback(() => {
     release();
     setStatus(current => (current === 'on' || current === 'starting' ? 'off' : current));
   }, [release]);
+  /** "Desligar câmera": a pessoa não quer mais a câmera, e ela não religa sozinha. */
+  const stop = useCallback(() => {
+    wanted.current = false;
+    rememberCameraOn(false);
+    suspend();
+  }, [suspend]);
 
-  const start = async () => {
+  const start = useCallback(async () => {
+    release();
+    const mine = attempt.current;
+    wanted.current = true;
     setStatus('starting');
     try {
       const reader = (await nativeDetector()) ?? (await import('./barcode-reader')).createVideoBarcodeReader();
       const media = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-      if (!mounted.current || document.hidden) {
+      // Outra tentativa (ou um "desligar") passou na frente, a tela saiu ou a aba foi para o fundo enquanto a
+      // câmera abria: este fluxo é devolvido na hora.
+      if (mine !== attempt.current || !mounted.current || document.hidden) {
         media.getTracks().forEach(track => track.stop());
-        if (mounted.current) setStatus('off');
+        if (mounted.current && mine === attempt.current) setStatus('off');
         return;
       }
       stream.current = media;
       detector.current = reader;
       last.current = { code: '', at: 0 };
+      rememberCameraOn(true);
       setStatus('on');
     } catch (error) {
+      if (mine !== attempt.current) return;
       release();
+      wanted.current = false;
+      rememberCameraOn(false);
       const name = error instanceof DOMException ? error.name : '';
       setStatus(name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : 'unavailable');
     }
-  };
+  }, [release]);
 
-  // Sair da tela desliga a câmera; aba do navegador no fundo também (ao voltar, a pessoa liga de novo).
+  // Sair da tela desliga a câmera; aba do navegador no fundo também. Ao voltar à aba, a câmera que estava
+  // ligada religa sozinha, se o navegador já tem a permissão (senão fica o botão "Ligar câmera").
   useEffect(() => {
     mounted.current = true;
-    const onHidden = () => {
-      if (document.hidden) stop();
+    const resume = async () => {
+      if (document.hidden || !wanted.current || stream.current) return;
+      const mine = attempt.current;
+      const granted = await cameraGranted();
+      // Enquanto a permissão era consultada, a pessoa pode ter ligado ou desligado pelo botão, ou saído.
+      if (!granted || !mounted.current || document.hidden || !wanted.current || stream.current || mine !== attempt.current) return;
+      void start();
     };
-    document.addEventListener('visibilitychange', onHidden);
-    window.addEventListener('pagehide', stop);
+    const onVisibility = () => {
+      if (document.hidden) suspend();
+      else void resume();
+    };
+    // A aba descartada pelo Android volta como página nova: se a câmera estava ligada, religa do mesmo jeito.
+    if (cameraSupported() && cameraWasOn()) {
+      wanted.current = true;
+      void resume();
+    }
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', suspend);
+    window.addEventListener('pageshow', onVisibility);
     return () => {
       mounted.current = false;
-      document.removeEventListener('visibilitychange', onHidden);
-      window.removeEventListener('pagehide', stop);
+      wanted.current = false;
+      // Saiu da tela de bipar por vontade própria: a próxima abertura não liga a câmera sozinha.
+      rememberCameraOn(false);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', suspend);
+      window.removeEventListener('pageshow', onVisibility);
       window.clearTimeout(flashTimer.current);
       release();
     };
-  }, [release, stop]);
+  }, [release, start, suspend]);
 
   // Com a câmera ligada: mostra o vídeo e procura código na imagem algumas vezes por segundo.
   useEffect(() => {
@@ -189,7 +268,7 @@ export function CameraScanner({
   if (status !== 'on')
     return (
       <div className={className}>
-        <button type="button" className="button-ghost min-h-11 w-full" onClick={start} disabled={status === 'starting'}>
+        <button type="button" className="button-ghost min-h-11 w-full" onClick={() => void start()} disabled={status === 'starting'}>
           <Camera size={18} aria-hidden />
           {status === 'starting' ? 'Ligando a câmera…' : 'Ligar câmera'}
         </button>

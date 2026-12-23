@@ -131,7 +131,7 @@ Mensagens da janela: "Escolha o tipo de apontamento.", "Escolha o risco: consequ
 
 - A foto é comprimida no navegador antes de subir: JPEG de até 1600 px no lado maior (cerca de 300 KB) e miniatura de 320 px. O original pode ter até 40 MB; HEIC do iPhone só abre no Safari.
 - Cada apontamento aceita até 10 fotos, somando apontamento e correção. Enquanto está aberto, uma vaga fica reservada para a foto da correção, então cabem até 9 do apontamento. Passando, a tela avisa "Só cabem mais N fotos; N ficaram de fora." ou "O limite de fotos deste apontamento já foi atingido."
-- O apontamento é gravado primeiro e as fotos sobem em seguida ("Enviando foto 1 de 3…"). Se uma falhar, o apontamento já está na lista: a janela vira "Apontamento salvo — faltam fotos" e o botão "Tentar de novo" reenvia só o que faltou.
+- O apontamento é gravado primeiro e as fotos sobem em seguida ("Enviando foto 1 de 3…"), até três ao mesmo tempo, e aparecem juntas na lista quando todas terminam. Se alguma falhar, o apontamento já está na lista: o aviso diz quantas não foram ("A foto 2 de 3 não foi enviada." ou "2 das 3 fotos não foram enviadas."), a janela vira "Apontamento salvo — faltam fotos" e o botão "Tentar de novo" reenvia só as que faltaram.
 
 ## Editar um apontamento
 
@@ -141,6 +141,7 @@ Clique na linha (ou em "Editar", no cartão do celular). A janela "Editar aponta
 - "Sem tipo" só aparece no apontamento que já está sem tipo (histórico). Tipo desativado continua no apontamento que já o usa, marcado "(desativado)", mas não pode ser escolhido de novo.
 - Finalizado também se edita: a janela mostra "Como foi corrigido" e as "Fotos da correção", que não têm botão de excluir, e a data do apontamento não pode passar da correção ("O apontamento não pode ser depois da correção (dd/mm/aaaa).").
 - "Salvar alterações" só grava se algo mudou ("Apontamento atualizado."). No rodapé fica "Excluir apontamento" e, no apontamento aberto, o botão verde "Finalizar apontamento", que abre a janela de finalizar (seção "Finalizar, reabrir e excluir").
+- Se outra pessoa gravar o mesmo apontamento um instante antes de você, a janela **não fecha** e nada do que foi digitado se perde: aparece "Outra pessoa gravou antes de você e os dados mudaram. Nada do que você digitou foi perdido: confira o apontamento e salve de novo.", com o botão "Copiar a descrição" para guardar o texto. Vale para salvar, excluir foto e excluir o apontamento.
 
 Quem não é TST abre a mesma janela com o título "Apontamento", tudo travado, só para ver os dados e ampliar as fotos.`,
   },
@@ -183,7 +184,7 @@ Preencha:
 
 O botão "Finalizar apontamento" fica apagado até haver foto e data válida; o texto ao lado diz o que falta: "Adicione ao menos uma foto da correção para finalizar.", "A data de correção não pode ser futura.", "A correção não pode ser antes do apontamento (dd/mm/aaaa)." ou "Aguarde a foto ficar pronta."
 
-Ao confirmar, as fotos sobem primeiro ("Enviando foto 1 de 2…") e depois a finalização é gravada ("Finalizando…"). Se algo falhar no meio, o apontamento continua aberto, as fotos que subiram ficam salvas e "Tentar de novo" envia só o que falta. No fim: "Apontamento finalizado. Corrigido em dd/mm/aaaa." O apontamento passa a "Finalizado" na "Situação", ganha a "Data de correção", os "Dias para resolver" param de contar e ele sai de "Abertos" para "Finalizados".
+Ao confirmar, as fotos sobem primeiro ("Enviando foto 1 de 2…", até três ao mesmo tempo) e depois a finalização é gravada ("Finalizando…"). Se algo falhar no meio, o apontamento continua aberto, as fotos que subiram ficam salvas e "Tentar de novo" envia só o que falta. No fim: "Apontamento finalizado. Corrigido em dd/mm/aaaa." O apontamento passa a "Finalizado" na "Situação", ganha a "Data de correção", os "Dias para resolver" param de contar e ele sai de "Abertos" para "Finalizados".
 
 Regras que valem sempre, também no modo de campo:
 
@@ -417,6 +418,8 @@ Depois, um bloco por grupo, aberto pela faixa azul com o título, repetido em ca
       'fila do aparelho',
       'modo avião',
       'atualizar a obra',
+      'lançar e abrir outro',
+      'sinal fraco',
     ],
     screen: 'seguranca',
     body: `## Para que serve
@@ -435,7 +438,10 @@ O aparelho guarda também se você é TST, do momento em que a obra foi baixada.
 ## Lançar, fotografar e finalizar
 
 - Filtros: "Abertos (N)", "Finalizados (N)" e "Todos"; "Buscar na descrição ou no local"; em "Filtros", tipo, consequência e local, um valor de cada ("Limpar filtros" desfaz). Não há filtro de probabilidade nem classificação: a ordem é a padrão, do mais recente. A lista mostra 25 por vez ("Mostrar mais (N restantes)").
-- "Novo apontamento" (botão redondo no canto): "Tipo de apontamento" (obrigatório quando há tipo ativo), "Risco: consequência" e "Risco: probabilidade" (obrigatórios), "Descrição" (obrigatória, até 1.000 caracteres), "Local" (os locais já usados na obra aparecem em botões; começa com o local filtrado, se houver), "Data do apontamento" (hoje; não aceita futuro) e "Foto do apontamento (obrigatória)", pelo botão "Câmera", já reduzida no aparelho. **No campo a foto é exigida**: "Lançar apontamento" fica apagado sem ela (no computador ela é opcional).
+- "Novo apontamento" (botão redondo no canto): "Tipo de apontamento" (obrigatório quando há tipo ativo), "Risco: consequência" e "Risco: probabilidade" (obrigatórios), "Descrição" (obrigatória, até 1.000 caracteres), "Local" (os locais já usados na obra aparecem em botões; começa com o local filtrado, se houver), "Data do apontamento" (hoje; não aceita futuro) e "Foto do apontamento (obrigatória)", pelos botões "Câmera" (tira na hora) e "Galeria" (escolhe fotos que já estão no celular, várias de uma vez), já reduzidas no aparelho. **No campo a foto é exigida**: "Lançar apontamento" fica apagado sem ela (no computador ela é opcional). "Lançar apontamento" guarda e fecha; "Lançar e abrir outro" guarda e reabre o formulário para o próximo.
+- **O formulário lembra o último lançamento** daquela obra: abre com o tipo e o local usados por último; troque o que precisar. Se a lista está filtrada por um local, vale o do filtro. Risco, descrição, data e fotos nunca são lembrados. Tipo desativado ou excluído no computador deixa de ser sugerido, e o local só volta se algum apontamento da obra ainda o usa. A lembrança fica só naquele celular (a do computador é outra).
+- **"Lançar e abrir outro"** serve para lançar vários em seguida: o formulário novo vem com o mesmo tipo e local, faltando o risco, a descrição e as fotos. Cada lançamento é um apontamento separado.
+- "Câmera" e "Galeria" aparecem também em "Foto" e em "Finalizar", com o mesmo limite de fotos; escolhendo mais do que cabe, entram as que cabem e a tela avisa "Cabem só mais N fotos neste apontamento."
 - "Foto", no cartão de um apontamento aberto, junta mais fotos do apontamento ("Guardar").
 - "Finalizar": "Data de correção" (começa em hoje; não aceita futuro nem antes do apontamento), "Como foi corrigido" (opcional) e "Foto da correção (obrigatória)" ("Mais fotos da correção (opcional)" quando já há uma); "Finalizar apontamento" fica apagado sem a foto.
 - "Reabrir", nos finalizados: abre "Reabrir apontamento" com a "Justificativa da reabertura" (obrigatória, desde 09/12/2026); ao guardar, o apontamento volta para "Abertos" na hora, a data e o texto da correção saem, as fotos ficam e o cartão mostra "Reaberto: …". O e-mail aos TSTs sai quando a fila sobe ao servidor. Um "Reabrir" que ficou na fila de antes dessa mudança, sem justificativa, aparece em "O servidor recusou uma alteração" com "Escreva a justificativa da reabertura.": descarte e reabra de novo.
@@ -447,12 +453,17 @@ As regras do servidor valem no aparelho: data futura, finalizar sem foto da corr
 
 Cada alteração entra na lista na hora, com a etiqueta "no aparelho" até ser enviada. O cabeçalho mostra "N alterações guardadas no aparelho — sobe sozinho quando o sinal voltar" (ou ", enviando…", com sinal) e a etiqueta "on-line" ou "sem sinal". Sem sinal, o aviso do lançamento termina em "Fica no aparelho até o sinal voltar."
 
-A fila sobe sozinha, na ordem em que foi lançada: ao abrir a tela com sinal, quando o sinal volta e logo depois de cada lançamento com internet. O botão de enviar, no cabeçalho, força o envio na hora. No fim, "N alterações enviadas." e a obra é baixada de novo. Fechar o navegador não perde a fila.
+A fila sobe sozinha, na ordem em que foi lançada: ao abrir a tela com sinal, quando o sinal volta, logo depois de cada lançamento com internet e, com a tela à vista, a cada 30 segundos enquanto houver algo por enviar. O botão de enviar, no cabeçalho, força o envio na hora. No fim, "N alterações enviadas." e a obra é baixada de novo. Fechar o navegador não perde a fila.
+
+## Sinal fraco e atalho no ícone
+
+- Com sinal fraco, a tela de campo não fica esperando: se a internet não responde em 3 segundos, ela abre com o que está guardado no celular e continua enviando a fila. Logo depois de uma atualização do sistema, com sinal ruim, pode abrir ainda na versão anterior; ela se atualiza sozinha quando o sinal permitir, sem perder nada do que foi lançado.
+- Quem instalou o Obra 360 na tela inicial do Android pode segurar o dedo no ícone e ir direto para "Segurança", "Terminalidade" ou "Diário" em campo. O iPhone não mostra esses atalhos.
 
 ## Conflitos e erros
 
 - "Sua sessão expirou. O que foi lançado continua guardado neste aparelho.", com o link "Entrar de novo": o login volta para esta tela e a fila sobe depois.
-- "O servidor recusou uma alteração": uma regra recusou um item (por exemplo, o apontamento foi excluído no computador ou a pessoa deixou de ser TST). O envio para nele para não trocar a ordem; cada linha mostra o que era ("Novo apontamento: …", "Foto do apontamento", "Foto da correção", "Finalizar apontamento", "Reabrir apontamento"), quando foi lançado e o motivo. "Descartar" tira a alteração e o que dependia dela; se ainda for preciso, lance de novo.
+- "O servidor recusou uma alteração": uma regra recusou um item (por exemplo, o apontamento foi excluído no computador ou a pessoa deixou de ser TST). Finalizar ou reabrir com o sinal caindo não cai mais aqui quando a alteração já tinha sido gravada: o reenvio do mesmo pedido é aceito sem gravar de novo e sem repetir o e-mail. O envio para nele para não trocar a ordem; cada linha mostra o que era ("Novo apontamento: …", "Foto do apontamento", "Foto da correção", "Finalizar apontamento", "Reabrir apontamento"), quando foi lançado e o motivo. "Descartar" tira a alteração e o que dependia dela; se ainda for preciso, lance de novo.
 - Falha passageira de rede ("Sem resposta do servidor.") não descarta nada: a fila tenta de novo.`,
   },
   {
@@ -505,7 +516,7 @@ Desde 12/11/2026 a Vistoria de segurança (aba 4.1, antiga aba 6) e o Checklist 
 
 ## A foto não sobe
 
-- O envio tenta duas vezes e, se falhar, mostra "Não foi possível enviar a foto. Verifique a conexão e tente de novo." O apontamento já foi salvo: a janela vira "Apontamento salvo — faltam fotos" e "Tentar de novo" reenvia só o que faltou. Ao finalizar, as fotos que subiram ficam salvas e o apontamento segue aberto até concluir.
+- O envio tenta duas vezes e, se falhar, mostra "Não foi possível enviar a foto. Verifique a conexão e tente de novo." O apontamento já foi salvo: o aviso diz quantas fotos não foram, a janela vira "Apontamento salvo — faltam fotos" e "Tentar de novo" reenvia só as que faltaram. Ao finalizar, as fotos que subiram ficam salvas e o apontamento segue aberto até concluir.
 - "Formato não suportado": foto HEIC do iPhone aberta fora do Safari, ou arquivo que não é imagem. Tire a foto pela câmera do sistema ou envie JPG/PNG.
 - No canteiro sem sinal, use "Usar no celular, sem sinal": a foto fica guardada no aparelho e sobe depois.
 - "Não foi possível abrir a foto. Se o link venceu, ela volta em instantes; senão, recarregue a página.": os links das fotos valem uma hora; a aba renova sozinha, e recarregar resolve.
@@ -517,7 +528,7 @@ Desde 12/11/2026 a Vistoria de segurança (aba 4.1, antiga aba 6) e o Checklist 
 - O período não está em "Tudo": um apontamento com data fora do período escolhido não aparece. Escolha "Tudo" na "Escala" (ou use "Limpar filtros").
 - A lista desenha 100 por vez: use a busca, os filtros ou "Mostrar mais".
 - No modo de campo, a lista é a cópia baixada: use "Atualizar a obra com o que está no servidor". O que foi lançado num celular e ainda não enviado só existe naquele aparelho, com a etiqueta "no aparelho".
-- "A lista mudou enquanto você trabalhava.": outra pessoa alterou os apontamentos ao mesmo tempo; a tela foi atualizada, confira e tente de novo. "Registro não encontrado. Recarregue a página.": o apontamento foi excluído por outra pessoa.
+- "A lista mudou enquanto você trabalhava.": outra pessoa alterou os apontamentos ao mesmo tempo; a tela foi atualizada, confira e tente de novo. "Registro não encontrado. Recarregue a página.": o apontamento foi excluído por outra pessoa. Com a janela do apontamento aberta, "Outra pessoa gravou antes de você e os dados mudaram." não fecha a janela nem apaga o que foi digitado: confira, use "Copiar a descrição" se quiser guardar o texto e salve de novo.
 
 ## Cadê o cartão "Finalizados", as roscas e o quadro mês a mês?
 

@@ -75,7 +75,12 @@ export interface CauseGroup {
 /** Grupos por causa na ordem do Pareto (`order`); causa fora da ordem informada vai para o fim, por total. */
 export function groupByCause(rows: FailureRow[], order: NonFulfillmentCause[] = []): CauseGroup[] {
   const groups = new Map<NonFulfillmentCause, FailureRow[]>();
-  for (const row of rows) groups.set(row.cause, [...(groups.get(row.cause) ?? []), row]);
+  // `push` na lista da causa: copiar a lista a cada linha era quadrático na obra com muitas falhas.
+  for (const row of rows) {
+    const list = groups.get(row.cause);
+    if (list) list.push(row);
+    else groups.set(row.cause, [row]);
+  }
   const rank = (cause: NonFulfillmentCause) => {
     const index = order.indexOf(cause);
     return index === -1 ? order.length : index;

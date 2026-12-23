@@ -193,12 +193,20 @@ Desde 04/12/2026 a lista fica no alto da aba 3.2, logo abaixo do guia, e é a **
 
 ### Montar a lista
 
-1. Escolha o **dia** (abre em hoje; dia futuro não é aceito; até 60 dias para trás) e o turno **Manhã | Tarde**. Há uma lista por obra, dia e turno. O dia escolhido vale também para o "Efetivo do dia", mais abaixo na página.
+1. Escolha o **dia** (abre em hoje; dia futuro não é aceito; até 60 dias para trás) e o turno **Manhã | Tarde**. A lista de **hoje** abre na **Tarde** a partir do meio-dia (horário de Brasília) e na Manhã antes disso; a de outro dia abre na Manhã. Se você escolher o turno, vale a sua escolha dali em diante, também ao trocar de dia. Há uma lista por obra, dia e turno. O dia escolhido vale também para o "Efetivo do dia", mais abaixo na página.
 2. À esquerda, **Funcionários da obra no portal**: todos os alocados na obra, com a marca de cada um. O alto mostra quantos estão na obra, quantas empresas e a soma das marcas de hoje. Busque por nome, empresa ou função (acento e maiúscula não contam) ou filtre pela empresa. **Marcar a caixa põe a pessoa na lista; desmarcar tira.** O rodapé diz quantas estão marcadas.
 3. **Repetir a lista de ontem** põe de uma vez quem estava na lista anterior (na tarde, o botão diz **Repetir a lista da manhã**). Quem já está fica, a marca vem da leitura de agora, os avulsos repetem e a troca à mão não passa de uma lista para outra. Depois é só desmarcar quem faltou.
 4. **Avulso** é para quem não está no portal: nome, empresa e função. **Empresa** e **Função** abrem como **lista suspensa** ao clicar no campo ou na seta, em ordem alfabética: a empresa traz ATR, o cadastro de empreiteiros da obra, as empresas do portal e as da lista; a função traz as funções do histograma da obra e do portal. Digitar filtra a lista (sem acento nem maiúscula); o que não estiver nela se digita e entra por **Usar "…" como empresa nova** (ou **função nova**). O avulso entra como ❌ sem cadastro no portal. Se o nome digitado existe no portal, a tela oferece **Marcar do portal**.
 5. À direita, **Lista de dd/mm · turno**: as pessoas por empresa, ATR primeiro, com a soma das marcas de cada empresa. A **função** vem do portal ou da última lista da pessoa e pode ser trocada na própria linha, que também abre como lista suspensa com as funções do histograma da obra e do portal: escolher na lista grava na hora; uma função que não está lá se digita (grava ao sair do campo ou com Enter).
-6. O rascunho é salvo sozinho a cada mudança ("rascunho salvo 07:51"). Se outra pessoa gravou a mesma lista antes, a tela avisa e recarrega a versão gravada. **Descartar o rascunho** apaga uma lista que nunca foi copiada.
+6. O rascunho é salvo sozinho a cada mudança ("rascunho salvo 07:51"). Se outra pessoa gravou a mesma lista antes, a tela avisa e recarrega a versão gravada (as suas marcações que não entraram ficam guardadas no aparelho: veja abaixo). **Descartar o rascunho** apaga uma lista que nunca foi copiada.
+
+### O que foi marcado fica guardado no aparelho
+
+- Cada marcação fica guardada no aparelho até a gravação terminar. Se a página recarregar, o celular fechar a aba ou a internet cair, abra a lista de novo: as marcações voltam com o aviso **"Há marcações não gravadas nesta lista, recuperadas deste aparelho (de dd/mm às hh:mm). Confira e grave."**, com **Gravar agora** e **Descartar**. Ao lado do total aparece "marcações não gravadas".
+- **Sessão vencida não perde nada:** aparece "Sua sessão expirou. O que foi marcado continua guardado neste aparelho.", com **Entrar de novo**, que abre a entrada em **outra aba**. Depois de entrar, as marcações estão na lista para gravar; voltando para a aba antiga, ela grava sozinha.
+- Se **outra pessoa gravou a mesma lista depois** das suas marcações (ou quem marcou no aparelho foi outra pessoa), elas não entram sozinhas: a tela mostra a lista gravada e oferece **Usar as marcações do aparelho** (troca a lista inteira da tela por elas) ou **Descartar**.
+- Marcações guardadas de outro dia ou turno da obra aparecem como atalho no alto ("Este aparelho guarda marcações não gravadas de outra lista: 22/12 · Manhã"): abra para conferir e gravar.
+- O que fica guardado vale só naquele aparelho e navegador, por até 7 dias. Quem só consulta não recebe nada de volta.
 
 ### As marcas
 

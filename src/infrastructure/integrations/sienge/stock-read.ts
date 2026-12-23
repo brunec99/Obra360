@@ -18,7 +18,7 @@ import {
 } from '../../repositories/supabase/stock-repository';
 import { logRouteError } from '../../log';
 import { siengeAccountConfigured, siengeNotConfiguredMessage, SiengeError } from './client';
-import { stockInventoryReader, type SiengeInventoryMovement, type SiengeInventoryResource } from './stock-inventory';
+import { stockInventoryReader, type SiengeInventoryMovement, type SiengeInventoryResource, type StockReadRefresh } from './stock-inventory';
 
 /** A leitura do estoque de uma obra (30/11/2026): A POSIÇÃO VEM SEMPRE DO SIENGE. É o caminho único de
  * `GET /api/estoque`, de `GET /api/estoque/geral` e dos relatórios da Claudia.
@@ -38,7 +38,13 @@ import { stockInventoryReader, type SiengeInventoryMovement, type SiengeInventor
  *
  * Qualquer problema do lado do Sienge NÃO é erro da rota: volta como situação da ligação (`sienge`), com
  * só o cadastro e os mínimos nos dados, para a tela mostrar o motivo no lugar do saldo. Nunca se devolve
- * saldo próprio. */
+ * saldo próprio.
+ *
+ * Última leitura (`allowStale`, 23/12/2026): quem pede aceita a última leitura do Sienge que o servidor tem
+ * quando a janela venceu, quando um lançamento a descartou ou quando o Sienge não responde. Continua sendo uma
+ * leitura inteira do Sienge, com a hora dela em `sienge.readAt`, e a resposta diz que é leitura antiga
+ * (`lastReading`). Sem a opção nada muda: o Dashboard geral, a Claudia e o resumo semanal seguem esperando a
+ * leitura nova, e `GET /api/estoque` segue marcando o pedido com `withLastStockReading`. */
 
 /** A situação que uma falha do Sienge vira. 403 é estado de primeira classe: os recursos de estoque
  * precisam ser liberados para o usuário de API no Painel de Integrações do Sienge. */
@@ -96,9 +102,20 @@ export interface StockReadOptions {
   actorId: string;
   /** `false`: só a posição (Dashboard geral, que não mostra movimentos), para poupar a cota do Sienge. */
   movements?: boolean;
+  /** `true`: aceita a última leitura do Sienge (ver `StockInventoryReadOptions.allowStale`); o que voltou
+   * antigo vem dito em `lastReading`, e quem mostra o saldo tem de dizer de quando ele é. `false`: espera a
+   * leitura nova, mesmo dentro de `withLastStockReading`. Sem o campo, como sempre: vale o
+   * `withLastStockReading` em volta da chamada, quando houver; senão, espera a leitura nova. */
+  allowStale?: boolean;
 }
 
-export async function readStock(workId: string, options: StockReadOptions): Promise<StockRead> {
+/** `lastReading` só vem quando quem chamou pediu `allowStale: true` e a leitura foi `ok`: o que está sendo
+ * relido por trás e o que falhou ao reler (o mesmo que `withLastStockReading` devolve). Com `position` ou
+ * `movements` verdadeiros, ou com uma falha, o que veio é a leitura anterior do Sienge, da hora de
+ * `sienge.readAt` e `sienge.movementsReadAt`. */
+export type StockReadResult = StockRead & { lastReading?: StockReadRefresh };
+
+export async function readStock(workId: string, options: StockReadOptions): Promise<StockReadResult> {
   const registry = await loadStockRegistry(workId);
   const outside = (sienge: StockSiengeState): StockRead => ({ ...registry, movements: [], sienge });
 
@@ -130,7 +147,12 @@ export async function readStock(workId: string, options: StockReadOptions): Prom
 
   let read;
   try {
-    read = await stockInventoryReader().read(costCenterId, { movements: options.movements !== false, account });
+    read = await stockInventoryReader().read(costCenterId, {
+      movements: options.movements !== false,
+      account,
+      // Sem a opção o campo não vai: o leitor segue olhando o `withLastStockReading` em volta, como antes.
+      ...(options.allowStale === undefined ? {} : { allowStale: options.allowStale }),
+    });
   } catch (cause) {
     // 403 é esperado até a liberação no Sienge: não vai para o log de erros a cada visita.
     if (!(cause instanceof SiengeError))
@@ -189,5 +211,7 @@ export async function readStock(workId: string, options: StockReadOptions): Prom
     ...(options.movements !== false
       ? { exit: stockExitSetup({ resources: read.resources, movements: read.movements, movementsError, itemIdOf }) }
       : {}),
+    // Só para quem pediu a última leitura por parâmetro: a rota da aba recebe o mesmo pelo `withLastStockReading`.
+    ...(options.allowStale === true && read.refresh ? { lastReading: read.refresh } : {}),
   };
 }

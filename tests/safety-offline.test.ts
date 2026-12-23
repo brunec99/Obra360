@@ -192,6 +192,20 @@ test('depois de enviado, o mesmo apontamento vindo do servidor não é criado de
   assert.ok(alreadyApplied(view.rejected[0].message));
 });
 
+test('finalização que subiu e ficou na fila (resposta perdida) não vira recusa quando o pacote já a traz', () => {
+  // O servidor gravou a finalização, a resposta não chegou e o pacote foi baixado de novo: a fila ainda tem o pedido.
+  const sent = applyQueue(pkg(), [createItem, issue, correction, resolve]);
+  const view = localView(pkg(sent), [resolve], now);
+  assert.deepEqual(view.rejected, []);
+  assert.equal(view.data.items[0].status, 'resolved');
+  // O mesmo pedido, de outra pessoa, continua sendo recusa.
+  const other = localView({ ...pkg(sent), actor: { id: 'user-2', name: 'Rui', role: 'viewer', tst: true } }, [resolve], now);
+  assert.deepEqual(
+    other.rejected.map(r => r.message),
+    ['O apontamento já está finalizado.'],
+  );
+});
+
 test('reabrir no campo devolve o apontamento finalizado à lista de abertos, sem a data e o texto da correção', () => {
   const resolved = [createItem, correction, resolve].reduce(
     (d, q) => applyMutationToData(d, planSafetyCommand(d, operationCommand(W, q.operation), context)),

@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { confirmsOwnWrite, parseVersion, shouldReload } from '../src/application/planning-version';
+import {
+  confirmsOwnWrite,
+  DEFERRED_RELOAD_AFTER,
+  DEFERRED_RELOAD_MAX,
+  DEFERRED_RELOAD_RETRY,
+  deferredReloadDelay,
+  etagMatches,
+  parseVersion,
+  shouldReload,
+} from '../src/application/planning-version';
 import { MockPlanningRepository } from '../src/infrastructure/repositories/mock/planning-repository';
 
 test('shouldReload: só baixa o planejamento inteiro quando a versão mudou', () => {
@@ -49,4 +58,54 @@ test('o repositório em memória sobe a versão a cada gravação, como commit_p
   await repo.transaction(() => undefined);
   assert.equal(await repo.getVersion(), 2, 'uma gravação sem mudança também sobe, como no banco');
   assert.deepEqual(await repo.commit(() => 'id-x'), { result: 'id-x', version: 3 }, 'commit devolve a versão gravada');
+});
+
+test('deferredReloadDelay: a recarga adiada espera 15 s depois do último comando', () => {
+  const t0 = 1_000_000;
+  const at = (now: number, lastCommandAt = t0, firstDeferredAt = t0, writing = false) =>
+    deferredReloadDelay({ firstDeferredAt, lastCommandAt, now, writing });
+  assert.equal(DEFERRED_RELOAD_AFTER, 15_000);
+  assert.equal(DEFERRED_RELOAD_MAX, 60_000);
+  assert.equal(at(t0), 15_000, 'acabou de gravar');
+  assert.equal(at(t0 + 5_000), 10_000);
+  assert.equal(at(t0 + 15_000), 0, 'parou há 15 s: recarrega agora');
+  assert.equal(at(t0 + 40_000), 0, 'o temporizador atrasou (aba em segundo plano): recarrega agora');
+  // Outro comando empurra a recarga: 15 s contados dele.
+  assert.equal(at(t0 + 12_000, t0 + 10_000), 13_000);
+});
+
+test('deferredReloadDelay: no máximo 60 s desde o primeiro comando adiado', () => {
+  const t0 = 1_000_000;
+  const at = (now: number, lastCommandAt: number, writing = false) =>
+    deferredReloadDelay({ firstDeferredAt: t0, lastCommandAt, now, writing });
+  // Quem grava sem parar: o último comando pediria mais 15 s, mas o teto é o primeiro adiamento + 60 s.
+  assert.equal(at(t0 + 50_000, t0 + 50_000), 10_000);
+  assert.equal(at(t0 + 59_000, t0 + 59_000), 1_000);
+  assert.equal(at(t0 + 60_000, t0 + 60_000), 0);
+  assert.equal(at(t0 + 75_000, t0 + 74_000), 0, 'passou do teto: recarrega mesmo com comando recente');
+});
+
+test('deferredReloadDelay: com gravação em curso não recarrega; tenta de novo logo depois', () => {
+  const t0 = 1_000_000;
+  const writing = (now: number, lastCommandAt = t0) => deferredReloadDelay({ firstDeferredAt: t0, lastCommandAt, now, writing: true });
+  assert.equal(writing(t0 + 15_000), DEFERRED_RELOAD_RETRY, 'chegou a hora no meio de uma gravação');
+  assert.equal(writing(t0 + 90_000, t0 + 89_000), DEFERRED_RELOAD_RETRY, 'nem o teto recarrega por cima de uma gravação');
+  assert.equal(writing(t0 + 5_000), 10_000, 'antes da hora, a espera é a normal');
+  assert.ok(DEFERRED_RELOAD_RETRY > 0, 'nunca devolve 0 com gravação em curso');
+});
+
+test('etagMatches: comparação fraca do If-None-Match com o ETag da resposta', () => {
+  const etag = 'W/"abc123"';
+  assert.equal(etagMatches('W/"abc123"', etag), true);
+  assert.equal(etagMatches('"abc123"', etag), true, 'um intermediário pode tirar ou pôr o W/: a comparação fraca ignora');
+  assert.equal(etagMatches('W/"abc123"', '"abc123"'), true);
+  assert.equal(etagMatches('"outro", W/"abc123" , "mais"', etag), true, 'lista separada por vírgula');
+  assert.equal(etagMatches('W/"abc124"', etag), false);
+  assert.equal(etagMatches('abc123', etag), false, 'sem aspas não é o mesmo ETag');
+  assert.equal(etagMatches('W/"abc123-gzip"', etag), false, 'ETag alterado no caminho: vai o corpo inteiro');
+  assert.equal(etagMatches('*', etag), false, 'o curinga não é atendido: na dúvida, o corpo inteiro');
+  assert.equal(etagMatches(null, etag), false);
+  assert.equal(etagMatches(undefined, etag), false);
+  assert.equal(etagMatches('', etag), false);
+  assert.equal(etagMatches('""', '""'), false, 'ETag vazio nunca casa');
 });

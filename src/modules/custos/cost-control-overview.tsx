@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { FileText, RefreshCw } from 'lucide-react';
-import { usePlanning } from '@/modules/planejamento/planning-provider';
+import { usePlanningBase } from '@/modules/planejamento/planning-provider';
 import { Callout, LoadState, Missing, StatCard } from '@/modules/planejamento/ui';
 import { TabHeader } from '@/modules/layout/tab-header';
 import { useToast } from '@/modules/layout/toast';
@@ -184,7 +184,9 @@ function Report({
 }
 
 export function CostControlOverview({ workId }: { workId: string }) {
-  const context = usePlanning();
+  // Do planejamento a tela só lê a obra, o perfil e o "hoje": abre pela base, sem esperar a carga completa
+  // (22/12/2026). O relatório tem leitura própria (`useCostControl`).
+  const context = usePlanningBase();
   const { state, reload, refresh } = useCostControl(workId);
   const { toast } = useToast();
   const [refreshing, setRefreshing] = useState(false);

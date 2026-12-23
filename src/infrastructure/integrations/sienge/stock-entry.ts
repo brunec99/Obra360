@@ -23,8 +23,8 @@ import {
   type UnitOfMovement,
 } from '../../../domain/stock-entry';
 import { siengeScopedKey, type SiengeAccount } from '../../../domain/sienge-account';
-import { siengeRequest, SiengeError } from './client';
-import { enviarConsumo, novoContador, type ContadorSienge } from './consumo';
+import { dispararConsumo, siengeRequest, SiengeError } from './client';
+import { novoContador, type ContadorSienge } from './consumo';
 
 /** A entrada de nota do Estoque (aba 3.5) no Sienge, 07/12/2026. Importado apenas por Route Handlers.
  *
@@ -131,7 +131,7 @@ async function counted<T>(account: SiengeAccount, run: (contador: ContadorSienge
   try {
     return await run(contador);
   } finally {
-    await enviarConsumo(contador);
+    dispararConsumo(contador);
   }
 }
 

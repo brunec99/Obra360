@@ -4,10 +4,7 @@ import { redirect } from 'next/navigation';
 import { Users } from 'lucide-react';
 import { getRouteAccess } from '@/infrastructure/auth/supabase-server';
 import { TabHeader } from '@/modules/layout/tab-header';
-import { ScheduleSheet } from '@/modules/medio-prazo/schedule-sheet';
-import { LookAheadOverview, type LookAheadSection } from '@/modules/medio-prazo/look-ahead-overview';
-import { ResourceAnalysis } from '@/modules/medio-prazo/resource-analysis';
-import { BaselineDelays } from '@/modules/medio-prazo/baseline-delays';
+import { MidTermSections, type MidTermSectionId } from '@/modules/medio-prazo/sections-switch';
 import { workPath } from '@/shared/format';
 export const metadata = { title: 'Cronograma de médio prazo' };
 
@@ -49,12 +46,9 @@ const SECTIONS = [
     label: 'Linha de base',
     description: 'A variação de início e de término de cada tarefa do plano vivo contra uma linha de base congelada.',
   },
-] as const;
+] as const satisfies readonly { id: MidTermSectionId; label: string; description: string }[];
 type Section = (typeof SECTIONS)[number]['id'];
 const isSection = (value: string | undefined): value is Section => SECTIONS.some(s => s.id === value);
-// As quatro seções que leem a janela de 90 dias são desenhadas pelo mesmo componente, que recebe qual delas mostrar.
-const LOOK_AHEAD: readonly string[] = ['janela', 'equipes', 'cobertura', 'historico'] satisfies LookAheadSection[];
-const isLookAhead = (value: Section): value is Section & LookAheadSection => LOOK_AHEAD.includes(value);
 
 export default async function Page({
   params,
@@ -124,10 +118,9 @@ export default async function Page({
           Configurar recursos
         </Link>
       </TabHeader>
-      {section === 'cronograma' && <ScheduleSheet workId={obraId} />}
-      {isLookAhead(section) && <LookAheadOverview workId={obraId} section={section} />}
-      {section === 'recursos' && <ResourceAnalysis workId={obraId} />}
-      {section === 'linha-de-base' && <BaselineDelays workId={obraId} />}
+      {/* As seções são componentes cliente: o Cronograma vem no pacote de entrada e as de apoio são carregadas sob
+       * demanda (ver sections-switch.tsx). Importá-las aqui, num Server Component, faria o navegador baixar todas. */}
+      <MidTermSections workId={obraId} section={section} />
     </>
   );
 }

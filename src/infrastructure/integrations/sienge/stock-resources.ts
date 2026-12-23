@@ -7,8 +7,8 @@ import {
   type SiengeStockRef,
   type SiengeStockSyncPlan,
 } from '../../../application/use-cases/stock-sienge';
-import { siengeRequest } from './client';
-import { enviarConsumo, novoContador } from './consumo';
+import { dispararConsumo, siengeRequest } from './client';
+import { novoContador } from './consumo';
 
 /** Insumos do Sienge para o cadastro do Estoque (aba 3.5, 30/11/2026). O admin clica em "Importar do
  * Sienge" e os insumos do orçamento do empreendimento ligado à obra entram no cadastro da empresa
@@ -274,7 +274,7 @@ export async function fetchStockResources(buildingId: number, account: SiengeAcc
     }
     return normalizeStockResources(all);
   } finally {
-    await enviarConsumo(contador);
+    dispararConsumo(contador);
   }
 }
 

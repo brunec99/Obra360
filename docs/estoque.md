@@ -74,6 +74,10 @@ visão aberta fica no endereço (`?ver=`).
 
 - **Linha da leitura** (ao lado do alternador): "Lido do Sienge às HH:MM · centro de custo N · nova leitura a
   partir das HH:MM" e o botão "Atualizar".
+  *Leva de 22–23/12/2026 (aguardando publicação como `V2.4.1`):* fora da janela, a linha passa a dizer
+  "Posição das HH:MM, atualizando" ou "não atualizou", e mostra de quando são as movimentações quando são mais
+  antigas que a posição ([Lote guardado no aparelho e posição pela última leitura
+  (22–23/12/2026)](#lote-guardado-no-aparelho-e-posição-pela-última-leitura-2223122026)).
 - **Posição** (abre primeiro): cartões (insumos com saldo, abaixo do mínimo, zerados, movimentações de hoje) e
   a tabela por insumo, com categoria, unidade, saldo, mínimo, situação e última movimentação. Filtros por
   busca (nome ou código de barras), categoria e situação. Na linha, o botão "Mínimo".
@@ -97,6 +101,13 @@ A resposta de `GET /api/estoque` traz a situação da ligação em `sienge`. For
 Movimentações e Análises dão lugar ao motivo e ao botão "Tentar de novo"; **a tela nunca mostra saldo
 próprio**. "Insumos e etiquetas" continua aberta.
 
+*Leva de 22–23/12/2026 (aguardando publicação como `V2.4.1`):* isso passa a valer só quando nunca houve
+leitura nesta abertura da tela. Se a atualização falha com dados na tela, **a última leitura do Sienge
+continua visível**, com o aviso de que não atualizou, a hora dela e "Tentar de novo" (ou "Entrar de novo", na
+sessão vencida). Continua sem saldo próprio: o que aparece é sempre uma leitura do Sienge, com a hora ([Lote
+guardado no aparelho e posição pela última leitura
+(22–23/12/2026)](#lote-guardado-no-aparelho-e-posição-pela-última-leitura-2223122026)).
+
 | `sienge.status` | Quando | O que a tela diz |
 | --- | --- | --- |
 | `ok` | Lido. Traz `costCenterId`, `readAt`, `nextReadAt`, `movementsReadAt` e, se só os movimentos falharam, `movementsError`. | A linha "Lido do Sienge às…". |
@@ -116,7 +127,7 @@ No Dashboard geral, a obra fora do `ok` aparece com o cartão tracejado, "Sem le
 | Detalhe e marca | O Sienge guarda o estoque por insumo + detalhe + marca. As linhas do mesmo insumo somam; o custo médio é ponderado pela quantidade, de modo que saldo × custo médio do insumo é a soma do valor das linhas. |
 | Valor em estoque | Saldo × custo médio do Sienge. Custo médio nulo ou zero vira "sem preço" e fica fora do valor. Saldo negativo vale zero. |
 | Movimentos | `GET /inventory-movements?costCenterId=&startDate=&endDate=`, últimos 90 dias (`STOCK_MOVEMENT_WINDOW_DAYS`). O valor de cada um é o `movementValue` do Sienge; a quantidade é a da unidade básica. |
-| Memória da leitura | Posição: 15 minutos por centro de custo. Movimentos: 60 minutos. Pedidos simultâneos viram uma leitura só. Erro não fica guardado. |
+| Memória da leitura | Posição: 15 minutos por centro de custo. Movimentos: 60 minutos. Pedidos simultâneos viram uma leitura só. Erro não fica guardado. Na leva de 22–23/12/2026 (aguardando publicação), a aba da obra pode receber a última leitura, mesmo vencida, enquanto a nova é feita por trás; a falha da releitura fica guardada com a hora e a tentativa seguinte por trás espera 1 minuto. |
 | Depois de um 403 | O Sienge não é chamado de novo por 1 minuto, em nenhuma obra (a recusa é do usuário de API, e cada tentativa é uma chamada paga). |
 | Dashboard geral | Lê só a posição de cada obra, sem os movimentos. |
 | Insumo zerado | O Sienge não devolve insumo zerado. Aparece como "Zerado" o insumo com mínimo na obra, ou com movimento nos 90 dias, e sem linha de saldo. |
@@ -382,6 +393,11 @@ Molde do Diário de Obra (`siengeRequest` com `POST`, uma tentativa só, contado
    corrigido e reenviado);
 5. depois de aceito ou incerto, `StockInventoryReader.invalidate(centro)` descarta a posição e os movimentos
    guardados, e a tela relê o Sienge;
+   *Leva de 22–23/12/2026 (aguardando publicação como `V2.4.1`):* na saída aceita passa a ser
+   `invalidatePosition` (só a posição é relida; os movimentos seguem na janela de 60 minutos) e, na saída sem
+   confirmação, `forget` (esquece tudo, para ninguém conferir a saída vendo movimentos de antes do envio)
+   ([Lote guardado no aparelho e posição pela última leitura
+   (22–23/12/2026)](#lote-guardado-no-aparelho-e-posição-pela-última-leitura-2223122026));
 6. se a gravação do resultado falhar depois de um POST aceito, o registro fica em `sending` e um reenvio
    recebe "confira no Sienge" (nunca um segundo POST).
 
@@ -1399,6 +1415,147 @@ O nome (`name_key`) é único na empresa e as duas bases têm materiais de mesmo
 6. Se o Tauá já tiver insumos criados à mão com o nome dos materiais da Dreamis, eles ficam como estão e os da
    Dreamis entram com " (Dreamis)": revisar em "Insumos e etiquetas" depois da primeira leitura.
 
+## Lote guardado no aparelho e posição pela última leitura (22–23/12/2026)
+
+**Situação: implementado, aguardando publicação como `V2.4.1`.** Sem migração. O código está na pasta de
+trabalho, sem commit. Conferido por testes automáticos (regras puras, o leitor do Sienge com leituras
+simuladas e o lote guardado com um aparelho simulado). **Nenhuma tela foi aberta no navegador e nenhuma
+chamada real foi feita ao Sienge**: câmera, `localStorage` de verdade e a releitura por trás no servidor só
+foram conferidos por leitura do código e pelos testes.
+
+**Pedido do usuário** (22/12/2026): "deixar tudo mais rápido para os operadores". No estoque, a auditoria
+apontou o lote bipado que se perdia quando o celular descartava a aba e a espera pela leitura do Sienge a cada
+abertura da tela. **A mudança de fluxo foi aprovada pelo usuário.** Notas dos pacotes: [D5](otimizacao/D5.md)
+(bipagem e posição), [P5](otimizacao/P5.md) (contagem de consumo do Sienge) e [I3](otimizacao/I3.md)
+(`allowStale` por parâmetro); índice em [docs/otimizacao](otimizacao/README.md).
+
+Duas regras do usuário continuam valendo, e os testes as cobrem:
+
+- **A posição vem SEMPRE do Sienge.** Nada é calculado no Obra 360. O que mudou é que a tela pode mostrar a
+  **última leitura do Sienge**, com a hora dela bem visível, enquanto a leitura nova acontece por trás.
+- **Um lote nunca é lançado duas vezes.** O lote recuperado mantém o mesmo `batchId`, e a rota já recusava o
+  segundo lançamento por ele.
+
+### O que muda para quem usa
+
+1. **Lote guardado no aparelho** (por obra e por pessoa). Se o Android descartar a aba, ou a página
+   recarregar, a lista volta com o aviso "Lote recuperado: N insumos que estavam na tela às HH:MM", com
+   "Limpar a lista" e "Fechar aviso". O lote some quando a saída é registrada, quando a pessoa limpa a lista
+   ou escolhe "Sair sem registrar", ou depois de 12 horas.
+2. **Envio sem resposta:** aparece "O envio das HH:MM ficou sem resposta", e registrar de novo é seguro (mesmo
+   `batchId`).
+3. **A câmera religa sozinha** ao voltar para a aba, quando o navegador já tem a permissão. "Desligar câmera"
+   e sair da tela desligam de vez. Vale também na entrada de nota, que usa o mesmo componente.
+4. **A aba abre na hora com a última leitura.** Passados os 15 minutos da memória, a linha diz "Posição das
+   14:05, atualizando" e troca sozinha para "Lido do Sienge às HH:MM" quando a nova chega.
+5. **Se a releitura falhar, os dados anteriores continuam na tela**, com o aviso e a hora da última leitura
+   boa. A tela de erro inteira só aparece quando nunca houve leitura nesta abertura.
+6. **Depois de uma saída, só a posição é relida.** A saída aparece em Movimentações na próxima leitura dos
+   movimentos, em até 60 minutos, como qualquer movimento lançado direto no Sienge; a linha da tela diz de
+   quando são as movimentações.
+7. **Sessão vencida** mostra "Entrar de novo", que abre o login em outra aba, sem perder o lote.
+
+### Como funciona
+
+- **Leitor do Sienge** (`src/infrastructure/integrations/sienge/stock-inventory.ts`): `TimedReads` tem dois
+  jeitos de pedir, `get` (estrito, como sempre: espera a leitura nova) e `serve` (devolve na hora a leitura
+  guardada, mesmo vencida, e dispara a releitura por trás). Continua havendo uma leitura por centro de custo
+  de cada vez. O modo "última leitura" é ligado por `allowStale` ou por `withLastStockReading(run)` em volta
+  da chamada; sem leitura nenhuma guardada, espera como a estrita. As janelas continuam 15 minutos (posição) e
+  60 (movimentos), e o intervalo mínimo entre chamadas não mudou.
+- **Releitura que falha não apaga a última leitura boa:** a falha fica guardada com a hora, e a próxima
+  tentativa por trás espera 1 minuto (`STOCK_REFRESH_RETRY_MS`), para a tela aberta não gastar uma chamada
+  paga a cada pergunta. Os movimentos relidos por trás só são pedidos depois que a posição chega. Uma leitura
+  que estava no ar quando um lançamento aconteceu não fica guardada.
+- **Três jeitos de descartar:** `invalidate` (posição e movimentos; segue sendo o da entrada de nota),
+  `invalidatePosition` (só a posição; saída aceita) e `forget` (esquece tudo; saída sem confirmação).
+- **`GET /api/estoque`** lê por `withLastStockReading` e, fora da janela, responde na hora com a última
+  leitura e o campo `refresh` (`fresh`, `refreshing` ou `failed`, com o motivo e a hora da próxima tentativa).
+  `?parte=posicao` não lê nem manda empreiteiros e locais; é o que a tela usa depois de uma saída e nas
+  perguntas de "já atualizou?". Enquanto o servidor relê, a tela pergunta de novo em 2, 3, 5, 8, 12, 20 e 30
+  segundos, até 10 vezes, só com a aba visível; essas perguntas não chamam o Sienge.
+- **`readStock` aceita `allowStale`** (I3, `src/infrastructure/integrations/sienge/stock-read.ts`): com
+  `allowStale: true`, a resposta traz `lastReading` (o que está sendo relido por trás e o que falhou ao
+  reler), além da hora em `sienge.readAt`. Sem o campo, nada muda. **Nenhuma tela mudou e ninguém usa a opção
+  ainda:** a rota da aba continua no `withLastStockReading`; o Dashboard geral, a Claudia
+  (`consultar_estoque`) e o resumo semanal seguem esperando a leitura nova.
+- **`POST /api/estoque/saida`:** a leitura da posição dentro do `POST` continua estrita. O que é enviado ao
+  Sienge, quem pode dar saída e a reserva do lote não mudaram.
+- **Lote guardado** (`src/modules/estoque/api.ts`, `scan-view.tsx`): chave
+  `obra360:estoque:lote:{obra}:{pessoa}` no `localStorage`, validade de 12 horas, leitura estrita (uma linha
+  estranha derruba o lote todo). Duas abas do mesmo aparelho mostram o mesmo lote (evento `storage`), para
+  nunca saírem duas listas diferentes com o mesmo `batchId`. O navegador só pergunta "sair da página?" quando
+  o aparelho não conseguiu guardar o lote.
+- **Só conta como lançado o corpo que diz `status: 'sent'`.** Antes, uma resposta 200 que não era da rota (a
+  página de login, por exemplo) era tratada como sucesso e limpava a lista.
+- **"Já lançado" com a lista mudada depois daquele envio:** a tela não diz que a lista de agora foi lançada;
+  trava, avisa que o que mudou depois não foi lançado e pede para conferir no Sienge. Antes, essas linhas eram
+  limpas em silêncio.
+- **Câmera** (`camera-scanner.tsx`): religa só quando o navegador informa permissão `granted`, e também depois
+  de a aba descartada recarregar. Cada tentativa de ligar tem um número; a que perde a vez devolve a câmera
+  que abriu, e nunca ficam dois fluxos abertos.
+- **Contagem de consumo do Sienge fora da resposta** (P5, `dispararConsumo`, em `client.ts`): as leituras do
+  Sienge (estoque, entrada, saída, diário, custos) não esperam mais o envio da contagem de chamadas para
+  responder.
+
+### Idempotência conferida antes de guardar o lote
+
+`POST /api/estoque/saida` reserva o lote pela chave primária `batch_id` antes de chamar o Sienge
+(`claimStockExit`): lote já `sent` responde 200 com `duplicate: true`, sem novo lançamento; lote `sending` ou
+`uncertain` responde 409 com `uncertain: true` ("confira no Sienge"); lote `refused` pode ser corrigido e
+reenviado. Por isso o lote recuperado nunca ganha `batchId` novo sozinho: ele só troca depois de um lançamento
+confirmado (ou de a pessoa limpar a lista) e em "não está no Sienge", depois de a pessoa conferir lá.
+
+### Decisões
+
+- **Mostrar a última leitura, nunca um saldo calculado.** A regra "posição sempre do Sienge" foi mantida: a
+  tela diz a hora da leitura que está mostrando.
+- **Saída sem confirmação esquece tudo** (`forget`): assim ninguém confere a saída vendo movimentos de antes
+  do envio e conclui "não está no Sienge", o que liberaria um segundo lançamento.
+- **Sem nova tentativa automática depois de uma releitura falhada:** a tela para de perguntar e fica o "Tentar
+  de novo", para não gastar chamada paga do Sienge.
+- **Só a aba da obra mostra a última leitura.** Dashboard geral, Claudia, resumo semanal e entrada de nota
+  continuam na leitura estrita.
+
+### Validação
+
+- `tests/stock-last-reading.test.ts` (13, novo) e `tests/stock-scan-draft.test.ts` (15, novo); todos os testes
+  de estoque (276 de 276) e todos os arquivos de teste que citam estoque (502 de 502);
+  `tests/sienge-consumo.test.ts` (5); caso novo em `tests/stock-sienge-accounts.test.ts` para o `allowStale`.
+  `tsc --noEmit`, ESLint e Prettier limpos nos arquivos dos pacotes.
+- **Não validado:** a tela no navegador e no celular; a câmera e o `localStorage` de verdade; a releitura por
+  trás com o Next rodando (ela termina depois de a resposta sair); qualquer chamada real ao Sienge; a
+  sequência completa da CI, o build e os e2e.
+
+### Pendências
+
+- **Conferir no celular, em obra de teste e com insumo de valor baixo** (cada "Registrar" lança movimento real
+  no Sienge), pelo roteiro de nove passos da nota D5: lote recuperado, limpar, registrar o lote recuperado,
+  envio sem resposta, última leitura depois de 15 minutos, depois da saída, câmera, sessão vencida e duas
+  abas.
+- **Releitura por trás no servidor real:** os testes cobrem a regra, mas não o Next rodando. É o passo 5 do
+  roteiro.
+- **Movimentações depois de uma saída:** só aparecem na próxima leitura dos movimentos (até 60 minutos). Se o
+  usuário preferir ver na hora, é trocar `invalidatePosition` por `invalidate` em uma linha de
+  `saida/route.ts`.
+- **Saldo de antes da saída por alguns segundos:** logo depois de registrar, a tela mostra a posição anterior
+  com "atualizando" até a nova chegar. O próximo "Registrar" confere o saldo numa leitura nova no servidor.
+- **Câmera:** `navigator.permissions` para câmera não existe no Firefox e, no iPhone, costuma responder
+  "perguntar"; nesses casos fica o botão, como antes.
+- **Lote no aparelho:** fica no `localStorage`, em texto, com os nomes dos insumos, o empreiteiro e a
+  observação. Em aparelho compartilhado, outra pessoa só vê o lote se entrar com o mesmo usuário.
+- **Lista esvaziada depois de um envio sem resposta:** se a pessoa remover todas as linhas e recarregar, a
+  marca daquele envio se perde. Não há envio em dobro, só some o aviso.
+- **Réplicas:** a memória da leitura continua sendo do processo (pendência 9); com duas réplicas, cada uma
+  teria a sua última leitura.
+- **Contagem do Sienge:** se o processo cair logo depois de uma leitura, aquela contagem se perde (P5).
+- **`allowStale: true` sem ler `lastReading`** mostraria saldo antigo sem avisar; hoje nenhum código usa a
+  opção. A rota da aba pode trocar o `withLastStockReading` por ela quando quiserem aposentar o
+  `AsyncLocalStorage`. Se a Claudia passar a pedir a última leitura, o texto dela precisa dizer que a posição
+  está sendo relida ou que a releitura falhou.
+- **Manual da Claudia e tour** (`src/modules/agente/manual/estoque.ts`, `src/modules/tour/pages/estoque.ts`):
+  atualizados em 23/12/2026 ([nota I1](otimizacao/I1.md)).
+
 ## Pendências
 
 1. ~~Aplicar a `0062_stock_sienge_resource.sql` e publicar~~: feito em 30/11/2026 (`4eec66e`).
@@ -1423,3 +1580,7 @@ O nome (`name_key`) é único na empresa e as duas bases têm materiais de mesmo
     variáveis `SIENGE_DREAMIS_*` no servidor e
     fazer a primeira leitura real (lista completa na seção
     [Duas contas do Sienge](#duas-contas-do-sienge-tauá-no-sienge-da-dreamis-05122026)).
+13. **Lote guardado e última leitura (22–23/12/2026):** aguardando publicação como `V2.4.1`; nenhuma tela foi
+    aberta e nenhuma chamada real foi feita ao Sienge. Pendências na seção [Lote guardado no aparelho e
+    posição pela última leitura
+    (22–23/12/2026)](#lote-guardado-no-aparelho-e-posição-pela-última-leitura-2223122026).

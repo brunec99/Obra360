@@ -162,7 +162,7 @@ O botão "Nova pendência" fica no cabeçalho da aba, para planejador, gestor e 
 8. "Fotos do problema": opcionais. "Tirar foto" e "Galeria" no celular, "Escolher fotos" no computador; o "X" na miniatura tira a foto antes de salvar.
 9. "Salvar" grava e fecha. "Salvar e cadastrar outra" grava e mantém local, apto, tipo, data e responsáveis, limpando só a descrição ("Pendência salva. Descreva a próxima.").
 
-A pendência é gravada primeiro e as fotos sobem em seguida ("Enviando foto 1 de 3…"). Se uma foto falhar, a pendência já está na lista: a janela vira "Pendência salva — faltam fotos" e o botão "Tentar de novo" reenvia só o que faltou.
+A pendência é gravada primeiro e as fotos sobem em seguida ("Enviando foto 1 de 3…"), até três ao mesmo tempo, e aparecem juntas na lista quando todas terminam. Se alguma falhar, a pendência já está na lista: o aviso diz quantas não foram ("A foto 2 de 3 não foi enviada." ou "2 das 3 fotos não foram enviadas."), a janela vira "Pendência salva — faltam fotos" e o botão "Tentar de novo" reenvia só as que faltaram.
 
 ## Fotos: compressão e limites
 
@@ -295,6 +295,9 @@ Depois, um bloco por grupo, com o título repetido em cada folha e as colunas "N
       'sincronizar',
       'lançar pendência',
       'câmera',
+      'galeria',
+      'lançar e abrir outra',
+      'sinal fraco',
       'recusada',
       'descartar',
       'sessão expirou',
@@ -314,7 +317,10 @@ O modo de campo, em "/campo/terminalidade", é a lista de pendências feita para
 ## Lançar, fotografar e resolver sem sinal
 
 - Filtros: "Abertas (N)", "Resolvidas (N)" e "Todas"; "Pavimento" e "Unidade" (a unidade só libera depois do pavimento); "Buscar na descrição" (várias palavras: só as pendências que têm todas).
-- "Nova pendência" (botão redondo no canto): "Pavimento" obrigatório; "Apto ou área" opcional ("Do pavimento todo"); "Descrição" obrigatória, até 1.000 caracteres; "Tipo", "Responsável ATR" e "Responsável terceiro" opcionais; "Observada em" começa em hoje e não aceita futuro; "Fotos da pendência" pelo botão "Câmera", já reduzidas no aparelho. "Lançar pendência" guarda tudo e fecha.
+- "Nova pendência" (botão redondo no canto): "Pavimento" obrigatório; "Apto ou área" opcional ("Do pavimento todo"); "Descrição" obrigatória, até 1.000 caracteres; "Tipo", "Responsável ATR" e "Responsável terceiro" opcionais; "Observada em" começa em hoje e não aceita futuro; "Fotos da pendência" pelos botões "Câmera" (tira na hora) e "Galeria" (escolhe fotos que já estão no celular, várias de uma vez), já reduzidas no aparelho. "Lançar pendência" guarda tudo e fecha; "Lançar e abrir outra" guarda e reabre o formulário para a próxima.
+- **O formulário lembra o último lançamento** daquela obra: abre com o pavimento, o apto, o tipo, o responsável ATR e o terceiro usados por último; troque o que precisar. Se a lista está filtrada por um pavimento, vale o do filtro. Descrição, data e fotos nunca são lembradas (a data abre em hoje). O que foi desativado ou excluído no computador deixa de ser sugerido. A lembrança fica só naquele celular.
+- **"Lançar e abrir outra"** serve para lançar várias em seguida: o formulário novo vem com o mesmo local, tipo e responsáveis, faltando só a descrição e as fotos. Cada lançamento é uma pendência separada.
+- Os botões "Câmera" e "Galeria" aparecem também em "Foto" e em "Resolver". As duas origens contam no mesmo limite de 10 fotos; escolhendo mais do que cabe, entram as que cabem e a tela avisa "Cabem só mais N fotos nesta pendência." ou "Limite de 10 fotos por pendência."
 - "Foto", no cartão de uma pendência aberta, junta mais fotos do problema sem resolver ("Guardar").
 - "Resolver": "Corrigida em" (começa em hoje; não aceita futuro nem antes da observação), "Como foi corrigido" (opcional) e "Foto da correção (obrigatória)"; "Marcar como resolvida" fica apagado até haver a foto.
 - "Reabrir", nas resolvidas: volta a pendência para "Abertas" na hora, sem confirmação; a data e o texto da correção saem, as fotos ficam.
@@ -325,12 +331,17 @@ As regras do servidor valem no aparelho: resolver sem foto, data futura ou mais 
 
 Cada alteração entra na lista imediatamente. O cartão ganha a etiqueta "no aparelho" até ser enviado, e o cabeçalho mostra "N alterações guardadas no aparelho — sobe sozinho quando o sinal voltar" (ou ", enviando…", com sinal). A etiqueta "on-line" ou "sem sinal" no cabeçalho diz se há conexão agora.
 
-A fila sobe sozinha, na ordem em que foi lançada: ao abrir a tela com sinal, quando o sinal volta e logo depois de cada lançamento com internet. O botão de enviar, no cabeçalho, força o envio na hora. No fim, "N alterações enviadas." e a obra é baixada de novo. Fechar o navegador não perde a fila.
+A fila sobe sozinha, na ordem em que foi lançada: ao abrir a tela com sinal, quando o sinal volta, logo depois de cada lançamento com internet e, com a tela à vista, a cada 30 segundos enquanto houver algo por enviar. O botão de enviar, no cabeçalho, força o envio na hora. No fim, "N alterações enviadas." e a obra é baixada de novo. Fechar o navegador não perde a fila.
+
+## Sinal fraco e atalho no ícone
+
+- Com sinal fraco, a tela de campo não fica esperando: se a internet não responde em 3 segundos, ela abre com o que está guardado no celular e continua enviando a fila. Logo depois de uma atualização do sistema, com sinal ruim, pode abrir ainda na versão anterior; ela se atualiza sozinha quando o sinal permitir, sem perder nada do que foi lançado.
+- Quem instalou o Obra 360 na tela inicial do Android pode segurar o dedo no ícone e ir direto para "Segurança", "Terminalidade" ou "Diário" em campo. O iPhone não mostra esses atalhos.
 
 ## Conflitos e erros
 
 - "Sua sessão expirou. O que foi lançado continua guardado neste aparelho.", com o link "Entrar de novo": o login volta para esta tela e a fila sobe depois.
-- "O servidor recusou uma alteração": uma regra recusou um item (por exemplo, a pendência foi excluída no computador). O envio para nela para não trocar a ordem; cada linha mostra o que era, quando foi lançada e o motivo. "Descartar" tira a alteração e o que dependia dela; se ainda for preciso, lance de novo. O resto sobe no próximo envio.
+- "O servidor recusou uma alteração": uma regra recusou um item (por exemplo, a pendência foi excluída no computador). Resolver com o sinal caindo não cai mais aqui quando a resolução já tinha sido gravada: o reenvio do mesmo pedido é aceito sem gravar de novo. Reabrir ainda pode aparecer como recusa nesse caso, com "A pendência já está aberta.": a pendência já foi reaberta, basta "Descartar". O envio para nela para não trocar a ordem; cada linha mostra o que era, quando foi lançada e o motivo. "Descartar" tira a alteração e o que dependia dela; se ainda for preciso, lance de novo. O resto sobe no próximo envio.
 - Falha passageira de rede ("Sem resposta do servidor.") não descarta nada: a fila tenta de novo.`,
   },
   {
@@ -357,7 +368,7 @@ A fila sobe sozinha, na ordem em que foi lançada: ao abrir a tela com sinal, qu
     screen: 'terminalidade',
     body: `## A foto não sobe
 
-- Confira a conexão. O envio tenta duas vezes e, se falhar, mostra "Não foi possível enviar a foto. Verifique a conexão e tente de novo." A pendência já foi salva: a janela vira "Pendência salva — faltam fotos" e "Tentar de novo" reenvia só o que faltou. Ao resolver, as fotos que subiram ficam salvas e a pendência segue aberta até concluir.
+- Confira a conexão. O envio tenta duas vezes e, se falhar, mostra "Não foi possível enviar a foto. Verifique a conexão e tente de novo." A pendência já foi salva: o aviso diz quantas fotos não foram, a janela vira "Pendência salva — faltam fotos" e "Tentar de novo" reenvia só as que faltaram. Ao resolver, as fotos que subiram ficam salvas e a pendência segue aberta até concluir.
 - "Formato não suportado": foto HEIC do iPhone aberta fora do Safari, ou arquivo que não é imagem. Tire a foto pela câmera do sistema ou converta para JPG/PNG.
 - "Só cabem mais N fotos" ou "O limite de fotos desta pendência já foi atingido": são 10 fotos por pendência, somando problema e correção, com uma vaga reservada para a correção enquanto aberta. Exclua uma foto do problema pela lixeira na janela de edição.
 - No canteiro sem sinal, use o modo de campo ("Usar no celular, sem sinal"): a foto fica guardada e sobe depois.

@@ -3,7 +3,7 @@ import { Fragment } from 'react';
 import Link from 'next/link';
 import { Smartphone } from 'lucide-react';
 import { TabHeader } from '@/modules/layout/tab-header';
-import { usePlanning } from '@/modules/planejamento/planning-provider';
+import { usePlanningBase } from '@/modules/planejamento/planning-provider';
 import { LoadState, Missing } from '@/modules/planejamento/ui';
 import {
   DAILY_RESPONSIBLES_ANCHOR,
@@ -24,7 +24,8 @@ import { DiaryEditor } from './diary-editor';
  * lembrete das 10h e das 15h, com o caminho para mudar em Configurações da obra; sem ninguém, o aviso. Vem da mesma
  * leitura do dia que o editor faz (`responsibles` de `GET /api/diario`); o modo de campo não mostra. */
 export function DiaryOverview({ workId, initialDate }: { workId: string; initialDate?: string }) {
-  const context = usePlanning();
+  // Só obras e usuários: abre pela base, sem esperar a carga completa do planejamento (22/12/2026).
+  const context = usePlanningBase();
   const note = diaryResponsiblesNote(useDiaryResponsibles(workId));
   if (context.state !== 'ready') return <LoadState error={context.state === 'error'} />;
   const { planning } = context;

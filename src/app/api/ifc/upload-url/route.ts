@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireModuleAccess } from '@/infrastructure/auth/supabase-server';
 import { getServiceClient } from '@/infrastructure/repositories/supabase/client';
-import { SupabasePlanningRepository } from '@/infrastructure/repositories/supabase/planning-repository';
 
 export const runtime = 'nodejs';
 
@@ -31,20 +30,25 @@ export async function POST(request: Request) {
   if (!fileName || !/\.(ifc|frag)$/i.test(fileName))
     return NextResponse.json({ error: 'O repositório aceita apenas arquivos .ifc e a geometria convertida .frag.' }, { status: 400 });
 
-  let model;
+  // O modelo, lido pela chave (22/12/2026). Antes vinha o snapshot do planejamento de todas as obras da pessoa
+  // (megabytes) só para achar um modelo. A regra de acesso é a mesma do snapshot, que já vinha recortado pelas obras
+  // da pessoa (`planning_snapshot`): modelo de outra obra responde "não encontrado".
+  const client = getServiceClient();
+  let model: { id: string; workId: string } | null = null;
   try {
-    model = (await new SupabasePlanningRepository().getSnapshot({ workIds: profile.workIds })).ifcModels.find(m => m.id === modelId);
+    const read = await client.from('ifc_models').select('id, work_id').eq('id', modelId).maybeSingle();
+    if (read.error) throw new Error(read.error.message);
+    if (read.data) model = { id: read.data.id as string, workId: read.data.work_id as string };
   } catch {
     return NextResponse.json({ error: 'Falha ao consultar os modelos da obra.' }, { status: 502 });
   }
-  if (!model) return NextResponse.json({ error: 'Modelo não encontrado.' }, { status: 400 });
-  if (!profile.workIds.includes(model.workId)) return NextResponse.json({ error: 'Você não tem acesso a esta obra.' }, { status: 403 });
+  if (!model || !profile.workIds.includes(model.workId)) return NextResponse.json({ error: 'Modelo não encontrado.' }, { status: 400 });
 
   // O caminho vem da obra e do modelo já validados; do nome enviado sobra só um sufixo saneado.
   const safeName = fileName.replace(/[^A-Za-z0-9._-]/g, '_').slice(-MAX_NAME);
   const path = `${model.workId}/${model.id}/${crypto.randomUUID()}-${safeName}`;
 
-  const { data, error } = await getServiceClient().storage.from('ifc').createSignedUploadUrl(path);
+  const { data, error } = await client.storage.from('ifc').createSignedUploadUrl(path);
   if (error || !data) return NextResponse.json({ error: 'Não foi possível liberar o envio do arquivo. Tente novamente.' }, { status: 502 });
   return NextResponse.json({ path: data.path, signedUrl: data.signedUrl, token: data.token }, { headers: { 'Cache-Control': 'no-store' } });
 }

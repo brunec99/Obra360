@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Users } from 'lucide-react';
 import { usePlanning } from '@/modules/planejamento/planning-provider';
@@ -27,56 +27,107 @@ const monthEndOf = (month: string) => {
 };
 const monthLabel = (month: string) =>
   new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
+/** Índice por id com a mesma resposta do `find`: se um id se repetir, vale o primeiro da lista. */
+const indexById = <T extends { id: string }>(list: readonly T[]) => {
+  const index = new Map<string, T>();
+  for (const item of list) if (!index.has(item.id)) index.set(item.id, item);
+  return index;
+};
 
 export function LookAheadOverview({ workId, section }: { workId: string; section: LookAheadSection }) {
   const context = usePlanning();
   const [onlyOpen, setOnlyOpen] = useState(false);
   const [planId, setPlanId] = useState('');
+  // Os hooks vêm antes dos retornos antecipados: sem planejamento carregado, ou com a obra fora do
+  // alcance de quem está logado, eles não calculam nada e a tela cai nos mesmos avisos de sempre.
+  const planning = context.state === 'ready' ? context.planning : undefined;
+  const actorId = context.state === 'ready' ? context.actorId : undefined;
+  const selected = useMemo(() => (planning ? selectWorkPlanning(planning, workId) : undefined), [planning, workId]);
+  const allowed = !!selected && !!planning?.data.users.find(u => u.id === actorId)?.workIds.includes(workId);
+  // Tudo o que não depende do filtro "somente sem equipe" nem do plano escolhido é calculado uma vez
+  // por carga do planejamento, e só o que a seção aberta lê: a janela (com a ordenação) para "janela"
+  // e "cobertura", a carga das equipes para "janela" e "equipes", os lançamentos para "historico", e
+  // as frentes e as semanas da planilha para "cobertura". Fora da sua seção, cada lista fica vazia.
+  // As buscas por id e por nome são por índice: com o curto prazo de anos, a busca linear a cada
+  // item (lançamento × atividade, linha do plano × linha da semana) travava a tela.
+  const base = useMemo(() => {
+    if (!planning || !selected || !allowed) return undefined;
+    const { data, today } = planning;
+    const windowEnd = addDays(today, 90);
+    const wagonById = indexById(selected.wagons);
+    const locationById = indexById(data.locations);
+
+    const workActivities = data.activities.filter(a => wagonById.has(a.wagonId));
+    const lookAhead =
+      section === 'janela' || section === 'cobertura'
+        ? workActivities
+            .filter(a => a.plannedStart <= windowEnd && a.plannedEnd >= today)
+            .sort((a, b) => a.plannedStart.localeCompare(b.plannedStart) || a.name.localeCompare(b.name))
+        : [];
+    const teams = data.teams
+      .filter(t => t.workId === workId)
+      .sort((a, b) => a.company.localeCompare(b.company) || a.name.localeCompare(b.name));
+    const teamById = indexById(teams);
+    const loads =
+      section === 'janela' || section === 'equipes' ? teams.map(team => ({ team, ...teamLoad(team.id, today, windowEnd, data) })) : [];
+    // A atividade guarda só o percentual corrente; a série datada dos lançamentos fica em progressEntries.
+    const activityIds = new Set(workActivities.map(a => a.id));
+    const entries =
+      section === 'historico'
+        ? data.progressEntries
+            .filter(e => activityIds.has(e.activityId))
+            .sort((a, b) => b.recordedDate.localeCompare(a.recordedDate) || b.createdAt.localeCompare(a.createdAt))
+        : [];
+
+    // Frente da janela é o conjunto de atividades com o mesmo nome: o cronograma repete o serviço
+    // vagão a vagão, e o plano do mês escreve a frente uma vez só.
+    const fronts = new Map<string, { name: string; rows: Activity[] }>();
+    // As linhas da planilha da semana desta obra, pelo nome normalizado: a conferência do mês para a
+    // semana procura só entre as de mesmo nome, em vez de normalizar e comparar todas a cada linha.
+    const weeksByName = new Map<string, { weekStart: string; weekEnd: string }[]>();
+    if (section === 'cobertura') {
+      for (const activity of lookAhead) {
+        const key = nameKey(activity.name);
+        const front = fronts.get(key);
+        if (front) front.rows.push(activity);
+        else fronts.set(key, { name: activity.name, rows: [activity] });
+      }
+      for (const commitment of data.commitments) {
+        if (commitment.workId !== workId) continue;
+        const key = nameKey(commitment.name);
+        const weeks = weeksByName.get(key);
+        if (weeks) weeks.push(commitment);
+        else weeksByName.set(key, [commitment]);
+      }
+    }
+    return { wagonById, locationById, workActivities, lookAhead, teams, teamById, loads, entries, fronts, weeksByName };
+  }, [planning, selected, allowed, workId, section]);
   if (context.state !== 'ready') return <LoadState error={context.state === 'error'} />;
-  const { planning } = context;
-  const selected = selectWorkPlanning(planning, workId);
-  const actor = planning.data.users.find(u => u.id === context.actorId);
-  if (!selected || !actor?.workIds.includes(workId)) return <Missing label="Obra não encontrada" />;
+  if (!planning || !base) return <Missing label="Obra não encontrada" />;
   const { data, today } = planning;
-  const { wagons } = selected;
+  const { wagonById, locationById, workActivities, lookAhead, teams, teamById, loads, entries, fronts, weeksByName } = base;
   const windowEnd = addDays(today, 90);
   const weekStart = startOfWeek(today);
   const weekEnd = addDays(weekStart, 6);
   const windowLabel = `${formatDate(today)} a ${formatDate(windowEnd)}`;
 
   const person = (id: string) => data.users.find(u => u.id === id)?.name ?? 'Não informado';
-  const place = (id: string) => data.locations.find(l => l.id === id)?.name ?? 'Local não informado';
-  const wagonOf = (wagonId: string) => wagons.find(w => w.id === wagonId);
+  const place = (id: string) => locationById.get(id)?.name ?? 'Local não informado';
+  const wagonOf = (wagonId: string) => wagonById.get(wagonId);
 
-  const workActivities = data.activities.filter(a => wagons.some(w => w.id === a.wagonId));
-  const lookAhead = workActivities
-    .filter(a => a.plannedStart <= windowEnd && a.plannedEnd >= today)
-    .sort((a, b) => a.plannedStart.localeCompare(b.plannedStart) || a.name.localeCompare(b.name));
-  const teams = data.teams
-    .filter(t => t.workId === workId)
-    .sort((a, b) => a.company.localeCompare(b.company) || a.name.localeCompare(b.name));
-  const loads = teams.map(team => ({ team, ...teamLoad(team.id, today, windowEnd, data) }));
   const withoutTeam = lookAhead.filter(a => !a.teamId).length;
   const overloaded = loads.filter(l => l.overloaded).length;
   const rows = onlyOpen ? lookAhead.filter(a => !a.teamId) : lookAhead;
-  // A atividade guarda só o percentual corrente; a série datada dos lançamentos fica em progressEntries.
-  const entries = data.progressEntries
-    .filter(e => workActivities.some(a => a.id === e.activityId))
-    .sort((a, b) => b.recordedDate.localeCompare(a.recordedDate) || b.createdAt.localeCompare(a.createdAt));
   const shown = entries.slice(0, 20);
 
-  // Frente da janela é o conjunto de atividades com o mesmo nome: o cronograma repete o serviço
-  // vagão a vagão, e o plano do mês escreve a frente uma vez só.
-  const fronts = new Map<string, { name: string; rows: Activity[] }>();
-  for (const activity of lookAhead) {
-    const front = fronts.get(nameKey(activity.name));
-    if (front) front.rows.push(activity);
-    else fronts.set(nameKey(activity.name), { name: activity.name, rows: [activity] });
-  }
   // A linha de base congelada é um retrato, não o plano em que se escreve: a conferência é contra
   // o plano vivo, o mesmo que o cronograma abre por padrão. O Gantt de legalização (04/11/2026,
-  // regra 17) fica só na aba 1 e não entra na cobertura.
-  const livePlans = data.plans.filter(p => p.workId === workId && !p.baselineOf && !p.frozenAt && isMonthlyPlan(p)).sort(newestPlanFirst);
+  // regra 17) fica só na aba 1 e não entra na cobertura. Fora da seção "cobertura" a lista fica
+  // vazia, e com ela tudo o que vem do plano conferido (linhas, numeração, faltas).
+  const livePlans =
+    section === 'cobertura'
+      ? data.plans.filter(p => p.workId === workId && !p.baselineOf && !p.frozenAt && isMonthlyPlan(p)).sort(newestPlanFirst)
+      : [];
   const plan = livePlans[0] ? (livePlans.find(p => p.id === planId) ?? livePlans[0]) : undefined;
   const planTasks = plan ? data.planTasks.filter(t => t.planId === plan.id).sort((a, b) => a.order - b.order) : [];
   const rollUp = rollUpPlan(planTasks);
@@ -86,13 +137,12 @@ export function LookAheadOverview({ workId, section }: { workId: string; section
   const inMonth = [...fronts].filter(([, front]) => front.rows.some(a => a.plannedStart <= monthEnd && a.plannedEnd >= monthStart));
   const missingFronts = inMonth.filter(([key]) => !planKeys.has(key)).map(([, front]) => front);
   const outsideMonth = fronts.size - inMonth.length;
-  const commitments = data.commitments.filter(c => c.workId === workId);
   // Item de resumo não entra: ele é o envelope dos subitens, e quem vai para a planilha da semana
   // é o subitem. Cobrar o envelope apontaria a mesma frente duas vezes.
   const missingTasks = planTasks.filter(
     task =>
       !rollUp.get(task.id)?.summary &&
-      !commitments.some(c => nameKey(c.name) === nameKey(task.name) && c.weekStart <= task.plannedEnd && c.weekEnd >= task.plannedStart),
+      !weeksByName.get(nameKey(task.name))?.some(week => week.weekStart <= task.plannedEnd && week.weekEnd >= task.plannedStart),
   );
 
   const wagonsOf = (front: { rows: Activity[] }) => {
@@ -108,7 +158,7 @@ export function LookAheadOverview({ workId, section }: { workId: string; section
     return `Vagões ${head}${numbers.length > 6 ? ` +${numbers.length - 6}` : ''}`;
   };
   const teamLabel = (teamId?: string) => {
-    const team = teams.find(t => t.id === teamId);
+    const team = teamId ? teamById.get(teamId) : undefined;
     return team ? `${team.company} · ${team.name}` : undefined;
   };
 
