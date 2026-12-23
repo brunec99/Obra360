@@ -1,17 +1,8 @@
 'use client';
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type JSX,
-  type KeyboardEvent,
-  type MouseEvent,
-  type PointerEvent,
-} from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { ArrowRightToLine, X } from 'lucide-react';
 import type { DayEdge, WorkCalendar } from '@/domain/plan-schedule';
+import { useContextMenu, type ContextMenuSpec } from '@/modules/layout/context-menu';
 import { CHART } from '@/shared/palette';
 
 /* Linha do Tempo do médio prazo, no molde da "Linha do Tempo" do Project: faixa horizontal acima do
@@ -23,9 +14,10 @@ import { CHART } from '@/shared/palette';
  * legendas se encostariam; linha de hoje; e a moldura da janela visível do Gantt, que se arrasta
  * (ou se recentraliza com um clique num ponto vazio da faixa) para rolar o Gantt. O intervalo
  * inteiro cabe na largura disponível, sem rolagem própria, como no Project. Clicar numa barra
- * seleciona a tarefa; o clique duplo e o menu de contexto fazem o "Rolar até a Tarefa"; o menu de
- * contexto, a tecla Delete e o botão que aparece na barra selecionada fazem o "Remover da Linha do
- * Tempo". Do Project vêm o layout e o comportamento; cores, tipografia e cantos são os do Obra 360
+ * seleciona a tarefa; o clique duplo e o botão direito fazem o "Rolar até a Tarefa"; o botão
+ * direito, a tecla Delete e o botão que aparece na barra selecionada fazem o "Remover da Linha do
+ * Tempo". O botão direito abre o menu comum das telas (`useContextMenu`, desde 22/12/2026). Do
+ * Project vêm o layout e o comportamento; cores, tipografia e cantos são os do Obra 360
  * (`palette.ts` e as classes do Gantt ao lado). É só apresentação: datas e pontas do dia
  * (`DayEdge`) chegam prontas do motor. As contas (escala, posição, linhas, marcas, legendas,
  * moldura, cores e textos) ficam em funções puras exportadas, cobertas por
@@ -499,7 +491,6 @@ const REMOVE_INSIDE_MIN = 56;
 const REMOVE_SIZE = 24;
 /** Largura mínima do dia, em pixels, para sombrear fins de semana e feriados na faixa. */
 const OFF_DAY_MIN_PX = 14;
-const MENU_W = 248;
 
 interface DragState {
   pointerId: number;
@@ -508,11 +499,6 @@ interface DragState {
   last: number;
   perDay: number;
   days: number;
-}
-interface MenuState {
-  id: string;
-  x: number;
-  y: number;
 }
 
 export function TimelineBand({
@@ -532,13 +518,12 @@ export function TimelineBand({
 }: TimelineBandProps): JSX.Element {
   const rootRef = useRef<HTMLElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
   // Largura da área das barras. Zero no servidor e antes da primeira medida: aí só a moldura da
   // faixa aparece (as alturas não dependem da largura, então nada pula quando a medida chega).
   const [width, setWidth] = useState(0);
   const [dragStart, setDragStart] = useState<number | null>(null);
-  const [menu, setMenu] = useState<MenuState | null>(null);
+  const contextMenu = useContextMenu();
 
   useLayoutEffect(() => {
     const node = areaRef.current;
@@ -614,66 +599,25 @@ export function TimelineBand({
     if (!removable) return;
     const index = order.findIndex(entry => entry.item.id === id);
     const neighbor = order[index + 1]?.item.id ?? order[index - 1]?.item.id;
-    setMenu(null);
     onRemove!(id);
     if (neighbor) requestAnimationFrame(() => itemNode(neighbor)?.focus());
   };
-  const scrollTo = (item: TimelineItem) => {
-    setMenu(null);
-    onPan?.(scrollTarget(item));
-  };
+  const scrollTo = (item: TimelineItem) => onPan?.(scrollTarget(item));
 
-  // ——— Menu de contexto ("Rolar até a Tarefa", "Remover da Linha do Tempo") ———
-  /** Abre o menu no ponto do clique ou, sem ponto (teclado), logo abaixo da barra ou do marco. */
-  const openMenuAt = (element: HTMLElement, id: string, point?: { x: number; y: number }) => {
-    const root = rootRef.current;
-    if (!hasMenu || !root) return false;
-    onSelect?.(id);
-    const box = root.getBoundingClientRect(),
-      target = element.getBoundingClientRect();
-    // A tecla de menu às vezes chega como `contextmenu` sem a posição do ponteiro (ou com uma de
-    // fora da barra): aí também vale a posição de teclado.
-    const inside = point && point.x >= target.left && point.x <= target.right && point.y >= target.top && point.y <= target.bottom;
-    const left = (inside ? point.x : target.left) - box.left,
-      top = (inside ? point.y : target.bottom) - box.top;
-    setMenu({ id, x: Math.max(0, Math.min(left, box.width - MENU_W)), y: top });
-    return true;
-  };
-  const openMenu = (event: MouseEvent<HTMLElement>, id: string) => {
-    if (openMenuAt(event.currentTarget, id, { x: event.clientX, y: event.clientY })) event.preventDefault();
-  };
-  const closeMenu = (refocus: boolean) => {
-    const id = menu?.id;
-    setMenu(null);
-    if (refocus && id) requestAnimationFrame(() => itemNode(id)?.focus());
-  };
-  useEffect(() => {
-    if (!menu) return;
-    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-    const close = (event: Event) => {
-      if (event.type === 'pointerdown' && menuRef.current?.contains(event.target as Node)) return;
-      setMenu(null);
+  // ——— Menu do botão direito ("Rolar até a Tarefa", "Remover da Linha do Tempo") ———
+  /** O menu da barra ou do marco, no componente comum das telas (22/12/2026, modelo "Menu do botão direito",
+   * regra 14): os mesmos dois itens e as mesmas condições do menu desenhado aqui antes. Seleciona a tarefa antes
+   * de abrir; sem item possível, vale o menu geral. */
+  const itemMenu = (item: TimelineItem): ContextMenuSpec | null => {
+    if (!hasMenu) return null;
+    onSelect?.(item.id);
+    return {
+      title: item.name.trim() || 'Sem nome',
+      items: [
+        !!onPan && { label: 'Rolar até a tarefa', icon: ArrowRightToLine, onSelect: () => scrollTo(item) },
+        removable && { label: 'Remover da Linha do Tempo', icon: X, shortcut: 'Delete', onSelect: () => remove(item.id) },
+      ],
     };
-    document.addEventListener('pointerdown', close, true);
-    window.addEventListener('resize', close);
-    window.addEventListener('blur', close);
-    return () => {
-      document.removeEventListener('pointerdown', close, true);
-      window.removeEventListener('resize', close);
-      window.removeEventListener('blur', close);
-    };
-  }, [menu]);
-  const onMenuKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    const options = [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
-    const at = options.indexOf(document.activeElement as HTMLElement);
-    if (event.key === 'Escape' || event.key === 'Tab') closeMenu(true);
-    else if (event.key === 'ArrowDown' || event.key === 'ArrowUp')
-      options[(at + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length]?.focus();
-    else if (event.key === 'Home') options[0]?.focus();
-    else if (event.key === 'End') options.at(-1)?.focus();
-    else return;
-    event.preventDefault();
-    event.stopPropagation();
   };
 
   // ——— Teclado nas barras e nos marcos ———
@@ -701,9 +645,10 @@ export function TimelineBand({
         break;
       case 'ContextMenu':
       case 'F10':
-        // A tecla de menu e o Shift+F10 nem sempre geram `contextmenu` (no Mac, nunca): abre daqui.
+        // A tecla de menu e o Shift+F10 nem sempre geram `contextmenu` (no Mac, nunca): abre daqui, logo abaixo
+        // da barra ou do marco.
         if (event.key === 'F10' && !event.shiftKey) return;
-        if (!entry || !openMenuAt(event.currentTarget, entry.item.id)) return;
+        if (!entry || !contextMenu.openAt(event.currentTarget, () => itemMenu(entry.item))) return;
         break;
       default:
         return;
@@ -774,7 +719,6 @@ export function TimelineBand({
   const frameMax = Math.max(0, range.to - range.from - (frame?.days ?? 0));
   const frameNow = frame ? Math.max(0, Math.min(frameMax, frame.from - range.from)) : 0;
 
-  const menuEntry = menu ? order.find(entry => entry.item.id === menu.id) : undefined;
   const selectedEntry = order.find(entry => entry.item.id === selectedId);
   const barTop = (lane: number) => SCALE_H + PAD_TOP + lane * LANE_H;
 
@@ -923,7 +867,7 @@ export function TimelineBand({
               tabIndex: item.id === focusable ? 0 : -1,
               onClick: () => onSelect?.(item.id),
               onDoubleClick: () => scrollTo(item),
-              onContextMenu: (event: MouseEvent<HTMLButtonElement>) => openMenu(event, item.id),
+              onContextMenu: (event: MouseEvent<HTMLButtonElement>) => contextMenu.open(event, () => itemMenu(item)),
               onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => onItemKey(event, index),
             };
             if (entry.kind === 'bar') {
@@ -1040,43 +984,6 @@ export function TimelineBand({
         <div className="text-[11px] leading-[14px] text-slate-500">Término</div>
         <div className="text-xs font-medium leading-4 tabular-nums text-slate-700">{formatTimelineDate(range.finish)}</div>
       </div>
-
-      {menu && menuEntry && (
-        <div
-          ref={menuRef}
-          role="menu"
-          aria-label={`Ações de ${menuEntry.item.name.trim() || 'tarefa sem nome'}`}
-          onKeyDown={onMenuKey}
-          onContextMenu={event => event.preventDefault()}
-          className="absolute z-50 rounded-md border border-slate-200 bg-white py-1 text-sm text-slate-700 shadow-lg"
-          style={{ left: menu.x, top: menu.y, width: MENU_W }}
-        >
-          {onPan && (
-            <button
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              onClick={() => scrollTo(menuEntry.item)}
-              className="flex w-full cursor-pointer items-center gap-2 whitespace-nowrap px-3 py-1.5 text-left hover:bg-slate-100 focus:bg-slate-100 focus:outline-none"
-            >
-              <ArrowRightToLine aria-hidden="true" className="size-4 text-slate-500" />
-              Rolar até a tarefa
-            </button>
-          )}
-          {removable && (
-            <button
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              onClick={() => remove(menuEntry.item.id)}
-              className="flex w-full cursor-pointer items-center gap-2 whitespace-nowrap px-3 py-1.5 text-left hover:bg-slate-100 focus:bg-slate-100 focus:outline-none"
-            >
-              <X aria-hidden="true" className="size-4 text-slate-500" />
-              Remover da Linha do Tempo
-            </button>
-          )}
-        </div>
-      )}
     </section>
   );
 }

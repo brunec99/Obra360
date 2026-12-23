@@ -16,12 +16,15 @@ import {
   CalendarPlus,
   ChartGantt,
   ClipboardList,
+  ClipboardPaste,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
   Columns2,
+  Columns3,
+  Copy,
   Download,
   Flag,
   GalleryHorizontalEnd,
@@ -42,6 +45,7 @@ import {
   Plus,
   Printer,
   Redo2,
+  RotateCcw,
   SquareChartGantt,
   StickyNote,
   Table2,
@@ -51,6 +55,7 @@ import {
   Undo2,
   Unlink2,
   UsersRound,
+  type LucideIcon,
 } from 'lucide-react';
 import {
   CONSTRAINT_TYPES,
@@ -101,6 +106,7 @@ import { CreatePendingDialog, type PendingSource } from '@/modules/pendencias/cr
 import { CommandForm, TextField, value } from '@/modules/planejamento/forms';
 import { useHistory } from '@/modules/planejamento/history';
 import { useConfirm } from '@/modules/layout/confirm';
+import { claudiaMenuItem, useContextMenu, useScreenPrint, type ContextMenuSpec } from '@/modules/layout/context-menu';
 import { useToast } from '@/modules/layout/toast';
 import { HelpNote } from '@/modules/layout/help-note';
 import { formatDate } from '@/shared/format';
@@ -140,6 +146,7 @@ import {
 } from './plan-view';
 import { TaskInfoDialog, type TaskInfoChange, type TaskInfoTab, type TaskInfoValues } from './task-info-dialog';
 import { useWorkLocals } from '@/modules/curto-prazo/use-work-locals';
+import { taskMenuLines, taskMenuTitle, type TaskMenuAction } from './task-menu';
 import { LOCALS_HINT, NO_LOCAL_FILTER, localFilterLabel, localFromText, matchesLocalFilter, taskLocals } from '@/domain/plan-local';
 
 /* Cronograma do mês no layout do MS Project: tabela à esquerda, Gantt de controle à direita,
@@ -610,6 +617,27 @@ const INFO_TAB: Partial<Record<Col, TaskInfoTab>> = {
   deadline: 'avancado',
   notes: 'anotacoes',
 };
+/** Menu do botão direito da tarefa (22/12/2026, modelo "Menu do botão direito"): o mesmo ícone do botão da barra
+ * de ferramentas que faz aquilo. A Claudia traz o dela (`claudiaMenuItem`). */
+const TASK_MENU_ICONS: Record<TaskMenuAction, LucideIcon | undefined> = {
+  info: Info,
+  copy: Copy,
+  paste: ClipboardPaste,
+  insert: ListPlus,
+  indent: IndentIncrease,
+  outdent: IndentDecrease,
+  up: ArrowUp,
+  down: ArrowDown,
+  link: Link2,
+  unlink: Unlink2,
+  pend: ClipboardList,
+  carry: CalendarPlus,
+  timeline: GalleryHorizontalEnd,
+  scroll: LocateFixed,
+  claudia: undefined,
+  remove: Trash2,
+  unlock: LockOpen,
+};
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 /** Filtro de status da barra de ferramentas; a impressão escreve o rótulo do filtro ativo no cabeçalho. */
@@ -940,6 +968,10 @@ export function Sheet({
   const confirm = useConfirm();
   const { toast } = useToast();
   const router = useRouter();
+  // Menu do botão direito (22/12/2026, modelo "Menu do botão direito"): o da tarefa, o do cabeçalho da grade e o
+  // "Imprimir em A3" no menu geral. `columnsPicker` é o seletor "Colunas" da barra, que o menu do cabeçalho abre.
+  const contextMenu = useContextMenu();
+  const columnsPicker = useRef<HTMLDetailsElement>(null);
   const committedEditor = useRef<object | null>(null);
   // O rascunho que veio do servidor (abertura, recarga, retorno de uma gravação): mudança que não é da
   // pessoa não dispara gravação. `failedDraft` é o que o servidor recusou: só volta a tentar com outra
@@ -2900,6 +2932,160 @@ export function Sheet({
       setError((e as Error).message);
     }
   }
+  // ——— Menu do botão direito (22/12/2026, modelo "Menu do botão direito", regras 5 a 8) ———
+  // A linha da grade (qualquer célula), a barra do Gantt e o marco abrem o mesmo menu da tarefa; o cabeçalho e o
+  // espaço vazio da grade abrem "Colunas…" e "Restaurar padrão" por cima do menu geral; a linha 0 (resumo do plano)
+  // fica com o menu geral. Planejador de Equipe, Uso e Planilha de Recursos não têm menu próprio. Cada item chama a
+  // mesma função do botão da barra ou do atalho de hoje (regra 5), com a mesma confirmação.
+  /** O texto do Ctrl+C da grade: a seleção, nas colunas visíveis. Serve ao Ctrl+C e ao "Copiar" do menu. */
+  function selectionText() {
+    return encodeGrid(rows.slice(bounds.r0, bounds.r1 + 1).map(t => visibleCols.slice(bounds.c0, bounds.c1 + 1).map(c => raw(t, c.key))));
+  }
+  /** Colagem do Ctrl+V e do "Colar" do menu: o mesmo `pasteGrid`, com o erro na faixa de aviso da grade. */
+  function pasteText(text: string) {
+    try {
+      pasteGrid(decodeGrid(text));
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+  /** "Copiar" do menu: o mesmo texto do Ctrl+C, pela área de transferência do navegador. */
+  async function copySelection() {
+    try {
+      await navigator.clipboard.writeText(selectionText());
+    } catch {
+      toast({ title: 'O navegador não liberou a cópia', description: 'Use Ctrl+C (⌘C no Mac) na grade.', tone: 'info' });
+    }
+  }
+  /** "Colar" do menu: na primeira vez o navegador pede permissão para ler a área de transferência (regra 13). A
+   * colagem roda pela versão mais recente da tela, porque a permissão pode demorar. */
+  async function pasteFromMenu() {
+    let text = '';
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      toast({ title: 'O navegador não liberou a colagem', description: 'Use Ctrl+V (⌘V no Mac) na grade.', tone: 'info' });
+      return;
+    }
+    // Área de transferência sem texto (uma imagem, por exemplo) não apaga a célula, como no Ctrl+V.
+    if (text) menuRuns.current?.paste(text);
+  }
+  /** "Restaurar padrão" do seletor de colunas (barra e menu do cabeçalho): colunas, ordem e larguras de fábrica. */
+  function restoreColumns() {
+    setHidden(DEFAULT_HIDDEN);
+    setOrder(DEFAULT_ORDER);
+    setWidths({});
+  }
+  /** "Colunas…" do menu do cabeçalho: abre o seletor da barra, rolando até ele quando a barra está fora da vista. */
+  function openColumnsPicker() {
+    const picker = columnsPicker.current;
+    if (!picker) return;
+    picker.open = true;
+    const summary = picker.querySelector('summary');
+    summary?.scrollIntoView({ block: 'nearest' });
+    summary?.focus({ preventScroll: true });
+  }
+  const columnsMenu = (): ContextMenuSpec => ({
+    items: [
+      { label: 'Colunas…', icon: Columns3, onSelect: openColumnsPicker },
+      { label: 'Restaurar padrão', icon: RotateCcw, onSelect: restoreColumns },
+    ],
+    withGeneral: true,
+  });
+  /** Cada item do menu da tarefa, pela função do botão ou do atalho. Roda na versão mais recente da tela
+   * (`menuRuns`): o botão direito pode ter acabado de selecionar a linha, e a ação vale para a seleção nova. */
+  function runTaskMenu(action: TaskMenuAction, id: string) {
+    const t = draft.tasks.find(task => task.id === id);
+    if (!t) return;
+    switch (action) {
+      case 'info':
+        return openInfo(id);
+      case 'copy':
+        return void copySelection();
+      case 'paste':
+        return void pasteFromMenu();
+      case 'insert':
+      case 'indent':
+      case 'outdent':
+      case 'link':
+      case 'unlink':
+      case 'remove':
+        return void structural(action);
+      case 'up':
+        return stepRows(-1);
+      case 'down':
+        return stepRows(1);
+      case 'pend': {
+        // A tarefa pode ter mudado entre o clique e a escolha: a mesma conferência do botão.
+        const block = pendingBlock(t);
+        return block ? setError(block) : setPending(pendingSource(t));
+      }
+      case 'carry':
+        return setCarrying(true);
+      case 'timeline':
+        return setTimeline(
+          selectedTasks.map(task => task.id),
+          !onTimeline,
+        );
+      case 'scroll':
+        return scrollToTask(id);
+      case 'unlock':
+        if (editor && !commit()) return;
+        return setLocked(false);
+    }
+  }
+  const menuRuns = useRef<{ task: typeof runTaskMenu; paste: typeof pasteText } | null>(null);
+  useEffect(() => {
+    menuRuns.current = { task: runTaskMenu, paste: pasteText };
+  });
+  /** O menu da tarefa da linha `r` (índice em `rows`). Fora da seleção, o botão direito seleciona só essa linha, na
+   * coluna `col` (regra 7); dentro de uma seleção de várias linhas, o menu vale para todas e diz quantas. Numa linha
+   * só, a célula dentro da seleção também a mantém: o "Copiar" leva as colunas marcadas, como o Ctrl+C. */
+  function taskMenu(r: number, col: number): ContextMenuSpec | null {
+    const t = rows[r];
+    if (!t || (editor && !commit())) return null;
+    const inRows = r >= bounds.r0 && r <= bounds.r1;
+    const many = inRows && bounds.r1 > bounds.r0;
+    if (!many && !(inRows && col >= bounds.c0 && col <= bounds.c1)) {
+      setSelected({ row: r, col });
+      setAnchor({ row: r, col });
+    }
+    const r0 = many ? bounds.r0 : r,
+      r1 = many ? Math.min(bounds.r1, rows.length - 1) : r;
+    const id = draft.tasks.indexOf(t) + 1;
+    const where = variant ? `do ${variant.title}` : `do cronograma de médio prazo, “${plan.name}” de ${monthName(plan.month)}`;
+    const lines = taskMenuLines({
+      count: r1 - r0 + 1,
+      canEdit,
+      filtering,
+      canMoveUp: !!stepTarget(rows, r0, r1, -1, folded),
+      canMoveDown: !!stepTarget(rows, r0, r1, 1, folded),
+      canPend: canPend && !pendingBlock(t),
+      canCarry,
+      // Com várias, o mesmo alternar do botão da barra: pela tarefa ativa.
+      onTimeline: many ? onTimeline : !!t.timeline,
+      ganttShown: presentation !== 'table',
+      canUnlock: locked && !readOnly && !plan.frozenAt,
+    });
+    return {
+      title: taskMenuTitle(r1 - r0 + 1, id, t.name),
+      items: lines.map(line => {
+        if (!line || 'type' in line) return line;
+        if (line.action === 'claudia')
+          return claudiaMenuItem(
+            line.label,
+            `Sobre a tarefa ${id} · ${t.name} ${where}: como ela está, o que depende dela e o que pode atrasar?`,
+          );
+        const { action, ...item } = line;
+        return { ...item, icon: TASK_MENU_ICONS[action], onSelect: () => menuRuns.current?.task(action, t.id) };
+      }),
+    };
+  }
+  /** Barra ou marco do Gantt: a linha 0 (resumo do plano) não tem ação e fica com o menu geral. */
+  const ganttTaskMenu = (id: string) => {
+    const r = rows.findIndex(t => t.id === id);
+    return r < 0 ? null : taskMenu(r, selected.col);
+  };
   // ——— Impressão (16/11/2026, modelo aprovado em A3) ———
   // As folhas saem do que está na tela: as linhas do Gantt (com a linha 0, filtro e grupos recolhidos),
   // os textos das células, a linha de base escolhida, "Caminho crítico" e "Nomes dos recursos".
@@ -2940,6 +3126,9 @@ export function Sheet({
   useEffect(() => {
     openPrintRef.current = openPrint;
   });
+  // "Gerar PDF" do menu geral nesta tela (22/12/2026, modelo "Menu do botão direito"): a mesma impressão em A3 do
+  // botão Imprimir e do Ctrl+P. No Gantt de legalização da aba 1.1 vale o mesmo, enquanto ele está na tela.
+  useScreenPrint({ label: 'Imprimir em A3', shortcut: 'Mod+P', run: () => openPrintRef.current() });
   useEffect(() => {
     // Imprimir pelo menu do navegador: as folhas entram antes do retrato da página.
     const before = () => {
@@ -3523,7 +3712,7 @@ export function Sheet({
                     <option value="all">{depth > 1 ? `Todos (nível ${depth})` : 'Todos'}</option>
                   </select>
                 </label>
-                <details className="relative" data-tour="medio-colunas">
+                <details ref={columnsPicker} className="relative" data-tour="medio-colunas">
                   <summary className={`${tool} cursor-pointer list-none`}>Colunas</summary>
                   <div className="absolute left-0 z-40 mt-1 grid w-56 gap-1.5 rounded-lg border border-slate-200 bg-white p-3 text-xs shadow-xl">
                     {columns
@@ -3539,14 +3728,7 @@ export function Sheet({
                           {c.label}
                         </label>
                       ))}
-                    <button
-                      className="button-ghost mt-1"
-                      onClick={() => {
-                        setHidden(DEFAULT_HIDDEN);
-                        setOrder(DEFAULT_ORDER);
-                        setWidths({});
-                      }}
-                    >
+                    <button className="button-ghost mt-1" onClick={restoreColumns}>
                       Restaurar padrão
                     </button>
                   </div>
@@ -3904,22 +4086,14 @@ export function Sheet({
                 onCopy={e => {
                   if (editor) return;
                   e.preventDefault();
-                  const text = encodeGrid(
-                    rows.slice(bounds.r0, bounds.r1 + 1).map(t => visibleCols.slice(bounds.c0, bounds.c1 + 1).map(c => raw(t, c.key))),
-                  );
-                  e.clipboardData.setData('text/plain', text);
+                  e.clipboardData.setData('text/plain', selectionText());
                 }}
                 onPaste={e => {
                   if (editor) return;
                   e.preventDefault();
                   // Área de transferência sem texto (uma imagem, por exemplo) não apaga a célula.
                   const text = e.clipboardData.getData('text/plain');
-                  if (!text) return;
-                  try {
-                    pasteGrid(decodeGrid(text));
-                  } catch (err) {
-                    setError((err as Error).message);
-                  }
+                  if (text) pasteText(text);
                 }}
               >
                 {presentation !== 'chart' && (
@@ -3936,6 +4110,12 @@ export function Sheet({
                     aria-label="Tabela do cronograma"
                     data-tour="medio-tabela"
                     tabIndex={-1}
+                    // Cabeçalho e espaço vazio da grade: "Colunas…" e "Restaurar padrão" por cima do menu geral. As
+                    // linhas tratam o próprio botão direito; a linha 0 (resumo do plano) fica com o menu geral.
+                    onContextMenu={e => {
+                      if (e.target instanceof Element && e.target.closest('tbody')) return;
+                      contextMenu.open(e, columnsMenu);
+                    }}
                   >
                     <table
                       ref={gridRef}
@@ -4192,6 +4372,14 @@ export function Sheet({
                                     // grade bloqueada abrem as Informações da tarefa, como o duplo clique do Project.
                                     onDoubleClick={() => (editable(t, col.key) ? begin(t, col.key) : openInfo(t.id, INFO_TAB[col.key]))}
                                     onKeyDown={e => keyDown(e, t, r, c)}
+                                    // Menu da tarefa em qualquer célula; a célula em edição fica com o Recortar, Copiar e
+                                    // Colar do campo (regra 4). A tecla de menu e o Shift+F10 na célula chegam aqui também.
+                                    onContextMenu={e =>
+                                      contextMenu.open(e, () => (editing ? { items: [] } : taskMenu(r, c)), {
+                                        fields: 'clipboard',
+                                        selection: 'menu',
+                                      })
+                                    }
                                   >
                                     {editing ? (
                                       col.key === 'team' ? (
@@ -4454,6 +4642,7 @@ export function Sheet({
                     onProgressTask={progressTask}
                     onLinkTasks={linkTasks}
                     onOpenTask={id => openInfo(id)}
+                    onTaskMenu={(e, id) => contextMenu.open(e, () => ganttTaskMenu(id))}
                     className="min-w-0 flex-1"
                   />
                 )}

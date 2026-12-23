@@ -311,4 +311,85 @@ Cada pessoa recebe o seu próprio e-mail; quando o aviso vai a várias pessoas, 
 3. Confira se o aviso era para você (a lista acima diz quem recebe cada um) e se está olhando a caixa do e-mail com que entra no sistema: é para ele que o aviso vai.
 4. Persistindo, avise o administrador do Obra 360: cada e-mail fica registrado com a situação (na fila, enviado, falhou) e o motivo da falha.`,
   },
+  {
+    id: 'geral-menu-botao-direito',
+    title: 'Menu do botão direito',
+    summary: 'O que o botão direito abre em cada tela (menu geral e menus de 1.1, 1.2, 1.3 e 1.4) e como voltar ao menu do navegador.',
+    keywords: [
+      'botão direito',
+      'clique direito',
+      'clicar com o botão direito',
+      'menu do botão direito',
+      'menu de contexto',
+      'menu do navegador',
+      'shift + botão direito',
+      'tecla de menu',
+      'shift+f10',
+      'copiar o link',
+      'abrir em nova aba',
+      'gerar pdf desta aba',
+    ],
+    screen: 'geral',
+    body: `## Menu do botão direito
+
+Desde 22/12/2026, em toda tela do Obra 360 no computador, o botão direito do mouse abre o menu do sistema no lugar do menu do navegador. No celular e no tablet nada muda.
+
+- **Em cima de um item** (tarefa do médio prazo, bloco da Linha de Balanço, linha da semana do curto prazo, card do Quadro de Restrições), abre o menu daquele item, com o nome dele em cima.
+- **Num espaço vazio**, abre o menu geral da tela.
+- Cada item do menu faz o mesmo que o botão ou o atalho da tela, com a mesma confirmação e a mesma permissão. Nenhum botão saiu das barras: o menu é um atalho.
+- O que a pessoa não pode fazer não aparece: quem só consulta, com o cadeado fechado ou na semana encerrada não vê os itens que editam.
+- Ao lado de cada item aparece o atalho de teclado que já existia (no Mac, ⌘ no lugar de Ctrl).
+- **Botão direito fora da seleção** seleciona só aquele item. **Dentro de uma seleção de vários**, o menu vale para todos e diz quantos ("Excluir 3 tarefas").
+- **Teclado:** a tecla de menu ou Shift+F10 abrem o menu no item com foco; setas andam entre os itens, Enter escolhe e Esc fecha. O menu também fecha com um clique fora, ao rolar a roda ou ao trocar de janela.
+
+## Quando vale o menu do navegador
+
+- Em campos de texto, em texto selecionado, em links e em fotos.
+- **Shift + botão direito** abre o menu do navegador em qualquer ponto (por exemplo, para o corretor ortográfico).
+- Nas planilhas do médio e do curto prazo, o campo da linha abre o menu da linha com Recortar, Copiar e Colar no topo. Na primeira vez que se usa o Colar do menu, o navegador pede permissão para ler a área de transferência; o Ctrl+V continua sem pedir.
+
+## Menu geral (espaço vazio de qualquer tela)
+
+Voltar, Atualizar a tela, Copiar o link desta tela, Abrir em nova aba, o PDF da tela, Modo reunião, Perguntar à Claudia sobre esta tela e Como usar esta tela.
+- O PDF é o próprio da aba onde existe: "Imprimir em A3" no médio prazo e na Linha de Balanço, "PDF do planejamento" ou "PDF do fechamento" no curto prazo, "Gerar PDF do dashboard" no Dashboard da obra e no Dashboard geral. Nas outras telas é a impressão do navegador.
+- "Perguntar à Claudia" abre a Claudia com a pergunta já escrita, sem enviar: a pessoa revisa e envia. Só aparece para quem tem a Claudia na tela.
+- "Como usar esta tela" abre o tour guiado, onde a tela tem um.
+
+## 1.2 Cronograma de médio prazo
+
+- Botão direito numa linha da tabela, numa barra ou num marco do Gantt abre o menu da tarefa ("Id · Nome"): Informações da tarefa, Copiar, Colar, Inserir tarefa abaixo, Recuar, Diminuir recuo, Subir e Descer linha, Vincular, Desvincular, Criar pendência, Levar para o curto prazo, Adicionar à (ou Remover da) Linha do Tempo, Rolar até a tarefa, Perguntar à Claudia e Excluir tarefa.
+- Com uma tarefa só, "Vincular" aparece apagado: é preciso marcar 2 ou mais.
+- Com várias linhas marcadas: Copiar, Colar, Recuar, Diminuir recuo, Subir e Descer, Vincular em sequência, Desvincular, Linha do Tempo e "Excluir N tarefas".
+- Com o cadeado fechado: Informações, Copiar, Rolar até a tarefa, Perguntar à Claudia e, no fim, "Liberar edição". Quem só consulta não vê o "Liberar edição".
+- Com a célula em edição, o botão direito traz Recortar, Copiar e Colar do campo.
+- No cabeçalho das colunas ou no espaço vazio da tabela: "Colunas…" e "Restaurar padrão", com o menu geral embaixo.
+- Na Linha do Tempo: "Rolar até a tarefa" e "Remover da Linha do Tempo".
+
+## 1.1 Cronograma de longo prazo (Linha de Balanço)
+
+- Botão direito num bloco, num marco ou no tracejado da linha de base seleciona o bloco e abre o menu dele: Informações da tarefa, Predecessoras e Lançar medição do bloco (a janela já abre na aba certa), Editar o pacote, Marcar ou Desmarcar o bloco, Criar pendência, Perguntar à Claudia e Excluir bloco (ou Excluir marco).
+- Na visão Tabela, o botão direito na linha abre o mesmo menu.
+- Com as datas travadas (cadeado), saem Editar o pacote e Excluir, e aparece "Liberar datas" no fim. Quem só consulta vê só o que abre.
+- Com dois ou mais blocos marcados, o botão direito num deles oferece "Excluir N blocos" (os já medidos ficam de fora) e "Desmarcar".
+- Num ponto vazio do gráfico, o menu mostra o local e o dia, com Nova tarefa aqui, Lançar fluxo, Ir para hoje, Aproximar e Afastar, e o menu geral embaixo.
+- Custos, Medições e Curva S ficam com o menu geral.
+
+## 1.3 Cronograma de curto prazo
+
+- Botão direito numa linha da semana abre as ações dela, com a atividade e a empresa em cima: Apontar Sim, Apontar Não e escolher a causa (a lista de causas já abre), Limpar o apontamento, Levar para a semana seguinte, Gerar restrição, Inserir linha acima, Subir e Descer uma posição, Marcar ou Desmarcar a linha, Perguntar à Claudia e Excluir linha.
+- Quem só consulta não vê nada que edita. Na semana encerrada (para quem não é administrador) saem inserir, mover e excluir; apontar e levar continuam.
+- Com várias linhas marcadas, o botão direito numa delas vale para todas: Apontar Sim nas N, Apontar Não nas N (a causa se escolhe na barra e se grava em "Aplicar"), Desmarcar e Excluir N linhas.
+- No painel "NCs da FVS", o botão direito numa NC leva a NC para a semana ou marca a NC.
+
+## 1.4 Quadro de Restrições
+
+- Botão direito num card abre o menu do card: Abrir o card, Mover para (as cinco colunas; Pausado e Cancelado pedem motivo, e concluir com item de checklist aberto pede confirmação), Trocar o responsável (abre o card já no campo Responsável), Etiqueta (MAT, EQP, MO, SST ou Método), Copiar o link do card, Perguntar à Claudia sobre esta pendência e Excluir card.
+- "Excluir card" só aparece para quem criou o card ou para o administrador.
+- No espaço vazio ou no cabeçalho de uma coluna: Nova pendência (só em A fazer), Limpar filtros (quando há filtro ligado) e o menu geral.
+- Com o card aberto (descrição, checklist e conversa) vale o menu do navegador.
+
+## Nas outras telas
+
+Por enquanto as demais abas têm só o menu geral. O menu do item chega a elas uma a uma.`,
+  },
 ];

@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ClipboardList, RefreshCw, X } from 'lucide-react';
+import { ArrowRight, ClipboardList, RefreshCw, SquareCheck, X } from 'lucide-react';
 import { formatCnpj, type ContractorVia } from '@/domain/hub-contractors';
 import {
   filterNcs,
@@ -25,6 +25,7 @@ import {
   type NcScheduleTone,
 } from '@/domain/fvs-ncs';
 import type { FvsNcsState } from '@/modules/curto-prazo/use-fvs-ncs';
+import { useContextMenu, type ContextMenuSpec } from '@/modules/layout/context-menu';
 
 /** O painel "NCs da FVS" da planilha do curto prazo (09/12/2026, etapa 1 da proposta ao Thiago e ao Wissner).
  *
@@ -89,6 +90,7 @@ export function FvsNcsPanel({
   const startDate = start.week === week ? start.date : '';
   const setStartDate = (date: string) => setStart({ week, date });
   const [saving, setSaving] = useState(false);
+  const menu = useContextMenu();
 
   const response = state.response;
   const openNcs = useMemo(() => (response?.available ? response.open : []), [response]);
@@ -145,9 +147,12 @@ export function FvsNcsPanel({
     if (teams.length === 1) return teams[0].id;
     return teamChoice[group.key] || null;
   };
-  const create = async () => {
-    if (!chosenTakable.length || createHint || saving) return;
-    const drafts = chosenTakable.map(item =>
+  /** Sem `items`, as marcadas que se podem levar, como o botão do rodapé; com `items`, só essas (o menu do botão
+   * direito numa NC não marcada), e a marcação das outras fica como está. */
+  const create = async (items?: FvsNcItem[]) => {
+    const list = items ?? chosenTakable;
+    if (!list.length || createHint || saving) return;
+    const drafts = list.map(item =>
       ncCommitmentDraft(item, groupOf.get(item.id)!, {
         weekStart: week,
         startDate: startDate || undefined,
@@ -156,10 +161,44 @@ export function FvsNcsPanel({
     );
     setSaving(true);
     try {
-      if (await onCreate(drafts)) setSelected(new Set());
+      if (await onCreate(drafts))
+        setSelected(current => (items ? new Set([...current].filter(id => !items.some(item => item.id === id))) : new Set()));
     } finally {
       setSaving(false);
     }
+  };
+
+  /** Menu do botão direito no card da NC (22/12/2026, modelo "Menu do botão direito", aprovado): "Levar para a semana
+   * N" e marcar ou desmarcar, com as travas da caixa de marcar e do botão (`takable`, `createHint`); NC que não se leva
+   * não tem item, e vale o menu geral. Numa NC marcada, com outras marcadas, "Levar" é o do rodapé (regra 7). */
+  const ncMenu = (item: FvsNcItem, group: FvsNcGroup): ContextMenuSpec => {
+    const can = takable(item, group) && !createHint;
+    const marked = selected.has(item.id);
+    const target = `semana ${weekNumber(week)}`;
+    if (marked && chosen.length > 1) {
+      // As mesmas travas do botão do rodapé: alguma marcada que se leva e a semana aberta para quem clica.
+      const takeMarked = total > 0 && !createHint;
+      return {
+        title: `${chosen.length} NCs marcadas`,
+        items: [
+          takeMarked && { label: `Levar ${total} para a ${target}`, icon: ArrowRight, disabled: saving, onSelect: () => void create() },
+          { type: 'separator' },
+          can && { label: 'Desmarcar a NC', icon: X, onSelect: () => toggle(item.id, false) },
+        ],
+      };
+    }
+    return {
+      title: `NC ${item.numero ?? '—'}`,
+      items: [
+        can && { label: `Levar para a ${target}`, icon: ArrowRight, disabled: saving, onSelect: () => void create([item]) },
+        { type: 'separator' },
+        can && {
+          label: marked ? 'Desmarcar a NC' : 'Marcar a NC',
+          icon: marked ? X : SquareCheck,
+          onSelect: () => toggle(item.id, !marked),
+        },
+      ],
+    };
   };
 
   const subtitle = state.loading
@@ -368,7 +407,11 @@ export function FvsNcsPanel({
                     const can = takable(item, group) && !createHint;
                     const overdue = ncOverdue(item, today);
                     return (
-                      <li key={item.id} className="flex items-start gap-2 px-3 py-2 text-xs">
+                      <li
+                        key={item.id}
+                        className="flex items-start gap-2 px-3 py-2 text-xs"
+                        onContextMenu={event => menu.open(event, () => ncMenu(item, group))}
+                      >
                         <input
                           type="checkbox"
                           className="accent-primary mt-0.5"
@@ -443,7 +486,7 @@ export function FvsNcsPanel({
             className="button ml-auto px-3 py-1.5 text-xs"
             disabled={!total || !!createHint || saving}
             title={createHint || undefined}
-            onClick={create}
+            onClick={() => void create()}
           >
             {saving ? 'Gravando…' : `Levar ${total || ''}${total ? ' ' : ''}para a semana ${weekNumber(week)}`}
           </button>

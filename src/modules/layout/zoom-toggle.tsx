@@ -1,30 +1,15 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { Presentation } from 'lucide-react';
+import { meetingModeOn, meetingModeOnServer, subscribeMeetingMode, toggleMeetingMode } from './meeting-mode';
 
-const KEY = 'obra360-zoom';
-
-/** Modo reunião: o sistema inteiro cresce um degrau, para ler no projetor da sala. É só o tamanho
- * da fonte raiz; todo espaçamento em `rem` acompanha. A escolha fica no navegador da pessoa. */
+/** Modo reunião: o sistema inteiro cresce um degrau, para ler no projetor da sala. O estado mora em
+ * `meeting-mode.ts` desde 22/12/2026, porque o menu do botão direito também liga e desliga o modo. */
 export function ZoomToggle({ variant = 'full' }: { variant?: 'full' | 'icon' }) {
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    try {
-      if (localStorage.getItem(KEY) === 'reuniao') {
-        setOn(true);
-        document.documentElement.dataset.zoom = 'reuniao';
-      }
-    } catch {}
-  }, []);
-  const toggle = () => {
-    const next = !on;
-    setOn(next);
-    if (next) document.documentElement.dataset.zoom = 'reuniao';
-    else delete document.documentElement.dataset.zoom;
-    try {
-      localStorage.setItem(KEY, next ? 'reuniao' : 'normal');
-    } catch {}
-  };
+  const on = useSyncExternalStore(subscribeMeetingMode, meetingModeOn, meetingModeOnServer);
+  // A primeira leitura já aplica a escolha guardada na página (antes vinha de um efeito deste botão).
+  useEffect(() => void meetingModeOn(), []);
+  const toggle = toggleMeetingMode;
   if (variant === 'icon')
     return (
       <button

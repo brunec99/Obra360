@@ -55,6 +55,8 @@ export function FillHandle({
   if (disabled) return null;
 
   const start = (event: ReactPointerEvent<HTMLSpanElement>) => {
+    // Só o botão principal arrasta: o botão direito abre o menu da linha (22/12/2026, modelo "Menu do botão direito").
+    if (event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
     const handle = event.currentTarget;

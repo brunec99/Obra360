@@ -23,6 +23,7 @@ import { useToast } from '@/modules/layout/toast';
 import { usePlanning } from '@/modules/planejamento/planning-provider';
 import { Callout } from '@/modules/planejamento/ui';
 import { AGENT } from './agent-identity';
+import { registerClaudiaDraftTarget } from './claudia-draft';
 import {
   appliedTitle,
   grow,
@@ -320,6 +321,22 @@ export function ClaudiaProvider({ userId, enabled = true, children }: { userId?:
     [ensureStatus],
   );
   const newTopic = useCallback(() => openTopic(null), [openTopic]);
+
+  // Pergunta pronta do menu do botão direito (22/12/2026, regra 12): abre a conversa à vista com o texto no
+  // campo e o foco nele; a pessoa revisa e envia. Fora de uma obra a aba "Obra" não existe, então a conversa
+  // já é o que aparece.
+  useEffect(() => {
+    if (!active) return;
+    return registerClaudiaDraftTarget({
+      shortcut: 'Mod+J',
+      open: text => {
+        open();
+        setListing(false);
+        setTab('conversa');
+        setQuestion(text);
+      },
+    });
+  }, [active, open]);
 
   // Atalho Ctrl+J / ⌘J. Com Shift ou Alt fica de fora: Ctrl+Shift+J é o console do navegador.
   useEffect(() => {

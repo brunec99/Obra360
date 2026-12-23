@@ -129,6 +129,7 @@ export function LobTable({
   onOpen,
   marked,
   onMark,
+  onContextMenu,
 }: {
   /** `calendar` = dias úteis da obra, para o término, o previsto e a situação. */
   data: Pick<LobData, 'locals' | 'services' | 'activities' | 'calendar'>;
@@ -148,6 +149,9 @@ export function LobTable({
    * marcar, e a do cabeçalho marca ou desmarca todas as linhas à vista (as dos filtros). */
   marked?: ReadonlySet<string>;
   onMark?: (ids: string[], on: boolean) => void;
+  /** Botão direito na linha (22/12/2026, modelo "Menu do botão direito"): o mesmo menu do bloco no gráfico. Quem
+   * recebe chama o `open` do menu com o evento e seleciona a linha só se o menu abrir. */
+  onContextMenu?: (event: MouseEvent<HTMLTableRowElement>, id: string) => void;
 }) {
   const [sort, setSort] = useState<{ key: SortKey; direction: Direction }>({ key: 'local', direction: 'asc' });
   const { locals, services, activities, calendar } = data;
@@ -274,6 +278,7 @@ export function LobTable({
               <tr
                 key={a.id}
                 onClick={() => select(a.id)}
+                onContextMenu={onContextMenu ? e => onContextMenu(e, a.id) : undefined}
                 data-selected={selected || undefined}
                 className={`cursor-pointer ${selected ? 'bg-primary-soft hover:bg-primary-soft' : ''}`}
               >

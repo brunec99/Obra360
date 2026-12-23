@@ -22,8 +22,10 @@ import { formatDate } from '@/shared/format';
 import { errorText, type PendingExecute, type PendingView } from './api';
 import { MentionInput, MentionText } from './mention-input';
 import { Avatar, Modal, OriginChip, ProgressBar, SignalChip, TagPicker } from './parts';
+import { deleteCardConfirmation } from './pending-menu';
 import {
   applyItemDone,
+  applyTag,
   canDeleteCard,
   dueDateEditable,
   extractMentions,
@@ -303,6 +305,10 @@ function CommitFieldAuto({
   );
 }
 
+/** Campo que recebe o foco quando o card abre (22/12/2026, modelo "Menu do botão direito"): "Trocar o
+ * responsável" do menu do card abre direto no campo "Responsável". Sem ele, vale o foco do `<dialog>`. */
+export type CardDialogFocus = 'responsible';
+
 /** O card aberto (modelo aprovado): à esquerda a coluna, a origem, os fatos do prazo e as checklists; à
  * direita a conversa com menções. Cada campo grava ao sair; os erros aparecem aqui dentro, porque o
  * diálogo cobre os avisos da página. */
@@ -315,6 +321,7 @@ export function PendingCardDialog({
   onMove,
   onDelete,
   onClose,
+  initialFocus,
 }: {
   card: PendingCard;
   data: PendingView;
@@ -326,6 +333,7 @@ export function PendingCardDialog({
   /** Exclui o card (já confirmado). Lança o erro do servidor. */
   onDelete: () => Promise<void>;
   onClose: () => void;
+  initialFocus?: CardDialogFocus;
 }) {
   const confirm = useConfirm();
   const [error, setError] = useState('');
@@ -333,6 +341,14 @@ export function PendingCardDialog({
   const [sending, setSending] = useState(false);
   const [chatError, setChatError] = useState('');
   const thread = useRef<HTMLDivElement>(null);
+  const responsibleField = useRef<HTMLSelectElement>(null);
+
+  // Aberto pelo "Trocar o responsável" do menu do botão direito (22/12/2026): o foco vai para o campo depois
+  // de o `<dialog>` abrir (o efeito do `Modal`, filho deste, roda antes e põe o foco no primeiro campo). A
+  // troca segue pelo `reassign`, com a mesma confirmação.
+  useEffect(() => {
+    if (initialFocus === 'responsible') responsibleField.current?.focus();
+  }, [initialFocus]);
 
   const checklists = data.checklists.filter(c => c.cardId === card.id).sort(byOrder);
   const messages = messagesOf(data.messages, card.id);
@@ -398,12 +414,8 @@ export function PendingCardDialog({
     }
   };
   const remove = async () => {
-    const ok = await confirm({
-      title: 'Excluir este card?',
-      description: `“${card.title}” sai do quadro com a conversa e as checklists. Não dá para desfazer.`,
-      confirmLabel: 'Excluir card',
-      tone: 'danger',
-    });
+    // A mesma pergunta do "Excluir card" do menu do botão direito (22/12/2026).
+    const ok = await confirm(deleteCardConfirmation(card.title));
     if (!ok) return;
     setError('');
     try {
@@ -480,12 +492,7 @@ export function PendingCardDialog({
               <span className="text-xs font-semibold text-slate-600">Etiqueta</span>
               <TagPicker
                 value={card.tag}
-                onChange={tag =>
-                  void run({ type: 'update_card', cardId: card.id, tag }, view => ({
-                    ...view,
-                    cards: view.cards.map(c => (c.id === card.id ? { ...c, tag } : c)),
-                  }))
-                }
+                onChange={tag => void run({ type: 'update_card', cardId: card.id, tag }, view => applyTag(view, card.id, tag))}
               />
               {!card.tag && <span className="text-xs text-amber-800">Card criado antes da etiqueta: escolha uma.</span>}
             </div>
@@ -533,6 +540,7 @@ export function PendingCardDialog({
               <Fact label="Começar até">{formatDate(startBy(card))}</Fact>
               <Fact label="Responsável">
                 <select
+                  ref={responsibleField}
                   className={FACT_INPUT}
                   aria-label="Responsável"
                   value={card.responsibleId}

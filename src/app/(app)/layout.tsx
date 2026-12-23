@@ -12,6 +12,7 @@ import { ToastProvider } from '@/modules/layout/toast';
 import { ConfirmProvider } from '@/modules/layout/confirm';
 import { ZoomToggle } from '@/modules/layout/zoom-toggle';
 import { ConnectionBanner } from '@/modules/layout/connection-banner';
+import { ContextMenuProvider } from '@/modules/layout/context-menu';
 import { TourProvider } from '@/modules/tour/tour-provider';
 import { TourOverlay } from '@/modules/tour/tour-overlay';
 import { HelpButton } from '@/modules/tour/help-button';
@@ -164,7 +165,10 @@ export default async function AppLayout({ children }: Readonly<{ children: React
       <ToastProvider>
         <ConfirmProvider>
           <PlanningProvider developer={developer} modules={modules}>
-            {claudiaGeral && profile ? <ClaudiaProvider userId={profile.id}>{shell}</ClaudiaProvider> : shell}
+            {/* 22/12/2026: menu do botão direito em toda tela logada (modelo "Menu do botão direito"). */}
+            <ContextMenuProvider>
+              {claudiaGeral && profile ? <ClaudiaProvider userId={profile.id}>{shell}</ClaudiaProvider> : shell}
+            </ContextMenuProvider>
           </PlanningProvider>
         </ConfirmProvider>
       </ToastProvider>

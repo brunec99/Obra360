@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 import { FileDown, RefreshCw } from 'lucide-react';
 import { TabHeader } from '@/modules/layout/tab-header';
+import { useScreenPrint } from '@/modules/layout/context-menu';
 import { LoadState, Missing } from '@/modules/planejamento/ui';
 import { TourMark } from '@/modules/planejamento/wagon-actions';
 import { FilterPicker } from '@/modules/curto-prazo/closing-filter';
@@ -448,6 +449,17 @@ export function DashboardOverview({
     modules: modulesChosen,
   });
   const supply = useSupplyPanel(workId);
+  // Menu do botão direito (22/12/2026): "Gerar PDF do dashboard" no lugar da impressão do navegador, com o
+  // mesmo recorte do botão. Antes dos retornos abaixo, porque é gancho; sem dados, vale a impressão comum.
+  const printFilters = dash.status === 'ready' ? dash.filters : null;
+  useScreenPrint(
+    printFilters
+      ? {
+          label: 'Gerar PDF do dashboard',
+          run: () => window.open(printDashboardPath(workId, printFilters), '_blank', 'noopener'),
+        }
+      : null,
+  );
 
   if (dash.status === 'loading') return <LoadState />;
   if (dash.status === 'error') return <LoadState error />;

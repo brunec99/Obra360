@@ -41,6 +41,21 @@ export interface AppVersion {
  * (30/11/2026, log do `ssh atr-publicar obra360 ver`) foram numeradas depois, quando a regra nasceu. */
 export const APP_VERSIONS: readonly AppVersion[] = [
   {
+    version: '2.3.1',
+    date: '2026-12-22',
+    level: 'feature',
+    title: 'Menu do botão direito: o clique direito abre os comandos do Obra 360 em toda tela',
+    changes: [
+      'No computador, o botão direito abre o menu do sistema no lugar do menu do navegador. Em cima de um item abre os comandos dele; num espaço vazio, o menu geral: Voltar, Atualizar, Copiar o link, Abrir em nova aba, PDF da tela, Modo reunião, Perguntar à Claudia e Como usar.',
+      'Médio prazo (1.2): na linha, na barra e no marco do Gantt, os comandos da tarefa com o atalho de cada um (Informações, Copiar, Colar, Inserir, Recuar, Vincular, Criar pendência, Levar para o curto prazo, Excluir…). Com várias linhas marcadas, o menu vale para todas.',
+      'Linha de Balanço (1.1): no bloco, Informações, Predecessoras, Lançar medição, Editar o pacote, Marcar, Criar pendência e Excluir; num ponto vazio, Nova tarefa aqui com o local e o dia.',
+      'Curto prazo (1.3): na linha da semana, Apontar Sim ou Não, Limpar, Levar para a semana seguinte, Inserir, Subir e Descer, Marcar e Excluir; com várias marcadas, Apontar nas N.',
+      'Quadro de Restrições (1.4): no card, Abrir, Mover para, Trocar o responsável, Etiqueta, Copiar o link do card e Excluir; na coluna, Nova pendência.',
+      'Só aparece o que a pessoa pode fazer: quem só consulta, o cadeado fechado e a semana encerrada tiram os itens que editam. Nenhum botão saiu das barras.',
+      'Campos de texto, texto selecionado, links e fotos continuam com o menu do navegador, e Shift + botão direito o abre em qualquer ponto. No celular nada muda.',
+    ],
+  },
+  {
     version: '2.2.1',
     date: '2026-12-22',
     level: 'feature',
@@ -53,6 +68,7 @@ export const APP_VERSIONS: readonly AppVersion[] = [
       'A barra de seleção em lote leva obras, classes e avisos. O “Cadastrar usuário” pede o papel e ao menos uma classe.',
       'Ninguém ganha nem perde acesso na troca: quem já batia com uma classe saiu com ela; os demais ficam com o “acesso anterior” até o administrador aplicar a classe sugerida na própria grade.',
     ],
+    commit: '55399578b06d',
   },
   {
     version: '2.1.5',

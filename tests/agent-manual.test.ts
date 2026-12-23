@@ -98,7 +98,8 @@ test('toda tela do sistema tem ao menos uma seção do manual, e o índice lista
   // 23500 para 24000 em 16/12/2026: as seções de desfazer e refazer e de marcos e tipos de ligação da Linha de Balanço.
   // 24000 para 24500 em 19/12/2026: a tela do Controle de custos (2.1), no grupo novo 2 · Custo do menu.
   // 24500 para 25000 em 19/12/2026 (V1.40.1): a seção da visão "Por linha do orçamento" do Controle de custos.
-  assert.ok(index.length <= 25000, `índice grande demais: ${index.length} caracteres`);
+  // 25000 para 25500 em 22/12/2026: a seção do menu do botão direito (V2.3.1), junto com as classes de usuário.
+  assert.ok(index.length <= 25500, `índice grande demais: ${index.length} caracteres`);
 });
 
 test('busca pelo id exato e pelo id dentro da frase devolve só aquela seção', () => {

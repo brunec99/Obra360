@@ -122,6 +122,9 @@ export interface GanttChartProps {
   onLinkTasks?: (fromId: string, toId: string) => void;
   /** Clique duplo (ou Shift+F2 na barra em foco, o atalho do Project): "Informações da tarefa". */
   onOpenTask?: (id: string) => void;
+  /** Botão direito na barra ou no marco (22/12/2026, modelo "Menu do botão direito"): o menu da tarefa, o mesmo da
+   * linha da grade. A tecla de menu e o Shift+F10 na barra em foco chegam aqui do mesmo jeito. */
+  onTaskMenu?: (event: MouseEvent<HTMLElement>, id: string) => void;
   scrollRef: RefObject<HTMLDivElement | null>;
   onScroll: (event: UIEvent<HTMLDivElement>) => void;
   className?: string;
@@ -1098,6 +1101,7 @@ export function GanttChart({
   onProgressTask,
   onLinkTasks,
   onOpenTask,
+  onTaskMenu,
   scrollRef,
   onScroll,
   className = '',
@@ -1437,6 +1441,7 @@ export function GanttChart({
               }
             : undefined,
           onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => onBarKey(event, index),
+          onContextMenu: onTaskMenu ? (event: MouseEvent<HTMLButtonElement>) => onTaskMenu(event, row.id) : undefined,
           onPointerDown: dragBody ? (event: PointerEvent<HTMLButtonElement>) => beginDrag(event, row.id, 'move') : undefined,
         };
         // Alças: a ponta direita estica e o triângulo sob a barra puxa o avanço. Aparecem ao passar
@@ -1671,6 +1676,7 @@ export function GanttChart({
       focusable,
       onSelect,
       onOpenTask,
+      onTaskMenu,
       onBarKey,
       beginDrag,
       x,

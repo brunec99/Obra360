@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { ChartColumn, FileDown, RefreshCw } from 'lucide-react';
 import { HelpNote } from '@/modules/layout/help-note';
+import { useScreenPrint } from '@/modules/layout/context-menu';
 import { LoadState } from '@/modules/planejamento/ui';
 import { FilterPicker } from '@/modules/curto-prazo/closing-filter';
 import { formatDate, workPath } from '@/shared/format';
@@ -339,6 +340,8 @@ function Ready({
       '_blank',
       'noopener',
     );
+  // Menu do botão direito (22/12/2026): "Gerar PDF do dashboard" no lugar da impressão do navegador.
+  useScreenPrint({ label: 'Gerar PDF do dashboard', run: generate });
   // A aba 0 abre no mesmo período e com o mesmo recorte de empreiteiro.
   const workQuery = new URLSearchParams([
     ...periodSearchEntries(selectionOf(period)),

@@ -349,6 +349,12 @@ export function applyMove(cards: readonly PendingCard[], cardId: string, target:
   });
 }
 
+/** Troca a etiqueta antes de o servidor responder: o seletor do card aberto e, desde 22/12/2026, a "Etiqueta"
+ * do menu do botão direito (modelo "Menu do botão direito"), que gravam pelo mesmo comando. */
+export function applyTag<T extends Pick<PendingData, 'cards'>>(data: T, cardId: string, tag: PendingTag): T {
+  return { ...data, cards: data.cards.map(card => (card.id === cardId ? { ...card, tag } : card)) };
+}
+
 /** Marca ou desmarca um item antes de o servidor responder. */
 export function applyItemDone(data: PendingData, itemId: string, done: boolean): PendingData {
   return { ...data, items: data.items.map(item => (item.id === itemId ? { ...item, done } : item)) };

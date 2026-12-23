@@ -13,8 +13,10 @@ import {
   type FocusEvent,
   type FormEvent,
   type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
+import { flushSync } from 'react-dom';
 import type { Command, FulfillmentItem } from '@/application/use-cases/commands';
 import { selectWorkPlanning, type Planning } from '@/application/use-cases/get-planning';
 import { NON_FULFILLMENT_CAUSES, type Activity, type User, type Wagon, type WeeklyCommitment } from '@/domain/entities';
@@ -28,10 +30,20 @@ import { TabHeader } from '@/modules/layout/tab-header';
 import { HelpNote } from '@/modules/layout/help-note';
 import { useToast } from '@/modules/layout/toast';
 import { useConfirm } from '@/modules/layout/confirm';
+import { claudiaMenuItem, useContextMenu, useScreenPrint } from '@/modules/layout/context-menu';
 import { formatDate, wagonLabel, workPath } from '@/shared/format';
 import { ColumnFilter, PillCombo, PillSelect } from '@/modules/curto-prazo/sheet-controls';
 import { FillHandle, type FillColumn } from '@/modules/curto-prazo/fill-handle';
-import { BulkBar, bulkFulfillmentItems, type BulkChoice } from '@/modules/curto-prazo/bulk-bar';
+import { BulkBar, bulkFulfillmentItems, type BulkBarHandle, type BulkChoice } from '@/modules/curto-prazo/bulk-bar';
+import {
+  PRINT_LABELS,
+  printKindOf,
+  rowClaudiaQuestion,
+  rowMenu,
+  rowMenuScope,
+  selectionMenu,
+  type RowMenuState,
+} from '@/modules/curto-prazo/row-menu';
 import { handleRowKey } from '@/modules/curto-prazo/row-navigation';
 import {
   deletionLabel,
@@ -170,6 +182,8 @@ const ACTIONS_STICKY =
   'sticky right-0 z-[11] shadow-[inset_1px_0_0_rgb(226_232_240),inset_0_1px_0_rgb(241_245_249),-6px_0_6px_-6px_rgb(15_23_42/0.18)]';
 /** Tipo do arrasto de linha: só o que sai da alça da planilha vira mover; texto arrastado não. */
 const ROW_DRAG = 'application/x-obra360-linha';
+/** "Apontar Sim nas N" do menu do botão direito (22/12/2026): a escolha da barra com Status Sim e o resto mantido. */
+const BULK_YES: BulkChoice = { status: 'Sim', cause: '', justification: { mode: 'keep' } };
 
 export function CommitmentsOverview({ workId }: { workId: string }) {
   const context = usePlanning();
@@ -213,6 +227,8 @@ type RowActions = {
   dragOver: (row: WeeklyCommitment, event: DragEvent<HTMLElement>) => unknown;
   drop: (row: WeeklyCommitment, event: DragEvent<HTMLElement>) => unknown;
   dragEnd: () => unknown;
+  /** Botão direito na linha (22/12/2026, modelo "Menu do botão direito"): abre o menu da linha ou o das marcadas. */
+  contextMenu: (row: WeeklyCommitment, event: ReactMouseEvent<HTMLElement>) => unknown;
 };
 
 /** Versão estável das ações: o objeto devolvido nunca muda, mas cada chamada cai na versão mais
@@ -267,6 +283,7 @@ function Sheet({
   const developer = useDeveloper();
   const { toast } = useToast();
   const confirm = useConfirm();
+  const contextMenu = useContextMenu();
   const [chosen, setChosen] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -279,6 +296,8 @@ function Sheet({
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   /** Linhas marcadas para o apontamento em lote (barra de seleção). */
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  /** A barra de linhas marcadas, para o "Apontar Não nas N e escolher a causa" do menu do botão direito. */
+  const bulkBar = useRef<BulkBarHandle>(null);
   const [printing, setPrinting] = useState<PrintKind>();
   const [neighbors, setNeighbors] = useStoredFlag(NEIGHBORS_KEY);
   const [ncsOpen, setNcsOpen] = useStoredFlag(NCS_KEY);
@@ -331,6 +350,10 @@ function Sheet({
   const weekPpc = (rows: readonly WeeklyCommitment[]) => ppc(ppcLines(rows, teams));
   const stats = weekPpc(weekRows);
   const officeInWeek = weekRows.length - ppcLines(weekRows, teams).length;
+  // "Gerar PDF desta aba" do menu geral (22/12/2026, modelo "Menu do botão direito"): o PDF que a semana analisada
+  // pede agora (`printKindOf`), pela mesma janela dos botões "PDF do planejamento" e "PDF do fechamento".
+  const printKind = printKindOf(weekRows);
+  useScreenPrint({ label: PRINT_LABELS[printKind], run: () => setPrinting(printKind) });
   // Semanas vizinhas (pedido da obra, 19/10/2026): quem planeja vê a semana anterior, para levar o que
   // não foi feito, e a próxima, para ver a continuidade. A trava não muda: a anterior só aceita apontamento.
   const around = neighbors ? neighborWeeks(week, firstWeek) : undefined;
@@ -475,6 +498,13 @@ function Sheet({
    * só aceita apontamento. É a regra das células de linha (empresa, semana, período, atividade, equipe, local). */
   const editableRow = (row: WeeklyCommitment) =>
     row.weekStart === week ? !readOnly : !!around && row.weekStart === around.next && !nextReadOnly;
+  /** De que faixa da tela é a linha: a semana analisada ou uma das vizinhas. */
+  const scopeOf = (row: WeeklyCommitment): WeekScope =>
+    row.weekStart === week ? 'analisada' : around?.previous === row.weekStart ? 'anterior' : 'proxima';
+  // A anterior só aceita apontamento e "Levar", mesmo aberta: mexer nas linhas dela é escolhê-la no seletor.
+  const readOnlyIn = (scope: WeekScope) => (scope === 'anterior' ? true : scope === 'proxima' ? nextReadOnly : readOnly);
+  // Inserir e mover só na semana analisada, como a linha em branco: nas vizinhas, escolha a semana no seletor.
+  const arrangeIn = (scope: WeekScope) => scope === 'analisada' && !readOnly;
 
   /** Arrastar o não cumprido cria uma linha nova na semana seguinte, sem apontamento. A linha
    * original não se move nem perde o Não: ela é o registro do que aconteceu, e é dela que saem o
@@ -1047,6 +1077,79 @@ function Sheet({
     refocus.current = '';
     document.querySelector<HTMLElement>(`[data-row-id="${id}"] [data-row-grip]`)?.focus();
   });
+  /** Menu do botão direito na linha (22/12/2026, modelo "Menu do botão direito", aprovado): cada item chama a mesma
+   * ação do botão, da lista ou do atalho de hoje, com a mesma confirmação e a mesma condição (regras 5 e 6, em
+   * `row-menu.ts`). Numa linha marcada, com outras marcadas, o menu vale para as marcadas, pelo caminho da barra
+   * (regra 7). Num campo de texto da linha, Recortar, Copiar e Colar do campo vêm no topo (regra 4). */
+  const openRowMenu = (row: WeeklyCommitment, event: ReactMouseEvent<HTMLElement>) => {
+    const line = event.currentTarget;
+    // As listas de Empresa e Equipe abrem num portal, e o evento do React sobe até a linha: lá vale o menu do campo.
+    if (!(event.target instanceof Node) || !line.contains(event.target)) return;
+    const markedIds = selectedRows.map(r => r.id);
+    contextMenu.open(event, () => (rowMenuScope(row.id, markedIds) === 'selection' ? selectionSpec() : rowSpec(row, line)), {
+      fields: 'clipboard',
+    });
+  };
+  const rowSpec = (row: WeeklyCommitment, line: HTMLElement) => {
+    const scope = scopeOf(row);
+    const status = statusOf(row);
+    const company = companyOf(row);
+    const arrange = arrangeIn(scope);
+    // Subir e descer andam entre as linhas visíveis da semana analisada, como as setas da alça (`moveBy`).
+    const index = rows.findIndex(r => r.id === row.id);
+    const state: RowMenuState = {
+      name: row.name,
+      company,
+      status,
+      nextWeek: weekNumber(addDays(row.weekStart, 7)),
+      viewer,
+      readOnly: readOnlyIn(scope),
+      arrange,
+      canMoveUp: arrange && index > 0,
+      canMoveDown: arrange && index >= 0 && index < rows.length - 1,
+      selected: !viewer && selected.has(row.id),
+      followUp: followUpOf(row, status, canCarryRow(row), !!around, developer, viewer),
+      carried: alreadyCarried(row),
+    };
+    return rowMenu(
+      state,
+      {
+        markYes: () => void actions.setStatus(row, 'Sim'),
+        // Como escolher Não na lista Status: a linha passa a aguardar a causa, e a lista de Causas dela já abre.
+        markNo: () => {
+          flushSync(() => void actions.setStatus(row, 'Não'));
+          openList(line.querySelector<HTMLSelectElement>('select[data-col="causas"]'));
+        },
+        clear: () => void actions.clearFulfillment(row),
+        carry: () => void actions.carry(row),
+        restriction: () => void actions.openPendency(row),
+        insertAbove: () => void actions.insertAbove(row),
+        moveUp: () => void actions.moveBy(row, -1),
+        moveDown: () => void actions.moveBy(row, 1),
+        toggleSelect: () => void actions.toggleSelect(row),
+        remove: () => void actions.remove(row),
+      },
+      claudiaMenuItem('Perguntar à Claudia sobre esta atividade', rowClaudiaQuestion(row.name, company, weekNumber(row.weekStart))),
+    );
+  };
+  /** As linhas marcadas: o que a barra faz, com as travas dela (gravando, nada a gravar, quantas se excluem). */
+  const selectionSpec = () =>
+    selectionMenu(
+      {
+        count: selectedRows.length,
+        deletable: selectedRows.filter(editableRow).length,
+        busy: busy === 'lote' || removingMany,
+        allYes: selectedRows.every(r => statusOf(r) === 'Sim'),
+        allNo: selectedRows.every(r => statusOf(r) === 'Não'),
+        yesWrites: bulkFulfillmentItems(selectedRows, BULK_YES).items.length > 0,
+      },
+      {
+        markYes: () => void applyBulk(BULK_YES),
+        markNo: () => bulkBar.current?.chooseNo(),
+        clearSelection: () => setSelected(new Set()),
+        remove: () => void removeMany(selectedRows),
+      },
+    );
   const actions = useLiveActions<RowActions>({
     assignCompany,
     moveWeek,
@@ -1070,6 +1173,7 @@ function Sheet({
     dragOver,
     drop,
     dragEnd,
+    contextMenu: openRowMenu,
   });
   /** Resolve `true` só com a linha criada: é o sinal para a linha em branco limpar o rascunho. Com
    * `beforeId`, a linha entra logo acima dela, e a ordem da tela fica salva (inserir no meio, 30/10/2026). */
@@ -1193,10 +1297,8 @@ function Sheet({
       muted: scope === 'anterior',
       developer,
       viewer,
-      // A anterior só aceita apontamento e "Levar", mesmo aberta: mexer nas linhas dela é escolhê-la no seletor.
-      readOnly: scope === 'anterior' ? true : scope === 'proxima' ? nextReadOnly : readOnly,
-      // Inserir e mover só na semana analisada, como a linha em branco: nas vizinhas, escolha a semana no seletor.
-      arrange: scope === 'analisada' && !readOnly,
+      readOnly: readOnlyIn(scope),
+      arrange: arrangeIn(scope),
       first: index === 0,
       last: index === rows.length - 1,
       dropEdge: scope === 'analisada' && dropAt.startsWith(`${row.id}:`) ? (dropAt.endsWith(':before') ? 'before' : 'after') : '',
@@ -1479,6 +1581,7 @@ function Sheet({
       {selectedRows.length > 0 && (
         <div className="mt-3">
           <BulkBar
+            ref={bulkBar}
             count={selectedRows.length}
             total={shownRows.length}
             rows={selectedRows}
@@ -1773,6 +1876,17 @@ function Sheet({
       )}
     </>
   );
+}
+
+/** Foca uma lista da linha e a abre, como o clique nela; o navegador que não abre por código deixa só o foco. */
+function openList(select: HTMLSelectElement | null) {
+  if (!select || select.disabled) return;
+  select.focus();
+  try {
+    select.showPicker();
+  } catch {
+    // Sem `showPicker` (ou recusado pelo navegador): o foco já fica na lista.
+  }
 }
 
 const marked = (row: WeeklyCommitment, day: number) => {
@@ -2245,6 +2359,7 @@ const SheetRow = memo(function SheetRow(props: RowProps & { showFollowUp: boolea
     <tr
       data-row-id={row.id}
       aria-busy={c.saving || undefined}
+      onContextMenu={event => actions.contextMenu(row, event)}
       onDragOver={arrange ? event => actions.dragOver(row, event) : undefined}
       onDrop={arrange ? event => actions.drop(row, event) : undefined}
       className={`group/linha border-t border-slate-100 ${c.saving ? 'bg-amber-50/40 shadow-[inset_3px_0_0_#f59e0b]' : c.missingCause ? 'bg-rose-50/40' : muted ? 'bg-slate-50 hover:bg-slate-100/60' : 'hover:bg-slate-50/60'}${drop}`}
@@ -2321,11 +2436,13 @@ const SheetRow = memo(function SheetRow(props: RowProps & { showFollowUp: boolea
 
 /** A mesma linha como cartão do celular, memorizada do mesmo jeito. */
 const SheetCard = memo(function SheetCard(props: RowProps) {
-  const { row, line, muted, tour, locals } = props;
+  const { row, line, muted, tour, locals, actions } = props;
   const c = rowControls(props);
   return (
     <article
       aria-label={`Linha ${line}: ${row.name}`}
+      // O mesmo menu da linha da tabela, na janela estreita com mouse; no toque o provedor deixa o do sistema.
+      onContextMenu={event => actions.contextMenu(row, event)}
       className={`rounded-xl border p-3 shadow-sm ${c.saving ? 'border-amber-200 bg-amber-50/60' : c.missingCause ? 'border-rose-200 bg-rose-50/40' : muted ? 'border-slate-200 bg-slate-50' : 'border-slate-200 bg-white'}`}
     >
       <div className="flex items-start gap-2">

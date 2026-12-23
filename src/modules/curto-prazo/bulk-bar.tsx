@@ -1,5 +1,6 @@
 'use client';
-import { useId, useMemo, useState } from 'react';
+import { useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
+import { flushSync } from 'react-dom';
 import { CheckCheck, Trash2, X } from 'lucide-react';
 import type { WeeklyCommitment } from '@/domain/entities';
 
@@ -100,6 +101,13 @@ export function deleteHint(count: number, deletable: number): string {
 
 const INITIAL = { status: '' as BulkStatus, cause: '', justMode: 'keep' as 'keep' | 'set', justText: '' };
 
+/** O que a planilha pede à barra pelo menu do botão direito (22/12/2026, modelo "Menu do botão direito"):
+ * "Apontar Não nas N e escolher a causa" é o caminho da própria barra, Status em Não e a lista de Causa aberta;
+ * a gravação continua no "Aplicar a N". */
+export interface BulkBarHandle {
+  chooseNo: () => void;
+}
+
 /** Barra das linhas marcadas: acima da planilha no computador, fixa no rodapé no celular. */
 export function BulkBar({
   count,
@@ -112,6 +120,7 @@ export function BulkBar({
   onDelete,
   onSelectAll,
   onClear,
+  ref,
 }: {
   count: number; // linhas marcadas
   total: number; // linhas visíveis (para "Marcar todas")
@@ -125,9 +134,29 @@ export function BulkBar({
   onDelete?: () => void;
   onSelectAll: () => void;
   onClear: () => void;
+  ref?: Ref<BulkBarHandle>;
 }): React.JSX.Element {
   const id = useId();
   const [draft, setDraft] = useState(INITIAL);
+  const causeField = useRef<HTMLSelectElement>(null);
+  useImperativeHandle(
+    ref,
+    () => ({
+      chooseNo() {
+        // A Causa fica travada enquanto o Status é Sim: a troca precisa estar na tela antes do foco.
+        flushSync(() => setDraft(d => ({ ...d, status: 'Não' })));
+        const field = causeField.current;
+        if (!field || field.disabled) return;
+        field.focus();
+        try {
+          field.showPicker();
+        } catch {
+          // Navegador sem `showPicker` (ou que o recusa): o foco já fica na lista.
+        }
+      },
+    }),
+    [],
+  );
   const choice: BulkChoice = useMemo(
     () => ({
       status: draft.status,
@@ -207,6 +236,7 @@ export function BulkBar({
         <label className="min-w-0 flex-1 basis-[45%] lg:w-64 lg:flex-none lg:basis-auto">
           <span className={label}>Causa</span>
           <select
+            ref={causeField}
             className="field min-h-10"
             value={draft.cause}
             onChange={e => setDraft(d => ({ ...d, cause: e.target.value }))}

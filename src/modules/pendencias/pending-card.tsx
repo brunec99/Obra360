@@ -1,5 +1,5 @@
 'use client';
-import type { DragEvent } from 'react';
+import type { DragEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { MessageSquare, MoreVertical, SquareCheckBig } from 'lucide-react';
 import {
   PENDING_STATUSES,
@@ -16,7 +16,9 @@ import { dueLabel } from './pending-view';
 /** A face do card no quadro (modelo aprovado): título, etiqueta (01/12/2026), origem, sinal de prazo, motivo da
  * pausa ou do cancelamento, barra das checklists e o rodapé com a entrega, o total marcado, as mensagens e o
  * responsável. Arrasta-se o card inteiro; o menu "⋮" move sem arrastar (teclado e celular). O pacote de compra
- * (09/12/2026) saiu em 15/12/2026: o quadro voltou a ser só da obra. */
+ * (09/12/2026) saiu em 15/12/2026: o quadro voltou a ser só da obra. O botão direito no card (e a tecla de menu
+ * ou Shift+F10 com o foco no título) abre o menu do card (22/12/2026, modelo "Menu do botão direito"), montado
+ * pelo quadro em `cardMenu`. */
 export function PendingCardFace({
   card,
   today,
@@ -30,6 +32,7 @@ export function PendingCardFace({
   onDragStart,
   onDragEnd,
   onDragOver,
+  onContextMenu,
 }: {
   card: PendingCard;
   today: LocalDate;
@@ -43,6 +46,7 @@ export function PendingCardFace({
   onDragStart: (event: DragEvent<HTMLElement>) => void;
   onDragEnd: () => void;
   onDragOver: (event: DragEvent<HTMLElement>) => void;
+  onContextMenu: (event: ReactMouseEvent<HTMLElement>) => void;
 }) {
   return (
     <article
@@ -51,6 +55,7 @@ export function PendingCardFace({
       onDragEnd={onDragEnd}
       onDragOver={onDragOver}
       onClick={onOpen}
+      onContextMenu={onContextMenu}
       aria-label={card.title}
       className={`flex cursor-grab flex-col gap-2 rounded-xl border bg-white p-3 shadow-sm transition-[box-shadow,opacity] hover:shadow-md active:cursor-grabbing ${selected ? 'border-primary ring-2 ring-primary-ring' : 'border-slate-200'} ${dragging ? 'opacity-40' : ''}`}
     >

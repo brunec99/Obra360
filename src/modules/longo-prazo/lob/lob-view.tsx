@@ -93,6 +93,7 @@ import { hasSectionAccess } from '@/application/module-access';
 import { CreatePendingDialog, type PendingSource } from '@/modules/pendencias/create-pending-dialog';
 import { Callout, LoadState, StatCard } from '@/modules/planejamento/ui';
 import { useConfirm } from '@/modules/layout/confirm';
+import { claudiaMenuItem, useContextMenu, useScreenPrint, type ContextMenuSpec } from '@/modules/layout/context-menu';
 import { useToast } from '@/modules/layout/toast';
 import { HelpNote } from '@/modules/layout/help-note';
 import { formatDate, workPath } from '@/shared/format';
@@ -100,10 +101,11 @@ import { useLob, type LobFullResult, type LobSync } from './lob-api';
 import { useLobUndo } from './use-lob-undo';
 import { useLobScenarios } from './lob-scenarios-api';
 import { LobScenarioBar } from './lob-scenario-bar';
-import { LobChart, type LobZoom } from './lob-chart';
+import { LobChart, type LobChartMenuTarget, type LobZoom } from './lob-chart';
+import { lobAreaMenu, lobBlockMenu, lobBlockQuestion, lobMarkedMenu, usesMarkedMenu } from './lob-context-menu';
 import { CRITICAL_COLOR, WHOLE_WORK_NAME, ZOOM_SCALE_MAX, ZOOM_SCALE_MIN, ZOOM_SCALE_STEP, signedWorkdays } from './lob-model';
 import { LobTable } from './lob-table';
-import { LobTaskDialog } from './lob-task-dialog';
+import { LobTaskDialog, type LobTaskTab } from './lob-task-dialog';
 import { useServiceRestrictions } from './service-restrictions';
 import { SupplyStandardsWarning, useSupplyWork } from './supply-standards';
 import { LobLocalsPanel } from './lob-locals-panel';
@@ -651,6 +653,8 @@ function LobViewInner({ workId }: { workId: string }) {
   const context = usePlanning();
   const confirm = useConfirm();
   const { toast } = useToast();
+  // Menu do botão direito (22/12/2026, modelo "Menu do botão direito"): bloco, linha da Tabela e ponto vazio do gráfico.
+  const contextMenu = useContextMenu();
   const searchParams = useSearchParams();
   // Cenários (16/12/2026, pedido da Giovanna): a sessão do oficial fica sempre aberta (a comparação e "Adotar como
   // oficial" leem e gravam nela); a do cenário só existe com um aberto. A tela inteira trabalha na sessão ativa.
@@ -685,6 +689,8 @@ function LobViewInner({ workId }: { workId: string }) {
   /** Janela "Informações da tarefa" aberta (10/12/2026): um clique no bloco, no gráfico ou na Tabela, a abre
    * sobre o bloco selecionado, como no médio prazo. Antes (24/11) só o duplo clique abria os detalhes. */
   const [detailsOpen, setDetailsOpen] = useState(false);
+  /** Aba em que a janela abre: Geral pelo clique; Predecessoras ou Medição pelo menu do botão direito (22/12/2026). */
+  const [detailsTab, setDetailsTab] = useState<LobTaskTab>('geral');
   // `?lancar=<fluxo>` (vindo da visão Fluxos) já abre o diálogo com o fluxo escolhido; o efeito
   // abaixo tira o parâmetro do endereço para um recarregamento não reabrir.
   const launchParam = searchParams.get('lancar');
@@ -1089,6 +1095,10 @@ function LobViewInner({ workId }: { workId: string }) {
   useEffect(() => {
     openPrintRef.current = openPrint;
   });
+  // Menu do botão direito (22/12/2026, modelo "Menu do botão direito"): o item de PDF do menu geral faz o mesmo que o
+  // botão Imprimir e o Ctrl+P desta visão (a folha em A3). Antes dos retornos abaixo, porque é gancho; sem a obra
+  // carregada, vale a impressão do navegador.
+  useScreenPrint(data ? { label: 'Imprimir em A3', shortcut: 'Mod+P', run: () => openPrintRef.current() } : null);
   useEffect(() => {
     // Imprimir pelo menu do navegador: as folhas entram antes do retrato da página.
     const before = () => {
@@ -1378,9 +1388,11 @@ function LobViewInner({ workId }: { workId: string }) {
     setEditServiceId(serviceId);
   };
   const onEditPackage = readOnly || locked ? undefined : openPackageEditor;
-  /** Seleciona o bloco e abre a janela "Informações da tarefa" dele. */
-  const openTask = (id: string) => {
+  /** Seleciona o bloco e abre a janela "Informações da tarefa" dele, na aba Geral ou, pelo menu do botão direito
+   * (22/12/2026), já em Predecessoras ou Medição. */
+  const openTask = (id: string, tab: LobTaskTab = 'geral') => {
     setSelectedId(id);
+    setDetailsTab(tab);
     setDetailsOpen(true);
   };
   /** OK da janela "Informações da tarefa" (10/12/2026): os comandos em ordem e um passo só no "Desfazer" (desde
@@ -1701,6 +1713,67 @@ function LobViewInner({ workId }: { workId: string }) {
     link.click();
     URL.revokeObjectURL(url);
   };
+
+  // ─── Menu do botão direito (22/12/2026, modelo "Menu do botão direito", regras 5 a 10) ─────────────────────
+  // As listas ficam em `lob-context-menu.ts`; aqui entram o estado da hora e as ações que a tela já tem. Bloco no
+  // gráfico (barra, marco, tracejado) e linha da Tabela abrem o mesmo menu; ponto vazio do gráfico abre o do local e
+  // do dia. As outras visões (Custos, Medições, Curva S) ficam com o menu geral.
+  /** Menu do bloco ou, com 2 ou mais marcados e o clique num deles, o dos marcados (regra 7). `select` seleciona o
+   * bloco como o clique, sem abrir a janela; roda só quando o menu vai mesmo abrir. */
+  const blockMenu = (id: string, select: () => void, inChart: boolean): ContextMenuSpec | null => {
+    const activity = data.activities.find(a => a.id === id);
+    if (!activity) return null;
+    if (usesMarkedMenu(id, marked, markedBlocks.length, readOnly))
+      return lobMarkedMenu({
+        marked: markedBlocks.length,
+        deletable: deletable.length,
+        busy,
+        deleteMarked: () => void deleteMarked(),
+        unmark: () => setMarked(new Set()),
+      });
+    select();
+    const service = serviceName(activity.serviceId);
+    const local = localName(activity.localId);
+    return lobBlockMenu({
+      serviceName: service,
+      localName: local,
+      start: activity.start,
+      finish: activityFinish(activity, calendar),
+      milestone: isMilestone(activity),
+      predecessors: data.dependencies.filter(d => d.successorId === id).length,
+      packageBlocks: data.activities.filter(a => a.serviceId === activity.serviceId).length,
+      marked: marked.has(id),
+      readOnly,
+      locked,
+      canPend,
+      // Ctrl, ⌘ ou Shift + clique marcam no gráfico; na Tabela, a caixa da linha.
+      markShortcut: inChart ? 'Mod+clique' : undefined,
+      claudia: claudiaMenuItem('Perguntar à Claudia sobre este bloco', lobBlockQuestion(service, local)),
+      openTask: tab => openTask(id, tab),
+      editPackage: () => openPackageEditor(activity.serviceId),
+      toggleMark: () => toggleMark(id),
+      createPending: () => createPending(activity.serviceId),
+      deleteBlock: () => void deleteBlock(activity),
+      unlock: toggleLock,
+    });
+  };
+  const chartMenu = (target: LobChartMenuTarget): ContextMenuSpec | null =>
+    target.kind === 'block'
+      ? blockMenu(target.id, target.select, true)
+      : lobAreaMenu({
+          localName: localName(target.localId),
+          date: target.date,
+          readOnly,
+          busy,
+          canZoomIn: zoomScale < ZOOM_SCALE_MAX,
+          canZoomOut: zoomScale > ZOOM_SCALE_MIN,
+          // O mesmo do duplo clique na área vazia: a janela "Nova tarefa" com o local e o dia.
+          newTask: () => setNewActivity({ localId: target.localId, start: target.date }),
+          launchFlow: () => openLaunch(),
+          goToday: () => setTodayToken(t => t + 1),
+          zoomIn: () => stepZoom(1),
+          zoomOut: () => stepZoom(-1),
+        });
 
   // Marco (16/12/2026, regras 19 e 20 do modelo da Giovanna): entra na lista quando o dia dele passou sem ser
   // cumprido ou quando a data passou do prazo; a linha mostra o dia e, com o prazo estourado, "prazo dd/mm".
@@ -2179,7 +2252,7 @@ function LobViewInner({ workId }: { workId: string }) {
               · {plural(data.dependencies.filter(d => d.successorId === selected.id).length, 'predecessora', 'predecessoras')}
             </p>
             <div className="ml-auto flex items-center gap-1">
-              <button type="button" className="button-secondary px-2.5 py-1.5 text-xs" onClick={() => setDetailsOpen(true)}>
+              <button type="button" className="button-secondary px-2.5 py-1.5 text-xs" onClick={() => openTask(selected.id)}>
                 <Info size={14} aria-hidden /> Informações da tarefa
               </button>
               <button
@@ -2507,6 +2580,7 @@ function LobViewInner({ workId }: { workId: string }) {
             onOpen={openTask}
             marked={marked}
             onMark={readOnly ? undefined : markMany}
+            onContextMenu={(event, id) => contextMenu.open(event, () => blockMenu(id, () => setSelectedId(id), false))}
           />
         ) : (
           <LobChart
@@ -2537,6 +2611,7 @@ function LobViewInner({ workId }: { workId: string }) {
             marked={marked}
             onMark={readOnly ? undefined : toggleMark}
             onCreateAt={readOnly || busy ? undefined : (localId, start) => setNewActivity({ localId, start })}
+            onContextMenu={(event, target) => contextMenu.open(event, () => chartMenu(target))}
           />
         )}
         {packageNote && !showTable && <p className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500">{packageNote}</p>}
@@ -2641,6 +2716,7 @@ function LobViewInner({ workId }: { workId: string }) {
           readOnly={readOnly}
           datesLocked={locked}
           onUnlock={toggleLock}
+          initialTab={detailsTab}
           onApply={applyTask}
           onDelete={() => deleteBlock(selected)}
           onClose={() => setDetailsOpen(false)}

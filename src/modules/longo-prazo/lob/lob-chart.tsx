@@ -158,9 +158,17 @@ export interface LobChartProps {
   /** Duplo clique numa área vazia (02/12/2026, "Nova tarefa" direto na tela): o local da linha e o dia útil
    * mais perto do ponteiro, para a janela já abrir preenchida. */
   onCreateAt?: (localId: string, start: LocalDate) => void;
+  /** Botão direito (22/12/2026, modelo "Menu do botão direito"): num bloco, num marco ou no tracejado dele, o bloco;
+   * numa área vazia de uma linha, o local e o dia útil sob o ponteiro (os mesmos do duplo clique). Quem recebe chama
+   * o `open` do menu com o evento. Fora disso (cabeçalho, coluna dos locais) não chama: vale o menu geral. */
+  onContextMenu?: (event: MouseEvent<SVGSVGElement>, target: LobChartMenuTarget) => void;
   /** Quando muda, rola a área para "hoje" ficar visível. */
   scrollToTodayToken?: number;
 }
+
+/** O que está sob o botão direito. `select` seleciona o bloco como o clique, sem abrir a janela, e põe o foco nele
+ * (o menu devolve o foco para ele ao fechar); quem recebe só chama quando o menu vai mesmo abrir (regra 7). */
+export type LobChartMenuTarget = { kind: 'block'; id: string; select: () => void } | { kind: 'area'; localId: string; date: LocalDate };
 
 // ─── Utilitários ────────────────────────────────────────────────────────────────
 
@@ -1628,6 +1636,38 @@ export function LobChart(props: LobChartProps) {
       props.onOpen?.(id);
     }
   }
+  /** O local e o dia útil sob o ponteiro numa área vazia de uma linha (nem bloco nem tracejado): o duplo clique cria
+   * a nova tarefa ali e o botão direito abre o menu daquele ponto. */
+  function areaAt(e: MouseEvent<SVGSVGElement>): { localId: string; date: LocalDate } | undefined {
+    if (idAt(e.target) || ghostAt(e.target)) return undefined;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * (rect.width ? layout.width / rect.width : 1);
+    const y = (e.clientY - rect.top) * (rect.height ? layout.height / rect.height : 1);
+    const row = layout.rows.find(r => y >= r.y && y < r.y + r.height);
+    if (!row || x < layout.left || x > layout.left + layout.innerW) return undefined;
+    return { localId: row.local.id, date: layout.dateAtX(x) };
+  }
+  /** Botão direito (22/12/2026, modelo "Menu do botão direito"): o bloco (ou o do tracejado, como no clique) ou o
+   * ponto vazio da linha. Durante um arrasto não abre nada. */
+  function onContextMenu(e: MouseEvent<SVGSVGElement>) {
+    const open = props.onContextMenu;
+    if (!open || drag?.moved) return;
+    const id = idAt(e.target) ?? ghostAt(e.target);
+    if (id && layout.blockById.has(id)) {
+      open(e, {
+        kind: 'block',
+        id,
+        select: () => {
+          focusNextRef.current = id;
+          svgRef.current?.querySelector<SVGGElement>(`[data-aid="${escapeId(id)}"][role]`)?.focus({ preventScroll: true });
+          onSelect(id);
+        },
+      });
+      return;
+    }
+    const area = areaAt(e);
+    if (area) open(e, { kind: 'area', ...area });
+  }
   function onPointerOver(e: PointerEvent<SVGSVGElement>) {
     if (drag) return;
     const id = idAt(e.target);
@@ -1907,19 +1947,15 @@ export function LobChart(props: LobChartProps) {
               // Com o ponteiro capturado pelo arrasto, o alvo pode ser o próprio <svg>: vale o bloco selecionado.
               const own = idAt(e.target);
               // Área vazia de uma linha (nem bloco nem tracejado): nova tarefa naquele local e dia.
-              if (!own && !ghostAt(e.target) && props.onCreateAt) {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const x = (e.clientX - rect.left) * (rect.width ? layout.width / rect.width : 1);
-                const y = (e.clientY - rect.top) * (rect.height ? layout.height / rect.height : 1);
-                const row = layout.rows.find(r => y >= r.y && y < r.y + r.height);
-                if (row && x >= layout.left && x <= layout.left + layout.innerW) {
-                  props.onCreateAt(row.local.id, layout.dateAtX(x));
-                  return;
-                }
+              const area = props.onCreateAt ? areaAt(e) : undefined;
+              if (area) {
+                props.onCreateAt?.(area.localId, area.date);
+                return;
               }
               const id = own ?? selectedId;
               if (id && layout.blockById.has(id)) props.onOpen?.(id);
             }}
+            onContextMenu={onContextMenu}
             onKeyDown={onSvgKeyDown}
           >
             <style>{STYLE}</style>

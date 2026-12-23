@@ -13,6 +13,7 @@ import { usePlanning } from '@/modules/planejamento/planning-provider';
 import { Callout } from '@/modules/planejamento/ui';
 import { formatDate, formatTimestamp } from '@/shared/format';
 import { AGENT } from './agent-identity';
+import { registerClaudiaDraftTarget } from './claudia-draft';
 import type { ProposalCard, ProposalState } from './claudia-topics';
 
 /** Painel do agente de IA (27/10/2026): botão no cabeçalho que abre uma gaveta com a leitura guardada
@@ -238,6 +239,14 @@ export function AgentButton() {
     if (lastTurnKey) endOfChat.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [lastTurnKey]);
 
+  // Pergunta pronta do menu do botão direito (22/12/2026, regra 12): abre a gaveta com o texto no campo de
+  // pergunta, que ganha o foco quando a leitura carrega; a pessoa revisa e envia.
+  const draftRef = useRef<(text: string) => void>(() => {});
+  useEffect(() => {
+    if (!workId) return;
+    return registerClaudiaDraftTarget({ open: text => draftRef.current(text) });
+  }, [workId]);
+
   if (!workId) return null;
 
   const openPanel = () => {
@@ -252,6 +261,10 @@ export function AgentButton() {
   };
   const closePanel = () => patch(workId, s => ({ ...s, open: false }));
   const setQuestion = (question: string) => patch(workId, s => ({ ...s, question }));
+  draftRef.current = text => {
+    openPanel();
+    setQuestion(text);
+  };
 
   const requestReading = async () => {
     patch(workId, s => ({ ...s, requesting: true, readingError: undefined }));

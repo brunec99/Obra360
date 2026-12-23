@@ -11,22 +11,27 @@ import {
   type PendingCard,
   type PendingOrigin,
   type PendingStatus,
+  type PendingTag,
 } from '@/domain/pending-board';
 import { usePlanning } from '@/modules/planejamento/planning-provider';
 import { Callout, LoadState, Missing } from '@/modules/planejamento/ui';
 import { TabHeader } from '@/modules/layout/tab-header';
+import { claudiaMenuItem, useContextMenu } from '@/modules/layout/context-menu';
 import { useConfirm } from '@/modules/layout/confirm';
 import { useToast } from '@/modules/layout/toast';
 import { errorText, usePending } from './api';
-import { PendingCardDialog } from './card-dialog';
+import { PendingCardDialog, type CardDialogFocus } from './card-dialog';
 import { CreatePendingDialog } from './create-pending-dialog';
 import { PendingCardFace } from './pending-card';
 import { ReasonDialog } from './reason-dialog';
 import { Chip, SIGNAL_TONE, TAG_SOLID, TAG_TONE, pendingPath } from './parts';
+import { cardClaudiaQuestion, cardMenu, columnMenu, deleteCardConfirmation } from './pending-menu';
 import {
   NO_FILTERS,
   applyMove,
+  applyTag,
   boardQuery,
+  canDeleteCard,
   cardsByStatus,
   filterCards,
   filterOrigins,
@@ -116,12 +121,17 @@ function useFitHeight(): [(node: HTMLDivElement | null) => void, number | undefi
  * arrastar. Pausar e cancelar pedem motivo; concluir com item de checklist aberto pede confirmação.
  * Desde 16/11/2026 cada coluna rola os próprios cards e, desde 10/12/2026, o quadro tem a altura da janela
  * abaixo da barra de cima: rolada a página até ele, as colunas vão até a base (`useFitHeight`).
- * `initialCardId` vem do `?card=` do endereço (o link do e-mail de menção). */
+ * `initialCardId` vem do `?card=` do endereço (o link do e-mail de menção).
+ * Desde 22/12/2026 (modelo "Menu do botão direito") o botão direito no card abre o menu do card (abrir, mover,
+ * trocar o responsável, etiqueta, copiar o link, Claudia, excluir) e no espaço vazio ou no cabeçalho de uma
+ * coluna, o da coluna (nova pendência, limpar filtros e o menu geral). Os itens estão em `pending-menu.ts`;
+ * aqui eles chamam o que o quadro já fazia. */
 export function PendingBoard({ workId, initialCardId }: { workId: string; initialCardId?: string }) {
   const context = usePlanning();
   const { state, reload, refresh, execute } = usePending(workId);
   const { toast } = useToast();
   const confirm = useConfirm();
+  const menu = useContextMenu();
   // Os filtros vivem na barra de endereço (09/12/2026): ao abrir, a
   // tela lê o que o link trouxe; o `?card=` dos e-mails continua valendo. No servidor não há endereço: começa
   // sem filtro, e a tela de carregamento não depende deles (sem diferença na hidratação).
@@ -129,6 +139,8 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
     typeof window === 'undefined' ? NO_FILTERS : filtersFromQuery(window.location.search),
   );
   const [openId, setOpenId] = useState(initialCardId);
+  // Campo com o foco ao abrir o card: "Trocar o responsável" do menu do botão direito (22/12/2026).
+  const [openFocus, setOpenFocus] = useState<CardDialogFocus>();
   const [creating, setCreating] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [dragId, setDragId] = useState<string>();
@@ -169,6 +181,11 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
           <p>
             Arraste o card entre as colunas, ou use o menu “⋮” do card. Pausar e cancelar pedem um motivo, que aparece no card. Concluir com
             item de checklist em aberto pede confirmação.
+          </p>
+          <p>
+            O botão direito no card abre o menu dele: abrir, mover para outra coluna, trocar o responsável, trocar a etiqueta, copiar o link
+            do card e excluir (só quem criou ou o admin). No espaço vazio de uma coluna, o menu da coluna. Shift + botão direito volta ao
+            menu do navegador.
           </p>
           <p>
             O card nasce aqui (“+ Nova pendência”, que já abre para escolher a tarefa do médio prazo ou o serviço do longo prazo), numa
@@ -252,8 +269,9 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
   const reasonCard = reasonFor ? data.cards.find(c => c.id === reasonFor.cardId) : undefined;
 
   // O endereço acompanha o card aberto (e os filtros), para o link copiado da barra abrir no mesmo card.
-  const show = (cardId: string | undefined) => {
+  const show = (cardId: string | undefined, focus?: CardDialogFocus) => {
     setOpenId(cardId);
+    setOpenFocus(focus);
     syncUrl(filters, cardId);
   };
 
@@ -288,6 +306,51 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
       toast({ title: 'O card não foi movido.', description: errorText(cause, ''), tone: 'danger' }),
     );
   };
+
+  // ── Menu do botão direito (22/12/2026, modelo "Menu do botão direito") ──
+  // Fora do card aberto, os erros vão para o aviso do canto, como no "Mover para" do "⋮".
+  /** O mesmo comando do seletor de etiqueta do card aberto. */
+  const tagFromBoard = (card: PendingCard, tag: PendingTag) => {
+    execute({ type: 'update_card', cardId: card.id, tag }, view => applyTag(view, card.id, tag)).catch(cause =>
+      toast({ title: 'A etiqueta não foi gravada.', description: errorText(cause, ''), tone: 'danger' }),
+    );
+  };
+  /** O endereço com `?card=`, o mesmo dos e-mails de menção, já com o domínio. */
+  const copyCardLink = async (card: PendingCard) => {
+    const url = `${window.location.origin}${pendingPath(workId, card.id)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast({ title: 'Link copiado', tone: 'success' });
+    } catch {
+      toast({ title: 'O navegador não liberou a cópia', description: url, tone: 'danger' });
+    }
+  };
+  /** A mesma pergunta e o mesmo comando do "Excluir card" do card aberto. */
+  const removeFromBoard = async (card: PendingCard) => {
+    if (!(await confirm(deleteCardConfirmation(card.title)))) return;
+    try {
+      await execute({ type: 'delete_card', cardId: card.id });
+      toast({ title: 'Card excluído.', description: card.title, tone: 'success' });
+    } catch (cause) {
+      toast({ title: 'O card não foi excluído.', description: errorText(cause, ''), tone: 'danger' });
+    }
+  };
+  const cardMenuOf = (card: PendingCard) =>
+    cardMenu(card, {
+      open: () => show(card.id),
+      move: status => moveFromBoard(card.id, { status }),
+      reassign: () => show(card.id, 'responsible'),
+      setTag: tag => tagFromBoard(card, tag),
+      copyLink: () => void copyCardLink(card),
+      remove: canDeleteCard(card, data.actorId, data.admin) ? () => void removeFromBoard(card) : undefined,
+      claudia: claudiaMenuItem('Perguntar à Claudia sobre esta pendência', cardClaudiaQuestion(card.title)),
+    });
+  // O cabeçalho (nome e contador) e o espaço fora dos cards são da coluna; o card trata o próprio menu antes.
+  const columnMenuOf = (status: PendingStatus) =>
+    columnMenu(status, {
+      create: () => setCreating(true),
+      clearFilters: hasFilters(filters) ? () => changeFilters(NO_FILTERS) : undefined,
+    });
 
   // ── Arrastar e soltar (HTML5 nativo) ──
   const sameDrop = (a: MoveTarget | undefined, b: MoveTarget) => a?.status === b.status && a.beforeCardId === b.beforeCardId;
@@ -449,6 +512,7 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
                   aim({ status });
                 }}
                 onDrop={event => dropOn(event, status)}
+                onContextMenu={event => menu.open(event, () => columnMenuOf(status))}
                 className={`flex flex-col gap-2 rounded-2xl p-2.5 transition-colors ${fitted ? 'min-h-0' : 'min-h-32'} ${aimed ? 'bg-primary-soft ring-2 ring-inset ring-primary-ring' : 'bg-slate-200/60'}`}
               >
                 <h2 className="flex shrink-0 items-center justify-between px-1 py-0.5 text-sm font-bold text-slate-800">
@@ -485,6 +549,7 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
                         }}
                         onDragEnd={endDrag}
                         onDragOver={event => overCard(event, card, others)}
+                        onContextMenu={event => menu.open(event, () => cardMenuOf(card))}
                       />
                     </div>
                   ))}
@@ -525,6 +590,7 @@ export function PendingBoard({ workId, initialCardId }: { workId: string; initia
             toast({ title: 'Card excluído.', description: openCard.title, tone: 'success' });
           }}
           onClose={() => show(undefined)}
+          initialFocus={openFocus}
         />
       )}
       {reasonFor && reasonCard && (
